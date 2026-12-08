@@ -1,43 +1,86 @@
+use crate::client::ApiClient;
 use anyhow::Context;
 use clap::{Parser, Subcommand};
 use reqwest::Method;
 use serde_json::Value;
-use std::{io::{self, Write}, path::PathBuf};
+use std::{
+    io::{self, Write},
+    path::PathBuf,
+};
 use tokio::io::AsyncBufReadExt;
-use crate::client::ApiClient;
 
 #[derive(Parser)]
-#[command(name="aflyx", version, about="AflyxCode client for the local aflyxd server")]
+#[command(
+    name = "aflyx",
+    version,
+    about = "AflyxCode client for the local aflyxd server"
+)]
 pub struct Args {
-    #[arg(long, global=true, env="AFLYX_SERVER", default_value="http://127.0.0.1:8787")]
+    #[arg(
+        long,
+        global = true,
+        env = "AFLYX_SERVER",
+        default_value = "http://127.0.0.1:8787"
+    )]
     server: String,
-    #[command(subcommand)] command: Command,
+    #[command(subcommand)]
+    command: Command,
 }
-#[derive(Subcommand)] enum Command {
+#[derive(Subcommand)]
+enum Command {
     Status,
     Capabilities,
     Policy,
     Workflows,
-    WorkflowCreate { file: PathBuf },
-    WorkflowValidate { file: PathBuf },
-    Approve { id: String },
-    Run { id: String },
-    Disable { id: String },
-    Runs { id: String },
-    Events { #[arg(long, default_value_t=0)] after: i64, #[arg(long, default_value_t=50)] limit: u32 },
+    WorkflowCreate {
+        file: PathBuf,
+    },
+    WorkflowValidate {
+        file: PathBuf,
+    },
+    Approve {
+        id: String,
+    },
+    Run {
+        id: String,
+    },
+    Disable {
+        id: String,
+    },
+    Runs {
+        id: String,
+    },
+    Events {
+        #[arg(long, default_value_t = 0)]
+        after: i64,
+        #[arg(long, default_value_t = 50)]
+        limit: u32,
+    },
     Skills,
     Plugins,
     McpServers,
-    McpTools { name: String, #[arg(long)] cursor: Option<String> },
-    McpCall { name: String, tool: String, file: PathBuf },
+    McpTools {
+        name: String,
+        #[arg(long)]
+        cursor: Option<String>,
+    },
+    McpCall {
+        name: String,
+        tool: String,
+        file: PathBuf,
+    },
     /// Start a command-driven terminal console (no shell execution).
     Tui,
     /// Send a JSON request body from a file to a documented API endpoint.
-    Post { path: String, file: PathBuf },
+    Post {
+        path: String,
+        file: PathBuf,
+    },
 }
 
 fn print_json(value: &Value) -> anyhow::Result<()> {
-    println!("{}", serde_json::to_string_pretty(value)?); Ok(())
+    println!("{}", serde_json::to_string_pretty(value)?);
+    Ok(())
 }
 
 pub async fn run() -> anyhow::Result<()> {
@@ -48,75 +91,266 @@ pub async fn run() -> anyhow::Result<()> {
         Command::Capabilities => print_json(&client.get("/v1/capabilities").await?)?,
         Command::Policy => print_json(&client.get("/v1/security/policy").await?)?,
         Command::Workflows => print_json(&client.get("/v1/local/workflows").await?)?,
-        Command::WorkflowCreate{file} => { let body=read_json_file(&file)?; print_json(&client.post("/v1/local/workflows",Some(body)).await?)?; },
-        Command::WorkflowValidate{file} => { let body=read_json_file(&file)?; print_json(&client.post("/v1/local/workflows/validate",Some(body)).await?)?; },
-        Command::Approve{id} => print_json(&client.post(&format!("/v1/local/workflows/{}/approve", segment(&id)?), None).await?)?,
-        Command::Run{id} => print_json(&client.post(&format!("/v1/local/workflows/{}/run", segment(&id)?), None).await?)?,
-        Command::Disable{id} => print_json(&client.post(&format!("/v1/local/workflows/{}/disable", segment(&id)?), None).await?)?,
-        Command::Runs{id} => print_json(&client.get(&format!("/v1/local/workflows/{}/runs", segment(&id)?)).await?)?,
-        Command::Events{after,limit} => print_json(&client.get(&format!("/v1/events?after={after}&limit={}", limit.clamp(1,500))).await?)?,
+        Command::WorkflowCreate { file } => {
+            let body = read_json_file(&file)?;
+            print_json(&client.post("/v1/local/workflows", Some(body)).await?)?;
+        }
+        Command::WorkflowValidate { file } => {
+            let body = read_json_file(&file)?;
+            print_json(
+                &client
+                    .post("/v1/local/workflows/validate", Some(body))
+                    .await?,
+            )?;
+        }
+        Command::Approve { id } => print_json(
+            &client
+                .post(
+                    &format!("/v1/local/workflows/{}/approve", segment(&id)?),
+                    None,
+                )
+                .await?,
+        )?,
+        Command::Run { id } => print_json(
+            &client
+                .post(&format!("/v1/local/workflows/{}/run", segment(&id)?), None)
+                .await?,
+        )?,
+        Command::Disable { id } => print_json(
+            &client
+                .post(
+                    &format!("/v1/local/workflows/{}/disable", segment(&id)?),
+                    None,
+                )
+                .await?,
+        )?,
+        Command::Runs { id } => print_json(
+            &client
+                .get(&format!("/v1/local/workflows/{}/runs", segment(&id)?))
+                .await?,
+        )?,
+        Command::Events { after, limit } => print_json(
+            &client
+                .get(&format!(
+                    "/v1/events?after={after}&limit={}",
+                    limit.clamp(1, 500)
+                ))
+                .await?,
+        )?,
         Command::Skills => print_json(&client.get("/v1/extensions/skills").await?)?,
         Command::Plugins => print_json(&client.get("/v1/extensions/plugins").await?)?,
         Command::McpServers => print_json(&client.get("/v1/mcp/servers").await?)?,
-        Command::McpTools{name,cursor} => { let suffix=cursor.map(|v|format!("?cursor={}",percent_encode_query(&v))).unwrap_or_default(); print_json(&client.get(&format!("/v1/mcp/{}{}",segment(&name)?,suffix)).await?)?; },
-        Command::McpCall{name,tool,file} => { let args=read_json_file(&file)?; print_json(&client.post(&format!("/v1/mcp/{}/call",segment(&name)?),Some(serde_json::json!({"tool":tool,"arguments":args}))).await?)?; },
+        Command::McpTools { name, cursor } => {
+            let suffix = cursor
+                .map(|v| format!("?cursor={}", percent_encode_query(&v)))
+                .unwrap_or_default();
+            print_json(
+                &client
+                    .get(&format!("/v1/mcp/{}{}", segment(&name)?, suffix))
+                    .await?,
+            )?;
+        }
+        Command::McpCall { name, tool, file } => {
+            let args = read_json_file(&file)?;
+            print_json(
+                &client
+                    .post(
+                        &format!("/v1/mcp/{}/call", segment(&name)?),
+                        Some(serde_json::json!({"tool":tool,"arguments":args})),
+                    )
+                    .await?,
+            )?;
+        }
         Command::Tui => terminal_console(client).await?,
-        Command::Post{path,file} => {
-            if !path.starts_with("/v1/") { anyhow::bail!("only /v1/* API paths are accepted"); }
-            let metadata=std::fs::metadata(&file).with_context(||format!("stat {}",file.display()))?;
-            if metadata.len()>1_500_000 { anyhow::bail!("JSON request file exceeds the 1.5 MiB client limit"); }
-            let raw=std::fs::read_to_string(&file).with_context(||format!("reading {}",file.display()))?;
-            let body:Value=serde_json::from_str(&raw).context("request file must contain valid JSON")?;
-            print_json(&client.request(Method::POST,&path,Some(body)).await?)?;
+        Command::Post { path, file } => {
+            if !path.starts_with("/v1/") {
+                anyhow::bail!("only /v1/* API paths are accepted");
+            }
+            let metadata =
+                std::fs::metadata(&file).with_context(|| format!("stat {}", file.display()))?;
+            if metadata.len() > 1_500_000 {
+                anyhow::bail!("JSON request file exceeds the 1.5 MiB client limit");
+            }
+            let raw = std::fs::read_to_string(&file)
+                .with_context(|| format!("reading {}", file.display()))?;
+            let body: Value =
+                serde_json::from_str(&raw).context("request file must contain valid JSON")?;
+            print_json(&client.request(Method::POST, &path, Some(body)).await?)?;
         }
     }
     Ok(())
 }
 
-fn read_json_file(file:&PathBuf)->anyhow::Result<Value>{
-    let metadata=std::fs::metadata(file).with_context(||format!("stat {}",file.display()))?;
-    if metadata.len()>1_500_000 {anyhow::bail!("JSON request file exceeds the 1.5 MiB client limit");}
-    let raw=std::fs::read_to_string(file).with_context(||format!("reading {}",file.display()))?;
+fn read_json_file(file: &PathBuf) -> anyhow::Result<Value> {
+    let metadata = std::fs::metadata(file).with_context(|| format!("stat {}", file.display()))?;
+    if metadata.len() > 1_500_000 {
+        anyhow::bail!("JSON request file exceeds the 1.5 MiB client limit");
+    }
+    let raw =
+        std::fs::read_to_string(file).with_context(|| format!("reading {}", file.display()))?;
     serde_json::from_str(&raw).context("request file must contain valid JSON")
 }
 
-fn percent_encode_query(raw:&str)->String { raw.bytes().map(|b| if b.is_ascii_alphanumeric()||matches!(b,b'-'|b'_'|b'.'|b'~') {(b as char).to_string()} else {format!("%{b:02X}")}).collect() }
+fn percent_encode_query(raw: &str) -> String {
+    raw.bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect()
+}
 
-fn segment(id:&str)->anyhow::Result<String>{
-    if id.is_empty() || id.len()>128 || !id.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'-'||b==b'_') { anyhow::bail!("invalid resource id"); }
+fn segment(id: &str) -> anyhow::Result<String> {
+    if id.is_empty()
+        || id.len() > 128
+        || !id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        anyhow::bail!("invalid resource id");
+    }
     Ok(id.to_owned())
 }
 
-async fn terminal_console(client:ApiClient)->anyhow::Result<()> {
+async fn terminal_console(client: ApiClient) -> anyhow::Result<()> {
     println!("Aflyx terminal console — server-backed, no local shell. Type help or quit.");
-    let stdin=tokio::io::stdin(); let mut lines=tokio::io::BufReader::new(stdin).lines();
+    let stdin = tokio::io::stdin();
+    let mut lines = tokio::io::BufReader::new(stdin).lines();
     loop {
-        print!("aflyx> "); io::stdout().flush()?;
-        let Some(line)=lines.next_line().await? else { break };
-        let mut words=line.split_whitespace(); let Some(cmd)=words.next() else {continue};
-        let result=match cmd {
-            "help"=>{println!("status | capabilities | policy | workflows | create FILE.json | validate FILE.json | approve ID | run ID | disable ID | runs ID | events [CURSOR] | skills | plugins | mcp-servers | mcp-tools NAME | mcp-call NAME TOOL ARGS.json | quit");continue},
-            "quit"|"exit"=>break,
-            "status"=>client.get("/v1/status").await,
-            "capabilities"=>client.get("/v1/capabilities").await,
-            "policy"=>client.get("/v1/security/policy").await,
-            "workflows"=>client.get("/v1/local/workflows").await,
-            "create"|"validate"=>{let Some(file)=words.next() else {println!("usage: {cmd} workflow.json");continue};match read_json_file(&PathBuf::from(file)){Ok(body)=>{let path=if cmd=="validate"{"/v1/local/workflows/validate"}else{"/v1/local/workflows"};client.post(path,Some(body)).await},Err(e)=>{println!("{e:#}");continue}}},
-            "skills"=>client.get("/v1/extensions/skills").await,
-            "plugins"=>client.get("/v1/extensions/plugins").await,
-            "mcp-servers"=>client.get("/v1/mcp/servers").await,
-            "mcp-tools"=>{let Some(name)=words.next() else {println!("usage: mcp-tools NAME [CURSOR]");continue};let path=match segment(name){Ok(n)=>{let cursor=words.next().map(|v|format!("?cursor={}",percent_encode_query(v))).unwrap_or_default();format!("/v1/mcp/{n}/tools{cursor}")},Err(e)=>{println!("{e}");continue}};client.get(&path).await},
-            "mcp-call"=>{let (Some(name),Some(tool),Some(file))=(words.next(),words.next(),words.next()) else {println!("usage: mcp-call NAME TOOL ARGS.json");continue};let name=match segment(name){Ok(v)=>v,Err(e)=>{println!("{e}");continue}};match read_json_file(&PathBuf::from(file)){Ok(args)=>client.post(&format!("/v1/mcp/{name}/call"),Some(serde_json::json!({"tool":tool,"arguments":args}))).await,Err(e)=>{println!("{e:#}");continue}}},
-            "events"=>{let n=words.next().unwrap_or("0").parse::<i64>().unwrap_or(0).max(0);client.get(&format!("/v1/events?after={n}&limit=50")).await},
-            "approve"|"run"|"disable"|"runs"=>{
-                let Some(id)=words.next() else {println!("usage: {cmd} ID");continue};
-                let id=match segment(id){Ok(v)=>v,Err(e)=>{println!("{e}");continue}};
-                let path=match cmd{"approve"=>format!("/v1/local/workflows/{id}/approve"),"run"=>format!("/v1/local/workflows/{id}/run"),"disable"=>format!("/v1/local/workflows/{id}/disable"),_=>format!("/v1/local/workflows/{id}/runs")};
-                if cmd=="runs" {client.get(&path).await}else{client.post(&path,None).await}
-            },
-            _=>{println!("unknown command; type help");continue}
+        print!("aflyx> ");
+        io::stdout().flush()?;
+        let Some(line) = lines.next_line().await? else {
+            break;
         };
-        match result {Ok(v)=>print_json(&v)?,Err(e)=>println!("error: {e:#}")}
+        let mut words = line.split_whitespace();
+        let Some(cmd) = words.next() else { continue };
+        let result = match cmd {
+            "help" => {
+                println!("status | capabilities | policy | workflows | create FILE.json | validate FILE.json | approve ID | run ID | disable ID | runs ID | events [CURSOR] | skills | plugins | mcp-servers | mcp-tools NAME | mcp-call NAME TOOL ARGS.json | quit");
+                continue;
+            }
+            "quit" | "exit" => break,
+            "status" => client.get("/v1/status").await,
+            "capabilities" => client.get("/v1/capabilities").await,
+            "policy" => client.get("/v1/security/policy").await,
+            "workflows" => client.get("/v1/local/workflows").await,
+            "create" | "validate" => {
+                let Some(file) = words.next() else {
+                    println!("usage: {cmd} workflow.json");
+                    continue;
+                };
+                match read_json_file(&PathBuf::from(file)) {
+                    Ok(body) => {
+                        let path = if cmd == "validate" {
+                            "/v1/local/workflows/validate"
+                        } else {
+                            "/v1/local/workflows"
+                        };
+                        client.post(path, Some(body)).await
+                    }
+                    Err(e) => {
+                        println!("{e:#}");
+                        continue;
+                    }
+                }
+            }
+            "skills" => client.get("/v1/extensions/skills").await,
+            "plugins" => client.get("/v1/extensions/plugins").await,
+            "mcp-servers" => client.get("/v1/mcp/servers").await,
+            "mcp-tools" => {
+                let Some(name) = words.next() else {
+                    println!("usage: mcp-tools NAME [CURSOR]");
+                    continue;
+                };
+                let path = match segment(name) {
+                    Ok(n) => {
+                        let cursor = words
+                            .next()
+                            .map(|v| format!("?cursor={}", percent_encode_query(v)))
+                            .unwrap_or_default();
+                        format!("/v1/mcp/{n}/tools{cursor}")
+                    }
+                    Err(e) => {
+                        println!("{e}");
+                        continue;
+                    }
+                };
+                client.get(&path).await
+            }
+            "mcp-call" => {
+                let (Some(name), Some(tool), Some(file)) =
+                    (words.next(), words.next(), words.next())
+                else {
+                    println!("usage: mcp-call NAME TOOL ARGS.json");
+                    continue;
+                };
+                let name = match segment(name) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        println!("{e}");
+                        continue;
+                    }
+                };
+                match read_json_file(&PathBuf::from(file)) {
+                    Ok(args) => {
+                        client
+                            .post(
+                                &format!("/v1/mcp/{name}/call"),
+                                Some(serde_json::json!({"tool":tool,"arguments":args})),
+                            )
+                            .await
+                    }
+                    Err(e) => {
+                        println!("{e:#}");
+                        continue;
+                    }
+                }
+            }
+            "events" => {
+                let n = words
+                    .next()
+                    .unwrap_or("0")
+                    .parse::<i64>()
+                    .unwrap_or(0)
+                    .max(0);
+                client.get(&format!("/v1/events?after={n}&limit=50")).await
+            }
+            "approve" | "run" | "disable" | "runs" => {
+                let Some(id) = words.next() else {
+                    println!("usage: {cmd} ID");
+                    continue;
+                };
+                let id = match segment(id) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        println!("{e}");
+                        continue;
+                    }
+                };
+                let path = match cmd {
+                    "approve" => format!("/v1/local/workflows/{id}/approve"),
+                    "run" => format!("/v1/local/workflows/{id}/run"),
+                    "disable" => format!("/v1/local/workflows/{id}/disable"),
+                    _ => format!("/v1/local/workflows/{id}/runs"),
+                };
+                if cmd == "runs" {
+                    client.get(&path).await
+                } else {
+                    client.post(&path, None).await
+                }
+            }
+            _ => {
+                println!("unknown command; type help");
+                continue;
+            }
+        };
+        match result {
+            Ok(v) => print_json(&v)?,
+            Err(e) => println!("error: {e:#}"),
+        }
     }
     Ok(())
 }
@@ -124,10 +358,12 @@ async fn terminal_console(client:ApiClient)->anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::segment;
-    #[test] fn cursor_query_is_percent_encoded() {
+    #[test]
+    fn cursor_query_is_percent_encoded() {
         assert_eq!(super::percent_encode_query("a+b/c="), "a%2Bb%2Fc%3D");
     }
-    #[test] fn resource_ids_are_path_safe() {
+    #[test]
+    fn resource_ids_are_path_safe() {
         assert_eq!(segment("wf_123-abc").unwrap(), "wf_123-abc");
         assert!(segment("../secret").is_err());
         assert!(segment("a/b").is_err());

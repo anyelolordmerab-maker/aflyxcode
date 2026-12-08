@@ -12,10 +12,23 @@ pub struct ContextBudget {
     pub compact_at_percent: u8,
 }
 impl Default for ContextBudget {
-    fn default() -> Self { Self { model_window_tokens: 32_000, reserved_output_tokens: 4_000, safety_margin_tokens: 1_000, target_utilization_percent: 72, compact_at_percent: 82 } }
+    fn default() -> Self {
+        Self {
+            model_window_tokens: 32_000,
+            reserved_output_tokens: 4_000,
+            safety_margin_tokens: 1_000,
+            target_utilization_percent: 72,
+            compact_at_percent: 82,
+        }
+    }
 }
 #[derive(Clone, Debug, Serialize)]
-pub struct ContextItem { pub index: usize, pub role: String, pub estimated_tokens: u64, pub disposition: String }
+pub struct ContextItem {
+    pub index: usize,
+    pub role: String,
+    pub estimated_tokens: u64,
+    pub disposition: String,
+}
 #[derive(Clone, Debug, Serialize)]
 pub struct ContextPlan {
     pub estimated_input_tokens: u64,
@@ -35,8 +48,14 @@ pub fn estimate_tokens(text: &str) -> u64 {
 
 pub fn plan(messages: &[Message], budget: &ContextBudget) -> ContextPlan {
     let window = budget.model_window_tokens.max(1);
-    let usable = window.saturating_sub(budget.reserved_output_tokens).saturating_sub(budget.safety_margin_tokens).max(1);
-    let counts: Vec<u64> = messages.iter().map(|m| estimate_tokens(&m.content) + 5).collect();
+    let usable = window
+        .saturating_sub(budget.reserved_output_tokens)
+        .saturating_sub(budget.safety_margin_tokens)
+        .max(1);
+    let counts: Vec<u64> = messages
+        .iter()
+        .map(|m| estimate_tokens(&m.content) + 5)
+        .collect();
     let total: u64 = counts.iter().sum();
     let utilization = ((total.saturating_mul(100) / usable).min(100)) as u8;
     let should_compact = utilization >= budget.compact_at_percent;
@@ -45,20 +64,105 @@ pub fn plan(messages: &[Message], budget: &ContextBudget) -> ContextPlan {
     let mut running = total;
     for (i, (m, count)) in messages.iter().zip(counts.iter()).enumerate() {
         let protected = matches!(m.role, Role::System | Role::User) || i + 1 == messages.len();
-        let disposition = if protected { "retain" } else if should_compact && running > (usable * budget.target_utilization_percent as u64 / 100) { "candidate_for_summary" } else { "retain" };
-        if disposition == "candidate_for_summary" { running = running.saturating_sub(*count); }
-        items.push(ContextItem { index: i, role: match m.role { Role::System => "system", Role::User => "user", Role::Assistant => "assistant" }.into(), estimated_tokens: *count, disposition: disposition.into() });
+        let disposition = if protected {
+            "retain"
+        } else if should_compact
+            && running > (usable * budget.target_utilization_percent as u64 / 100)
+        {
+            "candidate_for_summary"
+        } else {
+            "retain"
+        };
+        if disposition == "candidate_for_summary" {
+            running = running.saturating_sub(*count);
+        }
+        items.push(ContextItem {
+            index: i,
+            role: match m.role {
+                Role::System => "system",
+                Role::User => "user",
+                Role::Assistant => "assistant",
+            }
+            .into(),
+            estimated_tokens: *count,
+            disposition: disposition.into(),
+        });
     }
-    let reason = if blocked { "context exceeds safe input budget; reduce or summarize eligible history before sending" }
-        else if should_compact { "approaching configured threshold; prepare a reversible summary proposal" }
-        else { "within budget; do not compact" };
-    ContextPlan { estimated_input_tokens: total, usable_tokens: usable, utilization_percent: utilization, should_compact, blocked, reason: reason.into(), items, immutable_source_preserved: true }
+    let reason = if blocked {
+        "context exceeds safe input budget; reduce or summarize eligible history before sending"
+    } else if should_compact {
+        "approaching configured threshold; prepare a reversible summary proposal"
+    } else {
+        "within budget; do not compact"
+    };
+    ContextPlan {
+        estimated_input_tokens: total,
+        usable_tokens: usable,
+        utilization_percent: utilization,
+        should_compact,
+        blocked,
+        reason: reason.into(),
+        items,
+        immutable_source_preserved: true,
+    }
 }
 
-#[cfg(test)] mod tests {
+#[cfg(test)]
+mod tests {
     use super::*;
-    fn msg(role: Role, n: usize) -> Message { Message { role, content: "x".repeat(n) } }
-    #[test] fn no_compaction_below_threshold() { let b=ContextBudget{model_window_tokens:1000,reserved_output_tokens:100,safety_margin_tokens:50,target_utilization_percent:70,compact_at_percent:80}; let p=plan(&[msg(Role::User,100)],&b); assert!(!p.should_compact); assert!(p.items.iter().all(|i|i.disposition=="retain")); }
-    #[test] fn preserve_system_and_latest_message() { let b=ContextBudget{model_window_tokens:1000,reserved_output_tokens:100,safety_margin_tokens:50,target_utilization_percent:30,compact_at_percent:35}; let p=plan(&[msg(Role::System,100),msg(Role::User,500),msg(Role::Assistant,500),msg(Role::User,500)],&b); assert_eq!(p.items[0].disposition,"retain"); assert_eq!(p.items[1].disposition,"retain"); assert_eq!(p.items[3].disposition,"retain"); assert!(p.immutable_source_preserved); }
-    #[test] fn over_budget_is_explicit_not_a_fake_retry() { let b=ContextBudget{model_window_tokens:100,reserved_output_tokens:20,safety_margin_tokens:10,target_utilization_percent:70,compact_at_percent:80}; let p=plan(&[msg(Role::User,500)],&b); assert!(p.blocked); assert!(p.reason.contains("exceeds")); }
+    fn msg(role: Role, n: usize) -> Message {
+        Message {
+            role,
+            content: "x".repeat(n),
+        }
+    }
+    #[test]
+    fn no_compaction_below_threshold() {
+        let b = ContextBudget {
+            model_window_tokens: 1000,
+            reserved_output_tokens: 100,
+            safety_margin_tokens: 50,
+            target_utilization_percent: 70,
+            compact_at_percent: 80,
+        };
+        let p = plan(&[msg(Role::User, 100)], &b);
+        assert!(!p.should_compact);
+        assert!(p.items.iter().all(|i| i.disposition == "retain"));
+    }
+    #[test]
+    fn preserve_system_and_latest_message() {
+        let b = ContextBudget {
+            model_window_tokens: 1000,
+            reserved_output_tokens: 100,
+            safety_margin_tokens: 50,
+            target_utilization_percent: 30,
+            compact_at_percent: 35,
+        };
+        let p = plan(
+            &[
+                msg(Role::System, 100),
+                msg(Role::User, 500),
+                msg(Role::Assistant, 500),
+                msg(Role::User, 500),
+            ],
+            &b,
+        );
+        assert_eq!(p.items[0].disposition, "retain");
+        assert_eq!(p.items[1].disposition, "retain");
+        assert_eq!(p.items[3].disposition, "retain");
+        assert!(p.immutable_source_preserved);
+    }
+    #[test]
+    fn over_budget_is_explicit_not_a_fake_retry() {
+        let b = ContextBudget {
+            model_window_tokens: 100,
+            reserved_output_tokens: 20,
+            safety_margin_tokens: 10,
+            target_utilization_percent: 70,
+            compact_at_percent: 80,
+        };
+        let p = plan(&[msg(Role::User, 500)], &b);
+        assert!(p.blocked);
+        assert!(p.reason.contains("exceeds"));
+    }
 }

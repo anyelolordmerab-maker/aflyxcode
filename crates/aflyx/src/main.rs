@@ -1,22 +1,22 @@
+mod acp;
 mod automation;
 mod config;
-mod error;
-mod models;
 mod context_engine;
-mod tool_registry;
-mod memory;
-mod local_automation;
+mod error;
 mod extensions;
+mod local_automation;
 mod mcp;
 mod mcp_client;
+mod memory;
+mod models;
 mod orchestrator;
+mod policy;
 mod providers;
 mod router;
 mod server;
 mod store;
+mod tool_registry;
 mod workspace;
-mod policy;
-mod acp;
 
 use anyhow::Context;
 use clap::{Parser, Subcommand};
@@ -25,7 +25,11 @@ use std::path::PathBuf;
 use tracing_subscriber::EnvFilter;
 
 #[derive(Parser)]
-#[command(name = "aflyxd", version, about = "AflyxCode durable agent and automation server")]
+#[command(
+    name = "aflyxd",
+    version,
+    about = "AflyxCode durable agent and automation server"
+)]
 struct Args {
     #[arg(long, default_value = "./aflyx.toml", global = true)]
     config: PathBuf,
@@ -39,13 +43,18 @@ enum Command {
     Doctor,
     Mcp,
     /// Initialize an external ACP agent using the official stable v1 SDK.
-    AcpProbe { #[arg(required = true, trailing_var_arg = true)] command: Vec<String> },
+    AcpProbe {
+        #[arg(required = true, trailing_var_arg = true)]
+        command: Vec<String>,
+    },
 }
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
-        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")))
+        .with_env_filter(
+            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
+        )
         .init();
     let args = Args::parse();
     let cfg = Config::load(&args.config).context("loading Aflyx configuration")?;
@@ -55,9 +64,18 @@ async fn main() -> anyhow::Result<()> {
             println!("AflyxCode configuration: valid");
             println!("Database: {}", cfg.storage.database.display());
             println!("Workspace: {}", cfg.workspace.root.display());
-            println!("Enabled providers: {}", cfg.providers.iter().filter(|p| p.enabled).count());
-            println!("Automation executable allowlist: {} entries", cfg.automation.allowed_executables.len());
-            println!("Termux:API command allowlist: {} entries", cfg.automation.allowed_termux_commands.len());
+            println!(
+                "Enabled providers: {}",
+                cfg.providers.iter().filter(|p| p.enabled).count()
+            );
+            println!(
+                "Automation executable allowlist: {} entries",
+                cfg.automation.allowed_executables.len()
+            );
+            println!(
+                "Termux:API command allowlist: {} entries",
+                cfg.automation.allowed_termux_commands.len()
+            );
         }
         Command::Serve => server::serve(cfg).await?,
         Command::Mcp => {

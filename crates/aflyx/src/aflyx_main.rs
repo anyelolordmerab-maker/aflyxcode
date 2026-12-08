@@ -1,4 +1,6 @@
-mod client;
 mod cli;
+mod client;
 #[tokio::main]
-async fn main() -> anyhow::Result<()> { cli::run().await }
+async fn main() -> anyhow::Result<()> {
+    cli::run().await
+}
