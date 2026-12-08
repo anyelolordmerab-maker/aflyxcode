@@ -122,6 +122,39 @@ fn default_pricing_mode() -> String {
 fn default_runtime() -> u64 {
     900
 }
+/// Loopback hosts allowed to use plain HTTP. Accepts both the bracketed IPv6
+/// form serialized in URLs (`[::1]`) and the bare form (`::1`).
+fn is_loopback_host(host: &str) -> bool {
+    let host = host
+        .strip_prefix('[')
+        .and_then(|h| h.strip_suffix(']'))
+        .unwrap_or(host);
+    host.eq_ignore_ascii_case("localhost")
+        || host
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback())
+}
+
+/// Provider endpoints must be HTTPS (plain HTTP only for loopback) and must not
+/// smuggle credentials or fragments into the URL.
+fn validate_provider_base_url(provider: &ProviderConfig) -> anyhow::Result<()> {
+    let base = reqwest::Url::parse(&provider.base_url)
+        .with_context(|| format!("provider {} base_url is invalid", provider.name))?;
+    let host = base.host_str().unwrap_or_default();
+    if base.scheme() != "https" && !(base.scheme() == "http" && is_loopback_host(host)) {
+        bail!(
+            "provider {} base_url must use HTTPS except loopback",
+            provider.name
+        );
+    }
+    if base.username() != "" || base.password().is_some() || base.fragment().is_some() {
+        bail!(
+            "provider {} base_url cannot contain credentials or fragments",
+            provider.name
+        );
+    }
+    Ok(())
+}
 fn default_allowlist() -> Vec<String> {
     vec![
         "cargo".into(),
@@ -256,9 +289,7 @@ impl Config {
                 })?;
                 let url = reqwest::Url::parse(raw)?;
                 let host = url.host_str().unwrap_or_default();
-                let loopback =
-                    host.eq_ignore_ascii_case("localhost") || host == "127.0.0.1" || host == "::1";
-                if url.scheme() != "https" && !(url.scheme() == "http" && loopback) {
+                if url.scheme() != "https" && !(url.scheme() == "http" && is_loopback_host(host)) {
                     bail!(
                         "MCP HTTP server {} must use HTTPS except loopback",
                         server.name
@@ -315,6 +346,7 @@ impl Config {
                 bail!("provider prices cannot be negative");
             }
             if p.enabled {
+                validate_provider_base_url(p)?;
                 match p.pricing_mode.as_str() {
                     "known" if p.input_usd_per_million > 0.0 || p.output_usd_per_million > 0.0 => {},
                     "free" if p.input_usd_per_million == 0.0 && p.output_usd_per_million == 0.0 => {},
@@ -329,5 +361,56 @@ impl Config {
         env::var(&self.server.api_token_env)
             .ok()
             .filter(|v| !v.is_empty())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn provider(base_url: &str) -> ProviderConfig {
+        ProviderConfig {
+            name: "test".into(),
+            kind: "openai_compatible".into(),
+            base_url: base_url.into(),
+            api_key_env: "TEST_KEY".into(),
+            model: "m".into(),
+            pricing_mode: "free".into(),
+            pricing_source: String::new(),
+            priority: 0,
+            enabled: true,
+            input_usd_per_million: 0.0,
+            output_usd_per_million: 0.0,
+        }
+    }
+
+    #[test]
+    fn provider_base_url_requires_https_except_loopback() {
+        assert!(validate_provider_base_url(&provider("https://api.example.com/v1")).is_ok());
+        assert!(validate_provider_base_url(&provider("http://127.0.0.1:8080/v1")).is_ok());
+        assert!(validate_provider_base_url(&provider("http://[::1]:8080/v1")).is_ok());
+        assert!(validate_provider_base_url(&provider("http://api.example.com/v1")).is_err());
+        assert!(validate_provider_base_url(&provider("ftp://api.example.com/v1")).is_err());
+    }
+
+    #[test]
+    fn provider_base_url_rejects_credentials_and_fragments() {
+        assert!(
+            validate_provider_base_url(&provider("https://user:pass@api.example.com/v1")).is_err()
+        );
+        assert!(validate_provider_base_url(&provider("https://user@api.example.com/v1")).is_err());
+        assert!(validate_provider_base_url(&provider("https://api.example.com/v1#frag")).is_err());
+    }
+
+    #[test]
+    fn loopback_hosts_include_bracketed_ipv6() {
+        assert!(is_loopback_host("[::1]"));
+        assert!(is_loopback_host("::1"));
+        assert!(is_loopback_host("localhost"));
+        assert!(is_loopback_host("LOCALHOST"));
+        assert!(is_loopback_host("127.0.0.1"));
+        assert!(is_loopback_host("127.0.0.2"));
+        assert!(!is_loopback_host("example.com"));
+        assert!(!is_loopback_host("[2001:db8::1]"));
     }
 }

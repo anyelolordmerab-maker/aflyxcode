@@ -18,7 +18,8 @@ impl ProviderClient {
         let client = Client::builder()
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(120))
-            .user_agent("AflyxCode/0.4")
+            .redirect(reqwest::redirect::Policy::none())
+            .user_agent(concat!("AflyxCode/", env!("CARGO_PKG_VERSION")))
             .build()?;
         Ok(Self {
             cfg,
@@ -70,10 +71,19 @@ impl ProviderClient {
             retryable: true,
         })?;
         let status = response.status();
-        let body: Value = response.json().await.map_err(|e| AflyxError::Provider {
+        // 429 stays retryable even when the body is not JSON (proxy/HTML error pages).
+        let retryable = status.as_u16() == 429 || status.is_server_error();
+        let body = read_body_capped(response)
+            .await
+            .map_err(|message| AflyxError::Provider {
+                provider: self.cfg.name.clone(),
+                message: format!("HTTP {status}: {message}"),
+                retryable,
+            })?;
+        let body: Value = serde_json::from_slice(&body).map_err(|e| AflyxError::Provider {
             provider: self.cfg.name.clone(),
-            message: format!("invalid JSON response: {e}"),
-            retryable: status.is_server_error(),
+            message: format!("HTTP {status}: invalid JSON response: {e}"),
+            retryable,
         })?;
         if !status.is_success() {
             let msg = body
@@ -220,5 +230,111 @@ impl ProviderClient {
                 .and_then(Value::as_u64)
                 .unwrap_or(0),
         })
+    }
+}
+
+/// Maximum size accepted for a provider response body (2 MiB).
+const MAX_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
+
+/// Streams the body, failing as soon as it exceeds [`MAX_RESPONSE_BYTES`].
+async fn read_body_capped(mut response: reqwest::Response) -> Result<Vec<u8>, String> {
+    if response
+        .content_length()
+        .is_some_and(|len| len > MAX_RESPONSE_BYTES as u64)
+    {
+        return Err(format!("response exceeds {MAX_RESPONSE_BYTES} bytes"));
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
+        if body.len() + chunk.len() > MAX_RESPONSE_BYTES {
+            return Err(format!("response exceeds {MAX_RESPONSE_BYTES} bytes"));
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    fn provider(base_url: &str) -> ProviderConfig {
+        ProviderConfig {
+            name: "mock".into(),
+            kind: "openai_compatible".into(),
+            base_url: base_url.into(),
+            api_key_env: "MOCK_KEY".into(),
+            model: "mock-model".into(),
+            pricing_mode: "free".into(),
+            pricing_source: String::new(),
+            priority: 0,
+            enabled: true,
+            input_usd_per_million: 0.0,
+            output_usd_per_million: 0.0,
+        }
+    }
+
+    /// Serves exactly one raw HTTP response and returns the base URL.
+    async fn serve_once(response: Vec<u8>) -> String {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 8192];
+            let _ = socket.read(&mut buf).await;
+            socket.write_all(&response).await.unwrap();
+            let _ = socket.shutdown().await;
+        });
+        format!("http://{addr}")
+    }
+
+    async fn complete(base: &str) -> AflyxError {
+        let client = ProviderClient::new(provider(base), "test-key".into()).unwrap();
+        client.complete(&[], 16, None).await.unwrap_err()
+    }
+
+    #[tokio::test]
+    async fn non_json_429_is_retryable() {
+        let base = serve_once(
+            b"HTTP/1.1 429 Too Many Requests\r\ncontent-type: text/html\r\ncontent-length: 4\r\nconnection: close\r\n\r\nbusy"
+                .to_vec(),
+        )
+        .await;
+        let err = complete(&base).await;
+        assert!(
+            matches!(
+                err,
+                AflyxError::Provider {
+                    retryable: true,
+                    ..
+                }
+            ),
+            "{err}"
+        );
+    }
+
+    #[tokio::test]
+    async fn oversized_response_is_rejected_with_real_status() {
+        let head = format!(
+            "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+            MAX_RESPONSE_BYTES + 1
+        );
+        let base = serve_once(head.into_bytes()).await;
+        let err = complete(&base).await;
+        let text = err.to_string();
+        assert!(text.contains("HTTP 200"), "{text}");
+        assert!(text.contains("exceeds"), "{text}");
+    }
+
+    #[tokio::test]
+    async fn redirects_are_not_followed() {
+        let base = serve_once(
+            b"HTTP/1.1 302 Found\r\nlocation: http://127.0.0.1:1/steal\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+                .to_vec(),
+        )
+        .await;
+        let err = complete(&base).await;
+        assert!(err.to_string().contains("HTTP 302"), "{err}");
     }
 }

@@ -492,7 +492,7 @@ async fn execute_inner(
 }
 /// Terminate the complete action process group on Unix. On non-Unix platforms,
 /// Tokio's child kill is the portable fallback; platform job objects are a later adapter.
-async fn terminate_process_tree(child: &mut tokio::process::Child) {
+pub(crate) async fn terminate_process_tree(child: &mut tokio::process::Child) {
     #[cfg(unix)]
     {
         if let Some(pid) = child.id() {
@@ -801,5 +801,29 @@ mod tests {
             enabled: false,
         };
         assert!(w.validate(&p).is_err());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn terminating_the_group_kills_grandchildren() {
+        use std::{os::unix::process::CommandExt, process::Stdio};
+        let mut cmd = tokio::process::Command::new("sh");
+        cmd.args(["-c", "sleep 5; true"])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .as_std_mut()
+            .process_group(0);
+        let mut child = cmd.spawn().unwrap();
+        let stdout = child.stdout.take().unwrap();
+        let drain = tokio::spawn(drain_capped(stdout, 1024));
+        let started = std::time::Instant::now();
+        terminate_process_tree(&mut child).await;
+        // The grandchild `sleep` inherited stdout; if it survived the drain would
+        // block for the full 5 seconds.
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(2), drain)
+            .await
+            .expect("grandchild kept the pipe open")
+            .unwrap();
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
     }
 }

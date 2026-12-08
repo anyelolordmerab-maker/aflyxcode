@@ -1,0 +1,43 @@
+# Spec: Settings y temas CLI/TUI (`settings-tui`)
+
+> Estado: revisada · Dueño: usuario · Fecha: 2026-12-08
+
+## Problema y objetivo
+El usuario quiere paridad con los harnesses competidores: poder configurar temas, ajustes de CLI/TUI y ver el catálogo de modelos de sus proveedores con sus nombres reales, contextos y límites. Hoy la configuración es un TOML de daemon sin comandos de usuario ni tema; los proveedores están cableados pero no se exponen como catálogo navegable ni se comunican los límites de plan.
+
+## Historias de usuario
+- Como usuario, quiero `aflyx settings show/set` para ver y cambiar mi configuración sin editar TOML a mano.
+- Como usuario, quiero elegir entre varios temas de CLI/TUI y que se apliquen de inmediato.
+- Como usuario, quiero ver la lista de modelos de mis proveedores con su **nombre de catálogo**, contexto y precio publicado por el proveedor.
+- Como usuario, cuando mi plan gratuito se agote, quiero que la app me diga qué plan del proveedor contratar y me lleve a su página oficial de upgrade.
+
+## Requisitos funcionales (EARS)
+- CUANDO se ejecuta `aflyx settings show`, EL SISTEMA DEBERÁ imprimir la configuración efectiva, marcando secretos como `[redactado]` y mostrando la ruta del archivo.
+- CUANDO se ejecuta `aflyx settings set <clave> <valor>`, EL SISTEMA DEBERÁ validar el valor contra el esquema, escribirlo atómicamente en `settings.toml` y confirmar el cambio.
+- CUANDO se ejecuta `aflyx settings theme <nombre>`, EL SISTEMA DEBERÁ aplicar el tema a CLI y TUI en la sesión actual y persistirlo.
+- CUANDO se listan proveedores/modelos, EL SISTEMA DEBERÁ mostrar el nombre exacto del proveedor y del modelo, ventana de contexto, precio y fuente de esos datos ("proveedor"/"catálogo local"), sin inventar capacidades.
+- CUANDO una llamada devuelve error de cuota/plan agotado (429 / error de plan), EL SISTEMA DEBERÁ mostrar el nombre del plan superior del proveedor y un enlace `upgrade_url` configurable del proveedor, con el aviso de que la contratación la gestiona el proveedor.
+- CUANDO el proveedor no está soportado en la región del usuario, EL SISTEMA DEBERÁ marcarlo como no disponible y NO ofrecer compra ni upgrade dentro de la app.
+- CUANDO se guarda un ajuste inválido, EL SISTEMA DEBERÁ rechazarlo con un mensaccion accionable y dejar la configuración anterior intacta.
+
+## Requisitos no funcionales
+- Arranque de la CLI con settings cargados: < 100 ms sin red.
+- Sin red: el catálogo local funciona; el catálogo remoto degrada a caché con aviso.
+- Compatibilidad: Termux/Android (aarch64), Linux, macOS; sin dependencias GUI nativas obligatorias.
+- Accesibilidad: temas con contraste AA; tema por defecto legible en terminales de 256 colores.
+
+## Fuera de alcance
+- Cobros, suscripciones o pago dentro de la app (va en la spec `monetizacion`).
+- Renombrar modelos o crear "modelos Aflyx".
+- Migrar toda la TUI a otra librería (se hará en un bloque posterior).
+
+## Criterios de aceptación
+- [ ] `aflyx settings show/set/theme` funcionan y son testeados.
+- [ ] Archivo `settings.toml` con esquema versionado; escritura atómica; secretos redactados.
+- [ ] Al menos 4 temas con contraste verificado, aplicables a CLI y TUI.
+- [ ] Catálogo de modelos muestra nombres de proveedor, nombres de modelo, contexto/precio y su fuente.
+- [ ] Error de cuota muestra ruta de upgrade del proveedor y aviso de gestión externa.
+- [ ] Región no soportada marca el proveedor como no disponible y bloquea upgrade.
+
+## Preguntas abiertas
+- Ninguna que bloquee. Decisión documentada: los `upgrade_url` se configuran por proveedor (datos, no código) para reflejar cambios de planes sin recompilar.

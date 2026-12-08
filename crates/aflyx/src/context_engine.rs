@@ -46,8 +46,12 @@ pub fn estimate_tokens(text: &str) -> u64 {
     (text.len() as u64).div_ceil(3).max(1)
 }
 
+/// Upper bound for a model window; keeps the budget arithmetic sane even with
+/// a hostile or mistaken configuration value.
+const MAX_MODEL_WINDOW_TOKENS: u64 = 10_000_000;
+
 pub fn plan(messages: &[Message], budget: &ContextBudget) -> ContextPlan {
-    let window = budget.model_window_tokens.max(1);
+    let window = budget.model_window_tokens.clamp(1, MAX_MODEL_WINDOW_TOKENS);
     let usable = window
         .saturating_sub(budget.reserved_output_tokens)
         .saturating_sub(budget.safety_margin_tokens)
@@ -56,7 +60,7 @@ pub fn plan(messages: &[Message], budget: &ContextBudget) -> ContextPlan {
         .iter()
         .map(|m| estimate_tokens(&m.content) + 5)
         .collect();
-    let total: u64 = counts.iter().sum();
+    let total: u64 = counts.iter().fold(0u64, |acc, c| acc.saturating_add(*c));
     let utilization = ((total.saturating_mul(100) / usable).min(100)) as u8;
     let should_compact = utilization >= budget.compact_at_percent;
     let blocked = total > usable;
@@ -67,7 +71,7 @@ pub fn plan(messages: &[Message], budget: &ContextBudget) -> ContextPlan {
         let disposition = if protected {
             "retain"
         } else if should_compact
-            && running > (usable * budget.target_utilization_percent as u64 / 100)
+            && running > usable.saturating_mul(budget.target_utilization_percent as u64) / 100
         {
             "candidate_for_summary"
         } else {
@@ -164,5 +168,20 @@ mod tests {
         let p = plan(&[msg(Role::User, 500)], &b);
         assert!(p.blocked);
         assert!(p.reason.contains("exceeds"));
+    }
+    #[test]
+    fn hostile_window_and_utilization_values_do_not_overflow() {
+        let b = ContextBudget {
+            model_window_tokens: u64::MAX,
+            reserved_output_tokens: 0,
+            safety_margin_tokens: 0,
+            target_utilization_percent: 255,
+            compact_at_percent: 0,
+        };
+        let p = plan(&[msg(Role::User, 100), msg(Role::Assistant, 100)], &b);
+        // The window is clamped instead of overflowing downstream arithmetic.
+        assert_eq!(p.usable_tokens, MAX_MODEL_WINDOW_TOKENS);
+        assert_eq!(p.utilization_percent, 0);
+        assert!(p.items.iter().all(|i| i.disposition == "retain"));
     }
 }

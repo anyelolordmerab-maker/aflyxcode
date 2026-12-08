@@ -164,25 +164,34 @@ impl AflyxMcp {
             Ok(None) => return "ERROR: workflow missing, disabled or not approved".into(),
             Err(e) => return format!("ERROR: {e}"),
         };
-        let run = match self.store.begin_local_workflow_run(&input.workflow_id) {
-            Ok(v) => v,
+        let mut run_guard = match self.store.begin_local_workflow_run(&input.workflow_id) {
+            Ok(v) => crate::store::RuntimeLockGuard::new(self.store.clone(), v),
             Err(e) => return format!("ERROR: {e}"),
         };
+        let run = run_guard.run_id().to_owned();
         match local_automation::execute(&spec, &self.policy).await {
             Ok(result) => {
                 let value = serde_json::to_value(&result).unwrap_or_default();
-                let _ = self
-                    .store
-                    .finish_local_workflow_run(&run, result.success, &value, "");
+                let finished =
+                    self.store
+                        .finish_local_workflow_run(&run, result.success, &value, "");
+                run_guard.completed(finished.is_ok());
+                if let Err(e) = finished {
+                    tracing::error!(run=%run,error=%e,"could not finish local workflow run");
+                }
                 serde_json::to_string(&result).unwrap_or_else(|_| format!("run_id={run}"))
             }
             Err(e) => {
-                let _ = self.store.finish_local_workflow_run(
+                let finished = self.store.finish_local_workflow_run(
                     &run,
                     false,
                     &serde_json::json!({}),
                     &e.to_string(),
                 );
+                run_guard.completed(finished.is_ok());
+                if let Err(finish_error) = finished {
+                    tracing::error!(run=%run,error=%finish_error,"could not finish failed local workflow run");
+                }
                 format!("ERROR: run_id={run}: {e}")
             }
         }

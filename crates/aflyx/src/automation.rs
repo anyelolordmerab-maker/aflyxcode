@@ -82,13 +82,22 @@ impl AutomationEngine {
     }
     async fn run_one(&self, job: StoredJob) -> anyhow::Result<()> {
         self.validate(&job.spec)?;
+        // Resolve the directory once so the child and the policy check agree on the real path.
+        let working_dir = std::fs::canonicalize(&job.spec.working_dir)?;
         let run = self.store.begin_run(&job.id)?;
+        // Releases the runtime lock on every exit path, including errors below.
+        let mut lock_guard = crate::store::RuntimeLockGuard::new(self.store.clone(), run.clone());
         let mut cmd = Command::new(&job.spec.executable);
         cmd.args(&job.spec.args)
-            .current_dir(&job.spec.working_dir)
+            .current_dir(&working_dir)
             .kill_on_drop(true)
             .env_clear()
             .env("CI", "1");
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            cmd.as_std_mut().process_group(0);
+        }
         for key in [
             "PATH",
             "HOME",
@@ -107,50 +116,72 @@ impl AutomationEngine {
         cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
         let (exit, out, err, failed) = match cmd.spawn() {
             Ok(mut child) => {
-                let out = child
-                    .stdout
-                    .take()
-                    .ok_or_else(|| anyhow::anyhow!("automation stdout pipe unavailable"))?;
-                let err = child
-                    .stderr
-                    .take()
-                    .ok_or_else(|| anyhow::anyhow!("automation stderr pipe unavailable"))?;
-                let out_task = tokio::spawn(crate::local_automation::drain_capped(out, 100_000));
-                let err_task = tokio::spawn(crate::local_automation::drain_capped(err, 100_000));
-                let status = match timeout(
-                    Duration::from_secs(self.cfg.max_runtime_seconds),
-                    child.wait(),
-                )
-                .await
-                {
-                    Ok(Ok(status)) => Some(status),
-                    Ok(Err(e)) => {
-                        let _ = out_task.await;
-                        let _ = err_task.await;
-                        return Err(e.into());
+                let stdout = child.stdout.take();
+                let stderr = child.stderr.take();
+                match (stdout, stderr) {
+                    (Some(out), Some(err)) => {
+                        let out_task =
+                            tokio::spawn(crate::local_automation::drain_capped(out, 100_000));
+                        let err_task =
+                            tokio::spawn(crate::local_automation::drain_capped(err, 100_000));
+                        match timeout(
+                            Duration::from_secs(self.cfg.max_runtime_seconds),
+                            child.wait(),
+                        )
+                        .await
+                        {
+                            Ok(Ok(status)) => {
+                                let (stdout, out_failed) = drain_after_exit(out_task).await;
+                                let (stderr, err_failed) = drain_after_exit(err_task).await;
+                                (
+                                    status.code(),
+                                    stdout,
+                                    stderr,
+                                    !status.success() || out_failed || err_failed,
+                                )
+                            }
+                            Ok(Err(e)) => {
+                                // Waiting failed: the child may still be running, so kill the
+                                // whole group and report the failure instead of returning early.
+                                crate::local_automation::terminate_process_tree(&mut child).await;
+                                let _ = drain_after_exit(out_task).await;
+                                let _ = drain_after_exit(err_task).await;
+                                (
+                                    None,
+                                    String::new(),
+                                    format!("failed to wait for automation process: {e}"),
+                                    true,
+                                )
+                            }
+                            Err(_) => {
+                                crate::local_automation::terminate_process_tree(&mut child).await;
+                                let (stdout, _) = drain_after_exit(out_task).await;
+                                let (stderr, _) = drain_after_exit(err_task).await;
+                                let stderr = if stderr.is_empty() {
+                                    "automation timed out and process was killed".to_string()
+                                } else {
+                                    format!("automation timed out and process was killed\n{stderr}")
+                                };
+                                (None, stdout, stderr, true)
+                            }
+                        }
                     }
-                    Err(_) => {
-                        let _ = child.kill().await;
-                        let _ = child.wait().await;
-                        None
+                    _ => {
+                        // Missing pipes: terminate the child and still persist the run below.
+                        crate::local_automation::terminate_process_tree(&mut child).await;
+                        (
+                            None,
+                            String::new(),
+                            "automation stdio pipes unavailable".into(),
+                            true,
+                        )
                     }
-                };
-                let stdout = out_task.await??;
-                let stderr = err_task.await??;
-                match status {
-                    Some(st) => (st.code(), stdout, stderr, !st.success()),
-                    None => (
-                        None,
-                        stdout,
-                        "automation timed out and process was killed".into(),
-                        true,
-                    ),
                 }
             }
             Err(e) => (None, String::new(), e.to_string(), true),
         };
         let next = chrono::Utc::now().timestamp() + job.spec.interval_seconds as i64;
-        self.store.finish_run(
+        let finished = self.store.finish_run(
             &run,
             &job.id,
             exit,
@@ -158,7 +189,9 @@ impl AutomationEngine {
             &err,
             next,
             failed && job.spec.disable_on_failure,
-        )?;
+        );
+        lock_guard.completed(finished.is_ok());
+        finished?;
         Ok(())
     }
     pub fn create(&self, spec: AutomationSpec) -> anyhow::Result<String> {
@@ -167,5 +200,66 @@ impl AutomationEngine {
     }
     pub fn approve(&self, id: &str) -> anyhow::Result<bool> {
         self.store.approve_automation(id)
+    }
+}
+
+/// Awaits a drain task with a short bound so a grandchild holding the pipe open
+/// cannot hang the automation engine forever. Returns the text and whether it
+/// should be treated as a failure.
+async fn drain_after_exit(
+    mut task: tokio::task::JoinHandle<std::io::Result<String>>,
+) -> (String, bool) {
+    match timeout(Duration::from_secs(5), &mut task).await {
+        Ok(Ok(Ok(text))) => (text, false),
+        Ok(Ok(Err(e))) => (format!("automation output error: {e}"), true),
+        Ok(Err(e)) => (format!("automation output task failed: {e}"), true),
+        Err(_) => {
+            task.abort();
+            (
+                "automation output was truncated after process exit".into(),
+                true,
+            )
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::AutomationConfig;
+
+    #[tokio::test]
+    async fn timeout_kills_the_job_and_persists_the_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = dir.path().canonicalize().unwrap();
+        let store = Store::open(&workspace.join("aflyx.sqlite3")).unwrap();
+        let cfg = AutomationConfig {
+            tick_seconds: 5,
+            allowed_executables: vec!["sleep".into()],
+            allowed_termux_commands: vec![],
+            max_runtime_seconds: 1,
+        };
+        let engine = AutomationEngine::new(store.clone(), cfg, workspace.clone());
+        let spec = AutomationSpec {
+            name: "timeout".into(),
+            executable: "sleep".into(),
+            args: vec!["5".into()],
+            working_dir: workspace,
+            interval_seconds: 60,
+            first_run_at: 0,
+            disable_on_failure: false,
+        };
+        let id = store.create_automation(&spec).unwrap();
+        assert!(store.approve_automation(&id).unwrap());
+        let started = std::time::Instant::now();
+        engine.run_due().await;
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(4),
+            "took {:?}",
+            started.elapsed()
+        );
+        // finish_run (or the guard) released the runtime lock, so another run can start.
+        let run = store.begin_run(&id).unwrap();
+        store.release_runtime_lock(&run).unwrap();
     }
 }

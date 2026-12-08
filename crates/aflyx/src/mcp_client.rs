@@ -107,20 +107,40 @@ impl McpManager {
         name: &str,
     ) -> anyhow::Result<std::sync::Arc<tokio::sync::Mutex<RunningService<RoleClient, ()>>>> {
         let spec = (*find(&self.cfg, name)?).clone();
-        let mut clients = self.clients.lock().await;
-        if let Some(existing) = clients.get_mut(name) {
-            let closed = existing.client.lock().await.is_closed();
-            if !closed {
-                existing.last_used = Instant::now();
-                return Ok(existing.client.clone());
+        // Never hold the pool lock across awaits: clone the entry and release it.
+        let existing = {
+            let mut clients = self.clients.lock().await;
+            clients.get_mut(name).map(|entry| {
+                entry.last_used = Instant::now();
+                entry.client.clone()
+            })
+        };
+        if let Some(client) = existing {
+            let alive = !client.lock().await.is_closed();
+            if alive {
+                return Ok(client);
+            }
+            // The session is dead: drop it so the next call reconnects.
+            let mut clients = self.clients.lock().await;
+            if clients
+                .get(name)
+                .is_some_and(|entry| std::sync::Arc::ptr_eq(&entry.client, &client))
+            {
+                clients.remove(name);
             }
         }
-        clients.remove(name);
-        let client = tokio::time::timeout(Duration::from_secs(15), connect(&self.cfg, &spec))
+        let connected = tokio::time::timeout(Duration::from_secs(15), connect(&self.cfg, &spec))
             .await
-            .context("MCP connection timed out")??;
-        let client = std::sync::Arc::new(tokio::sync::Mutex::new(client));
-        clients.insert(
+            .context("MCP connection timed out")?;
+        let client = match connected {
+            Ok(client) => std::sync::Arc::new(tokio::sync::Mutex::new(client)),
+            Err(e) => {
+                // A failed handshake must not leave a stale entry behind.
+                self.discard_dead(name).await;
+                return Err(e);
+            }
+        };
+        self.clients.lock().await.insert(
             name.to_owned(),
             PoolEntry {
                 client: client.clone(),
@@ -128,6 +148,31 @@ impl McpManager {
             },
         );
         Ok(client)
+    }
+
+    /// Remove a pooled entry whose session is closed, without holding the pool
+    /// lock across the per-client await.
+    async fn discard_dead(&self, name: &str) {
+        let client = self
+            .clients
+            .lock()
+            .await
+            .get(name)
+            .map(|entry| entry.client.clone());
+        let Some(client) = client else { return };
+        let dead = match client.try_lock() {
+            Ok(guard) => guard.is_closed(),
+            Err(_) => false,
+        };
+        if dead {
+            let mut clients = self.clients.lock().await;
+            if clients
+                .get(name)
+                .is_some_and(|entry| std::sync::Arc::ptr_eq(&entry.client, &client))
+            {
+                clients.remove(name);
+            }
+        }
     }
 
     /// Drop inactive protocol sessions after five minutes. Child processes use kill_on_drop.
@@ -154,10 +199,9 @@ impl McpManager {
         let client = self.client(name).await?;
         let client = client.lock().await;
         let page = cursor.map(|cursor| PaginatedRequestParams::default().with_cursor(Some(cursor)));
-        let result = client
-            .peer()
-            .list_tools(page)
+        let result = tokio::time::timeout(Duration::from_secs(30), client.peer().list_tools(page))
             .await
+            .context("MCP tools/list timed out")?
             .context("MCP tools/list failed")?;
         let next_cursor = result.next_cursor.clone();
         let mut total = 0usize;
@@ -171,11 +215,12 @@ impl McpManager {
                 total += schema_bytes;
             }
             let allowed = spec.allowed_tools.iter().any(|v| v == &tool.name);
+            let name = tool.name.chars().take(128).collect::<String>();
             let description = tool
                 .description
                 .map(|v| v.chars().take(4096).collect::<String>());
             tools.push(serde_json::json!({
-                "name":tool.name,"description":description,
+                "name":name,"description":description,
                 "input_schema":if include_schema { schema } else { Value::Null },
                 "schema_deferred":!include_schema,"allowed":allowed
             }));
@@ -272,5 +317,51 @@ command = "/usr/bin/git"
         .unwrap();
         assert!(find(&cfg, "git").is_err());
         assert!(find(&cfg, "../git").is_err());
+    }
+
+    fn find_in_path(name: &str) -> std::path::PathBuf {
+        std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+            .map(|dir| dir.join(name))
+            .find(|p| p.is_file())
+            .unwrap_or_else(|| panic!("{name} not found in PATH"))
+    }
+
+    #[tokio::test]
+    async fn pool_lock_is_not_held_while_connecting() {
+        // A server that never speaks MCP keeps `connect` busy until it exits.
+        let sh = find_in_path("sh");
+        let cfg: Config = toml::from_str(&format!(
+            r#"
+            [server]
+bind = "127.0.0.1:8787"
+[storage]
+database = "/tmp/a.sqlite"
+[automation]
+[budgets]
+[[mcp_servers]]
+name = "slow"
+enabled = true
+command = {sh:?}
+args = ["-c", "sleep 2"]
+"#
+        ))
+        .unwrap();
+        let manager = McpManager::new(std::sync::Arc::new(cfg));
+        let connect = manager.client("slow");
+        let probe = async {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            // Adquiere el guard solo para comprobar que no está retenido y lo suelta
+            // enseguida: retenerlo aquí bloquearía la limpieza de la entrada muerta.
+            tokio::time::timeout(Duration::from_secs(1), manager.clients.lock())
+                .await
+                .map(drop)
+        };
+        let (connected, probe) = tokio::join!(connect, probe);
+        assert!(
+            connected.is_err(),
+            "the fake server cannot complete a handshake"
+        );
+        assert!(probe.is_ok(), "the pool lock was held while connecting");
+        assert!(manager.clients.lock().await.is_empty());
     }
 }

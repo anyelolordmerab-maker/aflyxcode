@@ -56,9 +56,17 @@ impl Store {
     pub fn open(path: &Path) -> anyhow::Result<Self> {
         if let Some(p) = path.parent() {
             std::fs::create_dir_all(p)?;
+            restrict_permissions(p, 0o700)?;
         }
         let conn = Connection::open(path)?;
+        restrict_permissions(path, 0o600)?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
+        // The WAL sidecars inherit the (possibly wider) umask, so tighten them too.
+        for suffix in ["", "-wal", "-shm"] {
+            let mut sidecar = path.as_os_str().to_os_string();
+            sidecar.push(suffix);
+            restrict_permissions(Path::new(&sidecar), 0o600)?;
+        }
         conn.pragma_update(None, "foreign_keys", "ON")?;
         conn.execute_batch("PRAGMA busy_timeout=5000;
             CREATE TABLE IF NOT EXISTS events(id TEXT PRIMARY KEY, ts INTEGER NOT NULL, kind TEXT NOT NULL, payload TEXT NOT NULL);
@@ -108,6 +116,14 @@ impl Store {
             params![Uuid::new_v4().to_string(), kind, payload],
         )?;
         Ok(())
+    }
+    /// Journal an event without failing the operation: callers use this only
+    /// after the state change was committed, so a journal error is logged, not
+    /// propagated.
+    fn event_best_effort(&self, kind: &str, payload: &str) {
+        if let Err(e) = self.event(kind, payload) {
+            tracing::warn!(kind, error = %e, "failed to append event");
+        }
     }
     /// Read a bounded, durable event-journal page using SQLite rowid as a monotonic cursor.
     pub fn list_events_since(
@@ -227,10 +243,19 @@ impl Store {
             .conn
             .lock()
             .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
-        let pattern = format!("%{}%", query.trim().chars().take(120).collect::<String>());
-        let mut q=c.prepare("SELECT id,scope,scope_id,kind,content,source,confidence,created_at,expires_at FROM memories WHERE scope=?1 AND scope_id=?2 AND forgotten_at IS NULL AND (expires_at IS NULL OR expires_at>unixepoch()) AND (?3='' OR content LIKE ?4) ORDER BY confidence DESC,created_at DESC LIMIT ?5")?;
+        let raw = query.trim();
+        // Escape LIKE wildcards so user text matches literally (ESCAPE '\').
+        let escaped = raw
+            .chars()
+            .take(120)
+            .collect::<String>()
+            .replace('\\', "\\\\")
+            .replace('%', "\\%")
+            .replace('_', "\\_");
+        let pattern = format!("%{escaped}%");
+        let mut q=c.prepare("SELECT id,scope,scope_id,kind,content,source,confidence,created_at,expires_at FROM memories WHERE scope=?1 AND scope_id=?2 AND forgotten_at IS NULL AND (expires_at IS NULL OR expires_at>unixepoch()) AND (?3='' OR content LIKE ?4 ESCAPE '\\') ORDER BY confidence DESC,created_at DESC LIMIT ?5")?;
         let rows = q.query_map(
-            params![scope, scope_id, query.trim(), pattern, limit.clamp(1, 100)],
+            params![scope, scope_id, raw, pattern, limit.clamp(1, 100)],
             |r| {
                 Ok(crate::memory::MemoryRecord {
                     id: r.get(0)?,
@@ -394,7 +419,7 @@ impl Store {
         }
         tx.commit()?;
         drop(c);
-        self.event("local_workflow.started", &run)?;
+        self.event_best_effort("local_workflow.started", &run);
         Ok(run)
     }
     pub fn finish_local_workflow_run(
@@ -417,13 +442,27 @@ impl Store {
         )?;
         tx.commit()?;
         drop(c);
-        self.event(
+        // The run is already finished and the lock released: a failed journal
+        // write must not report the whole operation as failed.
+        self.event_best_effort(
             if success {
                 "local_workflow.succeeded"
             } else {
                 "local_workflow.failed"
             },
             run,
+        );
+        Ok(())
+    }
+    /// Deletes the global runtime lock if this run still owns it.
+    pub fn release_runtime_lock(&self, run: &str) -> anyhow::Result<()> {
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        c.execute(
+            "DELETE FROM runtime_lock WHERE id='global' AND owner=?1",
+            [run],
         )?;
         Ok(())
     }
@@ -601,7 +640,7 @@ impl Store {
         tx.commit()?;
         drop(c);
         for (_, _, run) in &out {
-            self.event("local_workflow.started", run)?;
+            self.event_best_effort("local_workflow.started", run);
         }
         Ok(out)
     }
@@ -860,6 +899,64 @@ impl Store {
     }
 }
 
+/// Releases the global runtime lock if a run is abandoned without being
+/// durably finished.
+///
+/// `finish_*_run` deletes the lock inside its transaction; this guard covers
+/// the paths where finishing fails or is skipped, so one error cannot wedge
+/// the runtime forever.
+pub struct RuntimeLockGuard {
+    store: Store,
+    run: String,
+    armed: bool,
+}
+
+impl RuntimeLockGuard {
+    pub fn new(store: Store, run: String) -> Self {
+        Self {
+            store,
+            run,
+            armed: true,
+        }
+    }
+    pub fn run_id(&self) -> &str {
+        &self.run
+    }
+    /// Disarms the guard once the run was durably finished.
+    pub fn completed(&mut self, finished: bool) {
+        if finished {
+            self.armed = false;
+        }
+    }
+}
+
+impl Drop for RuntimeLockGuard {
+    fn drop(&mut self) {
+        if !self.armed {
+            return;
+        }
+        if let Err(e) = self.store.release_runtime_lock(&self.run) {
+            tracing::error!(run = %self.run, error = %e, "failed to release runtime lock");
+        }
+    }
+}
+
+/// Tightens filesystem permissions (owner-only) on Unix; a no-op elsewhere.
+fn restrict_permissions(path: &Path, mode: u32) -> anyhow::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        match std::fs::metadata(path) {
+            Ok(_) => std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = (path, mode);
+    Ok(())
+}
+
 #[cfg(test)]
 mod event_journal_tests {
     use super::*;
@@ -929,5 +1026,118 @@ mod file_trigger_tests {
             store.poll_file_changed_workflows(&root, 121, 128).unwrap(),
             0
         );
+    }
+}
+
+#[cfg(test)]
+mod runtime_lock_tests {
+    use super::*;
+    use crate::local_automation::{Action, Trigger, WorkflowSpec};
+
+    fn store_with_workflow() -> (tempfile::TempDir, Store, String) {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("aflyx.sqlite3")).unwrap();
+        let spec = WorkflowSpec {
+            name: "lock-test".into(),
+            trigger: Trigger::Interval { every_seconds: 60 },
+            actions: vec![Action::Delay { milliseconds: 1 }],
+            max_runtime_seconds: 10,
+            enabled: false,
+        };
+        let id = store.create_local_workflow(&spec).unwrap();
+        assert!(store.approve_local_workflow(&id).unwrap());
+        (dir, store, id)
+    }
+
+    #[test]
+    fn guard_releases_runtime_lock_when_a_run_is_abandoned() {
+        let (_dir, store, id) = store_with_workflow();
+        let run = store.begin_local_workflow_run(&id).unwrap();
+        {
+            // Dropped without completing: the lock must be released.
+            let _guard = RuntimeLockGuard::new(store.clone(), run);
+        }
+        let second = store.begin_local_workflow_run(&id).unwrap();
+        store
+            .finish_local_workflow_run(&second, true, &serde_json::json!({}), "")
+            .unwrap();
+    }
+
+    #[test]
+    fn release_runtime_lock_only_removes_its_owner() {
+        let (_dir, store, id) = store_with_workflow();
+        let run = store.begin_local_workflow_run(&id).unwrap();
+        store.release_runtime_lock("some-other-run").unwrap();
+        assert!(store.begin_local_workflow_run(&id).is_err());
+        store.release_runtime_lock(&run).unwrap();
+        let second = store.begin_local_workflow_run(&id).unwrap();
+        store
+            .finish_local_workflow_run(&second, true, &serde_json::json!({}), "")
+            .unwrap();
+    }
+}
+
+#[cfg(test)]
+mod memory_search_tests {
+    use super::*;
+    use crate::memory::{MemoryDraft, MemoryKind};
+
+    fn draft(content: &str) -> MemoryDraft {
+        MemoryDraft {
+            scope: "project".into(),
+            scope_id: "p".into(),
+            kind: MemoryKind::ProjectFact,
+            content: content.into(),
+            source: "test".into(),
+            confidence: 0.9,
+            user_consented: true,
+            expires_at: None,
+        }
+    }
+
+    #[test]
+    fn search_memories_treats_like_wildcards_literally() {
+        let d = tempfile::tempdir().unwrap();
+        let store = Store::open(&d.path().join("mem.sqlite3")).unwrap();
+        for content in [
+            "progress is 100% done",
+            "progress is 100x done",
+            "snake_case name",
+            "snakeXcase name",
+        ] {
+            store.save_memory(&draft(content)).unwrap();
+        }
+        let percent = store.search_memories("project", "p", "100%", 10).unwrap();
+        assert_eq!(percent.len(), 1);
+        assert!(percent[0].content.contains("100% done"));
+        let underscore = store
+            .search_memories("project", "p", "snake_case", 10)
+            .unwrap();
+        assert_eq!(underscore.len(), 1);
+        assert!(underscore[0].content.contains("snake_case"));
+    }
+}
+
+#[cfg(test)]
+mod permissions_tests {
+    use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn database_and_sidecars_are_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let db = d.path().join("nested").join("aflyx.sqlite3");
+        let _store = Store::open(&db).unwrap();
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(db.parent().unwrap()), 0o700);
+        for suffix in ["", "-wal", "-shm"] {
+            let mut p = db.as_os_str().to_os_string();
+            p.push(suffix);
+            let path = Path::new(&p);
+            if path.exists() {
+                assert_eq!(mode(path), 0o600, "{}", path.display());
+            }
+        }
     }
 }

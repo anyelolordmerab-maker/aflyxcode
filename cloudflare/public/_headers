@@ -1,0 +1,4 @@
+# frame-ancestors is ignored when the CSP is delivered via <meta>, so it must
+# come from a response header. Workers static assets applies this file.
+/*
+  Content-Security-Policy: frame-ancestors 'none'

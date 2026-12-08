@@ -49,6 +49,16 @@ fn authorized(headers: &HeaderMap, token: &Option<String>) -> bool {
 fn scope(scope: &str) -> Result<(), axum::response::Response> {
     crate::policy::require(scope)
 }
+/// Maps an internal failure to a generic 500 response, logging the details
+/// instead of exposing them to the client.
+fn internal_error(e: impl std::fmt::Display) -> axum::response::Response {
+    tracing::error!(error = %e, "request failed");
+    (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        Json(json!({"error":"internal error"})),
+    )
+        .into_response()
+}
 async fn security_policy(State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
     if !authorized(&headers, &s.token) {
         return (
@@ -56,6 +66,9 @@ async fn security_policy(State(s): State<AppState>, headers: HeaderMap) -> impl 
             Json(json!({"error":"unauthorized"})),
         )
             .into_response();
+    }
+    if let Err(r) = scope("status:read") {
+        return r;
     }
     let scopes = crate::policy::configured_scopes();
     (StatusCode::OK,Json(json!({"mode":"single_user_bearer","scopes":scopes,"multi_user":false,"remote_bind":false,"default_is_read_only":true}))).into_response()
@@ -97,11 +110,7 @@ async fn event_feed(
             )
                 .into_response()
         }
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({"error":e.to_string()})),
-        )
-            .into_response(),
+        Err(e) => internal_error(e),
     }
 }
 async fn health() -> Json<Value> {
@@ -114,6 +123,9 @@ async fn capabilities(State(s): State<AppState>, headers: HeaderMap) -> impl Int
             Json(json!({"error":"unauthorized"})),
         )
             .into_response();
+    }
+    if let Err(r) = scope("status:read") {
+        return r;
     }
     let scopes = crate::policy::configured_scopes();
     (StatusCode::OK,Json(json!({
@@ -194,7 +206,11 @@ async fn chat(
                 crate::error::AflyxError::Provider { .. } => StatusCode::BAD_GATEWAY,
                 _ => StatusCode::INTERNAL_SERVER_ERROR,
             };
-            (code, Json(json!({"error":e.to_string()}))).into_response()
+            if code == StatusCode::INTERNAL_SERVER_ERROR {
+                internal_error(e)
+            } else {
+                (code, Json(json!({"error":e.to_string()}))).into_response()
+            }
         }
     }
 }
@@ -299,11 +315,7 @@ async fn memory_search(
         .search_memories(&req.scope, &req.scope_id, &req.query, req.limit)
     {
         Ok(items) => (StatusCode::OK, Json(json!({"memories":items}))).into_response(),
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({"error":e.to_string()})),
-        )
-            .into_response(),
+        Err(e) => internal_error(e),
     }
 }
 async fn memory_forget(
@@ -328,11 +340,7 @@ async fn memory_forget(
             Json(json!({"error":"memory not found"})),
         )
             .into_response(),
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({"error":e.to_string()})),
-        )
-            .into_response(),
+        Err(e) => internal_error(e),
     }
 }
 
@@ -349,11 +357,7 @@ async fn local_workflows_list(State(s): State<AppState>, headers: HeaderMap) -> 
     }
     match s.store.list_local_workflows() {
         Ok(workflows) => (StatusCode::OK, Json(json!({"workflows":workflows}))).into_response(),
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({"error":e.to_string()})),
-        )
-            .into_response(),
+        Err(e) => internal_error(e),
     }
 }
 async fn local_workflow_create(
@@ -391,11 +395,7 @@ async fn local_workflow_create(
             Json(json!({"id":id,"state":"pending_approval","actions":spec.actions.len()})),
         )
             .into_response(),
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({"error":e.to_string()})),
-        )
-            .into_response(),
+        Err(e) => internal_error(e),
     }
 }
 async fn local_workflow_validate(
@@ -443,11 +443,7 @@ async fn local_workflow_runs(
     }
     match s.store.list_local_workflow_runs(&id, 50) {
         Ok(runs) => (StatusCode::OK, Json(json!({"workflow_id":id,"runs":runs}))).into_response(),
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({"error":e.to_string()})),
-        )
-            .into_response(),
+        Err(e) => internal_error(e),
     }
 }
 async fn local_workflow_approve(
@@ -476,11 +472,7 @@ async fn local_workflow_approve(
             Json(json!({"error":"workflow not found"})),
         )
             .into_response(),
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({"error":e.to_string()})),
-        )
-            .into_response(),
+        Err(e) => internal_error(e),
     }
 }
 async fn local_workflow_disable(
@@ -505,11 +497,7 @@ async fn local_workflow_disable(
             Json(json!({"error":"workflow not found"})),
         )
             .into_response(),
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({"error":e.to_string()})),
-        )
-            .into_response(),
+        Err(e) => internal_error(e),
     }
 }
 fn rebase_file_trigger(state: &AppState, spec: &crate::local_automation::WorkflowSpec, run: &str) {
@@ -584,12 +572,13 @@ async fn local_workflow_run(
                 .into_response()
         }
     };
-    let run = match s.store.begin_local_workflow_run(&id) {
-        Ok(v) => v,
+    let mut run = match s.store.begin_local_workflow_run(&id) {
+        Ok(v) => crate::store::RuntimeLockGuard::new(s.store.clone(), v),
         Err(e) => {
             return (StatusCode::CONFLICT, Json(json!({"error":e.to_string()}))).into_response()
         }
     };
+    let run_id = run.run_id().to_owned();
     let policy = crate::local_automation::RuntimePolicy {
         workspace_root: s.workspace_root.clone(),
         allowed_executables: s.cfg.automation.allowed_executables.clone(),
@@ -599,26 +588,35 @@ async fn local_workflow_run(
     };
     match crate::local_automation::execute(&spec, &policy).await {
         Ok(result) => {
-            rebase_file_trigger(&s, &spec, &run);
-            let value = serde_json::to_value(&result).unwrap_or_else(|_| json!({"run_id":run}));
-            let _ = s
+            rebase_file_trigger(&s, &spec, &run_id);
+            let value = serde_json::to_value(&result).unwrap_or_else(|_| json!({"run_id":run_id}));
+            let finished = s
                 .store
-                .finish_local_workflow_run(&run, result.success, &value, "");
+                .finish_local_workflow_run(&run_id, result.success, &value, "");
+            run.completed(finished.is_ok());
+            if let Err(e) = finished {
+                tracing::error!(run=%run_id,error=%e,"could not finish local workflow run");
+            }
             let code = if result.success {
                 StatusCode::OK
             } else {
                 StatusCode::UNPROCESSABLE_ENTITY
             };
-            (code, Json(json!({"run_id":run,"result":result}))).into_response()
+            (code, Json(json!({"run_id":run_id,"result":result}))).into_response()
         }
         Err(e) => {
-            rebase_file_trigger(&s, &spec, &run);
-            let _ = s
-                .store
-                .finish_local_workflow_run(&run, false, &json!({}), &e.to_string());
+            rebase_file_trigger(&s, &spec, &run_id);
+            let finished =
+                s.store
+                    .finish_local_workflow_run(&run_id, false, &json!({}), &e.to_string());
+            run.completed(finished.is_ok());
+            if let Err(finish_error) = finished {
+                tracing::error!(run=%run_id,error=%finish_error,"could not finish failed local workflow run");
+            }
+            tracing::error!(run=%run_id,error=%e,"local workflow execution failed");
             (
                 StatusCode::INTERNAL_SERVER_ERROR,
-                Json(json!({"run_id":run,"error":e.to_string()})),
+                Json(json!({"run_id":run_id,"error":"workflow execution failed"})),
             )
                 .into_response()
         }
@@ -718,11 +716,7 @@ async fn approve_automation(
             Json(json!({"error":"automation not found"})),
         )
             .into_response(),
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({"error":e.to_string()})),
-        )
-            .into_response(),
+        Err(e) => internal_error(e),
     }
 }
 
@@ -868,11 +862,7 @@ async fn list_tasks(State(s): State<AppState>, headers: HeaderMap) -> impl IntoR
     }
     match s.orchestrator.list(200) {
         Ok(tasks) => (StatusCode::OK, Json(json!({"tasks":tasks}))).into_response(),
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({"error":e.to_string()})),
-        )
-            .into_response(),
+        Err(e) => internal_error(e),
     }
 }
 async fn claim_task(
@@ -922,11 +912,7 @@ async fn heartbeat_task(
             Json(json!({"error":"worker does not own active task lease"})),
         )
             .into_response(),
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({"error":e.to_string()})),
-        )
-            .into_response(),
+        Err(e) => internal_error(e),
     }
 }
 async fn complete_task(
@@ -974,6 +960,8 @@ async fn run_due_local_workflows(state: AppState) {
         }
     };
     for (id, spec, run) in due {
+        let mut run = crate::store::RuntimeLockGuard::new(state.store.clone(), run);
+        let run_id = run.run_id().to_owned();
         let policy = crate::local_automation::RuntimePolicy {
             workspace_root: state.workspace_root.clone(),
             allowed_executables: state.cfg.automation.allowed_executables.clone(),
@@ -983,21 +971,33 @@ async fn run_due_local_workflows(state: AppState) {
         };
         match crate::local_automation::execute(&spec, &policy).await {
             Ok(result) => {
-                rebase_file_trigger(&state, &spec, &run);
-                let value = serde_json::to_value(&result).unwrap_or_else(|_| json!({"run_id":run}));
-                let _ = state
-                    .store
-                    .finish_local_workflow_run(&run, result.success, &value, "");
+                rebase_file_trigger(&state, &spec, &run_id);
+                let value =
+                    serde_json::to_value(&result).unwrap_or_else(|_| json!({"run_id":run_id}));
+                let finished =
+                    state
+                        .store
+                        .finish_local_workflow_run(&run_id, result.success, &value, "");
+                run.completed(finished.is_ok());
+                if let Err(e) = finished {
+                    tracing::error!(workflow=%id,run=%run_id,error=%e,"could not finish scheduled local workflow");
+                }
                 if !result.success {
-                    tracing::warn!(workflow=%id,run=%run,"scheduled local workflow failed");
+                    tracing::warn!(workflow=%id,run=%run_id,"scheduled local workflow failed");
                 }
             }
             Err(e) => {
-                rebase_file_trigger(&state, &spec, &run);
-                let _ =
-                    state
-                        .store
-                        .finish_local_workflow_run(&run, false, &json!({}), &e.to_string());
+                rebase_file_trigger(&state, &spec, &run_id);
+                let finished = state.store.finish_local_workflow_run(
+                    &run_id,
+                    false,
+                    &json!({}),
+                    &e.to_string(),
+                );
+                run.completed(finished.is_ok());
+                if let Err(finish_error) = finished {
+                    tracing::error!(workflow=%id,run=%run_id,error=%finish_error,"could not finish failed scheduled local workflow");
+                }
                 tracing::error!(workflow=%id,error=%e,"scheduled local workflow execution failed");
             }
         }
