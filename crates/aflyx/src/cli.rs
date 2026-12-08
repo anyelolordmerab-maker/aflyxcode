@@ -28,6 +28,41 @@ pub struct Args {
 }
 #[derive(Subcommand)]
 enum Command {
+    /// Create a new project from an embedded Rust template.
+    New {
+        name: String,
+        #[arg(long, default_value = "cli", value_parser = ["cli", "api", "daemon", "mcp", "tui"])]
+        template: String,
+    },
+    /// Plan a port to Rust with rust-anything (requires `cargo install rust-anything && rust-anything setup`).
+    Port {
+        path: PathBuf,
+        #[arg(long)]
+        output: Option<PathBuf>,
+        #[arg(long)]
+        speed: bool,
+        #[arg(long)]
+        json: bool,
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        workload: Vec<String>,
+    },
+    /// Identify a binary and extract basic metadata and printable strings.
+    Reverse {
+        path: PathBuf,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show the diff of HEAD or a commit with ANSI highlighting.
+    Diff {
+        /// Git revision (hash, branch or tag). Defaults to HEAD.
+        commit: Option<String>,
+        /// Show only hunk N (1-based).
+        #[arg(long)]
+        hunk: Option<usize>,
+        /// Show two aligned columns.
+        #[arg(long)]
+        side_by_side: bool,
+    },
     Status,
     Capabilities,
     Policy,
@@ -85,8 +120,57 @@ fn print_json(value: &Value) -> anyhow::Result<()> {
 
 pub async fn run() -> anyhow::Result<()> {
     let args = Args::parse();
+    // These commands are local: they need neither the daemon nor AFLYX_API_TOKEN.
+    match &args.command {
+        Command::New { name, template } => {
+            return crate::tools::templates::NewCmd::run(name, template);
+        }
+        Command::Port {
+            path,
+            output,
+            speed,
+            json,
+            workload,
+        } => {
+            return crate::tools::port::PortCmd::new(
+                path.clone(),
+                output.clone(),
+                workload.clone(),
+                *speed,
+                *json,
+            )
+            .run();
+        }
+        Command::Reverse { path, json } => {
+            return crate::tools::reverse::ReverseCmd::new(path.clone(), *json).run();
+        }
+        Command::Diff {
+            commit,
+            hunk,
+            side_by_side,
+        } => {
+            return crate::tools::diffview::DiffCmd::run(commit.as_deref(), *hunk, *side_by_side);
+        }
+        _ => {}
+    }
     let client = ApiClient::from_env(Some(&args.server))?;
     match args.command {
+        Command::New { name, template } => crate::tools::templates::NewCmd::run(&name, &template)?,
+        Command::Port {
+            path,
+            output,
+            speed,
+            json,
+            workload,
+        } => crate::tools::port::PortCmd::new(path, output, workload, speed, json).run()?,
+        Command::Reverse { path, json } => {
+            crate::tools::reverse::ReverseCmd::new(path, json).run()?
+        }
+        Command::Diff {
+            commit,
+            hunk,
+            side_by_side,
+        } => crate::tools::diffview::DiffCmd::run(commit.as_deref(), hunk, side_by_side)?,
         Command::Status => print_json(&client.get("/v1/status").await?)?,
         Command::Capabilities => print_json(&client.get("/v1/capabilities").await?)?,
         Command::Policy => print_json(&client.get("/v1/security/policy").await?)?,

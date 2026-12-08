@@ -14,6 +14,7 @@ use anyhow::Result;
 use thiserror::Error;
 
 /// Plantillas disponibles, en el orden en que se muestran al usuario.
+#[allow(dead_code)] // Expuesto como catálogo público para la CLI y documentación de plantillas.
 pub const TEMPLATE_NAMES: [&str; 5] = ["cli", "api", "daemon", "mcp", "tui"];
 
 const CLI_CARGO: &str = include_str!("../../assets/templates/cli/Cargo.toml");
