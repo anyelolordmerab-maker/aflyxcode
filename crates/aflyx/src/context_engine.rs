@@ -43,7 +43,7 @@ pub struct ContextPlan {
 
 pub fn estimate_tokens(text: &str) -> u64 {
     // Conservative heuristic for mixed code/prose. Provider tokenizers override this when available.
-    ((text.len() as u64 + 2) / 3).max(1)
+    (text.len() as u64).div_ceil(3).max(1)
 }
 
 pub fn plan(messages: &[Message], budget: &ContextBudget) -> ContextPlan {

@@ -1,4 +1,5 @@
 //! Lazy tool catalog. Metadata is cheap; full schemas are loaded only after explicit discovery.
+#![allow(dead_code)] // Lógica cubierta por tests; cableado al loop del agente pendiente (gap del README v0.11.0)
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 

@@ -98,6 +98,7 @@ pub struct ProviderConfig {
     pub model: String,
     #[serde(default = "default_pricing_mode")]
     pub pricing_mode: String,
+    #[allow(dead_code)] // Consumido por el proveedor de precios cuando se active; se conserva por compatibilidad de config
     #[serde(default)]
     pub pricing_source: String,
     #[serde(default)]

@@ -700,6 +700,7 @@ impl Store {
         tx.commit()?;
         Ok(run)
     }
+    #[allow(clippy::too_many_arguments)] // Agrupar en struct cuando estabilice la API de automation
     pub fn finish_run(
         &self,
         run: &str,
