@@ -1,0 +1,9 @@
+//! Herramientas de andamiaje, portabilidad e ingeniería inversa del CLI `aflyx`.
+//!
+//! Los comandos se registran en `aflyx_main.rs`; este módulo sólo agrupa su
+//! implementación para que puedan probarse de forma aislada.
+
+pub mod diffview;
+pub mod port;
+pub mod reverse;
+pub mod templates;
