@@ -1,0 +1,110 @@
+{
+  "name": "aflyxcode-vscode",
+  "displayName": "AflyxCode",
+  "description": "AflyxCode agent, tasks and workspace tools for Visual Studio Code",
+  "version": "0.11.0",
+  "publisher": "aflyxcode",
+  "engines": {
+    "vscode": "^1.95.0"
+  },
+  "categories": [
+    "Other",
+    "Programming Languages"
+  ],
+  "activationEvents": [
+    "onStartupFinished",
+    "onCommand:aflyx.ask",
+    "onCommand:aflyx.serverStatus",
+    "onCommand:aflyx.capabilities",
+    "onCommand:aflyx.workflows",
+    "onCommand:aflyx.validateWorkflow",
+    "onCommand:aflyx.mcpTools",
+    "onCommand:aflyx.mcpCall"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "aflyx.ask",
+        "title": "AflyxCode: Ask about Selection"
+      },
+      {
+        "command": "aflyx.serverStatus",
+        "title": "AflyxCode: Server Status"
+      },
+      {
+        "command": "aflyx.reviewDiff",
+        "title": "AflyxCode: Review Working Tree Diff"
+      },
+      {
+        "command": "aflyx.setApiToken",
+        "title": "AflyxCode: Set API Token (Secure Storage)"
+      },
+      {
+        "command": "aflyx.clearApiToken",
+        "title": "AflyxCode: Clear API Token"
+      },
+      {
+        "command": "aflyx.capabilities",
+        "title": "AflyxCode: Show Runtime Capabilities"
+      },
+      {
+        "command": "aflyx.workflows",
+        "title": "AflyxCode: Manage Local Workflows"
+      },
+      {
+        "command": "aflyx.securityPolicy",
+        "title": "AflyxCode: Show Security Policy"
+      },
+      {
+        "command": "aflyx.newWorkflow",
+        "title": "AflyxCode: New Local Workflow (Draft)"
+      },
+      {
+        "command": "aflyx.submitWorkflow",
+        "title": "AflyxCode: Submit Workflow for Approval"
+      },
+      {
+        "command": "aflyx.validateWorkflow",
+        "title": "AflyxCode: Validate Workflow Draft"
+      },
+      { "command": "aflyx.mcpTools", "title": "AflyxCode: Discover MCP Tools" },
+      { "command": "aflyx.mcpCall", "title": "AflyxCode: Invoke Allowlisted MCP Tool" }
+    ],
+    "configuration": {
+      "title": "AflyxCode",
+      "properties": {
+        "aflyx.serverUrl": {
+          "type": "string",
+          "default": "http://127.0.0.1:8787",
+          "description": "Local aflyxd server URL"
+        }
+      }
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "aflyx",
+          "title": "AflyxCode",
+          "icon": "media/aflyx.svg"
+        }
+      ]
+    },
+    "views": {
+      "aflyx": [
+        {
+          "id": "aflyx.explorer",
+          "name": "Workspace"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p ."
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/vscode": "^1.95.0",
+    "typescript": "^5.7.2"
+  }
+}

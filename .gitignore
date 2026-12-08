@@ -1,0 +1,6 @@
+/target/
+/.aflyx/
+/aflyx.toml
+/integrations/vscode/node_modules/
+/integrations/vscode/out/
+/cloudflare/.wrangler/

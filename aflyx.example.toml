@@ -1,0 +1,82 @@
+[server]
+bind = "127.0.0.1:8787"
+# Keep loopback only in this build. Remote binding is deliberately rejected.
+api_token_env = "AFLYX_API_TOKEN"
+
+[storage]
+database = "./.aflyx/aflyx.sqlite3"
+
+[workspace]
+# Resolved relative to this config file; point to one project directory.
+root = "."
+
+[automation]
+tick_seconds = 5
+# Explicit executable allowlist. No shell is invoked by the scheduler.
+allowed_executables = ["cargo", "git", "npm", "node", "bun", "python", "python3", "pytest"]
+# Empty by default. Enable only the Termux:API commands the user explicitly wants.
+allowed_termux_commands = []
+max_runtime_seconds = 900
+
+[budgets]
+# USD; zero means no paid calls are permitted until the user configures a budget.
+daily_usd = 0.0
+
+[[providers]]
+name = "openai-compatible"
+kind = "openai_compatible"
+base_url = "https://api.openai.com/v1"
+api_key_env = "OPENAI_API_KEY"
+model = "gpt-6-sol"
+priority = 10
+enabled = false
+pricing_mode = "unknown"
+pricing_source = "https://developers.openai.com/api/docs/pricing"
+# Before enabling: set current per-1M-token rates and pricing_mode = "known".
+input_usd_per_million = 0.0
+output_usd_per_million = 0.0
+
+[[providers]]
+name = "anthropic"
+kind = "anthropic"
+base_url = "https://api.anthropic.com/v1"
+api_key_env = "ANTHROPIC_API_KEY"
+model = "claude-model-id"
+priority = 20
+enabled = false
+pricing_mode = "unknown"
+pricing_source = "https://docs.anthropic.com/en/docs/about-claude/pricing"
+input_usd_per_million = 0.0
+output_usd_per_million = 0.0
+
+[[providers]]
+name = "gemini"
+kind = "gemini"
+base_url = "https://generativelanguage.googleapis.com/v1beta"
+api_key_env = "GEMINI_API_KEY"
+model = "gemini-model-id"
+priority = 30
+enabled = false
+pricing_mode = "unknown"
+pricing_source = "https://ai.google.dev/gemini-api/docs/pricing"
+input_usd_per_million = 0.0
+output_usd_per_million = 0.0
+
+# Outbound MCP client. Disabled by default; no tool invocation is allowed
+# until exact tool names are listed in allowed_tools and scope mcp:call is granted.
+# [[mcp_servers]]
+# name = "filesystem"
+# transport = "stdio"
+# enabled = false
+# command = "/absolute/path/to/mcp-server-filesystem"
+# args = ["/absolute/path/to/workspace"]
+# pass_env = []
+# allowed_tools = []
+#
+# [[mcp_servers]]
+# name = "remote-tools"
+# transport = "streamable_http"
+# enabled = false
+# url = "https://mcp.example.com/mcp"
+# bearer_token_env = "AFLYX_MCP_REMOTE_TOKEN"
+# allowed_tools = []

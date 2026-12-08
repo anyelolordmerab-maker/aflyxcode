@@ -1,0 +1,352 @@
+use crate::{models::{ChatResponse, Message}, automation::AutomationSpec, orchestrator::TaskSpec};
+use rusqlite::{params, Connection, OptionalExtension};
+use std::{path::Path, sync::{Arc, Mutex}};
+use uuid::Uuid;
+
+#[derive(Clone)]
+pub struct Store { conn: Arc<Mutex<Connection>> }
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct TaskRecord { pub id:String, pub project_id:String, pub title:String, pub description:String, pub state:String, pub priority:i32, pub worker_id:Option<String>, pub attempts:u32, pub max_attempts:u32, pub budget_usd:f64, pub output:Option<String>, pub error:Option<String> }
+#[derive(Clone, Debug)]
+pub struct StoredJob { pub id: String, pub spec: AutomationSpec }
+
+fn task_from_row(r:&rusqlite::Row<'_>)->rusqlite::Result<TaskRecord>{Ok(TaskRecord{id:r.get(0)?,project_id:r.get(1)?,title:r.get(2)?,description:r.get(3)?,state:r.get(4)?,priority:r.get(5)?,worker_id:r.get(6)?,attempts:r.get(7)?,max_attempts:r.get(8)?,budget_usd:r.get(9)?,output:r.get(10)?,error:r.get(11)?})}
+
+impl Store {
+    pub fn open(path: &Path) -> anyhow::Result<Self> {
+        if let Some(p) = path.parent() { std::fs::create_dir_all(p)?; }
+        let conn = Connection::open(path)?;
+        conn.pragma_update(None, "journal_mode", "WAL")?;
+        conn.pragma_update(None, "foreign_keys", "ON")?;
+        conn.execute_batch("PRAGMA busy_timeout=5000;
+            CREATE TABLE IF NOT EXISTS events(id TEXT PRIMARY KEY, ts INTEGER NOT NULL, kind TEXT NOT NULL, payload TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS messages(id TEXT PRIMARY KEY, session_id TEXT NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL, created_at INTEGER NOT NULL, FOREIGN KEY(session_id) REFERENCES sessions(id));
+            CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id, created_at);
+            CREATE TABLE IF NOT EXISTS usage(id TEXT PRIMARY KEY, provider TEXT NOT NULL, input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL, cost_usd REAL NOT NULL, created_at INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS budget_reservations(id TEXT PRIMARY KEY, amount_usd REAL NOT NULL, created_at INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS automations(id TEXT PRIMARY KEY, spec TEXT NOT NULL, approved INTEGER NOT NULL, enabled INTEGER NOT NULL, next_run_at INTEGER NOT NULL, created_at INTEGER NOT NULL, last_error TEXT);
+            CREATE INDEX IF NOT EXISTS idx_automations_due ON automations(enabled, approved, next_run_at);
+            CREATE TABLE IF NOT EXISTS automation_runs(id TEXT PRIMARY KEY, automation_id TEXT NOT NULL, started_at INTEGER NOT NULL, finished_at INTEGER, exit_code INTEGER, stdout TEXT, stderr TEXT, FOREIGN KEY(automation_id) REFERENCES automations(id));
+            CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY, project_id TEXT NOT NULL, title TEXT NOT NULL, description TEXT NOT NULL, state TEXT NOT NULL, priority INTEGER NOT NULL, worker_id TEXT, attempts INTEGER NOT NULL, max_attempts INTEGER NOT NULL, budget_usd REAL NOT NULL, output TEXT, error TEXT, lease_until INTEGER, next_run_at INTEGER NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS task_dependencies(task_id TEXT NOT NULL, depends_on TEXT NOT NULL, PRIMARY KEY(task_id,depends_on), FOREIGN KEY(task_id) REFERENCES tasks(id), FOREIGN KEY(depends_on) REFERENCES tasks(id));
+            CREATE INDEX IF NOT EXISTS idx_tasks_ready ON tasks(state,next_run_at,priority DESC,created_at);
+            CREATE TABLE IF NOT EXISTS memories(id TEXT PRIMARY KEY, scope TEXT NOT NULL, scope_id TEXT NOT NULL, kind TEXT NOT NULL, content TEXT NOT NULL, source TEXT NOT NULL, confidence REAL NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER, superseded_by TEXT, forgotten_at INTEGER);
+            CREATE INDEX IF NOT EXISTS idx_memories_scope ON memories(scope,scope_id,created_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_memories_expiry ON memories(expires_at);
+            CREATE TABLE IF NOT EXISTS local_workflows(id TEXT PRIMARY KEY, spec TEXT NOT NULL, approved INTEGER NOT NULL DEFAULT 0, enabled INTEGER NOT NULL DEFAULT 0, next_run_at INTEGER NOT NULL DEFAULT 0, trigger_state TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS local_workflow_runs(id TEXT PRIMARY KEY, workflow_id TEXT NOT NULL, started_at INTEGER NOT NULL, finished_at INTEGER, success INTEGER, result_json TEXT, error TEXT, FOREIGN KEY(workflow_id) REFERENCES local_workflows(id));
+            CREATE TABLE IF NOT EXISTS runtime_lock(id TEXT PRIMARY KEY CHECK(id='global'), owner TEXT NOT NULL, acquired_at INTEGER NOT NULL);
+            CREATE INDEX IF NOT EXISTS idx_local_workflow_runs ON local_workflow_runs(workflow_id,started_at DESC);")?;
+        let has_next_run: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('local_workflows') WHERE name='next_run_at')", [], |r| r.get(0))?;
+        if !has_next_run { conn.execute("ALTER TABLE local_workflows ADD COLUMN next_run_at INTEGER NOT NULL DEFAULT 0", [])?; }
+        let has_trigger_state: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('local_workflows') WHERE name='trigger_state')", [], |r| r.get(0))?;
+        if !has_trigger_state { conn.execute("ALTER TABLE local_workflows ADD COLUMN trigger_state TEXT", [])?; }
+        Ok(Self { conn: Arc::new(Mutex::new(conn)) })
+    }
+    pub fn event(&self, kind: &str, payload: &str) -> anyhow::Result<()> {
+        let c = self.conn.lock().map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        c.execute("INSERT INTO events(id,ts,kind,payload) VALUES(?1,unixepoch(),?2,?3)", params![Uuid::new_v4().to_string(), kind, payload])?; Ok(())
+    }
+    /// Read a bounded, durable event-journal page using SQLite rowid as a monotonic cursor.
+    pub fn list_events_since(&self, after: i64, limit: u32) -> anyhow::Result<Vec<serde_json::Value>> {
+        let c = self.conn.lock().map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        let mut q = c.prepare("SELECT rowid,ts,kind,payload FROM events WHERE rowid>?1 ORDER BY rowid ASC LIMIT ?2")?;
+        let rows = q.query_map(params![after.max(0), limit.clamp(1, 500)], |r| {
+            Ok(serde_json::json!({"cursor":r.get::<_,i64>(0)?,"timestamp":r.get::<_,i64>(1)?,"kind":r.get::<_,String>(2)?,"payload":r.get::<_,String>(3)?}))
+        })?;
+        Ok(rows.collect::<Result<Vec<_>,_>>()?)
+    }
+    pub fn save_chat(&self, session: &str, messages: &[Message], response: &ChatResponse) -> anyhow::Result<()> {
+        let mut c = self.conn.lock().map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        let tx = c.transaction()?;
+        tx.execute("INSERT INTO sessions(id,created_at,updated_at) VALUES(?1,unixepoch(),unixepoch()) ON CONFLICT(id) DO UPDATE SET updated_at=unixepoch()", [session])?;
+        for m in messages { let role = match m.role { crate::models::Role::System => "system", crate::models::Role::User => "user", crate::models::Role::Assistant => "assistant" }; tx.execute("INSERT INTO messages(id,session_id,role,content,created_at) VALUES(?1,?2,?3,?4,unixepoch())", params![Uuid::new_v4().to_string(), session, role, m.content])?; }
+        tx.execute("INSERT INTO messages(id,session_id,role,content,created_at) VALUES(?1,?2,'assistant',?3,unixepoch())", params![Uuid::new_v4().to_string(), session, response.content])?;
+        tx.commit()?; Ok(())
+    }
+    pub fn record_usage(&self,id:&str,provider:&str,input:u64,output:u64,cost:f64)->anyhow::Result<()>{
+        let mut c=self.conn.lock().map_err(|_|anyhow::anyhow!("database mutex poisoned"))?;let tx=c.transaction()?;
+        tx.execute("INSERT OR REPLACE INTO usage(id,provider,input_tokens,output_tokens,cost_usd,created_at) VALUES(?1,?2,?3,?4,?5,unixepoch())",params![id,provider,input,output,cost])?;
+        tx.execute("DELETE FROM budget_reservations WHERE id=?1",[id])?;tx.commit()?;Ok(())
+    }
+    pub fn daily_cost(&self) -> anyhow::Result<f64> { let c=self.conn.lock().map_err(|_| anyhow::anyhow!("database mutex poisoned"))?; Ok(c.query_row("SELECT COALESCE(SUM(cost_usd),0) FROM usage WHERE created_at >= unixepoch('now','start of day')", [], |r| r.get(0))?) }
+    pub fn reserve_budget(&self, id:&str, amount:f64, daily_limit:f64)->anyhow::Result<bool>{
+        let mut c=self.conn.lock().map_err(|_|anyhow::anyhow!("database mutex poisoned"))?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let spent:f64=tx.query_row("SELECT COALESCE(SUM(cost_usd),0) FROM usage WHERE created_at>=unixepoch('now','start of day')",[],|r|r.get(0))?;
+        let reserved:f64=tx.query_row("SELECT COALESCE(SUM(amount_usd),0) FROM budget_reservations WHERE created_at>=unixepoch('now','start of day')",[],|r|r.get(0))?;
+        if spent+reserved+amount>daily_limit {tx.rollback()?;return Ok(false)}
+        tx.execute("INSERT INTO budget_reservations(id,amount_usd,created_at) VALUES(?1,?2,unixepoch())",params![id,amount])?;tx.commit()?;Ok(true)
+    }
+    pub fn release_budget(&self,id:&str)->anyhow::Result<()>{let c=self.conn.lock().map_err(|_|anyhow::anyhow!("database mutex poisoned"))?;c.execute("DELETE FROM budget_reservations WHERE id=?1",[id])?;Ok(())}
+
+    pub fn save_memory(&self, draft: &crate::memory::MemoryDraft) -> anyhow::Result<String> {
+        crate::memory::validate(draft)?;
+        let id=crate::memory::new_id();
+        let c=self.conn.lock().map_err(|_|anyhow::anyhow!("database mutex poisoned"))?;
+        c.execute("INSERT INTO memories(id,scope,scope_id,kind,content,source,confidence,created_at,expires_at) VALUES(?1,?2,?3,?4,?5,?6,?7,unixepoch(),?8)",params![id,draft.scope,draft.scope_id,crate::memory::kind_name(&draft.kind),draft.content,draft.source,draft.confidence,draft.expires_at])?;
+        drop(c); self.event("memory.created", &id)?; Ok(id)
+    }
+    pub fn search_memories(&self, scope:&str, scope_id:&str, query:&str, limit:u32) -> anyhow::Result<Vec<crate::memory::MemoryRecord>> {
+        let c=self.conn.lock().map_err(|_|anyhow::anyhow!("database mutex poisoned"))?;
+        let pattern=format!("%{}%",query.trim().chars().take(120).collect::<String>());
+        let mut q=c.prepare("SELECT id,scope,scope_id,kind,content,source,confidence,created_at,expires_at FROM memories WHERE scope=?1 AND scope_id=?2 AND forgotten_at IS NULL AND (expires_at IS NULL OR expires_at>unixepoch()) AND (?3='' OR content LIKE ?4) ORDER BY confidence DESC,created_at DESC LIMIT ?5")?;
+        let rows=q.query_map(params![scope,scope_id,query.trim(),pattern,limit.clamp(1,100)],|r|Ok(crate::memory::MemoryRecord{id:r.get(0)?,scope:r.get(1)?,scope_id:r.get(2)?,kind:r.get(3)?,content:r.get(4)?,source:r.get(5)?,confidence:r.get(6)?,created_at:r.get(7)?,expires_at:r.get(8)?}))?;
+        Ok(rows.collect::<Result<Vec<_>,_>>()?)
+    }
+    pub fn forget_memory(&self,id:&str)->anyhow::Result<bool>{
+        let c=self.conn.lock().map_err(|_|anyhow::anyhow!("database mutex poisoned"))?;
+        let n=c.execute("UPDATE memories SET forgotten_at=unixepoch(),content='[forgotten]' WHERE id=?1 AND forgotten_at IS NULL",[id])?;
+        drop(c); if n>0 {self.event("memory.forgotten",id)?;} Ok(n>0)
+    }
+
+
+    pub fn create_local_workflow(&self, spec: &crate::local_automation::WorkflowSpec) -> anyhow::Result<String> {
+        let id=Uuid::new_v4().to_string(); let raw=serde_json::to_string(spec)?;
+        let next_run=match &spec.trigger { crate::local_automation::Trigger::Interval{every_seconds}=>chrono::Utc::now().timestamp()+*every_seconds as i64, _=>0 };
+        let c=self.conn.lock().map_err(|_|anyhow::anyhow!("database mutex poisoned"))?;
+        c.execute("INSERT INTO local_workflows(id,spec,approved,enabled,next_run_at,created_at,updated_at) VALUES(?1,?2,0,0,?3,unixepoch(),unixepoch())",params![id,raw,next_run])?;
+        drop(c); self.event("local_workflow.created",&id)?; Ok(id)
+    }
+    pub fn approve_local_workflow(&self,id:&str)->anyhow::Result<bool>{
+        let c=self.conn.lock().map_err(|_|anyhow::anyhow!("database mutex poisoned"))?;
+        let n=c.execute("UPDATE local_workflows SET approved=1,enabled=1,next_run_at=CASE WHEN json_extract(spec,'$.trigger.type')='startup' THEN unixepoch() ELSE next_run_at END,updated_at=unixepoch() WHERE id=?1",[id])?; Ok(n>0)
+    }
+    pub fn arm_startup_local_workflows(&self,now:i64)->anyhow::Result<u64>{
+        let c=self.conn.lock().map_err(|_|anyhow::anyhow!("database mutex poisoned"))?;
+        let n=c.execute("UPDATE local_workflows SET next_run_at=?1,updated_at=?1 WHERE approved=1 AND enabled=1 AND json_extract(spec,'$.trigger.type')='startup'",[now])?;Ok(n as u64)
+    }
+    pub fn disable_local_workflow(&self,id:&str)->anyhow::Result<bool>{
+        let c=self.conn.lock().map_err(|_|anyhow::anyhow!("database mutex poisoned"))?;
+        let n=c.execute("UPDATE local_workflows SET enabled=0,updated_at=unixepoch() WHERE id=?1",[id])?;Ok(n>0)
+    }
+    pub fn load_local_workflow(&self,id:&str)->anyhow::Result<Option<crate::local_automation::WorkflowSpec>>{
+        let c=self.conn.lock().map_err(|_|anyhow::anyhow!("database mutex poisoned"))?;
+        let raw:Option<String>=c.query_row("SELECT spec FROM local_workflows WHERE id=?1 AND approved=1 AND enabled=1",[id],|r|r.get(0)).optional()?;
+        raw.map(|v|serde_json::from_str(&v).map_err(Into::into)).transpose()
+    }
+    pub fn list_local_workflows(&self)->anyhow::Result<Vec<serde_json::Value>>{
+        let c=self.conn.lock().map_err(|_|anyhow::anyhow!("database mutex poisoned"))?;
+        let mut q=c.prepare("SELECT id,spec,approved,enabled,created_at,updated_at FROM local_workflows ORDER BY created_at DESC LIMIT 200")?;
+        let rows=q.query_map([],|r|{let raw:String=r.get(1)?;Ok((r.get::<_,String>(0)?,raw,r.get::<_,bool>(2)?,r.get::<_,bool>(3)?,r.get::<_,i64>(4)?,r.get::<_,i64>(5)?))})?;
+        let mut out=Vec::new(); for row in rows {let (id,raw,approved,enabled,created_at,updated_at)=row?;out.push(serde_json::json!({"id":id,"spec":serde_json::from_str::<serde_json::Value>(&raw)?,"approved":approved,"enabled":enabled,"created_at":created_at,"updated_at":updated_at}));} Ok(out)
+    }
+    pub fn list_local_workflow_runs(&self,id:&str,limit:u32)->anyhow::Result<Vec<serde_json::Value>>{
+        let c=self.conn.lock().map_err(|_|anyhow::anyhow!("database mutex poisoned"))?;
+        let mut q=c.prepare("SELECT id,started_at,finished_at,success,result_json,error FROM local_workflow_runs WHERE workflow_id=?1 ORDER BY started_at DESC LIMIT ?2")?;
+        let rows=q.query_map(params![id,limit.clamp(1,100)],|r|Ok((r.get::<_,String>(0)?,r.get::<_,i64>(1)?,r.get::<_,Option<i64>>(2)?,r.get::<_,Option<bool>>(3)?,r.get::<_,Option<String>>(4)?,r.get::<_,Option<String>>(5)?)))?;
+        let mut out=Vec::new();for row in rows{let (run_id,started_at,finished_at,success,result,error)=row?;out.push(serde_json::json!({"run_id":run_id,"started_at":started_at,"finished_at":finished_at,"success":success,"result":result.map(|v|serde_json::from_str::<serde_json::Value>(&v).unwrap_or(serde_json::Value::Null)),"error":error}));}Ok(out)
+    }
+    pub fn begin_local_workflow_run(&self,id:&str)->anyhow::Result<String>{
+        let run=Uuid::new_v4().to_string();let mut c=self.conn.lock().map_err(|_|anyhow::anyhow!("database mutex poisoned"))?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let locked=tx.execute("INSERT OR IGNORE INTO runtime_lock(id,owner,acquired_at) VALUES('global',?1,unixepoch())",[&run])?;if locked==0{anyhow::bail!("local runtime is busy")}
+        let n=tx.execute("INSERT INTO local_workflow_runs(id,workflow_id,started_at) SELECT ?1,id,unixepoch() FROM local_workflows WHERE id=?2 AND approved=1 AND enabled=1",params![run,id])?;
+        if n==0{anyhow::bail!("workflow is missing, disabled or not approved")}
+        tx.commit()?;drop(c);self.event("local_workflow.started",&run)?;Ok(run)
+    }
+    pub fn finish_local_workflow_run(&self,run:&str,success:bool,result:&serde_json::Value,error:&str)->anyhow::Result<()>{
+        let mut c=self.conn.lock().map_err(|_|anyhow::anyhow!("database mutex poisoned"))?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        tx.execute("UPDATE local_workflow_runs SET finished_at=unixepoch(),success=?2,result_json=?3,error=?4 WHERE id=?1",params![run,success,serde_json::to_string(result)?,if error.is_empty(){None}else{Some(error)}])?;
+        tx.execute("UPDATE local_workflows SET next_run_at=unixepoch()+CAST(json_extract(spec,'$.trigger.every_seconds') AS INTEGER),updated_at=unixepoch() WHERE id=(SELECT workflow_id FROM local_workflow_runs WHERE id=?1) AND approved=1 AND enabled=1 AND json_extract(spec,'$.trigger.type')='interval'",[run])?;
+        tx.execute("DELETE FROM runtime_lock WHERE id='global' AND owner=?1",[run])?;tx.commit()?;drop(c);
+        self.event(if success{"local_workflow.succeeded"}else{"local_workflow.failed"},run)?;Ok(())
+    }
+    /// Poll a bounded page of approved file triggers. Fingerprints combine content and
+    /// metadata; this is intentionally a bounded Android-friendly fallback,
+    /// not a cryptographic content watcher. A changed file only queues a run; normal
+    /// workflow approval, global runtime lock and executor policy still apply.
+    pub fn poll_file_changed_workflows(&self, root:&Path, now:i64, max_items:u32)->anyhow::Result<u64>{
+        let root=std::fs::canonicalize(root)?;
+        // Never hold the SQLite write transaction while reading user files. Fingerprinting
+        // happens outside the DB lock; each result is then committed with a short transaction.
+        let records={
+            let c=self.conn.lock().map_err(|_|anyhow::anyhow!("database mutex poisoned"))?;
+            let mut q=c.prepare("SELECT id,spec,trigger_state FROM local_workflows WHERE approved=1 AND enabled=1 AND json_extract(spec,'$.trigger.type')='file_changed' ORDER BY next_run_at ASC,created_at ASC LIMIT ?1")?;
+            let rows=q.query_map([max_items.clamp(1,32)],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,Option<String>>(2)?)))?;
+            rows.collect::<Result<Vec<_>,_>>()?
+        };
+        let mut queued=0u64;
+        for (id,raw,observed_state) in records {
+            let spec:crate::local_automation::WorkflowSpec=serde_json::from_str(&raw)?;
+            let (path,poll_seconds)=match spec.trigger { crate::local_automation::Trigger::FileChanged{path,poll_seconds}=>(path,poll_seconds), _=>continue };
+            let fingerprint=match crate::local_automation::file_fingerprint(&root,&path){
+                Ok(v)=>v,
+                Err(error)=>{
+                    let c=self.conn.lock().map_err(|_|anyhow::anyhow!("database mutex poisoned"))?;
+                    c.execute("UPDATE local_workflows SET next_run_at=?2,updated_at=unixepoch() WHERE id=?1 AND approved=1 AND enabled=1",params![id,now.saturating_add(poll_seconds as i64)])?;
+                    tracing::warn!(workflow=%id,error=%error,"file trigger target is unavailable or outside policy; retrying on next poll");
+                    continue;
+                }
+            };
+            let previous:Option<serde_json::Value>=observed_state.as_deref().and_then(|v|serde_json::from_str(v).ok());
+            let last_poll=previous.as_ref().and_then(|v|v.get("last_poll")).and_then(serde_json::Value::as_i64).unwrap_or(0);
+            if now.saturating_sub(last_poll)<poll_seconds as i64 {continue;}
+            let old=previous.as_ref().and_then(|v|v.get("fingerprint")).and_then(serde_json::Value::as_str);
+            let changed=old.is_some_and(|v|v!=fingerprint);
+            let mut c=self.conn.lock().map_err(|_|anyhow::anyhow!("database mutex poisoned"))?;
+            let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+            let current:Option<String>=tx.query_row("SELECT trigger_state FROM local_workflows WHERE id=?1 AND approved=1 AND enabled=1",[&id],|r|r.get(0)).optional()?.flatten();
+            // Another poller may have advanced the baseline. Do not overwrite it with stale work.
+            if current!=observed_state {tx.rollback()?;continue;}
+            let busy:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM runtime_lock WHERE id='global')",[],|r|r.get(0))?;
+            let next=if changed && !busy {now}else{now.saturating_add(poll_seconds as i64)};
+            // Preserve the previous fingerprint while a change is pending/in progress. If
+            // aflyxd crashes before completion, the changed file is detected again on restart.
+            let state=if changed {observed_state.unwrap_or_else(||serde_json::json!({"fingerprint":old.unwrap_or_default(),"last_poll":last_poll}).to_string())}else{serde_json::json!({"fingerprint":fingerprint,"last_poll":now}).to_string()};
+            tx.execute("UPDATE local_workflows SET trigger_state=?2,next_run_at=?3,updated_at=unixepoch() WHERE id=?1",params![id,state,next])?;
+            tx.commit()?;drop(c);
+            if changed && !busy {queued+=1;}
+        }
+        if queued>0 {self.event("local_workflow.file_changed.queued",&queued.to_string())?;}
+        Ok(queued)
+    }
+
+    /// Refresh the file trigger baseline before releasing the runtime lock. This prevents
+    /// workflows that write their own watched file from immediately triggering themselves.
+    pub fn rebase_file_trigger_after_run(&self,run:&str,fingerprint:&str,last_poll:i64,next_poll_at:i64)->anyhow::Result<()> {
+        let c=self.conn.lock().map_err(|_|anyhow::anyhow!("database mutex poisoned"))?;
+        let state=serde_json::json!({"fingerprint":fingerprint,"last_poll":last_poll}).to_string();
+        c.execute("UPDATE local_workflows SET trigger_state=?2,next_run_at=?3,updated_at=unixepoch() WHERE id=(SELECT workflow_id FROM local_workflow_runs WHERE id=?1) AND json_extract(spec,'$.trigger.type')='file_changed' AND enabled=1",params![run,state,next_poll_at])?;
+        Ok(())
+    }
+
+    pub fn claim_due_local_workflows(&self,now:i64)->anyhow::Result<Vec<(String,crate::local_automation::WorkflowSpec,String)>>{
+        let mut c=self.conn.lock().map_err(|_|anyhow::anyhow!("database mutex poisoned"))?;
+        let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let mut q=tx.prepare("SELECT id,spec FROM local_workflows WHERE approved=1 AND enabled=1 AND next_run_at>0 AND next_run_at<=?1 AND NOT EXISTS(SELECT 1 FROM runtime_lock WHERE id='global') ORDER BY next_run_at LIMIT 1")?;
+        let rows=q.query_map([now],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?)))?;
+        let raw=rows.collect::<Result<Vec<_>,_>>()?;drop(q);
+        let mut out=Vec::new();
+        for (id,encoded) in raw {
+            let spec:crate::local_automation::WorkflowSpec=serde_json::from_str(&encoded)?;
+            let run=Uuid::new_v4().to_string();
+            let locked=tx.execute("INSERT OR IGNORE INTO runtime_lock(id,owner,acquired_at) VALUES('global',?1,?2)",params![run,now])?;
+            if locked==0{continue;}
+            let next=match &spec.trigger{crate::local_automation::Trigger::Interval{every_seconds}=>now+*every_seconds as i64,_=>0};
+            let changed=tx.execute("UPDATE local_workflows SET next_run_at=?2,updated_at=unixepoch() WHERE id=?1 AND approved=1 AND enabled=1 AND next_run_at<=?3",params![id,next,now])?;
+            if changed==1{tx.execute("INSERT INTO local_workflow_runs(id,workflow_id,started_at) VALUES(?1,?2,?3)",params![run,id,now])?;out.push((id,spec,run));}
+            else{tx.execute("DELETE FROM runtime_lock WHERE id='global' AND owner=?1",[&run])?;}
+        }
+        tx.commit()?;drop(c);
+        for (_,_,run) in &out{self.event("local_workflow.started",run)?;}
+        Ok(out)
+    }
+    pub fn recover_interrupted_local_workflows(&self,now:i64,stale_after:i64)->anyhow::Result<u64>{
+        let mut c=self.conn.lock().map_err(|_|anyhow::anyhow!("database mutex poisoned"))?;
+        let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let mut q=tx.prepare("SELECT owner FROM runtime_lock WHERE acquired_at<?1")?;
+        let owners=q.query_map([now-stale_after],|r|r.get::<_,String>(0))?.collect::<Result<Vec<_>,_>>()?;drop(q);
+        for owner in &owners{
+            tx.execute("UPDATE local_workflow_runs SET finished_at=?2,success=0,error='interrupted by server restart' WHERE id=?1 AND finished_at IS NULL",params![owner,now])?;
+            tx.execute("UPDATE automation_runs SET finished_at=?2,exit_code=-1,stderr='interrupted by server restart' WHERE id=?1 AND finished_at IS NULL",params![owner,now])?;
+            tx.execute("UPDATE local_workflows SET next_run_at=?2,updated_at=?2 WHERE approved=1 AND enabled=1 AND json_extract(spec,'$.trigger.type')='interval' AND EXISTS(SELECT 1 FROM local_workflow_runs r WHERE r.workflow_id=local_workflows.id AND r.id=?1 AND r.error='interrupted by server restart')",params![owner,now])?;
+            tx.execute("DELETE FROM runtime_lock WHERE id='global' AND owner=?1",[owner])?;
+        }
+        tx.commit()?;drop(c);
+        if !owners.is_empty(){self.event("runtime.recovered",&owners.len().to_string())?;}
+        Ok(owners.len() as u64)
+    }
+
+    pub fn create_automation(&self, spec: &AutomationSpec) -> anyhow::Result<String> {
+        let id=Uuid::new_v4().to_string(); let raw=serde_json::to_string(spec)?; let c=self.conn.lock().map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        c.execute("INSERT INTO automations(id,spec,approved,enabled,next_run_at,created_at) VALUES(?1,?2,0,0,?3,unixepoch())", params![id,raw,spec.first_run_at])?; drop(c); self.event("automation.created", &id)?; Ok(id)
+    }
+    pub fn approve_automation(&self,id:&str)->anyhow::Result<bool>{let c=self.conn.lock().map_err(|_|anyhow::anyhow!("database mutex poisoned"))?;let n=c.execute("UPDATE automations SET approved=1,enabled=1 WHERE id=?1",[id])?;Ok(n>0)}
+    pub fn due_jobs(&self, now:i64)->anyhow::Result<Vec<StoredJob>>{
+        let c=self.conn.lock().map_err(|_|anyhow::anyhow!("database mutex poisoned"))?;let mut q=c.prepare("SELECT id,spec FROM automations WHERE enabled=1 AND approved=1 AND next_run_at<=?1 AND NOT EXISTS(SELECT 1 FROM runtime_lock WHERE id='global') ORDER BY next_run_at LIMIT 1")?;
+        let rows=q.query_map([now],|r|{let raw:String=r.get(1)?;let spec=serde_json::from_str(&raw).map_err(|e|rusqlite::Error::FromSqlConversionFailure(1,rusqlite::types::Type::Text,Box::new(e)))?;Ok(StoredJob{id:r.get(0)?,spec})})?;Ok(rows.collect::<Result<Vec<_>,_>>()?)
+    }
+    pub fn begin_run(&self,id:&str)->anyhow::Result<String>{
+        let run=Uuid::new_v4().to_string();let mut c=self.conn.lock().map_err(|_|anyhow::anyhow!("database mutex poisoned"))?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let locked=tx.execute("INSERT OR IGNORE INTO runtime_lock(id,owner,acquired_at) VALUES('global',?1,unixepoch())",[&run])?;if locked==0{anyhow::bail!("local runtime is busy")}
+        tx.execute("INSERT INTO automation_runs(id,automation_id,started_at) VALUES(?1,?2,unixepoch())",params![run,id])?;tx.commit()?;Ok(run)
+    }
+    pub fn finish_run(&self,run:&str,job:&str,exit:Option<i32>,out:&str,err:&str,next:i64,disable:bool)->anyhow::Result<()>{
+        let mut c=self.conn.lock().map_err(|_|anyhow::anyhow!("database mutex poisoned"))?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        tx.execute("UPDATE automation_runs SET finished_at=unixepoch(),exit_code=?2,stdout=?3,stderr=?4 WHERE id=?1",params![run,exit,out,err])?;
+        tx.execute("UPDATE automations SET next_run_at=?2,enabled=CASE WHEN ?3 THEN 0 ELSE enabled END,last_error=?4 WHERE id=?1",params![job,next,disable,if err.is_empty(){None}else{Some(err)}])?;
+        tx.execute("DELETE FROM runtime_lock WHERE id='global' AND owner=?1",[run])?;tx.commit()?;Ok(())
+    }
+
+    pub fn create_task(&self,spec:&TaskSpec)->anyhow::Result<String>{
+        let id=Uuid::new_v4().to_string();let mut c=self.conn.lock().map_err(|_|anyhow::anyhow!("database mutex poisoned"))?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        for dep in &spec.depends_on{let exists:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM tasks WHERE id=?1)",[dep],|r|r.get(0))?;if !exists{anyhow::bail!("dependency task does not exist: {dep}")}}
+        tx.execute("INSERT INTO tasks(id,project_id,title,description,state,priority,attempts,max_attempts,budget_usd,next_run_at,created_at,updated_at) VALUES(?1,?2,?3,?4,'queued',?5,0,?6,?7,unixepoch(),unixepoch(),unixepoch())",params![id,spec.project_id,spec.title,spec.description,spec.priority,spec.max_attempts,spec.budget_usd])?;
+        for dep in &spec.depends_on{tx.execute("INSERT INTO task_dependencies(task_id,depends_on) VALUES(?1,?2)",params![id,dep])?;}
+        tx.execute("INSERT INTO events(id,ts,kind,payload) VALUES(?1,unixepoch(),'task.created',?2)",params![Uuid::new_v4().to_string(),id])?;tx.commit()?;Ok(id)
+    }
+    pub fn claim_task(&self,worker:&str)->anyhow::Result<Option<TaskRecord>>{
+        let mut c=self.conn.lock().map_err(|_|anyhow::anyhow!("database mutex poisoned"))?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let id:Option<String>=tx.query_row("SELECT t.id FROM tasks t WHERE t.state='queued' AND t.next_run_at<=unixepoch() AND NOT EXISTS(SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on WHERE d.task_id=t.id AND p.state!='succeeded') ORDER BY t.priority DESC,t.created_at ASC LIMIT 1",[],|r|r.get(0)).optional()?;
+        let Some(id)=id else{tx.commit()?;return Ok(None)};
+        let changed=tx.execute("UPDATE tasks SET state='running',worker_id=?2,attempts=attempts+1,lease_until=unixepoch()+90,updated_at=unixepoch() WHERE id=?1 AND state='queued'",params![id,worker])?;if changed==0{tx.rollback()?;return Ok(None)}
+        let record=tx.query_row("SELECT id,project_id,title,description,state,priority,worker_id,attempts,max_attempts,budget_usd,output,error FROM tasks WHERE id=?1",[&id],task_from_row)?;
+        tx.execute("INSERT INTO events(id,ts,kind,payload) VALUES(?1,unixepoch(),'task.claimed',?2)",params![Uuid::new_v4().to_string(),id])?;tx.commit()?;Ok(Some(record))
+    }
+    pub fn finish_task(&self,id:&str,worker:&str,success:bool,output:&str,error:&str)->anyhow::Result<()>{
+        let mut c=self.conn.lock().map_err(|_|anyhow::anyhow!("database mutex poisoned"))?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let (attempts,max_attempts,owner):(u32,u32,Option<String>)=tx.query_row("SELECT attempts,max_attempts,worker_id FROM tasks WHERE id=?1",[id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?)))?;
+        if owner.as_deref()!=Some(worker){anyhow::bail!("task is not leased to this worker")}
+        let state=if success{"succeeded"}else if attempts<max_attempts{"queued"}else{"failed"};
+        let delay=if state=="queued"{(2_i64.pow(attempts.min(8))).min(300)}else{0};
+        tx.execute("UPDATE tasks SET state=?2,worker_id=NULL,lease_until=NULL,output=?3,error=?4,next_run_at=unixepoch()+?5,updated_at=unixepoch() WHERE id=?1",params![id,state,output,if error.is_empty(){None}else{Some(error)},delay])?;
+        tx.execute("INSERT INTO events(id,ts,kind,payload) VALUES(?1,unixepoch(),?2,?3)",params![Uuid::new_v4().to_string(),if success{"task.succeeded"}else if state=="queued"{"task.retry_scheduled"}else{"task.failed"},id])?;tx.commit()?;Ok(())
+    }
+    pub fn list_tasks(&self,limit:u32)->anyhow::Result<Vec<TaskRecord>>{let c=self.conn.lock().map_err(|_|anyhow::anyhow!("database mutex poisoned"))?;let mut q=c.prepare("SELECT id,project_id,title,description,state,priority,worker_id,attempts,max_attempts,budget_usd,output,error FROM tasks ORDER BY created_at DESC LIMIT ?1")?;let rows=q.query_map([limit],task_from_row)?;Ok(rows.collect::<Result<Vec<_>,_>>()?)}
+
+    pub fn heartbeat_task(&self,id:&str,worker:&str)->anyhow::Result<bool>{let c=self.conn.lock().map_err(|_|anyhow::anyhow!("database mutex poisoned"))?;let n=c.execute("UPDATE tasks SET lease_until=unixepoch()+90,updated_at=unixepoch() WHERE id=?1 AND state='running' AND worker_id=?2",params![id,worker])?;Ok(n>0)}
+    pub fn requeue_expired_tasks(&self)->anyhow::Result<u64>{let c=self.conn.lock().map_err(|_|anyhow::anyhow!("database mutex poisoned"))?;let n=c.execute("UPDATE tasks SET state=CASE WHEN attempts<max_attempts THEN 'queued' ELSE 'failed' END,worker_id=NULL,lease_until=NULL,error='worker lease expired',next_run_at=unixepoch()+5,updated_at=unixepoch() WHERE state='running' AND lease_until<unixepoch()",[])?;Ok(n as u64)}
+
+}
+
+
+#[cfg(test)]
+mod event_journal_tests {
+    use super::*;
+    #[test]
+    fn event_cursor_is_monotonic_and_paginates() {
+        let d = tempfile::tempdir().unwrap();
+        let store = Store::open(&d.path().join("events.sqlite3")).unwrap();
+        store.event("test.one", "a").unwrap();
+        store.event("test.two", "b").unwrap();
+        let first = store.list_events_since(0, 1).unwrap();
+        assert_eq!(first.len(), 1);
+        let cursor = first[0]["cursor"].as_i64().unwrap();
+        let second = store.list_events_since(cursor, 10).unwrap();
+        assert_eq!(second.len(), 1);
+        assert!(second[0]["cursor"].as_i64().unwrap() > cursor);
+        assert_eq!(second[0]["kind"], "test.two");
+    }
+}
+
+
+#[cfg(test)]
+mod file_trigger_tests {
+    use super::*;
+    use crate::local_automation::{Action,Trigger,WorkflowSpec};
+
+    #[test]
+    fn file_trigger_baselines_then_queues_only_after_change() {
+        let dir=tempfile::tempdir().unwrap();
+        let db=dir.path().join("aflyx.sqlite3");
+        let root=dir.path().join("workspace");
+        std::fs::create_dir_all(&root).unwrap();
+        let watched=root.join("input.txt");
+        std::fs::write(&watched,"one").unwrap();
+        let store=Store::open(&db).unwrap();
+        let spec=WorkflowSpec{name:"watch-input".into(),trigger:Trigger::FileChanged{path:"input.txt".into(),poll_seconds:10},actions:vec![Action::Delay{milliseconds:1}],max_runtime_seconds:10,enabled:false};
+        let id=store.create_local_workflow(&spec).unwrap();
+        assert!(store.approve_local_workflow(&id).unwrap());
+        assert_eq!(store.poll_file_changed_workflows(&root,100,128).unwrap(),0); // initial baseline
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        std::fs::write(&watched,"one changed").unwrap();
+        assert_eq!(store.poll_file_changed_workflows(&root,111,128).unwrap(),1);
+        let due=store.claim_due_local_workflows(111).unwrap();
+        assert_eq!(due.len(),1);
+        assert_eq!(due[0].0,id);
+        let fp=crate::local_automation::file_fingerprint(&root,&watched).unwrap();
+        store.rebase_file_trigger_after_run(&due[0].2,&fp,111,121).unwrap();
+        store.finish_local_workflow_run(&due[0].2,true,&serde_json::json!({}),"").unwrap();
+        assert_eq!(store.poll_file_changed_workflows(&root,121,128).unwrap(),0);
+    }
+}

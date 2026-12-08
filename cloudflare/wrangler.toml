@@ -1,0 +1,12 @@
+name = "aflyxcode-edge"
+main = "worker.ts"
+compatibility_date = "2026-12-01"
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = ["/v1/*", "/edge-health"]
+
+[vars]
+# AFLYX_ORIGIN is a non-secret URL. Set AFLYX_EDGE_TOKEN with `wrangler secret put`.
+AFLYX_ORIGIN = "https://your-aflyxd-origin.example"
