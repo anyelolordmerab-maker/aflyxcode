@@ -1,0 +1,372 @@
+name: release
+
+# Plataforma competitiva T1: releases verificables de 6 plataformas.
+# Variables verificadas con Context7 el 2026-12-08:
+#   actions/checkout@v7, actions/upload-artifact@v7,
+#   actions/download-artifact@v8, softprops/action-gh-release@v3.
+# Los labels macos-13/macOS-14 ya no existen (docs oficiales 2026):
+#   x86_64 -> macos-15-intel, aarch64 -> macos-15.
+# Ver .team/ci-release.md y .team/release-termux.md.
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publicar en GitHub Releases (requiere un tag v* valido)'
+        type: boolean
+        required: false
+        default: false
+      tag:
+        description: 'Tag v* a publicar; obligatorio si publish=true'
+        type: string
+        required: false
+        default: ''
+      termux_tag:
+        description: 'Release con el artefacto Termux validado en Colab'
+        type: string
+        required: false
+        default: 'termux-staging'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  meta:
+    name: metadata (fail-closed)
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+      asset_tag: ${{ steps.resolve.outputs.asset_tag }}
+      sha: ${{ steps.resolve.outputs.sha }}
+      publish: ${{ steps.resolve.outputs.publish }}
+      termux_tag: ${{ steps.resolve.outputs.termux_tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Resolver parametros de release
+        id: resolve
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          EVENT_TAG: ${{ github.ref_name }}
+          REQUESTED_TAG: ${{ inputs.tag }}
+          REQUESTED_TERMUX_TAG: ${{ inputs.termux_tag }}
+          PUBLISH_INPUT: ${{ inputs.publish }}
+          EVENT_SHA: ${{ github.sha }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          valid_name() { [[ "$1" =~ ^[A-Za-z0-9._+-]+$ ]]; }
+
+          tag=''
+          publish=false
+          if [[ "$EVENT" == 'push' ]]; then
+            tag="$EVENT_TAG"
+            publish=true
+          elif [[ "$PUBLISH_INPUT" == 'true' ]]; then
+            tag="$REQUESTED_TAG"
+            publish=true
+          fi
+
+          if [[ "$publish" == 'true' ]]; then
+            if [[ -z "$tag" || "$tag" != v* ]] || ! valid_name "$tag"; then
+              echo '::error::Se requiere un tag v* valido para publicar (input "tag").' >&2
+              exit 1
+            fi
+            git fetch --force origin "refs/tags/${tag}:refs/tags/${tag}"
+            sha="$(git rev-parse --verify "refs/tags/${tag}^{commit}")"
+          else
+            sha="$EVENT_SHA"
+          fi
+
+          asset_tag="$tag"
+          [[ -n "$asset_tag" ]] || asset_tag="ci-${RUN_ID}"
+          termux_tag="${REQUESTED_TERMUX_TAG:-termux-staging}"
+          if ! valid_name "$termux_tag"; then
+            echo '::error::termux_tag contiene caracteres no permitidos.' >&2
+            exit 1
+          fi
+
+          {
+            echo "tag=${tag}"
+            echo "asset_tag=${asset_tag}"
+            echo "sha=${sha}"
+            echo "publish=${publish}"
+            echo "termux_tag=${termux_tag}"
+          } >> "$GITHUB_OUTPUT"
+          echo "release=${tag:-preview} sha=${sha} publish=${publish} termux=${termux_tag}"
+
+  build:
+    name: build ${{ matrix.platform }}
+    needs: meta
+    runs-on: ${{ matrix.runs-on }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x86_64
+            runs-on: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            file_pattern: 'ELF 64-bit.*x86-64'
+          - platform: linux-aarch64
+            runs-on: ubuntu-latest
+            target: aarch64-unknown-linux-gnu
+            file_pattern: 'ELF 64-bit.*aarch64'
+          - platform: macos-x86_64
+            runs-on: macos-15-intel
+            target: x86_64-apple-darwin
+            file_pattern: 'Mach-O 64-bit executable x86_64'
+          - platform: macos-aarch64
+            runs-on: macos-15
+            target: aarch64-apple-darwin
+            file_pattern: 'Mach-O 64-bit executable arm64'
+          - platform: windows-x86_64
+            runs-on: windows-latest
+            target: x86_64-pc-windows-msvc
+            file_pattern: 'MZ'
+    env:
+      CARGO_TERM_COLOR: never
+    steps:
+      # Se compila el commit exacto del tag, no el ref que disparo el workflow.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.meta.outputs.sha }}
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Instalar linker cruzado aarch64-linux-gnu
+        if: matrix.platform == 'linux-aarch64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu
+          {
+            echo 'CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc'
+            echo 'CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc'
+            echo 'AR_aarch64_unknown_linux_gnu=aarch64-linux-gnu-ar'
+          } >> "$GITHUB_ENV"
+
+      - name: Compilar bins
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --release --locked --bins --target '${{ matrix.target }}'
+
+      - name: Verificar arquitectura de aflyx y aflyxd
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          PLATFORM: ${{ matrix.platform }}
+          FILE_PATTERN: ${{ matrix.file_pattern }}
+        run: |
+          set -euo pipefail
+          bin_dir="target/${TARGET}/release"
+          suffix=''
+          [[ "$PLATFORM" == 'windows-x86_64' ]] && suffix='.exe'
+          for name in aflyx aflyxd; do
+            bin="${bin_dir}/${name}${suffix}"
+            test -s "$bin" || { echo "::error::No existe $bin"; exit 1; }
+            if [[ "$PLATFORM" == 'windows-x86_64' ]]; then
+              magic="$(od -An -tx1 -N2 "$bin" | tr -d ' \n')"
+              [[ "$magic" == '4d5a' ]] \
+                || { echo "::error::$bin no es PE (MZ)"; exit 1; }
+            else
+              info="$(file -b "$bin")"
+              echo "${name}: ${info}"
+              grep -Eq "$FILE_PATTERN" <<< "$info" \
+                || { echo "::error::$name no corresponde a ${PLATFORM}: ${info}"; exit 1; }
+            fi
+          done
+
+      - name: Empaquetar tar.gz
+        if: matrix.platform != 'windows-x86_64'
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          PLATFORM: ${{ matrix.platform }}
+          ASSET_TAG: ${{ needs.meta.outputs.asset_tag }}
+        run: |
+          set -euo pipefail
+          asset="aflyx-${ASSET_TAG}-${PLATFORM}.tar.gz"
+          mkdir -p dist
+          tar -czf "dist/${asset}" -C "target/${TARGET}/release" aflyx aflyxd
+
+      - name: Empaquetar zip
+        if: matrix.platform == 'windows-x86_64'
+        shell: pwsh
+        env:
+          ASSET_TAG: ${{ needs.meta.outputs.asset_tag }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $asset = "aflyx-${env:ASSET_TAG}-windows-x86_64.zip"
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Compress-Archive -Force -Path @(
+            'target/x86_64-pc-windows-msvc/release/aflyx.exe',
+            'target/x86_64-pc-windows-msvc/release/aflyxd.exe'
+          ) -DestinationPath "dist/$asset"
+
+      - name: Generar y verificar SHA-256
+        shell: bash
+        env:
+          ASSET_TAG: ${{ needs.meta.outputs.asset_tag }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          if [[ "$PLATFORM" == 'windows-x86_64' ]]; then ext='zip'; else ext='tar.gz'; fi
+          asset="aflyx-${ASSET_TAG}-${PLATFORM}.${ext}"
+          test -s "dist/${asset}" || { echo "::error::Falta $asset"; exit 1; }
+          cd dist
+          if command -v sha256sum >/dev/null 2>&1; then
+            sha256sum "$asset" > "${asset}.sha256"
+            sha256sum -c "${asset}.sha256"
+          else
+            shasum -a 256 "$asset" > "${asset}.sha256"
+            shasum -a 256 -c "${asset}.sha256"
+          fi
+          cat "${asset}.sha256"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-${{ matrix.platform }}
+          path: dist/*
+          if-no-files-found: error
+
+  termux:
+    name: termux-aarch64 (handoff Colab)
+    needs: meta
+    # Push de tag publica siempre; en workflow_dispatch solo con inputs.publish.
+    if: ${{ (github.event_name == 'push' || inputs.publish) && needs.meta.outputs.publish == 'true' }}
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Instalar utilidades de verificacion
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y zstd file binutils
+
+      - name: Descargar artefacto validado en Colab (fail-closed)
+        shell: bash
+        env:
+          TERMUX_TAG: ${{ needs.meta.outputs.termux_tag }}
+          ASSET_TAG: ${{ needs.meta.outputs.asset_tag }}
+        run: |
+          set -euo pipefail
+          src='aflyx-termux-aarch64.tar.zst'
+          stage='stage'
+          mkdir -p "$stage" dist
+
+          if ! gh release view "$TERMUX_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::No existe el release '$TERMUX_TAG' con el artefacto validado en Colab." >&2
+            echo "::error::NO se publicara un binario falso. Paso manual: .team/release-termux.md" >&2
+            exit 1
+          fi
+
+          gh release download "$TERMUX_TAG" --repo "$GITHUB_REPOSITORY" --dir "$stage" \
+            --pattern "$src" --pattern "${src}.sha256" --clobber
+          test -s "${stage}/${src}" || { echo "::error::Falta $src en $TERMUX_TAG"; exit 1; }
+          test -s "${stage}/${src}.sha256" || { echo "::error::Falta ${src}.sha256 en $TERMUX_TAG"; exit 1; }
+
+          expected="$(awk 'NR==1 {print $1}' "${stage}/${src}.sha256")"
+          actual="$(sha256sum "${stage}/${src}" | awk '{print $1}')"
+          [[ -n "$expected" && "$expected" == "$actual" ]] \
+            || { echo "::error::SHA-256 de ${src} no coincide con el .sha256 de Colab"; exit 1; }
+
+          zstd -dc "${stage}/${src}" | tar -tf - > "${stage}/files.txt"
+          for name in aflyx aflyxd; do
+            grep -Eq "(^|/)${name}$" "${stage}/files.txt" \
+              || { echo "::error::El tar.zst no contiene $name"; exit 1; }
+          done
+
+          mkdir -p "${stage}/unpacked"
+          zstd -dc "${stage}/${src}" | tar -xf - -C "${stage}/unpacked"
+          for name in aflyx aflyxd; do
+            elf="$(find "${stage}/unpacked" -type f -name "$name" -print -quit)"
+            test -n "$elf" || { echo "::error::No se pudo extraer $name"; exit 1; }
+            info="$(file -b "$elf")"
+            echo "${name}: ${info}"
+            [[ "$info" == *ELF* && "$info" == *aarch64* ]] \
+              || { echo "::error::$elf no es ELF aarch64"; exit 1; }
+            readelf -l "$elf" | grep -q '/system/bin/linker64' \
+              || { echo "::error::$elf no es nativo Termux/bionic"; exit 1; }
+          done
+
+          asset="aflyx-${ASSET_TAG}-termux-aarch64.tar.zst"
+          cp "${stage}/${src}" "dist/${asset}"
+          (
+            cd dist
+            sha256sum "$asset" > "${asset}.sha256"
+            sha256sum -c "${asset}.sha256"
+          )
+          cat "dist/${asset}.sha256"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-termux-aarch64
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    name: publicar release
+    needs: [meta, build, termux]
+    if: ${{ needs.meta.outputs.publish == 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: 'release-*'
+          path: dist
+          merge-multiple: true
+
+      - name: Verificar 6 artefactos y sus SHA-256
+        shell: bash
+        env:
+          ASSET_TAG: ${{ needs.meta.outputs.asset_tag }}
+        run: |
+          set -euo pipefail
+          for p in linux-x86_64 linux-aarch64 macos-x86_64 macos-aarch64 windows-x86_64 termux-aarch64; do
+            case "$p" in
+              windows-x86_64) ext='zip' ;;
+              termux-aarch64) ext='tar.zst' ;;
+              *) ext='tar.gz' ;;
+            esac
+            asset="aflyx-${ASSET_TAG}-${p}.${ext}"
+            test -s "dist/${asset}" || { echo "::error::Falta ${asset}"; exit 1; }
+            test -s "dist/${asset}.sha256" || { echo "::error::Falta ${asset}.sha256"; exit 1; }
+            (cd dist && sha256sum -c "${asset}.sha256") || exit 1
+          done
+          count="$(find dist -maxdepth 1 -type f | wc -l)"
+          [[ "$count" -eq 12 ]] || { echo "::error::Esperados 12 ficheros (6 + 6 SHA), hay ${count}"; exit 1; }
+          echo 'OK: 6 artefactos verificados'
+
+      - uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ needs.meta.outputs.tag }}
+          target_commitish: ${{ needs.meta.outputs.sha }}
+          files: |
+            dist/*
+          fail_on_unmatched_files: true
+          overwrite_files: true
+          generate_release_notes: true
+          body: |
+            Aflyx ${{ needs.meta.outputs.tag }}: 6 artefactos verificables (linux x86_64/aarch64, macOS x86_64/aarch64, Windows x86_64, Termux aarch64).
+            Cada asset lleva su fichero `.sha256` en formato `sha256sum`. Verificar con:
+            `curl -fsSLO <URL_DEL_ASSET> && curl -fsSLO <URL_DEL_ASSET>.sha256 && sha256sum -c <NOMBRE_DEL_ASSET>.sha256`.
+            El artefacto Termux proviene del pipeline validado en Colab; ver `.team/release-termux.md`.
