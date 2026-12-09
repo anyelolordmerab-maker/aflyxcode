@@ -96,6 +96,10 @@ pub enum AgentAction {
     Park { id: usize },
     /// Resume a parked agent.
     Resume { id: usize },
+    /// Persist agent state to SQLite.
+    Persist { path: String },
+    /// Restore agent state from SQLite.
+    Restore { path: String },
 }
 
 pub fn run_agent(action: &AgentAction) -> anyhow::Result<()> {
@@ -125,6 +129,12 @@ pub fn run_agent(action: &AgentAction) -> anyhow::Result<()> {
         AgentAction::Stop { id } => pool.stop(*id)?,
         AgentAction::Park { id } => pool.park(*id)?,
         AgentAction::Resume { id } => pool.resume(*id)?,
+        AgentAction::Persist { path } => pool.persist(path)?,
+        AgentAction::Restore { path } => {
+            for agent in crate::agent_pool::AgentPool::restore(path)? {
+                println!("#{} {} {}", agent.id, agent.name, agent.state.label());
+            }
+        }
     }
     Ok(())
 }

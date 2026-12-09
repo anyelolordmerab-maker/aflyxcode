@@ -240,6 +240,7 @@ impl AgentPool {
         std::mem::take(&mut self.notifications)
     }
 
+    #[allow(dead_code)] // Inspección sin consumir: útil para el panel de agentes.
     pub fn notifications(&self) -> &[AgentNotification] {
         &self.notifications
     }

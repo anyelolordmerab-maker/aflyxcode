@@ -1288,6 +1288,12 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
     while app.running {
         app.poll_chat();
         app.pool.tick();
+        for note in app.pool.drain_notifications() {
+            app.push(format!(
+                "[agent #{}] {} · {}",
+                note.agent_id, note.kind, note.message
+            ));
+        }
         if let Ok((columns, rows)) = crossterm::terminal::size() {
             for session in &mut app.terminals {
                 session.poll();
@@ -1524,6 +1530,10 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
         }
     }
     app.save_session()?;
+    let pool_path = crate::settings::config_dir()?.join("agents.sqlite");
+    if let Err(error) = app.pool.persist(pool_path.to_string_lossy().as_ref()) {
+        tracing::warn!("no se pudo persistir el pool de agentes: {error}");
+    }
     Ok(())
 }
 
