@@ -19,6 +19,8 @@ use ratatui::{
     widgets::{Block, Clear, List, ListItem, ListState, Paragraph},
     DefaultTerminal, Frame,
 };
+mod render;
+
 use std::{
     collections::BTreeMap,
     env, fs, io,
@@ -1305,7 +1307,7 @@ fn text_width(text: &str) -> usize {
 }
 
 /// Envuelve texto a `width` columnas visibles respetando palabras.
-fn wrap(text: &str, width: usize) -> Vec<String> {
+pub fn wrap_text(text: &str, width: usize) -> Vec<String> {
     let width = width.max(1);
     let mut out = Vec::new();
     for raw in text.lines() {
@@ -1358,7 +1360,7 @@ fn chat_view(app: &App, width: usize) -> Vec<Line<'static>> {
     let mut lines: Vec<Line<'static>> = Vec::new();
     if app.chat.messages.is_empty() {
         for line in &app.lines {
-            for part in wrap(line, inner) {
+            for part in wrap_text(line, inner) {
                 lines.push(Line::from(part));
             }
         }
@@ -1385,8 +1387,21 @@ fn chat_view(app: &App, width: usize) -> Vec<Line<'static>> {
         } else {
             Style::new()
         };
-        for part in wrap(text, inner) {
-            lines.push(Line::from(Span::styled(format!("  {part}"), style)));
+        if role == "assistant" {
+            let palette = render::Palette {
+                accent,
+                good,
+                bad,
+                muted: Color::Gray,
+                code: Color::Reset,
+            };
+            for rendered in render::markdown(text, palette, inner) {
+                lines.push(rendered);
+            }
+        } else {
+            for part in wrap_text(text, inner) {
+                lines.push(Line::from(Span::styled(format!("  {part}"), style)));
+            }
         }
         lines.push(Line::from(""));
     }
@@ -1679,7 +1694,7 @@ mod tests {
     fn wrap_respeta_el_ancho() {
         let source = "palabra ".repeat(40);
         for width in [10usize, 20, 33] {
-            let lines = wrap(&source, width);
+            let lines = wrap_text(&source, width);
             assert!(lines.iter().all(|line| text_width(line) <= width));
         }
     }

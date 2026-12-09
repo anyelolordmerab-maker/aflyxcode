@@ -189,7 +189,7 @@
 | K2 | Modo comando one-shot (`exec`, `-p`, `--prompt`) | Codex, Claude, OpenCode | PARCIAL (`aflyx settings`) | P0 |
 | K3 | Modo shell interactivo (`!` y terminal integrada) | OpenCode, Hermes | PARCIAL (`!`) | P1 |
 | K4 | Modo thinking: mostrar razonamiento con nivel (`none…ultra`) | Hermes `--reasoning`, OpenCode `context/thinking.ts` | **HECHO básico**: `/thinking` colapsable estilo DSH; niveles por modelo pendientes | P0 |
-| K5 | Modo respuesta: render markdown, código con sintaxis, tablas | OpenCode, Codex | PARCIAL (texto plano) | P0 |
+| K5 | Modo respuesta: render markdown, código con sintaxis, tablas | OpenCode, Codex | **HECHO** (markdown + resaltado Rust puro) | P0 |
 | K6 | Variantes de modelo (reasoning effort por modelo) | OpenCode `dialog-variant.tsx` | FALTA | P1 |
 | K7 | Modo Plan / Act | Cline, Qwen | FALTA | P1 |
 | K8 | Modo YOLO / auto-aprobación explícita | Hermes `--yolo`, Cline | FALTA | P1 |
