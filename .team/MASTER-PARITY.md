@@ -203,10 +203,10 @@
 
 | Estado | Nº |
 |---|---:|
-| HECHO | 20 |
-| PARCIAL | 40 |
-| FALTA | 84 |
-| **Total capacidades inventariadas** | **144** |
+| HECHO | 27 |
+| PARCIAL | 36 |
+| FALTA | 64 |
+| **Total capacidades inventariadas** | **140** |
 
 > Inventario verificado con el código instalado: 27 diálogos, 13 animaciones, 13 modos, 84 capacidades funcionales.
 
