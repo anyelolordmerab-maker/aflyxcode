@@ -159,6 +159,67 @@ fn inline(text: &str, p: Palette) -> Vec<Span<'static>> {
     spans
 }
 
+/// Enlaces markdown `[texto](url)` con estilo propio.
+fn inline_links(text: &str, p: Palette) -> Vec<Span<'static>> {
+    let mut spans = Vec::new();
+    let mut rest = text;
+    while let Some(open) = rest.find('[') {
+        let (before, after) = rest.split_at(open);
+        if !before.is_empty() {
+            spans.extend(inline(before, p));
+        }
+        let after = &after[1..];
+        let Some(close) = after.find("](") else {
+            spans.push(Span::raw(format!("[{after}")));
+            rest = "";
+            break;
+        };
+        let (label, tail) = after.split_at(close);
+        let tail = &tail[2..];
+        let Some(end) = tail.find(')') else {
+            spans.push(Span::raw(format!("[{label}")));
+            rest = &tail[0..];
+            break;
+        };
+        let (url, remaining) = tail.split_at(end);
+        spans.push(Span::styled(
+            label.to_string(),
+            Style::new().fg(p.good).add_modifier(Modifier::UNDERLINED),
+        ));
+        spans.push(Span::styled(format!(" ({url})"), Style::new().fg(p.muted)));
+        rest = &remaining[1..];
+    }
+    if !rest.is_empty() {
+        spans.extend(inline(rest, p));
+    }
+    spans
+}
+
+/// Tablas markdown simples: `| a | b |` con fila separadora opcional.
+fn table_line(raw: &str, p: Palette) -> Option<Line<'static>> {
+    if !raw.starts_with('|') || !raw.ends_with('|') {
+        return None;
+    }
+    let cells: Vec<&str> = raw.trim_matches('|').split('|').map(str::trim).collect();
+    if cells.iter().all(|cell| {
+        cell.chars()
+            .all(|ch| ch == '-' || ch == ':' || ch.is_whitespace())
+    }) {
+        return Some(Line::from(Span::styled(
+            "  ".to_string() + &"─".repeat(raw.chars().count().min(72)),
+            Style::new().fg(p.muted),
+        )));
+    }
+    let mut spans = Vec::new();
+    for cell in cells {
+        spans.push(Span::styled(
+            format!(" {cell:<18} │"),
+            Style::new().fg(p.code),
+        ));
+    }
+    Some(Line::from(spans))
+}
+
 /// Convierte markdown en líneas de Ratatui, con ancho máximo para párrafos.
 pub fn markdown(text: &str, p: Palette, width: usize) -> Vec<Line<'static>> {
     let width = width.max(8);
@@ -178,7 +239,23 @@ pub fn markdown(text: &str, p: Palette, width: usize) -> Vec<Line<'static>> {
             continue;
         }
         if in_code {
-            lines.push(Line::from(highlight(raw, &language, p)));
+            if language == "diff" {
+                let color = if raw.starts_with('+') {
+                    p.good
+                } else if raw.starts_with('-') {
+                    p.bad
+                } else if raw.starts_with("@@") {
+                    p.accent
+                } else {
+                    p.code
+                };
+                lines.push(Line::from(Span::styled(
+                    raw.to_string(),
+                    Style::new().fg(color),
+                )));
+            } else {
+                lines.push(Line::from(highlight(raw, &language, p)));
+            }
             continue;
         }
         if let Some(heading) = raw.strip_prefix("### ") {
@@ -198,6 +275,8 @@ pub fn markdown(text: &str, p: Palette, width: usize) -> Vec<Line<'static>> {
                     .fg(p.accent)
                     .add_modifier(Modifier::BOLD | Modifier::UNDERLINED),
             )));
+        } else if let Some(line) = table_line(raw, p) {
+            lines.push(line);
         } else if let Some(quote) = raw.strip_prefix("> ") {
             lines.push(Line::from(Span::styled(
                 format!("▌ {quote}"),
@@ -213,7 +292,7 @@ pub fn markdown(text: &str, p: Palette, width: usize) -> Vec<Line<'static>> {
         } else {
             let wrapped = crate::tui::wrap_text(raw, width);
             for part in wrapped {
-                lines.push(Line::from(inline(&part, p)));
+                lines.push(Line::from(inline_links(&part, p)));
             }
         }
     }
@@ -260,5 +339,27 @@ mod tests {
     fn inline_code_estilizado() {
         let spans = inline("usa `aflyx code` aquí", P);
         assert_eq!(spans.len(), 3);
+    }
+
+    #[test]
+    fn renderiza_tabla_y_enlace() {
+        let lines = markdown(
+            "| a | b |\n|---|---|\n| 1 | 2 |\n\nver [docs](https://ejemplo)\n",
+            P,
+            60,
+        );
+        assert!(lines.len() >= 4);
+        let text: String = lines
+            .iter()
+            .flat_map(|l| l.spans.iter())
+            .map(|s| s.content.as_ref())
+            .collect();
+        assert!(text.contains("https://ejemplo"));
+    }
+
+    #[test]
+    fn colorea_bloque_diff() {
+        let lines = markdown("```diff\n+añadido\n-quitado\n@@ hunk @@\n```\n", P, 40);
+        assert_eq!(lines.len(), 3);
     }
 }

@@ -63,4 +63,4 @@
 - 140 capacidades: **27 HECHO · 36 PARCIAL · 64 FALTA**.
 - Ya cerradas con paridad funcional básica: chat, cola de prompts, thinking, rewind, persistencia JSONL, Code Mode, Creator mode, catálogo de proveedores, settings por capas, diff, TUI responsive.
 - Compuertas: 87 tests en verde, clippy limpio, CI verde en 4 plataformas.
-- Siguiente capacidad a tratar: **K5 — render markdown/código resaltado en el chat** (P0). E2 cerrada: SSE con `Last-Event-ID`, heartbeat, alias `/v1/event`, evento `ready` y filtro por tipo.
+- Siguiente capacidad: **B13/J9 — imágenes inline Kitty/iTerm2/Sixel con chips `[Image #N]`** (P0). Cerradas: E2 (SSE) y K5 (markdown/resaltado), con mejoras aceptadas y aplicadas.
