@@ -19,6 +19,7 @@ use ratatui::{
     widgets::{Block, Clear, List, ListItem, ListState, Paragraph},
     DefaultTerminal, Frame,
 };
+mod images;
 mod render;
 
 use std::{
@@ -46,7 +47,7 @@ const PALETTE: [&str; 12] = [
     "quit",
 ];
 
-const COMMANDS: [(&str, &str); 30] = [
+const COMMANDS: [(&str, &str); 31] = [
     ("/help", "ayuda y atajos"),
     ("/settings", "panel de ajustes"),
     ("/models", "catálogo de modelos del proveedor"),
@@ -60,6 +61,7 @@ const COMMANDS: [(&str, &str); 30] = [
     ("/compact", "compactar contexto"),
     ("/cost", "coste/tokens de la sesión"),
     ("/theme", "listar y elegir tema"),
+    ("/image", "mostrar imagen inline en la TUI"),
     ("/rewind", "devolver la última respuesta al composer"),
     ("/queue", "prompts en cola"),
     ("/thinking", "mostrar/ocultar razonamiento"),
@@ -262,6 +264,8 @@ struct App {
     rx: Option<mpsc::Receiver<Result<String, String>>>,
     session_id: String,
     queue: Vec<String>,
+    viewer: images::ImageViewer,
+    image_open: Option<usize>,
 }
 
 impl App {
@@ -337,6 +341,8 @@ impl App {
             rx: None,
             session_id: format!("tui-{}", std::process::id()),
             queue: Vec::new(),
+            viewer: images::ImageViewer::new(),
+            image_open: None,
         })
     }
 
@@ -616,6 +622,19 @@ impl App {
             }
             return;
         }
+        if let Some(path) = command.strip_prefix("/image ") {
+            match self.viewer.load(path.trim()) {
+                Ok(index) => {
+                    self.chat
+                        .messages
+                        .push(("system".into(), images::ImageViewer::chip(index)));
+                    self.image_open = Some(index);
+                    self.push(format!("imagen cargada: {}", path.trim()));
+                }
+                Err(error) => self.push(format!("no se pudo cargar la imagen: {error:#}")),
+            }
+            return;
+        }
         if command.starts_with("/btw ") {
             self.notes
                 .push(command.trim_start_matches("/btw ").to_string());
@@ -643,6 +662,7 @@ impl App {
                     }
                 }
             }
+            "/image" => self.push("usa /image <ruta.png>"),
             "/rewind" => self.rewind(),
             "/thinking" => {
                 self.chat.show_thinking = !self.chat.show_thinking;
@@ -1093,7 +1113,10 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
             app.metrics = collect_metrics();
             app.started = Instant::now();
         }
-        terminal.draw(|frame| draw(frame, app))?;
+        terminal.draw(|frame| {
+            let state: &mut App = app;
+            draw(frame, state)
+        })?;
         if !event::poll(Duration::from_millis(120))? {
             continue;
         }
@@ -1415,7 +1438,7 @@ fn chat_view(app: &App, width: usize) -> Vec<Line<'static>> {
 }
 
 /// Dibujo responsive: 40/50 columnas (móvil), 70 (compacto) y 95+ (escritorio).
-fn draw(frame: &mut Frame, app: &App) {
+fn draw(frame: &mut Frame, app: &mut App) {
     let (accent, good, bad) = theme_colors(&app.theme);
     let area = frame.area();
     let compact = area.width < 70;
@@ -1590,6 +1613,19 @@ fn draw(frame: &mut Frame, app: &App) {
         status,
     );
 
+    if let Some(index) = app.image_open {
+        let area = centered_rect(80, 70, frame.area());
+        frame.render_widget(Clear, frame.area());
+        frame.render_widget(
+            Block::bordered().title(format!("Imagen #{} · {}", index, app.viewer.protocol())),
+            area,
+        );
+        if let Err(error) = app.viewer.render(frame, index, area) {
+            app.push(format!("error de imagen: {error}"));
+            app.image_open = None;
+        }
+    }
+
     if app.overlay != Overlay::None {
         let title = match app.overlay {
             Overlay::Help => "Ayuda / comandos",
@@ -1644,9 +1680,9 @@ mod tests {
         let backend = TestBackend::new(110, 28);
         let mut terminal = Terminal::new(backend)?;
         let mut app = App::new()?;
-        terminal.draw(|frame| draw(frame, &app))?;
+        terminal.draw(|frame| draw(frame, &mut app))?;
         app.open(Overlay::Settings);
-        terminal.draw(|frame| draw(frame, &app))?;
+        terminal.draw(|frame| draw(frame, &mut app))?;
         let buffer = terminal.backend().buffer();
         let text: String = buffer.content().iter().map(|cell| cell.symbol()).collect();
         assert!(text.contains("AflyxCode"));
@@ -1680,8 +1716,8 @@ mod tests {
         for (width, height) in [(40u16, 16u16), (55, 20), (80, 24), (120, 30)] {
             let backend = TestBackend::new(width, height);
             let mut terminal = Terminal::new(backend)?;
-            let app = App::new()?;
-            terminal.draw(|frame| draw(frame, &app))?;
+            let mut app = App::new()?;
+            terminal.draw(|frame| draw(frame, &mut app))?;
             let buffer = terminal.backend().buffer();
             assert_eq!(buffer.area.width, width);
             let text: String = buffer.content().iter().map(|cell| cell.symbol()).collect();
