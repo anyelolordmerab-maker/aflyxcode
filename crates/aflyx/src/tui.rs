@@ -1318,124 +1318,276 @@ fn title_shimmer(title: &str, frame: u64, accent: Color) -> Line<'static> {
     Line::from(spans)
 }
 
+/// Ancho visible aproximado (CJK/emoji = 2).
+fn text_width(text: &str) -> usize {
+    text.chars()
+        .map(|ch| if (ch as u32) >= 0x1100 { 2 } else { 1 })
+        .sum()
+}
+
+/// Envuelve texto a `width` columnas visibles respetando palabras.
+fn wrap(text: &str, width: usize) -> Vec<String> {
+    let width = width.max(1);
+    let mut out = Vec::new();
+    for raw in text.lines() {
+        let mut current = String::new();
+        for word in raw.split_whitespace() {
+            let candidate = if current.is_empty() {
+                word.to_string()
+            } else {
+                format!("{current} {word}")
+            };
+            if text_width(&candidate) <= width {
+                current = candidate;
+                continue;
+            }
+            if !current.is_empty() {
+                out.push(std::mem::take(&mut current));
+            }
+            let mut rest = word.to_string();
+            while text_width(&rest) > width {
+                let mut head = String::new();
+                let mut used = 0usize;
+                for ch in rest.chars() {
+                    let w = if (ch as u32) >= 0x1100 { 2 } else { 1 };
+                    if used + w > width {
+                        break;
+                    }
+                    head.push(ch);
+                    used += w;
+                }
+                if head.is_empty() {
+                    break;
+                }
+                rest = rest[head.len()..].to_string();
+                out.push(head);
+            }
+            current = rest;
+        }
+        out.push(current);
+    }
+    if out.is_empty() {
+        out.push(String::new());
+    }
+    out
+}
+
+/// Vista de chat estructurada por rol (estructura de OpenCode, estilo propio).
+fn chat_view(app: &App, width: usize) -> Vec<Line<'static>> {
+    let (accent, good, bad) = theme_colors(&app.theme);
+    let inner = width.saturating_sub(6).max(8);
+    let mut lines: Vec<Line<'static>> = Vec::new();
+    if app.chat.messages.is_empty() {
+        for line in &app.lines {
+            for part in wrap(line, inner) {
+                lines.push(Line::from(part));
+            }
+        }
+        return lines;
+    }
+    for (role, text) in &app.chat.messages {
+        let (label, color) = match role.as_str() {
+            "user" => ("tú", accent),
+            "assistant" => ("aflyx", good),
+            "error" => ("error", bad),
+            _ => ("·", Color::Gray),
+        };
+        lines.push(Line::from(Span::styled(
+            format!("▌ {label}"),
+            Style::new().fg(color).add_modifier(Modifier::BOLD),
+        )));
+        let style = if role == "error" {
+            Style::new().fg(bad)
+        } else {
+            Style::new()
+        };
+        for part in wrap(text, inner) {
+            lines.push(Line::from(Span::styled(format!("  {part}"), style)));
+        }
+        lines.push(Line::from(""));
+    }
+    if app.chat.pending {
+        lines.push(Line::from(Span::styled(
+            format!("{} pensando… (Esc interrumpe)", app.chat.spinner()),
+            Style::new().fg(accent),
+        )));
+    }
+    lines
+}
+
+/// Dibujo responsive: 40/50 columnas (móvil), 70 (compacto) y 95+ (escritorio).
 fn draw(frame: &mut Frame, app: &App) {
     let (accent, good, bad) = theme_colors(&app.theme);
+    let area = frame.area();
+    let compact = area.width < 70;
+    let tiny = area.width < 50;
+
     let [header, toolbar, body, metrics_area, footer, status] = Layout::vertical([
+        Constraint::Length(if tiny { 1 } else { 3 }),
+        Constraint::Length(if compact { 0 } else { 1 }),
+        Constraint::Min(1),
+        Constraint::Length(if compact { 0 } else { 1 }),
         Constraint::Length(3),
         Constraint::Length(1),
-        Constraint::Min(1),
-        Constraint::Length(1),
-        Constraint::Length(2),
-        Constraint::Length(1),
     ])
-    .areas(frame.area());
+    .areas(area);
 
-    let tabs = Tab::ALL
-        .iter()
-        .map(|tab| {
-            let style = if *tab == app.tab {
-                Style::new().fg(accent)
-            } else {
-                Style::new()
-            };
-            Span::styled(format!(" {} ", tab.name()), style)
-        })
-        .collect::<Vec<_>>();
-    frame.render_widget(
-        Paragraph::new(Line::from(tabs))
-            .alignment(Alignment::Left)
-            .block(Block::bordered().title(title_shimmer(&app.title, app.chat.frame, accent))),
-        header,
-    );
-
-    let buttons = [
-        ("[Nuevo]", good),
-        ("[Modelo]", accent),
-        ("[Proveedor]", accent),
-        ("[Permiso]", bad),
-        ("[Settings]", accent),
-        ("[Ayuda]", good),
-    ];
-    let mut spans = Vec::new();
-    for (label, color) in buttons {
-        spans.push(Span::styled(label, Style::new().fg(color)));
-        spans.push(Span::raw(" │ "));
-    }
-    frame.render_widget(Paragraph::new(Line::from(spans)), toolbar);
-
-    let progress = app.progress_tree();
-    let journey = app.journey_lines();
-    let chat = app.chat_lines();
-    let source: &Vec<String> = if app.tab == Tab::Tools && !app.notes.is_empty() {
-        &app.notes
-    } else if app.tab == Tab::Tools {
-        &progress
-    } else if app.tab == Tab::Progress {
-        &journey
-    } else if app.tab == Tab::Session && (!app.chat.messages.is_empty() || app.chat.pending) {
-        &chat
+    if tiny {
+        frame.render_widget(
+            Paragraph::new(Line::from(vec![
+                Span::styled(
+                    " AflyxCode ",
+                    Style::new().fg(accent).add_modifier(Modifier::BOLD),
+                ),
+                Span::raw(format!("· {}", app.tab.name())),
+            ])),
+            header,
+        );
     } else {
-        &app.lines
+        let tabs = Tab::ALL
+            .iter()
+            .map(|tab| {
+                let style = if *tab == app.tab {
+                    Style::new().fg(accent).add_modifier(Modifier::BOLD)
+                } else {
+                    Style::new()
+                };
+                Span::styled(format!(" {} ", tab.name()), style)
+            })
+            .collect::<Vec<_>>();
+        frame.render_widget(
+            Paragraph::new(Line::from(tabs))
+                .alignment(Alignment::Left)
+                .block(Block::bordered().title(title_shimmer(&app.title, app.chat.frame, accent))),
+            header,
+        );
+    }
+
+    if !compact {
+        let buttons: Vec<(&str, Color)> = if area.width >= 95 {
+            vec![
+                ("[Nuevo]", good),
+                ("[Modelo]", accent),
+                ("[Proveedor]", accent),
+                ("[Permiso]", bad),
+                ("[Settings]", accent),
+                ("[Ayuda]", good),
+            ]
+        } else {
+            vec![
+                ("[Modelo]", accent),
+                ("[Proveedor]", accent),
+                ("[Permiso]", bad),
+                ("[Ayuda]", good),
+            ]
+        };
+        let mut spans = Vec::new();
+        for (label, color) in buttons {
+            spans.push(Span::styled(label, Style::new().fg(color)));
+            spans.push(Span::raw(" │ "));
+        }
+        frame.render_widget(Paragraph::new(Line::from(spans)), toolbar);
+    }
+
+    let document: Vec<Line<'static>> = if app.tab == Tab::Session {
+        chat_view(app, body.width as usize)
+    } else {
+        let progress = app.progress_tree();
+        let journey = app.journey_lines();
+        let source: &Vec<String> = if app.tab == Tab::Tools && !app.notes.is_empty() {
+            &app.notes
+        } else if app.tab == Tab::Tools {
+            &progress
+        } else if app.tab == Tab::Progress {
+            &journey
+        } else {
+            &app.lines
+        };
+        source
+            .iter()
+            .map(|line| {
+                let color = if line.starts_with('!') {
+                    bad
+                } else if line.starts_with('$') {
+                    good
+                } else {
+                    Color::Reset
+                };
+                Line::from(Span::styled(line.clone(), Style::new().fg(color)))
+            })
+            .collect()
     };
-    let start = app.scroll.min(source.len().saturating_sub(1));
-    let visible = source
-        .iter()
+    let viewport = body.height.saturating_sub(2) as usize;
+    let max_start = document.len().saturating_sub(viewport.max(1));
+    let start = app.scroll.min(max_start);
+    let visible = document
+        .into_iter()
         .skip(start)
-        .take(body.height.saturating_sub(2) as usize)
-        .map(|line| {
-            let color = if line.starts_with('!') {
-                bad
-            } else if line.starts_with('$') {
-                good
-            } else {
-                Color::Reset
-            };
-            Line::from(Span::styled(line.clone(), Style::new().fg(color)))
-        })
+        .take(viewport.max(1))
         .collect::<Vec<_>>();
     frame.render_widget(
         Paragraph::new(visible).block(Block::bordered().title(app.tab.name())),
         body,
     );
 
-    frame.render_widget(
-        Paragraph::new(format!(
-            "RAM {} · disco {} · tokens {} · coste {} · plugins {} · MCP {} · automatizaciones {}",
-            app.metrics.ram,
-            app.metrics.disk,
-            app.metrics.tokens,
-            app.metrics.cost,
-            app.metrics.plugins,
-            app.metrics.mcp,
-            app.metrics.automations
-        ))
-        .style(Style::new().fg(good)),
-        metrics_area,
-    );
+    if !compact {
+        let mut metrics = format!(
+            "RAM {} · disco {} · tokens {} · coste {}",
+            app.metrics.ram, app.metrics.disk, app.metrics.tokens, app.metrics.cost
+        );
+        if area.width >= 95 {
+            metrics.push_str(&format!(
+                " · plugins {} · MCP {} · automatizaciones {}",
+                app.metrics.plugins, app.metrics.mcp, app.metrics.automations
+            ));
+        }
+        frame.render_widget(
+            Paragraph::new(metrics).style(Style::new().fg(good)),
+            metrics_area,
+        );
+    }
 
     let input = if app.overlay == Overlay::Palette {
         format!("palette> {} (Enter ejecuta, Esc cierra)", app.palette_input)
     } else {
         format!("> {}", app.input)
     };
+    let hint = if tiny {
+        "Ctrl+P · /help · @archivo · !shell"
+    } else if compact {
+        "Ctrl+P · @rango · !shell · /help · Ctrl+Tab"
+    } else {
+        "Ctrl+P palette · @rango · !shell · /help · Ctrl+Tab pestañas · Ctrl+O worktrees · Ctrl+T timeline"
+    };
+    let suggestions = app.suggestions();
+    let mut composer = vec![Line::from(input)];
+    if !suggestions.is_empty() {
+        composer.push(Line::from(Span::styled(
+            suggestions.join("  "),
+            Style::new().fg(accent),
+        )));
+    } else {
+        composer.push(Line::from(Span::styled(
+            hint,
+            Style::new().fg(Color::DarkGray),
+        )));
+    }
     frame.render_widget(
-        Paragraph::new(vec![
-            Line::from(input),
-            Line::from("Ctrl+P palette · @rango · !shell · /help · Ctrl+Tab · Ctrl+O"),
-        ]),
+        Paragraph::new(composer).block(Block::bordered().title(" prompt ")),
         footer,
     );
 
+    let mut status_parts = vec![format!("{} · {}", app.provider, app.model)];
+    if area.width >= 60 {
+        status_parts.push(format!("perm {}", app.permission_mode));
+        status_parts.push(app.theme.clone());
+    }
+    if area.width >= 90 {
+        status_parts.push(format!("sesión {}s", app.started.elapsed().as_secs()));
+        status_parts.push("Ctrl+X leader".to_string());
+    }
     frame.render_widget(
-        Paragraph::new(format!(
-            "proveedor {} · modelo {} · permisos {} · tema {} · sesión {}s · Ctrl+X leader",
-            app.provider,
-            app.model,
-            app.permission_mode,
-            app.theme,
-            app.started.elapsed().as_secs()
-        ))
-        .style(Style::new().fg(Color::Gray)),
+        Paragraph::new(status_parts.join(" · ")).style(Style::new().fg(Color::Gray)),
         status,
     );
 
@@ -1522,5 +1674,29 @@ mod tests {
         assert!(COMMANDS.iter().any(|(cmd, _)| *cmd == "/metrics"));
         assert!(COMMANDS.iter().any(|(cmd, _)| *cmd == "/diff"));
         assert!(COMMANDS.iter().any(|(cmd, _)| *cmd == "/session.save"));
+    }
+
+    #[test]
+    fn render_responsive_en_termux_y_escritorio() -> Result<()> {
+        for (width, height) in [(40u16, 16u16), (55, 20), (80, 24), (120, 30)] {
+            let backend = TestBackend::new(width, height);
+            let mut terminal = Terminal::new(backend)?;
+            let app = App::new()?;
+            terminal.draw(|frame| draw(frame, &app))?;
+            let buffer = terminal.backend().buffer();
+            assert_eq!(buffer.area.width, width);
+            let text: String = buffer.content().iter().map(|cell| cell.symbol()).collect();
+            assert!(text.contains("AflyxCode") || text.contains("prompt"));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn wrap_respeta_el_ancho() {
+        let source = "palabra ".repeat(40);
+        for width in [10usize, 20, 33] {
+            let lines = wrap(&source, width);
+            assert!(lines.iter().all(|line| text_width(line) <= width));
+        }
     }
 }
