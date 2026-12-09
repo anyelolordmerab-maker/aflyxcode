@@ -11,9 +11,84 @@ use ratatui::{
 };
 
 use crate::{agent_pool::AgentState, tui::App};
+use std::{
+    sync::mpsc,
+    thread,
+    time::{Duration, Instant},
+};
 
 /// Ancho de la barra lateral (SESSION_SIDEBAR_WIDTH en OpenCode).
 pub const SESSION_SIDEBAR_WIDTH: u16 = 34;
+
+#[derive(Debug, Clone, Default)]
+pub struct DaemonSnapshot {
+    pub status: String,
+    pub latency_ms: u64,
+    pub tokens: String,
+    pub cost: String,
+    pub events: usize,
+}
+
+/// Parsea `/v1/status` de nuestro daemon (y admite el shape de OpenCode).
+pub fn parse_status(value: &serde_json::Value) -> (String, String) {
+    let tokens = value
+        .get("tokens")
+        .or_else(|| value.get("usage"))
+        .and_then(|v| v.as_u64())
+        .map(|v| v.to_string())
+        .unwrap_or_else(|| "—".to_string());
+    let cost = value
+        .get("cost")
+        .or_else(|| value.get("cost_usd"))
+        .and_then(|v| v.as_f64())
+        .map(|v| format!("{v:.4}"))
+        .unwrap_or_else(|| "0.0000".to_string());
+    (tokens, cost)
+}
+
+/// Monitor en hilo aparte: sondea `/v1/status` cada 2 s sin bloquear la TUI.
+pub fn spawn_monitor() -> mpsc::Receiver<DaemonSnapshot> {
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || loop {
+        let started = Instant::now();
+        let result = (|| -> anyhow::Result<(String, String)> {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?;
+            runtime.block_on(async {
+                let client = crate::client::ApiClient::from_env(None)?;
+                let value = client.get("/v1/status").await?;
+                Ok(parse_status(&value))
+            })
+        })();
+        let latency = started.elapsed().as_millis() as u64;
+        let snapshot = match result {
+            Ok((tokens, cost)) => DaemonSnapshot {
+                status: "online".into(),
+                latency_ms: latency,
+                tokens,
+                cost,
+                events: 0,
+            },
+            Err(error) => DaemonSnapshot {
+                status: if std::env::var("AFLYX_API_TOKEN").is_err() {
+                    "sin token".into()
+                } else {
+                    "offline".into()
+                },
+                latency_ms: latency,
+                tokens: "—".into(),
+                cost: "0.0000".into(),
+                events: 0,
+            },
+        };
+        if tx.send(snapshot).is_err() {
+            break;
+        }
+        thread::sleep(Duration::from_secs(2));
+    });
+    rx
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProgramState {
@@ -84,7 +159,29 @@ pub fn content(app: &App, status: ProgramState) -> Vec<Line<'static>> {
         item("RAM", &app.metrics.ram, Color::Gray),
         item("disco", &app.metrics.disk, Color::Gray),
         item("tokens", &app.metrics.tokens, Color::Cyan),
-        item("coste", &app.metrics.cost, Color::Cyan),
+        item(
+            "coste",
+            &app.metrics.cost,
+            if app.metrics.cost.contains("9999") {
+                Color::Red
+            } else {
+                Color::Cyan
+            },
+        ),
+        item(
+            "daemon",
+            &app.health.status,
+            if app.health.status == "online" {
+                Color::Green
+            } else {
+                Color::Red
+            },
+        ),
+        item(
+            "latencia",
+            &format!("{} ms", app.health.latency_ms),
+            Color::Gray,
+        ),
         section("HERRAMIENTAS"),
         item("MCP", &app.metrics.mcp.to_string(), Color::Green),
         item("plugins", &app.metrics.plugins.to_string(), Color::Green),
@@ -222,5 +319,21 @@ mod tests {
     fn ancho_constante_es_el_de_opencode() {
         assert_eq!(SESSION_SIDEBAR_WIDTH, 34);
         // Referencia documental: reference/tui/src/routes/session/sidebar.tsx
+    }
+
+    #[test]
+    fn parsea_status_del_daemon() {
+        let value = serde_json::json!({"tokens": 1234, "cost_usd": 0.125});
+        let (tokens, cost) = parse_status(&value);
+        assert_eq!(tokens, "1234");
+        assert_eq!(cost, "0.1250");
+    }
+
+    #[test]
+    fn monitor_sin_token_reporta_estado() {
+        let rx = spawn_monitor();
+        let snapshot = rx.recv().expect("primer snapshot");
+        assert!(!snapshot.status.is_empty());
+        assert!(snapshot.latency_ms < 60_000);
     }
 }

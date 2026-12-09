@@ -289,6 +289,8 @@ struct App {
     leader: bool,
     pool: crate::agent_pool::AgentPool,
     sidebar_open: bool,
+    health: sidebar::DaemonSnapshot,
+    health_rx: Option<std::sync::mpsc::Receiver<sidebar::DaemonSnapshot>>,
 }
 
 impl App {
@@ -393,6 +395,8 @@ impl App {
             leader: false,
             pool: Self::new_pool(),
             sidebar_open: false,
+            health: sidebar::DaemonSnapshot::default(),
+            health_rx: Some(sidebar::spawn_monitor()),
         })
     }
 
@@ -1357,6 +1361,13 @@ fn draw_splash(frame: &mut Frame, frame_index: usize, total: usize) {
 fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
     while app.running {
         app.poll_chat();
+        if let Some(rx) = &app.health_rx {
+            if let Ok(snapshot) = rx.try_recv() {
+                app.health = snapshot.clone();
+                app.metrics.tokens = snapshot.tokens;
+                app.metrics.cost = snapshot.cost;
+            }
+        }
         app.pool.tick();
         for note in app.pool.drain_notifications() {
             app.push(format!(
