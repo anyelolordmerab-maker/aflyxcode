@@ -25,7 +25,7 @@ Este paquete es una primera implementación fuente del plano de control de Aflyx
 - ACP existe y tiene SDK Rust oficial; todavía no está conectado como cliente/agent/proxy en este incremento. La integración ACP estable v1 y el borrador v2 se implementarán con el SDK oficial en el siguiente bloque.
 - MCP cliente para conectar servidores externos, transporte Streamable HTTP del MCP, ACP como puente persistente de sesiones e instalación/actualización/ejecución aislada de plugins aún no están integrados. El polling de archivos disponible no equivale a un watcher nativo del kernel.
 - En el corte histórico v0.6, `file_changed` se rechazaba; desde v0.9 se admite polling persistente limitado (ver sección v0.9).
-- No hay streaming, OAuth de OpenCode Go, secretos cifrados, sandbox OS, worktrees, DAG de agentes ni editor integrado todavía.
+- No hay streaming, OAuth de proveedores, secretos cifrados, sandbox OS, worktrees, DAG de agentes ni editor integrado todavía.
 - Las automatizaciones no deben exponerse a Internet hasta añadir autenticación, TLS y una política de identidad/roles completa.
 
 ## Compilar

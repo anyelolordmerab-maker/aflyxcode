@@ -1,4 +1,4 @@
-//! TUI en Rust puro (Ratatui), construida sobre las bases de OpenCode v2 y sus rivales.
+//! TUI en Rust puro (Ratatui), con paneles, diálogos y configuración por capas.
 //!
 //! Incluye: leader Ctrl+X, palette Ctrl+P, `@archivo:rango`, `!shell` con permiso,
 //! `/` commands, panel de settings, diálogos (modelo/proveedor/permiso/ayuda),
@@ -37,25 +37,25 @@ const PALETTE: [&str; 12] = [
 ];
 
 const COMMANDS: [(&str, &str); 22] = [
-    ("/help", "ayuda y atajos (Claude/Qwen)"),
-    ("/settings", "panel de ajustes (OpenCode)"),
+    ("/help", "ayuda y atajos"),
+    ("/settings", "panel de ajustes"),
     ("/models", "catálogo de modelos del proveedor"),
     ("/agents", "agentes Markdown descubiertos"),
     ("/provider", "seleccionar proveedor"),
     ("/model", "seleccionar modelo"),
-    ("/btw", "pregunta lateral sin ensuciar la sesión (OpenCode)"),
+    ("/btw", "pregunta lateral sin ensuciar la sesión"),
     ("/undo", "deshacer (OpenCode)"),
     ("/redo", "rehacer (OpenCode)"),
     ("/editor", "abrir editor externo"),
     ("/compact", "compactar contexto"),
     ("/cost", "coste/tokens de la sesión"),
     ("/doctor", "diagnóstico local"),
-    ("/goal", "objetivo persistente (Qwen)"),
-    ("/learn", "auto-skill con consentimiento (Hermes/Qwen)"),
-    ("/mcp-config", "configurar MCP (Kimi)"),
-    ("/loop", "tarea recurrente (Claude/Qwen)"),
-    ("/arena", "mismo prompt en varios proveedores (Qwen)"),
-    ("/checkpoint", "checkpoint reversible (Cline)"),
+    ("/goal", "objetivo persistente"),
+    ("/learn", "auto-skill con consentimiento"),
+    ("/mcp-config", "configurar MCP"),
+    ("/loop", "tarea recurrente"),
+    ("/arena", "mismo prompt en varios proveedores"),
+    ("/checkpoint", "checkpoint reversible"),
     ("/worktree", "listar worktrees"),
     ("/share", "exportar trazatoria local"),
     ("/quit", "salir"),

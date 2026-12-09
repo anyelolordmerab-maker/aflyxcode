@@ -1,6 +1,6 @@
 # Instalación aislada y actualizable en Termux
 
-AflyxCode se instala **sin tocar `$PREFIX/bin`** y sin modificar la configuración de opencode, DSH ni otros agentes.
+AflyxCode se instala **sin tocar `$PREFIX/bin`** y sin modificar la configuración de otros agentes.
 
 ## Estructura
 
