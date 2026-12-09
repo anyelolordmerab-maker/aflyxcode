@@ -50,7 +50,7 @@ const COMMANDS: [(&str, &str); 22] = [
     ("/compact", "compactar contexto"),
     ("/cost", "coste/tokens de la sesión"),
     ("/doctor", "diagnóstico local"),
-    (("/goal", "objetivo persistente (Qwen)")),
+    ("/goal", "objetivo persistente (Qwen)"),
     ("/learn", "auto-skill con consentimiento (Hermes/Qwen)"),
     ("/mcp-config", "configurar MCP (Kimi)"),
     ("/loop", "tarea recurrente (Claude/Qwen)"),
@@ -549,7 +549,7 @@ fn default_binding(action: &str) -> (KeyCode, KeyModifiers) {
 pub fn run() -> Result<()> {
     let mut stdout = io::stdout();
     execute!(stdout, EnableMouseCapture)?;
-    ratatui::run(|terminal| splash(terminal))?;
+    ratatui::run(splash)?;
     let mut app = App::new()?;
     let result = ratatui::run(|terminal| event_loop(terminal, &mut app));
     let cleanup = execute!(stdout, DisableMouseCapture);
