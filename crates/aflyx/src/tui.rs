@@ -13,12 +13,11 @@ use crossterm::{
     execute,
 };
 use ratatui::{
-    backend::TestBackend,
     layout::{Alignment, Constraint, Layout, Rect},
     style::{Color, Style},
     text::{Line, Span},
     widgets::{Block, Clear, List, ListItem, ListState, Paragraph},
-    DefaultTerminal, Frame, Terminal,
+    DefaultTerminal, Frame,
 };
 use std::{collections::BTreeMap, env, fs, io, process::Command, thread, time::Duration};
 
@@ -496,7 +495,8 @@ fn parse_range(value: &str) -> Option<(usize, usize)> {
 }
 
 pub fn parse_key(value: &str) -> Option<(KeyCode, KeyModifiers)> {
-    let parts: Vec<&str> = value.to_ascii_lowercase().split('+').collect();
+    let binding = value.to_ascii_lowercase();
+    let parts: Vec<&str> = binding.split('+').collect();
     let mut modifiers = KeyModifiers::NONE;
     let mut key = "";
     for part in parts {
@@ -691,12 +691,12 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
             Event::Mouse(mouse) => match mouse.kind {
                 MouseEventKind::ScrollDown => app.scroll_by(2),
                 MouseEventKind::ScrollUp => app.scroll_by(-2),
-                MouseEventKind::Down(column, row, _, _, _) if row == 0 => {
-                    let index = (column as usize / 12).min(Tab::ALL.len() - 1);
+                MouseEventKind::Down(_) if mouse.row == 0 => {
+                    let index = (mouse.column as usize / 12).min(Tab::ALL.len() - 1);
                     app.tab = Tab::ALL[index];
                 }
-                MouseEventKind::Down(column, row, _, _, _) if row == 1 => {
-                    let index = column as usize / 14;
+                MouseEventKind::Down(_) if mouse.row == 1 => {
+                    let index = mouse.column as usize / 14;
                     app.open(match index {
                         0 => Overlay::None,
                         1 => Overlay::Model,
@@ -888,6 +888,7 @@ fn centered_rect(percent_x: u16, percent_y: u16, area: Rect) -> Rect {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ratatui::{backend::TestBackend, Terminal};
 
     #[test]
     fn dibuja_con_toolbar_y_settings() -> Result<()> {

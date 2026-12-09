@@ -321,7 +321,6 @@ pub async fn run() -> anyhow::Result<()> {
                     .await?,
             )?;
         }
-        Command::Tui => crate::tui::run()?,
         Command::Post { path, file } => {
             if !path.starts_with("/v1/") {
                 anyhow::bail!("only /v1/* API paths are accepted");
