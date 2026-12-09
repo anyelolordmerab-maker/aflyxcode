@@ -47,7 +47,7 @@ const PALETTE: [&str; 12] = [
     "quit",
 ];
 
-const COMMANDS: [(&str, &str); 31] = [
+const COMMANDS: [(&str, &str); 32] = [
     ("/help", "ayuda y atajos"),
     ("/settings", "panel de ajustes"),
     ("/models", "catálogo de modelos del proveedor"),
@@ -62,6 +62,7 @@ const COMMANDS: [(&str, &str); 31] = [
     ("/cost", "coste/tokens de la sesión"),
     ("/theme", "listar y elegir tema"),
     ("/image", "mostrar imagen inline en la TUI"),
+    ("/images", "listar imágenes cargadas"),
     ("/rewind", "devolver la última respuesta al composer"),
     ("/queue", "prompts en cola"),
     ("/thinking", "mostrar/ocultar razonamiento"),
@@ -630,6 +631,11 @@ impl App {
                         .push(("system".into(), images::ImageViewer::chip(index)));
                     self.image_open = Some(index);
                     self.push(format!("imagen cargada: {}", path.trim()));
+                    if let Some(text) = self.viewer.ocr(index) {
+                        self.chat
+                            .messages
+                            .push(("system".into(), format!("OCR: {text}")));
+                    }
                 }
                 Err(error) => self.push(format!("no se pudo cargar la imagen: {error:#}")),
             }
@@ -662,7 +668,17 @@ impl App {
                     }
                 }
             }
-            "/image" => self.push("usa /image <ruta.png>"),
+            "/image" => self.push("usa /image <ruta.png|gif|mp4>"),
+            "/images" => {
+                let images = self.viewer.list();
+                if images.is_empty() {
+                    self.push("sin imágenes cargadas");
+                } else {
+                    for image in images {
+                        self.push(image);
+                    }
+                }
+            }
             "/rewind" => self.rewind(),
             "/thinking" => {
                 self.chat.show_thinking = !self.chat.show_thinking;
@@ -1122,6 +1138,10 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
         }
         match event::read()? {
             Event::Key(key) if key.kind == KeyEventKind::Press => {
+                if key.code == KeyCode::Esc && app.image_open.is_some() {
+                    app.image_open = None;
+                    continue;
+                }
                 if app.overlay != Overlay::None {
                     if app.overlay == Overlay::Palette {
                         match key.code {
@@ -1605,6 +1625,7 @@ fn draw(frame: &mut Frame, app: &mut App) {
         status_parts.push(app.theme.clone());
     }
     if area.width >= 90 {
+        status_parts.push(format!("img {}", app.viewer.count()));
         status_parts.push(format!("sesión {}s", app.started.elapsed().as_secs()));
         status_parts.push("Ctrl+X leader".to_string());
     }
