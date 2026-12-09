@@ -15,6 +15,7 @@
 | Instalación/upgrade | ✅ Único | `~/.local/aflyxcode` aislado, `current` + versiones + SHA-256 + rollback. No toca `$PREFIX/bin`. |
 | Herramientas de sistema | ✅ Único | `new` (5 plantillas), `port` (rust-anything con gate), `reverse` (ELF/PE/Mach-O), `diff` estilo GitHub; todo en un binario. |
 | Config/TUI base | ✅ Parcialmente mejor | Capas, temas JSON, keybinds, palette, `@rango`, `!shell`, `/` commands, diálogos, toolbar, animación de arranque. |
+| Observabilidad local | ✅ Mejor que la versión anterior | Sesión persistente en JSON, métricas de RAM/disco/plugins/MCP en vivo, árbol de progreso y diff real de git dentro de la TUI. Tokens/coste siguen en modo local hasta conectar `/v1/status`. |
 | Cumplimiento desde Cuba | ✅ Único | Catálogo con `region_supported`, OpenCode Zen como proveedor, upgrade lo paga el proveedor, sin reventa de claves, modelo QvaPay. |
 
 ## Dónde es INFERIOR (severidad)

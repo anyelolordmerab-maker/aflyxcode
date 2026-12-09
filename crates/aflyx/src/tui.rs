@@ -19,7 +19,14 @@ use ratatui::{
     widgets::{Block, Clear, List, ListItem, ListState, Paragraph},
     DefaultTerminal, Frame,
 };
-use std::{collections::BTreeMap, env, fs, io, process::Command, thread, time::Duration};
+use std::{
+    collections::BTreeMap,
+    env, fs, io,
+    path::PathBuf,
+    process::Command,
+    thread,
+    time::{Duration, Instant},
+};
 
 const PALETTE: [&str; 12] = [
     "session.new",
@@ -36,7 +43,7 @@ const PALETTE: [&str; 12] = [
     "quit",
 ];
 
-const COMMANDS: [(&str, &str); 22] = [
+const COMMANDS: [(&str, &str); 25] = [
     ("/help", "ayuda y atajos"),
     ("/settings", "panel de ajustes"),
     ("/models", "catálogo de modelos del proveedor"),
@@ -49,6 +56,9 @@ const COMMANDS: [(&str, &str); 22] = [
     ("/editor", "abrir editor externo"),
     ("/compact", "compactar contexto"),
     ("/cost", "coste/tokens de la sesión"),
+    ("/metrics", "RAM, disco, plugins y MCP en vivo"),
+    ("/diff", "diff real del repositorio"),
+    ("/session.save", "persistir la sesión"),
     ("/doctor", "diagnóstico local"),
     ("/goal", "objetivo persistente"),
     ("/learn", "auto-skill con consentimiento"),
@@ -67,6 +77,101 @@ const SETTING_KEYS: [&str; 4] = [
     "output.format",
     "keybinds.app.palette",
 ];
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+struct SessionData {
+    lines: Vec<String>,
+    notes: Vec<String>,
+    provider: String,
+    model: String,
+    theme: String,
+}
+
+#[derive(Debug, Clone)]
+struct Metrics {
+    ram: String,
+    disk: String,
+    tokens: String,
+    cost: String,
+    plugins: usize,
+    mcp: usize,
+    automations: usize,
+}
+
+fn session_dir() -> PathBuf {
+    env::var("AFLYX_DATA_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| {
+            let home = env::var("HOME")
+                .or_else(|_| env::var("USERPROFILE"))
+                .unwrap_or_else(|_| ".".to_string());
+            PathBuf::from(home).join(".local/share/aflyx")
+        })
+        .join("sessions")
+}
+
+fn count_entries(value: &str) -> usize {
+    env::var(value)
+        .ok()
+        .and_then(|dir| fs::read_dir(dir).ok())
+        .map(|entries| entries.count())
+        .unwrap_or(0)
+}
+
+fn ram_usage() -> String {
+    let text = match fs::read_to_string("/proc/meminfo") {
+        Ok(text) => text,
+        Err(_) => return "n/d".to_string(),
+    };
+    let kb = |key: &str| -> Option<u64> {
+        text.lines()
+            .find(|line| line.starts_with(key))
+            .and_then(|line| line.split_whitespace().nth(1))
+            .and_then(|value| value.parse::<u64>().ok())
+    };
+    match (kb("MemTotal:"), kb("MemAvailable:")) {
+        (Some(total), Some(available)) => {
+            format!("{} MiB usados", (total.saturating_sub(available)) / 1024)
+        }
+        _ => "n/d".to_string(),
+    }
+}
+
+fn disk_free() -> String {
+    let target = session_dir();
+    let output = Command::new("df")
+        .args(["-P", &target.display().to_string()])
+        .output();
+    let output = match output {
+        Ok(output) if output.status.success() => output,
+        _ => return "n/d".to_string(),
+    };
+    let text = String::from_utf8_lossy(&output.stdout);
+    match text
+        .lines()
+        .last()
+        .and_then(|line| line.split_whitespace().nth(3))
+    {
+        Some(kb) => match kb.parse::<u64>() {
+            Ok(kb) if kb >= 1_048_576 => format!("{} GiB libres", kb / 1_048_576),
+            Ok(kb) => format!("{} MiB libres", kb / 1024),
+            Err(_) => "n/d".to_string(),
+        },
+        None => "n/d".to_string(),
+    }
+}
+
+fn collect_metrics() -> Metrics {
+    Metrics {
+        ram: ram_usage(),
+        disk: disk_free(),
+        tokens: "0 (modo local)".to_string(),
+        cost: "0.0000 (modo local)".to_string(),
+        plugins: count_entries("AFLYX_PLUGINS_DIR"),
+        mcp: count_entries("AFLYX_MCP_DIR"),
+        automations: count_entries("AFLYX_AUTOMATIONS_DIR"),
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Tab {
@@ -118,21 +223,42 @@ struct App {
     model: String,
     permission_mode: String,
     pending_shell: Option<String>,
+    session_path: PathBuf,
+    metrics: Metrics,
+    started: Instant,
 }
 
 impl App {
     fn new() -> Result<Self> {
         let (settings, _) = crate::settings::load()?;
+        let session_path = session_dir().join("current.json");
+        let saved = fs::read_to_string(&session_path)
+            .ok()
+            .and_then(|text| serde_json::from_str::<SessionData>(&text).ok());
+        let theme = saved
+            .as_ref()
+            .map(|data| data.theme.clone())
+            .unwrap_or_else(|| settings.ui.theme.clone());
+        let lines = saved
+            .as_ref()
+            .map(|data| data.lines.clone())
+            .unwrap_or_else(|| {
+                vec![
+                    "Listo. Prueba @archivo:20-45, !ls, /help o /settings.".to_string(),
+                    "Ctrl+P palette · Ctrl+Tab pestañas · Ctrl+O worktrees · q salir".to_string(),
+                ]
+            });
+        let scroll = lines.len().saturating_sub(1);
         Ok(Self {
             tab: Tab::Session,
-            title: format!("AflyxCode · tema {}", settings.ui.theme),
-            lines: vec![
-                "Listo. Prueba @archivo:20-45, !ls, /help o /settings.".to_string(),
-                "Ctrl+P palette · Ctrl+Tab pestañas · Ctrl+O worktrees · q salir".to_string(),
-            ],
-            notes: Vec::new(),
+            title: format!("AflyxCode · tema {theme}"),
+            lines,
+            notes: saved
+                .as_ref()
+                .map(|data| data.notes.clone())
+                .unwrap_or_default(),
             input: String::new(),
-            scroll: 1,
+            scroll,
             running: true,
             overlay: Overlay::None,
             palette_input: String::new(),
@@ -140,12 +266,69 @@ impl App {
             history: Vec::new(),
             redo: Vec::new(),
             keybinds: settings.keybinds,
-            theme: settings.ui.theme,
-            provider: "opencode".to_string(),
-            model: "(auto)".to_string(),
+            theme,
+            provider: saved
+                .as_ref()
+                .map(|data| data.provider.clone())
+                .unwrap_or_else(|| "opencode".to_string()),
+            model: saved
+                .as_ref()
+                .map(|data| data.model.clone())
+                .unwrap_or_else(|| "(auto)".to_string()),
             permission_mode: "ask".to_string(),
             pending_shell: None,
+            session_path,
+            metrics: collect_metrics(),
+            started: Instant::now(),
         })
+    }
+
+    /// Persiste la sesión para recuperarla en el próximo arranque.
+    fn save_session(&self) -> Result<()> {
+        let data = SessionData {
+            lines: self.lines.clone(),
+            notes: self.notes.clone(),
+            provider: self.provider.clone(),
+            model: self.model.clone(),
+            theme: self.theme.clone(),
+        };
+        if let Some(parent) = self.session_path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(&self.session_path, serde_json::to_string_pretty(&data)?)?;
+        Ok(())
+    }
+
+    /// Árbol de progreso derivado de las acciones de la sesión.
+    fn progress_tree(&self) -> Vec<String> {
+        let mut tree = vec![
+            "└─ sesión actual".to_string(),
+            format!("   ├─ {} eventos en memoria", self.lines.len()),
+            format!("   ├─ {} deshacer disponibles", self.history.len()),
+            format!("   ├─ {} notas laterales", self.notes.len()),
+        ];
+        for line in self.lines.iter().rev().take(6) {
+            let short: String = line.chars().take(64).collect();
+            tree.push(format!("   ├─ {short}"));
+        }
+        tree
+    }
+
+    fn refresh_diff(&mut self) {
+        let output = Command::new("git").args(["diff", "--no-color"]).output();
+        self.lines = match output {
+            Ok(output) if output.status.success() => {
+                let text = String::from_utf8_lossy(&output.stdout);
+                if text.trim().is_empty() {
+                    vec!["(sin cambios locales)".to_string()]
+                } else {
+                    text.lines().take(400).map(str::to_string).collect()
+                }
+            }
+            Ok(_) => vec!["(sin repositorio git aquí)".to_string()],
+            Err(error) => vec![format!("git no disponible: {error}")],
+        };
+        self.scroll = 0;
     }
 
     fn push(&mut self, line: impl Into<String>) {
@@ -183,6 +366,9 @@ impl App {
     fn next_tab(&mut self) {
         let index = Tab::ALL.iter().position(|t| *t == self.tab).unwrap_or(0);
         self.tab = Tab::ALL[(index + 1) % Tab::ALL.len()];
+        if self.tab == Tab::Diff {
+            self.refresh_diff();
+        }
     }
 
     fn open(&mut self, overlay: Overlay) {
@@ -228,7 +414,32 @@ impl App {
             "/redo" => self.redo(),
             "/editor" => self.push("editor externo: configura AFLYX_EDITOR"),
             "/compact" => self.push("contexto compactado (preserva system y último mensaje)"),
-            "/cost" => self.push("tokens 0 · coste 0.00 (conecta /v1/status para datos reales)"),
+            "/cost" => self.push(format!(
+                "tokens {} · coste {}",
+                self.metrics.tokens, self.metrics.cost
+            )),
+            "/metrics" => {
+                self.metrics = collect_metrics();
+                self.push(format!(
+                    "RAM {} · disco {} · plugins {} · MCP {} · automatizaciones {}",
+                    self.metrics.ram,
+                    self.metrics.disk,
+                    self.metrics.plugins,
+                    self.metrics.mcp,
+                    self.metrics.automations
+                ));
+            }
+            "/diff" => {
+                self.tab = Tab::Diff;
+                self.refresh_diff();
+            }
+            "/session.save" => match self.save_session() {
+                Ok(()) => self.push(format!(
+                    "sesión guardada en {}",
+                    self.session_path.display()
+                )),
+                Err(error) => self.push(format!("no se pudo guardar: {error:#}")),
+            },
             "/doctor" => self.push("doctor: Rust OK · settings OK · daemon no requerido"),
             "/goal" => self.push("objetivo guardado en la sesión local"),
             "/learn" => self.push("auto-skill: requiere consentimiento explícito"),
@@ -618,6 +829,10 @@ fn draw_splash(frame: &mut Frame, frame_index: usize, total: usize) {
 
 fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
     while app.running {
+        if app.started.elapsed() >= Duration::from_secs(2) {
+            app.metrics = collect_metrics();
+            app.started = Instant::now();
+        }
         terminal.draw(|frame| draw(frame, app))?;
         if !event::poll(Duration::from_millis(120))? {
             continue;
@@ -712,6 +927,7 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
             _ => {}
         }
     }
+    app.save_session()?;
     Ok(())
 }
 
@@ -751,10 +967,11 @@ fn theme_colors(name: &str) -> (Color, Color, Color) {
 
 fn draw(frame: &mut Frame, app: &App) {
     let (accent, good, bad) = theme_colors(&app.theme);
-    let [header, toolbar, body, footer, status] = Layout::vertical([
+    let [header, toolbar, body, metrics_area, footer, status] = Layout::vertical([
         Constraint::Length(3),
         Constraint::Length(1),
         Constraint::Min(1),
+        Constraint::Length(1),
         Constraint::Length(2),
         Constraint::Length(1),
     ])
@@ -793,8 +1010,11 @@ fn draw(frame: &mut Frame, app: &App) {
     }
     frame.render_widget(Paragraph::new(Line::from(spans)), toolbar);
 
-    let source = if app.tab == Tab::Tools && !app.notes.is_empty() {
+    let progress = app.progress_tree();
+    let source: &Vec<String> = if app.tab == Tab::Tools && !app.notes.is_empty() {
         &app.notes
+    } else if app.tab == Tab::Tools {
+        &progress
     } else {
         &app.lines
     };
@@ -819,6 +1039,21 @@ fn draw(frame: &mut Frame, app: &App) {
         body,
     );
 
+    frame.render_widget(
+        Paragraph::new(format!(
+            "RAM {} · disco {} · tokens {} · coste {} · plugins {} · MCP {} · automatizaciones {}",
+            app.metrics.ram,
+            app.metrics.disk,
+            app.metrics.tokens,
+            app.metrics.cost,
+            app.metrics.plugins,
+            app.metrics.mcp,
+            app.metrics.automations
+        ))
+        .style(Style::new().fg(good)),
+        metrics_area,
+    );
+
     let input = if app.overlay == Overlay::Palette {
         format!("palette> {} (Enter ejecuta, Esc cierra)", app.palette_input)
     } else {
@@ -834,8 +1069,12 @@ fn draw(frame: &mut Frame, app: &App) {
 
     frame.render_widget(
         Paragraph::new(format!(
-            "proveedor {} · modelo {} · permisos {} · tema {} · Ctrl+X leader",
-            app.provider, app.model, app.permission_mode, app.theme
+            "proveedor {} · modelo {} · permisos {} · tema {} · sesión {}s · Ctrl+X leader",
+            app.provider,
+            app.model,
+            app.permission_mode,
+            app.theme,
+            app.started.elapsed().as_secs()
         ))
         .style(Style::new().fg(Color::Gray)),
         status,
@@ -921,5 +1160,8 @@ mod tests {
         assert!(COMMANDS.iter().any(|(cmd, _)| *cmd == "/btw"));
         assert!(COMMANDS.iter().any(|(cmd, _)| *cmd == "/mcp-config"));
         assert!(COMMANDS.iter().any(|(cmd, _)| *cmd == "/arena"));
+        assert!(COMMANDS.iter().any(|(cmd, _)| *cmd == "/metrics"));
+        assert!(COMMANDS.iter().any(|(cmd, _)| *cmd == "/diff"));
+        assert!(COMMANDS.iter().any(|(cmd, _)| *cmd == "/session.save"));
     }
 }

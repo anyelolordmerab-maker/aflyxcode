@@ -1120,11 +1120,10 @@ mod memory_search_tests {
 
 #[cfg(test)]
 mod permissions_tests {
-    use super::*;
-
     #[cfg(unix)]
     #[test]
     fn database_and_sidecars_are_owner_only() {
+        use super::*;
         use std::os::unix::fs::PermissionsExt;
         let d = tempfile::tempdir().unwrap();
         let db = d.path().join("nested").join("aflyx.sqlite3");
