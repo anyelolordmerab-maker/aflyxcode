@@ -42,8 +42,17 @@ fn help_expone_la_cli_completa() {
     assert!(output.status.success());
     let text = stdout(&output);
     for command in [
-        "settings", "new", "port", "reverse", "diff", "plugins", "skills", "agent",
-        "checkpoint", "code", "tui",
+        "settings",
+        "new",
+        "port",
+        "reverse",
+        "diff",
+        "plugins",
+        "skills",
+        "agent",
+        "checkpoint",
+        "code",
+        "tui",
     ] {
         assert!(text.contains(command), "falta `{command}` en --help");
     }
@@ -54,7 +63,11 @@ fn settings_por_capas_y_persistencia_reales() {
     let dir = temp_dir("settings");
     let config = dir.join("config");
     let set = run(&["settings", "set", "ui.theme", "nord"], Some(&config));
-    assert!(set.status.success(), "{}", String::from_utf8_lossy(&set.stderr));
+    assert!(
+        set.status.success(),
+        "{}",
+        String::from_utf8_lossy(&set.stderr)
+    );
 
     let settings_file = config.join("settings.toml");
     assert!(settings_file.is_file());
@@ -76,7 +89,10 @@ fn settings_por_capas_y_persistencia_reales() {
 
 #[test]
 fn catalogo_opencode_zen_y_upgrade_reales() {
-    let models = run(&["settings", "models", "--provider", "opencode", "--json"], None);
+    let models = run(
+        &["settings", "models", "--provider", "opencode", "--json"],
+        None,
+    );
     assert!(models.status.success());
     let value: Value = serde_json::from_str(&stdout(&models)).expect("JSON de modelos");
     let ids: Vec<&str> = value
@@ -106,7 +122,11 @@ fn codemode_ejecuta_programa_real_con_sandbox() {
         &["code", "let n = 3 * 7; print(n); print(\"listo\");"],
         None,
     );
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     assert_eq!(stdout(&output), "21\nlisto\n");
 
     let denied = run(&["code", "run_shell(\"echo x\");"], None);
@@ -120,13 +140,7 @@ fn creator_mode_genera_plugin_y_skill_validos() {
     let dir = temp_dir("creator");
     let config = dir.join("config");
     let plugin = run(
-        &[
-            "plugins",
-            "new",
-            "demo-plugin",
-            "--transport",
-            "mcp_stdio",
-        ],
+        &["plugins", "new", "demo-plugin", "--transport", "mcp_stdio"],
         Some(&config),
     );
     assert!(plugin.status.success());
@@ -152,12 +166,20 @@ fn plantillas_generan_proyecto_y_checkpoints_funcionan() {
     std::env::set_current_dir(&dir).expect("cd temporal");
     let new = run(&["new", "demo", "--template", "cli"], Some(&config));
     let created = dir.join("demo");
-    assert!(new.status.success(), "{}", String::from_utf8_lossy(&new.stderr));
+    assert!(
+        new.status.success(),
+        "{}",
+        String::from_utf8_lossy(&new.stderr)
+    );
     assert!(created.join("Cargo.toml").is_file());
     assert!(created.join("src/main.rs").is_file());
 
     let snap = run(&["checkpoint", "snapshot", "antes"], Some(&config));
-    assert!(snap.status.success(), "{}", String::from_utf8_lossy(&snap.stderr));
+    assert!(
+        snap.status.success(),
+        "{}",
+        String::from_utf8_lossy(&snap.stderr)
+    );
     assert!(stdout(&snap).contains("checkpoint:"));
     let status = run(&["checkpoint", "status"], Some(&config));
     assert!(status.status.success());
@@ -173,11 +195,12 @@ fn agentes_y_reverse_reales() {
     assert!(providers.status.success());
     assert!(stdout(&providers).contains("local"));
 
-    let reverse = run(
-        &["reverse", bin()],
-        Some(&config),
+    let reverse = run(&["reverse", bin()], Some(&config));
+    assert!(
+        reverse.status.success(),
+        "{}",
+        String::from_utf8_lossy(&reverse.stderr)
     );
-    assert!(reverse.status.success(), "{}", String::from_utf8_lossy(&reverse.stderr));
     let text = stdout(&reverse);
     assert!(
         text.contains("ELF") || text.contains("PE") || text.contains("Mach-O"),
