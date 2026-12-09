@@ -9,7 +9,7 @@ use crate::{
 };
 use axum::{
     extract::State,
-    http::{HeaderMap, HeaderValue, StatusCode},
+    http::{HeaderMap, StatusCode},
     response::{
         sse::{Event, KeepAlive, Sse},
         IntoResponse,
@@ -1346,6 +1346,7 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
 #[cfg(test)]
 mod sse_tests {
     use super::*;
+    use axum::http::HeaderValue;
 
     #[test]
     fn last_event_id_reanuda_desde_cursor() {
