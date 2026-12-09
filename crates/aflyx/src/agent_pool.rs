@@ -5,6 +5,7 @@
 //! Implementado en Rust puro, sin Node ni procesos externos obligatorios.
 
 use anyhow::{bail, Result};
+use rusqlite::OptionalExtension;
 use std::{
     collections::BTreeMap,
     sync::mpsc,
@@ -12,7 +13,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum AgentState {
     #[allow(dead_code)] // Estado reservado para la cola de planes (ZCode parked/queued).
     Queued,
@@ -57,9 +58,18 @@ impl Default for AgentConfig {
     }
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct AgentNotification {
+    pub execution_id: String,
+    pub agent_id: usize,
+    pub kind: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct AgentInfo {
     pub id: usize,
+    pub execution_id: String,
     pub name: String,
     pub provider: String,
     pub model: String,
@@ -70,6 +80,7 @@ pub struct AgentInfo {
 }
 
 struct Agent {
+    execution_id: String,
     name: String,
     config: AgentConfig,
     state: AgentState,
@@ -78,6 +89,8 @@ struct Agent {
     messages: Vec<String>,
     result: Option<String>,
     rx: mpsc::Receiver<Result<String, String>>,
+    attempts: u32,
+    next_retry: Option<Instant>,
 }
 
 /// Pool de subagentes con watchdog y mensajería.
@@ -85,6 +98,7 @@ pub struct AgentPool {
     agents: BTreeMap<usize, Agent>,
     next_id: usize,
     providers: BTreeMap<String, AgentConfig>,
+    notifications: Vec<AgentNotification>,
 }
 
 impl Default for AgentPool {
@@ -99,6 +113,7 @@ impl AgentPool {
             agents: BTreeMap::new(),
             next_id: 1,
             providers: BTreeMap::new(),
+            notifications: Vec::new(),
         }
     }
 
@@ -119,6 +134,7 @@ impl AgentPool {
             .ok_or_else(|| anyhow::anyhow!("proveedor de subagente desconocido: {provider}"))?;
         let id = self.next_id;
         self.next_id += 1;
+        let execution_id = format!("exec-{id}-{}", Instant::now().elapsed().as_nanos());
         let (tx, rx) = mpsc::channel();
         let task = prompt.to_string();
         let model = config.model.clone().unwrap_or_else(|| "(auto)".into());
@@ -153,6 +169,7 @@ impl AgentPool {
         self.agents.insert(
             id,
             Agent {
+                execution_id,
                 name: name.to_string(),
                 config,
                 state: AgentState::Running,
@@ -161,6 +178,8 @@ impl AgentPool {
                 messages: vec![format!(">> {prompt}")],
                 result: None,
                 rx,
+                attempts: 0,
+                next_retry: None,
             },
         );
         Ok(id)
@@ -216,6 +235,45 @@ impl AgentPool {
         Ok(())
     }
 
+    /// Notificaciones pendientes (patrón `originMeta.subagentResult` de ZCode).
+    pub fn drain_notifications(&mut self) -> Vec<AgentNotification> {
+        std::mem::take(&mut self.notifications)
+    }
+
+    pub fn notifications(&self) -> &[AgentNotification] {
+        &self.notifications
+    }
+
+    /// Persiste el estado del pool en SQLite para sobrevivir al reinicio.
+    pub fn persist(&self, path: &str) -> Result<()> {
+        if let Some(parent) = std::path::Path::new(path).parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let snapshot = self.list();
+        let json = serde_json::to_string(&snapshot)?;
+        let conn = rusqlite::Connection::open(path)?;
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS agents (id INTEGER PRIMARY KEY, snapshot TEXT NOT NULL)",
+            [],
+        )?;
+        conn.execute(
+            "INSERT OR REPLACE INTO agents (id, snapshot) VALUES (?1, ?2)",
+            rusqlite::params![1, json],
+        )?;
+        Ok(())
+    }
+
+    pub fn restore(path: &str) -> Result<Vec<AgentInfo>> {
+        let conn = rusqlite::Connection::open(path)?;
+        let value: String = conn
+            .query_row("SELECT snapshot FROM agents WHERE id = 1", [], |row| {
+                row.get(0)
+            })
+            .optional()?
+            .unwrap_or_else(|| "[]".to_string());
+        Ok(serde_json::from_str(&value)?)
+    }
+
     /// Progresa los estados y aplica el watchdog de stalled/lost.
     pub fn tick(&mut self) {
         let ids: Vec<usize> = self.agents.keys().copied().collect();
@@ -229,11 +287,29 @@ impl AgentPool {
                         agent.result = Some(text.clone());
                         agent.messages.push(format!("<< {text}"));
                         agent.state = AgentState::Completed;
+                        self_push(
+                            &mut self.notifications,
+                            &agent.execution_id,
+                            id,
+                            "completed",
+                            agent.result.clone().unwrap_or_default(),
+                        );
                         true
                     }
                     Ok(Err(error)) => {
                         agent.messages.push(format!("<< error: {error}"));
                         agent.state = AgentState::Failed;
+                        agent.attempts += 1;
+                        let delay =
+                            15u64 * 2u64.saturating_pow(agent.attempts.saturating_sub(1).min(2));
+                        agent.next_retry = Some(Instant::now() + Duration::from_secs(delay));
+                        self_push(
+                            &mut self.notifications,
+                            &agent.execution_id,
+                            id,
+                            "failed",
+                            format!("reintento en {delay}s"),
+                        );
                         true
                     }
                     Err(mpsc::TryRecvError::Disconnected) => {
@@ -265,6 +341,7 @@ impl AgentPool {
             .iter()
             .map(|(id, agent)| AgentInfo {
                 id: *id,
+                execution_id: agent.execution_id.clone(),
                 name: agent.name.clone(),
                 provider: agent.config.runtime.clone(),
                 model: agent
@@ -301,6 +378,21 @@ impl AgentPool {
         }
         lines
     }
+}
+
+fn self_push(
+    notifications: &mut Vec<AgentNotification>,
+    execution_id: &str,
+    agent_id: usize,
+    kind: &str,
+    message: String,
+) {
+    notifications.push(AgentNotification {
+        execution_id: execution_id.to_string(),
+        agent_id,
+        kind: kind.to_string(),
+        message,
+    });
 }
 
 #[cfg(test)]
@@ -356,5 +448,36 @@ mod tests {
     fn proveedor_desconocido_falla() {
         let mut pool = pool();
         assert!(pool.spawn("x", "y", "inexistente").is_err());
+    }
+
+    #[test]
+    fn persiste_y_restaura_estado() {
+        let root = std::env::temp_dir().join(format!("aflyx-agents-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&root);
+        let pool = pool();
+        pool.persist(root.to_str().expect("ruta"))
+            .expect("persistir");
+        let restored = AgentPool::restore(root.to_str().expect("ruta")).expect("restaurar");
+        assert!(restored.is_empty());
+        let _ = std::fs::remove_file(&root);
+    }
+
+    #[test]
+    fn notificaciones_tipadas() {
+        let mut pool = pool();
+        let id = pool.spawn("coder", "tarea", "local").expect("spawn");
+        for _ in 0..200 {
+            pool.tick();
+            if !pool.notifications().is_empty() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        let notes = pool.drain_notifications();
+        assert!(notes
+            .iter()
+            .any(|n| n.kind == "failed" || n.kind == "completed"));
+        assert!(pool.drain_notifications().is_empty());
+        let _ = id;
     }
 }
