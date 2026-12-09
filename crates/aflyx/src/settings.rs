@@ -77,7 +77,9 @@ pub fn config_dir() -> Result<PathBuf> {
     if let Ok(xdg) = env::var("XDG_CONFIG_HOME") {
         return Ok(PathBuf::from(xdg).join("aflyx"));
     }
-    let home = env::var("HOME").context("HOME no está definido; usa AFLYX_CONFIG_DIR")?;
+    let home = env::var("HOME")
+        .or_else(|_| env::var("USERPROFILE"))
+        .context("HOME/USERPROFILE no está definido; usa AFLYX_CONFIG_DIR")?;
     Ok(PathBuf::from(home).join(".config").join("aflyx"))
 }
 

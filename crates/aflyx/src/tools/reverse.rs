@@ -548,20 +548,29 @@ mod tests {
     }
 
     #[test]
-    fn analyses_real_system_elf() {
+    fn analyses_real_system_binary() {
         let path = match std::env::current_exe() {
             Ok(path) => path,
             Err(error) => panic!("current_exe: {error}"),
         };
         let analysis = match ReverseCmd::new(path, false).analyze() {
             Ok(analysis) => analysis,
-            Err(error) => panic!("analizar ELF: {error}"),
+            Err(error) => panic!("analizar binario: {error}"),
         };
-        assert_eq!(analysis.kind, FileKind::Elf);
-        assert!(analysis
-            .class
-            .as_deref()
-            .is_some_and(|class| class.contains("ELF")));
+        let expected = if cfg!(target_os = "windows") {
+            FileKind::Pe
+        } else if cfg!(target_os = "macos") {
+            FileKind::MachO
+        } else {
+            FileKind::Elf
+        };
+        assert_eq!(analysis.kind, expected);
+        if expected == FileKind::Elf {
+            assert!(analysis
+                .class
+                .as_deref()
+                .is_some_and(|class| class.contains("ELF")));
+        }
         assert!(analysis
             .machine
             .as_deref()
