@@ -8,7 +8,7 @@
 
 | # | Capacidad | Origen verificado | Módulo destino | Estado | Prio |
 |---|---|---|---|---|---|
-| A1 | Cola de prompts mientras el agente trabaja (`<leader>q`, `ctrl+u`, `ctrl+d`) | OpenCode 2.4.3 keybinds | `tui/queue.rs` | FALTA | P0 |
+| A1 | Cola de prompts mientras el agente trabaja (`<leader>q`, `ctrl+u`, `ctrl+d`) | OpenCode 2.4.3 keybinds | `tui/queue.rs` | **HECHO** (cola + `/queue`) | P0 |
 | A2 | Interrumpir (`esc`), mandar a background (`ctrl+b`), compactar (`<leader>c`) | OpenCode | `session/control.rs` | FALTA | P0 |
 | A3 | Rewind/fork de transcript (`Esc Esc`), browse y reconstrucción | Hermes, Claude, ZCode | `session/rewind.rs` | FALTA | P0 |
 | A4 | Tabs de sesión con historial, reabrir cerrado (`ctrl+shift+t`) | OpenCode | `tui/tabs.rs` | PARCIAL | P1 |
@@ -137,7 +137,7 @@
 |---|---|---|---|---|---|
 | I1 | Spinner de una celda con frames propios | `one-cell-spinner.tsx`, `spinner-frames.ts`, `spinner-renderable.ts`, `spinner.tsx` | `tui/spinner.rs` | PARCIAL (splash) | P1 |
 | I2 | Texto con fade-in | `fade-in-text.tsx` | `tui/anim.rs` | FALTA | P2 |
-| I3 | Texto shimmer (brillo deslizante) | `shimmer-text.tsx` | `tui/anim.rs` | FALTA | P2 |
+| I3 | Texto shimmer (brillo deslizante) | `shimmer-text.tsx` | `tui/anim.rs` | **HECHO** (título) | P2 |
 | I4 | Título con shimmer | `title-shimmer.tsx` | `tui/anim.rs` | FALTA | P2 |
 | I5 | Pulso en tabs activas | `tab-pulse.tsx` | `tui/anim.rs` | FALTA | P2 |
 | I6 | Logo animado | `logo.tsx` | `tui/splash.rs` | **HECHO** (logo estático) | P2 |
@@ -185,10 +185,10 @@
 
 | # | Modo | Origen real | Estado | Prio |
 |---|---|---|---|---|
-| K1 | Modo chat conversacional con streaming | todos | FALTA (bloquea todo) | P0 |
+| K1 | Modo chat conversacional con streaming | todos | **HECHO básico**: chat real contra `/v1/chat` en hilo aparte + spinner; streaming SSE pendiente | P0 |
 | K2 | Modo comando one-shot (`exec`, `-p`, `--prompt`) | Codex, Claude, OpenCode | PARCIAL (`aflyx settings`) | P0 |
 | K3 | Modo shell interactivo (`!` y terminal integrada) | OpenCode, Hermes | PARCIAL (`!`) | P1 |
-| K4 | Modo thinking: mostrar razonamiento con nivel (`none…ultra`) | Hermes `--reasoning`, OpenCode `context/thinking.ts` | FALTA | P0 |
+| K4 | Modo thinking: mostrar razonamiento con nivel (`none…ultra`) | Hermes `--reasoning`, OpenCode `context/thinking.ts` | **HECHO básico**: `/thinking` colapsable estilo DSH; niveles por modelo pendientes | P0 |
 | K5 | Modo respuesta: render markdown, código con sintaxis, tablas | OpenCode, Codex | PARCIAL (texto plano) | P0 |
 | K6 | Variantes de modelo (reasoning effort por modelo) | OpenCode `dialog-variant.tsx` | FALTA | P1 |
 | K7 | Modo Plan / Act | Cline, Qwen | FALTA | P1 |

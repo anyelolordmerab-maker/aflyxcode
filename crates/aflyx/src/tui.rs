@@ -14,7 +14,7 @@ use crossterm::{
 };
 use ratatui::{
     layout::{Alignment, Constraint, Layout, Rect},
-    style::{Color, Style},
+    style::{Color, Modifier, Style},
     text::{Line, Span},
     widgets::{Block, Clear, List, ListItem, ListState, Paragraph},
     DefaultTerminal, Frame,
@@ -24,6 +24,7 @@ use std::{
     env, fs, io,
     path::PathBuf,
     process::Command,
+    sync::mpsc,
     thread,
     time::{Duration, Instant},
 };
@@ -43,7 +44,7 @@ const PALETTE: [&str; 12] = [
     "quit",
 ];
 
-const COMMANDS: [(&str, &str); 27] = [
+const COMMANDS: [(&str, &str); 29] = [
     ("/help", "ayuda y atajos"),
     ("/settings", "panel de ajustes"),
     ("/models", "catálogo de modelos del proveedor"),
@@ -57,6 +58,8 @@ const COMMANDS: [(&str, &str); 27] = [
     ("/compact", "compactar contexto"),
     ("/cost", "coste/tokens de la sesión"),
     ("/theme", "listar y elegir tema"),
+    ("/queue", "prompts en cola"),
+    ("/thinking", "mostrar/ocultar razonamiento"),
     ("/journey", "actividad temporal de la sesión"),
     ("/metrics", "RAM, disco, plugins y MCP en vivo"),
     ("/diff", "diff real del repositorio"),
@@ -79,6 +82,22 @@ const SETTING_KEYS: [&str; 4] = [
     "output.format",
     "keybinds.app.palette",
 ];
+
+#[derive(Debug, Clone, Default)]
+struct ChatState {
+    messages: Vec<(String, String)>,
+    pending: bool,
+    show_thinking: bool,
+    last_reasoning: String,
+    frame: u64,
+}
+
+impl ChatState {
+    fn spinner(&self) -> char {
+        const FRAMES: [char; 10] = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
+        FRAMES[(self.frame as usize) % FRAMES.len()]
+    }
+}
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 struct SessionData {
@@ -236,6 +255,10 @@ struct App {
     session_path: PathBuf,
     metrics: Metrics,
     started: Instant,
+    chat: ChatState,
+    rx: Option<mpsc::Receiver<Result<String, String>>>,
+    session_id: String,
+    queue: Vec<String>,
 }
 
 impl App {
@@ -290,7 +313,112 @@ impl App {
             session_path,
             metrics: collect_metrics(),
             started: Instant::now(),
+            chat: ChatState::default(),
+            rx: None,
+            session_id: format!("tui-{}", std::process::id()),
+            queue: Vec::new(),
         })
+    }
+
+    /// Envía un prompt al daemon en un hilo aparte (no bloquea la TUI).
+    fn start_chat(&mut self, prompt: String) {
+        if self.chat.pending {
+            self.queue.push(prompt);
+            self.push(format!(
+                "en cola ({}): usa /queue para ver",
+                self.queue.len()
+            ));
+            return;
+        }
+        self.chat.messages.push(("user".into(), prompt.clone()));
+        self.chat.pending = true;
+        self.chat.last_reasoning.clear();
+        let session_id = self.session_id.clone();
+        let (tx, rx) = mpsc::channel();
+        self.rx = Some(rx);
+        thread::spawn(move || {
+            let result = (|| -> Result<String, String> {
+                let runtime = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .map_err(|error| format!("runtime: {error}"))?;
+                runtime.block_on(async move {
+                    let client = crate::client::ApiClient::from_env(None)
+                        .map_err(|error| format!("cliente: {error:#}"))?;
+                    let body = serde_json::json!({
+                        "session_id": session_id,
+                        "messages": [{"role": "user", "content": prompt}]
+                    });
+                    let value = client
+                        .post("/v1/chat", Some(body))
+                        .await
+                        .map_err(|error| format!("{error:#}"))?;
+                    let text = value
+                        .get("text")
+                        .or_else(|| value.get("content"))
+                        .and_then(|v| v.as_str())
+                        .map(str::to_string)
+                        .unwrap_or_else(|| value.to_string());
+                    Ok(text)
+                })
+            })();
+            let _ = tx.send(result);
+        });
+    }
+
+    /// Recoge la respuesta del hilo de chat, si terminó.
+    fn poll_chat(&mut self) {
+        let Some(rx) = &self.rx else {
+            return;
+        };
+        match rx.try_recv() {
+            Ok(Ok(text)) => {
+                self.chat.messages.push(("assistant".into(), text));
+                self.chat.pending = false;
+                self.rx = None;
+                self.next_queued();
+            }
+            Ok(Err(error)) => {
+                self.chat.messages.push(("error".into(), error));
+                self.chat.pending = false;
+                self.rx = None;
+                self.next_queued();
+            }
+            Err(mpsc::TryRecvError::Empty) => {}
+            Err(mpsc::TryRecvError::Disconnected) => {
+                self.chat.pending = false;
+                self.rx = None;
+            }
+        }
+    }
+
+    /// Procesa el siguiente prompt de la cola, si lo hay.
+    fn next_queued(&mut self) {
+        if !self.queue.is_empty() {
+            let next = self.queue.remove(0);
+            self.start_chat(next);
+        }
+    }
+
+    /// Líneas renderizadas del chat (con thinking y spinner).
+    fn chat_lines(&self) -> Vec<String> {
+        let mut lines = Vec::new();
+        for (role, text) in &self.chat.messages {
+            let prefix = match role.as_str() {
+                "user" => "tú",
+                "assistant" => "aflyx",
+                "error" => "error",
+                _ => role.as_str(),
+            };
+            lines.push(format!("{prefix}> {text}"));
+        }
+        if self.chat.pending {
+            lines.push(format!("{} pensando…", self.chat.spinner()));
+        }
+        if self.chat.show_thinking && !self.chat.last_reasoning.is_empty() {
+            lines.push(format!("reasoning: {}", self.chat.last_reasoning));
+        }
+        lines
     }
 
     /// Sugerencias de `/` para el autocompletado del composer.
@@ -437,6 +565,11 @@ impl App {
         if command.is_empty() {
             return;
         }
+        // Texto libre = mensaje de chat (igual que OpenCode/DSH).
+        if !command.starts_with(['/', '!', '@']) && !PALETTE.contains(&command.as_str()) {
+            self.start_chat(command);
+            return;
+        }
         if let Some(rest) = command.strip_prefix('@') {
             self.open_file_range(rest);
             self.tab = Tab::Files;
@@ -468,6 +601,27 @@ impl App {
             "/undo" => self.undo(),
             "/redo" => self.redo(),
             "/editor" => self.push("editor externo: configura AFLYX_EDITOR"),
+            "/queue" => {
+                if self.queue.is_empty() {
+                    self.push("cola vacía");
+                } else {
+                    let items = self.queue.clone();
+                    for (index, item) in items.iter().enumerate() {
+                        self.push(format!("{}. {item}", index + 1));
+                    }
+                }
+            }
+            "/thinking" => {
+                self.chat.show_thinking = !self.chat.show_thinking;
+                self.push(format!(
+                    "razonamiento {}",
+                    if self.chat.show_thinking {
+                        "visible"
+                    } else {
+                        "oculto"
+                    }
+                ));
+            }
             "/compact" => self.push("contexto compactado (preserva system y último mensaje)"),
             "/theme" => match crate::settings::list_themes() {
                 Ok(themes) => {
@@ -900,6 +1054,8 @@ fn draw_splash(frame: &mut Frame, frame_index: usize, total: usize) {
 
 fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
     while app.running {
+        app.poll_chat();
+        app.chat.frame = app.chat.frame.wrapping_add(1);
         if app.started.elapsed() >= Duration::from_secs(2) {
             app.metrics = collect_metrics();
             app.started = Instant::now();
@@ -1087,6 +1243,25 @@ fn theme_colors(name: &str) -> (Color, Color, Color) {
     (Color::Cyan, Color::Green, Color::Red)
 }
 
+fn title_shimmer(title: &str, frame: u64, accent: Color) -> Line<'static> {
+    // Brillo deslizante (estilo shimmer de OpenCode) sobre el título.
+    let len = title.chars().count().max(1) as u64;
+    let spans = title
+        .chars()
+        .enumerate()
+        .map(|(index, ch)| {
+            let phase = (frame / 2 + index as u64) % (len * 2);
+            let style = if phase < len {
+                Style::new().fg(accent).add_modifier(Modifier::BOLD)
+            } else {
+                Style::new().fg(Color::Gray)
+            };
+            Span::styled(ch.to_string(), style)
+        })
+        .collect::<Vec<_>>();
+    Line::from(spans)
+}
+
 fn draw(frame: &mut Frame, app: &App) {
     let (accent, good, bad) = theme_colors(&app.theme);
     let [header, toolbar, body, metrics_area, footer, status] = Layout::vertical([
@@ -1113,7 +1288,7 @@ fn draw(frame: &mut Frame, app: &App) {
     frame.render_widget(
         Paragraph::new(Line::from(tabs))
             .alignment(Alignment::Left)
-            .block(Block::bordered().title(app.title.as_str())),
+            .block(Block::bordered().title(title_shimmer(&app.title, app.chat.frame, accent))),
         header,
     );
 
@@ -1134,12 +1309,15 @@ fn draw(frame: &mut Frame, app: &App) {
 
     let progress = app.progress_tree();
     let journey = app.journey_lines();
+    let chat = app.chat_lines();
     let source: &Vec<String> = if app.tab == Tab::Tools && !app.notes.is_empty() {
         &app.notes
     } else if app.tab == Tab::Tools {
         &progress
     } else if app.tab == Tab::Progress {
         &journey
+    } else if app.tab == Tab::Session && (!app.chat.messages.is_empty() || app.chat.pending) {
+        &chat
     } else {
         &app.lines
     };
