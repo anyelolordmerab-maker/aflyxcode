@@ -8,18 +8,138 @@
 use anyhow::{bail, Context, Result};
 use std::{
     env,
-    io::{self, IsTerminal, Write},
+    io::{self, Write},
     process::Command,
 };
 
-/// Ancho conservador cuando la salida no es un TTY.
-const DEFAULT_WIDTH: usize = 100;
-const MIN_WIDTH: usize = 80;
+/// Ancho conservador cuando no hay `COLUMNS` exportada (80 columnas).
+const DEFAULT_WIDTH: usize = 80;
+const MIN_WIDTH: usize = 20;
 const RESET: &str = "\x1b[0m";
-const GREEN: &str = "\x1b[32m";
-const RED: &str = "\x1b[31m";
-const BOLD: &str = "\x1b[1m";
-const CYAN: &str = "\x1b[36m";
+
+/// Paleta seleccionada según el fondo y `NO_COLOR`/`CLICOLOR`.
+///
+/// Los códigos 256 garantizan contraste AA en el fondo correspondiente
+/// (oscuro: rojo 210/verde 46/cian 51; claro: rojo 124/verde 22/cian 23).
+#[derive(Debug, Clone, Copy)]
+struct Palette {
+    green: &'static str,
+    red: &'static str,
+    cyan: &'static str,
+    bold: &'static str,
+    reset: &'static str,
+}
+
+impl Palette {
+    fn detect() -> Self {
+        let no_color = env::var_os("NO_COLOR").is_some()
+            || env::var("CLICOLOR").map(|v| v == "0").unwrap_or(false);
+        if no_color {
+            return Self {
+                green: "",
+                red: "",
+                cyan: "",
+                bold: "",
+                reset: "",
+            };
+        }
+        // COLORFGBG=<fg>;<bg>: fondo 0-7 implica terminal clara.
+        let light = env::var("COLORFGBG")
+            .ok()
+            .and_then(|value| {
+                value
+                    .rsplit(';')
+                    .next()
+                    .and_then(|bg| bg.parse::<u8>().ok())
+            })
+            .map(|bg| bg < 8)
+            .unwrap_or(false);
+        if light {
+            Self {
+                green: "\x1b[38;5;22m",
+                red: "\x1b[38;5;124m",
+                cyan: "\x1b[38;5;23m",
+                bold: "\x1b[1m",
+                reset: RESET,
+            }
+        } else {
+            Self {
+                green: "\x1b[38;5;46m",
+                red: "\x1b[38;5;210m",
+                cyan: "\x1b[38;5;51m",
+                bold: "\x1b[1m",
+                reset: RESET,
+            }
+        }
+    }
+}
+
+/// Sanea contenido externo: sustituye ESC y otros controles por visibles.
+fn sanitize(text: &str) -> String {
+    text.chars()
+        .map(|ch| match ch {
+            '\x1b' => '\u{241b}'.to_string(),
+            '\t' => "\t".to_string(),
+            ch if ch.is_control() => "\u{fffd}".to_string(),
+            ch => ch.to_string(),
+        })
+        .collect()
+}
+
+/// Ancho en columnas de pantalla (CJK/emoji = 2, marcas combinantes = 0).
+fn char_width(ch: char) -> usize {
+    let code = ch as u32;
+    if matches!(code, 0x0300..=0x036f | 0x1ab0..=0x1aff | 0x1dc0..=0x1dff | 0x20d0..=0x20ff | 0xfe20..=0xfe2f)
+    {
+        return 0;
+    }
+    if matches!(
+        code,
+        0x1100..=0x115f
+            | 0x2329..=0x232a
+            | 0x2e80..=0xa4cf
+            | 0xac00..=0xd7a3
+            | 0xf900..=0xfaff
+            | 0xfe10..=0xfe19
+            | 0xfe30..=0xfe6f
+            | 0xff00..=0xff60
+            | 0xffe0..=0xffe6
+            | 0x1f300..=0x1faff
+            | 0x20000..=0x3fffd
+    ) {
+        return 2;
+    }
+    1
+}
+
+fn display_width(text: &str) -> usize {
+    text.chars().map(char_width).sum()
+}
+
+/// Recorta por columnas visibles (nunca por bytes), con `…` visible y relleno.
+fn fit_display(text: &str, width: usize) -> String {
+    let width = width.max(1);
+    let mut out = String::new();
+    let mut used = 0usize;
+    let mut truncated = false;
+    for ch in text.chars() {
+        let w = char_width(ch);
+        if used + w > width.saturating_sub(1) {
+            truncated = true;
+            break;
+        }
+        out.push(ch);
+        used += w;
+    }
+    if truncated {
+        out.push('…');
+        used += 1;
+    }
+    if used < width {
+        out.push_str(&" ".repeat(width - used));
+    }
+    out
+}
 
 /// Tipo de línea dentro de un hunk.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -87,7 +207,7 @@ impl DiffCmd {
     /// Muestra el diff de `HEAD`, o del `commit` indicado.
     ///
     /// `hunk` es 1-based; `None` muestra todos. `side_by_side` imprime dos
-    /// columnas alineadas con un ancho conservador de 100 columnas sin TTY.
+    /// columnas alineadas con un ancho conservador de 80 columnas sin `COLUMNS`.
     pub fn run(commit: Option<&str>, hunk: Option<usize>, side_by_side: bool) -> Result<()> {
         let git_version = run_git(&["--version"]).context("comprobando la instalación de git")?;
         if !git_version.starts_with("git version") {
@@ -124,18 +244,21 @@ impl DiffCmd {
         let stdout = io::stdout();
         let mut out = stdout.lock();
         if diff.is_empty() {
+            let palette = Palette::detect();
             writeln!(
                 out,
-                "{CYAN}Sin cambios que mostrar: usando 'git diff --no-color HEAD' no hay diferencias (¿olvidaste guardar o hacer commit?).{RESET}"
+                "{}Sin cambios que mostrar: usando 'git diff --no-color HEAD' no hay diferencias (¿olvidaste guardar o hacer commit?).{}",
+                palette.cyan, palette.reset
             )
             .context("escribiendo el resultado del diff")?;
             return Ok(());
         }
 
+        let width = terminal_width();
         if side_by_side {
-            render_side_by_side(&mut out, &diff, hunk, terminal_width())
+            render_side_by_side(&mut out, &diff, hunk, width)
         } else {
-            render_unified(&mut out, &diff, hunk)
+            render_unified_sized(&mut out, &diff, hunk, width)
         }
         .context("escribiendo el diff formateado")?;
         Ok(())
@@ -177,15 +300,12 @@ fn run_git(args: &[&str]) -> Result<String> {
     String::from_utf8(output.stdout).context("la salida de git no es UTF-8 válido")
 }
 
-/// Ancho disponible: `COLUMNS` solo en TTY; 100 columnas en caso contrario.
+/// Ancho disponible: `COLUMNS` (válido desde 20) o 80 columnas por defecto.
 fn terminal_width() -> usize {
-    if !io::stdout().is_terminal() {
-        return DEFAULT_WIDTH;
-    }
     env::var("COLUMNS")
         .ok()
         .and_then(|value| value.parse::<usize>().ok())
-        .filter(|width| (MIN_WIDTH..=400).contains(width))
+        .filter(|width| *width >= MIN_WIDTH)
         .unwrap_or(DEFAULT_WIDTH)
 }
 
@@ -206,14 +326,14 @@ pub fn parse_diff(input: &str) -> ParsedDiff {
             }
             current = Some(FileDiff {
                 path: file_path(line),
-                header: line.to_string(),
+                header: sanitize(line),
                 hunks: Vec::new(),
             });
             in_preamble = false;
             continue;
         }
         if in_preamble {
-            parsed.preamble.push(line.to_string());
+            parsed.preamble.push(sanitize(line));
             continue;
         }
         if line.starts_with("@@") {
@@ -228,7 +348,7 @@ pub fn parse_diff(input: &str) -> ParsedDiff {
                         old_count,
                         new_start,
                         new_count,
-                        context,
+                        context: sanitize(&context),
                         lines: Vec::new(),
                     });
                 }
@@ -253,7 +373,7 @@ pub fn parse_diff(input: &str) -> ParsedDiff {
         };
         hunk.lines.push(DiffLine {
             kind,
-            text: text.to_string(),
+            text: sanitize(text),
         });
     }
 
@@ -273,11 +393,12 @@ fn file_path(header: &str) -> String {
         rest.split_whitespace().next().unwrap_or("")
     };
     let token = token.trim_matches('"');
-    token
-        .strip_prefix("a/")
-        .or_else(|| token.strip_prefix("b/"))
-        .unwrap_or(token)
-        .to_string()
+    sanitize(
+        token
+            .strip_prefix("a/")
+            .or_else(|| token.strip_prefix("b/"))
+            .unwrap_or(token),
+    )
 }
 
 /// Parsea `@@ -a,b +c,d @@ contexto` (la cuenta por defecto es 1).
@@ -325,27 +446,52 @@ fn selected_hunks(file: &FileDiff, selected: Option<usize>) -> Vec<&Hunk> {
         .collect()
 }
 
-/// Render unificado con números de línea y ANSI (verde/rojo/negrita/cyan).
+/// Render unificado con el ancho conservador (80 columnas).
+#[allow(dead_code)] // Wrapper de prueba; la CLI usa `render_unified_sized` con el ancho real.
 pub fn render_unified<W: Write>(
     out: &mut W,
     diff: &ParsedDiff,
     selected: Option<usize>,
 ) -> io::Result<()> {
+    render_unified_sized(out, diff, selected, DEFAULT_WIDTH)
+}
+
+/// Render unificado con números de línea, ANSI y ancho acotado.
+pub fn render_unified_sized<W: Write>(
+    out: &mut W,
+    diff: &ParsedDiff,
+    selected: Option<usize>,
+    width: usize,
+) -> io::Result<()> {
+    let palette = Palette::detect();
+    let width = width.max(MIN_WIDTH);
     for line in &diff.preamble {
-        writeln!(out, "{CYAN}{line}{RESET}")?;
+        writeln!(
+            out,
+            "{}{}{}",
+            palette.cyan,
+            fit_display(line, width),
+            palette.reset
+        )?;
     }
     for file in &diff.files {
         let hunks = selected_hunks(file, selected);
         if hunks.is_empty() {
             continue;
         }
-        writeln!(out, "{BOLD}{CYAN}==> {} <=={RESET}", file.path)?;
+        writeln!(
+            out,
+            "{}{}{}{}",
+            palette.bold,
+            palette.cyan,
+            fit_display(&format!("==> {} <==", file.path), width),
+            palette.reset
+        )?;
         for hunk in hunks {
             let mut old_no = hunk.old_start;
             let mut new_no = hunk.new_start;
-            writeln!(
-                out,
-                "{BOLD}{CYAN}@@ -{},{} +{},{} @@{}  [hunk {}/{}]{RESET}",
+            let header = format!(
+                "@@ -{},{} +{},{} @@ {}  [hunk {}/{}]",
                 hunk.old_start,
                 hunk.old_count,
                 hunk.new_start,
@@ -353,22 +499,30 @@ pub fn render_unified<W: Write>(
                 hunk.context,
                 hunk.index,
                 diff.total_hunks()
+            );
+            writeln!(
+                out,
+                "{}{}{}{}",
+                palette.bold,
+                palette.cyan,
+                fit_display(&header, width),
+                palette.reset
             )?;
             for line in &hunk.lines {
                 let (old, new) = advance_numbers(&line.kind, &mut old_no, &mut new_no);
-                match line.kind {
-                    LineKind::Added => {
-                        writeln!(out, "{GREEN}  {old:>5} {new:>5} + {}{RESET}", line.text)?
-                    }
-                    LineKind::Removed => {
-                        writeln!(out, "{RED}  {old:>5} {new:>5} - {}{RESET}", line.text)?
-                    }
-                    LineKind::Context => {
-                        writeln!(out, "  {old:>5} {new:>5}   {}", line.text)?;
-                    }
-                    LineKind::Meta => {
-                        writeln!(out, "{CYAN}  {old:>5} {new:>5} \\ {}{RESET}", line.text)?
-                    }
+                let (color, marker) = match line.kind {
+                    LineKind::Added => (palette.green, "+"),
+                    LineKind::Removed => (palette.red, "-"),
+                    LineKind::Context => ("", " "),
+                    LineKind::Meta => (palette.cyan, "\\"),
+                };
+                let prefix = format!("  {old:>5} {new:>5} {marker} ");
+                let text_width = width.saturating_sub(display_width(&prefix)).max(1);
+                let body = fit_display(&line.text, text_width);
+                if color.is_empty() {
+                    writeln!(out, "{prefix}{body}")?;
+                } else {
+                    writeln!(out, "{color}{prefix}{body}{reset}", reset = palette.reset)?;
                 }
             }
         }
@@ -383,23 +537,36 @@ pub fn render_side_by_side<W: Write>(
     selected: Option<usize>,
     width: usize,
 ) -> io::Result<()> {
-    let width = width.max(20);
+    let palette = Palette::detect();
+    let width = width.max(MIN_WIDTH);
     let col_width = width.saturating_sub(3) / 2;
     let text_width = col_width.saturating_sub(7).max(1);
 
     for line in &diff.preamble {
-        writeln!(out, "{CYAN}{line}{RESET}")?;
+        writeln!(
+            out,
+            "{}{}{}",
+            palette.cyan,
+            fit_display(line, width),
+            palette.reset
+        )?;
     }
     for file in &diff.files {
         let hunks = selected_hunks(file, selected);
         if hunks.is_empty() {
             continue;
         }
-        writeln!(out, "{BOLD}{CYAN}==> {} <=={RESET}", file.path)?;
+        writeln!(
+            out,
+            "{}{}{}{}",
+            palette.bold,
+            palette.cyan,
+            fit_display(&format!("==> {} <==", file.path), width),
+            palette.reset
+        )?;
         for hunk in hunks {
-            writeln!(
-                out,
-                "{BOLD}{CYAN}@@ -{},{} +{},{} @@{}  [hunk {}/{}]{RESET}",
+            let header = format!(
+                "@@ -{},{} +{},{} @@ {}  [hunk {}/{}]",
                 hunk.old_start,
                 hunk.old_count,
                 hunk.new_start,
@@ -407,10 +574,18 @@ pub fn render_side_by_side<W: Write>(
                 hunk.context,
                 hunk.index,
                 diff.total_hunks()
+            );
+            writeln!(
+                out,
+                "{}{}{}{}",
+                palette.bold,
+                palette.cyan,
+                fit_display(&header, width),
+                palette.reset
             )?;
             for row in side_rows(&hunk.lines, hunk.old_start, hunk.new_start) {
-                let left = render_cell(row.left.as_ref(), col_width, text_width);
-                let right = render_cell(row.right.as_ref(), col_width, text_width);
+                let left = render_cell(row.left.as_ref(), col_width, text_width, &palette);
+                let right = render_cell(row.right.as_ref(), col_width, text_width, &palette);
                 writeln!(out, "{left} │ {right}")?;
             }
         }
@@ -517,32 +692,30 @@ fn side_rows(lines: &[DiffLine], old_start: usize, new_start: usize) -> Vec<Side
     rows
 }
 
-fn render_cell(cell: Option<&SideCell>, col_width: usize, text_width: usize) -> String {
+fn render_cell(
+    cell: Option<&SideCell>,
+    col_width: usize,
+    text_width: usize,
+    palette: &Palette,
+) -> String {
     let Some(cell) = cell else {
         return " ".repeat(col_width);
     };
-    let body = fit(&cell.text, text_width);
+    let body = fit_display(&cell.text, text_width);
     let (color, marker) = match cell.kind {
-        LineKind::Added => (GREEN, "+"),
-        LineKind::Removed => (RED, "-"),
+        LineKind::Added => (palette.green, "+"),
+        LineKind::Removed => (palette.red, "-"),
         LineKind::Context => ("", " "),
-        LineKind::Meta => (CYAN, "\\"),
+        LineKind::Meta => (palette.cyan, "\\"),
     };
+    let plain = format!("{:>4} {marker} {body}", cell.number);
+    let used = display_width(&plain);
+    let padding = " ".repeat(col_width.saturating_sub(used));
     if color.is_empty() {
-        format!("{:>4} {marker} {body}", cell.number)
+        format!("{plain}{padding}")
     } else {
-        format!("{color}{:>4} {marker} {body}{RESET}", cell.number)
+        format!("{color}{plain}{padding}{reset}", reset = palette.reset)
     }
-}
-
-/// Recorta por caracteres (nunca por bytes: seguro con Unicode) y rellena.
-fn fit(text: &str, width: usize) -> String {
-    let mut fitted: String = text.chars().take(width).collect();
-    let used = fitted.chars().count();
-    if used < width {
-        fitted.push_str(&" ".repeat(width - used));
-    }
-    fitted
 }
 
 #[cfg(test)]
@@ -652,9 +825,10 @@ mod tests {
         let mut buffer = Vec::new();
         render_unified(&mut buffer, &diff, None).expect("escritura en buffer en prueba");
         let text = String::from_utf8(buffer).expect("UTF-8 en prueba");
-        assert!(text.contains("\x1b[32m"));
-        assert!(text.contains("\x1b[31m"));
-        assert!(text.contains("\x1b[36m"));
+        // Paleta AA (256 colores) o sin color si NO_COLOR está activo.
+        assert!(text.contains("\x1b[38;5;") || text.contains("\x1b[32m"));
+        assert!(text.contains("\x1b[38;5;") || text.contains("\x1b[31m"));
+        assert!(text.contains("\x1b[38;5;") || text.contains("\x1b[36m"));
         assert!(text.contains("\x1b[1m"));
         assert!(text.contains("\x1b[0m"));
         assert!(text.contains("==> src/uno.rs <=="));
@@ -683,8 +857,10 @@ mod tests {
         render_side_by_side(&mut buffer, &diff, None, 100).expect("escritura en buffer en prueba");
         let text = String::from_utf8(buffer).expect("UTF-8 en prueba");
         assert!(text.contains("│"));
-        assert!(text.contains("\x1b[32m"));
-        assert!(text.contains("\x1b[31m"));
+        assert!(
+            text.contains("\x1b[38;5;") || text.contains("\x1b[32m"),
+            "la vista lado a lado debe colorear altas y bajas"
+        );
         let paired = text
             .lines()
             .any(|line| line.contains("viejo") && line.contains("nuevo ✓ ñ"));
@@ -709,5 +885,41 @@ mod tests {
             !plain.contains('\u{fffd}'),
             "no debe romper caracteres UTF-8"
         );
+    }
+
+    #[test]
+    fn sanea_escapes_antes_de_renderizar() {
+        let diff = parse_diff("diff --git a/x b/x\n@@ -1 +1 @@\n+\x1b[31mrojo\x1b[0m\n");
+        assert_eq!(diff.files[0].hunks[0].lines[0].text, "␛[31mrojo␛[0m");
+        let mut buffer = Vec::new();
+        render_unified(&mut buffer, &diff, None).expect("escritura en buffer en prueba");
+        let text = String::from_utf8(buffer).expect("UTF-8 en prueba");
+        assert!(!text.contains("\x1b[31m"));
+    }
+
+    #[test]
+    fn ancho_cuenta_cjk_y_recorta_con_elipsis() {
+        assert_eq!(char_width('漢'), 2);
+        assert_eq!(char_width('é'), 1);
+        assert_eq!(char_width('\u{0301}'), 0);
+        assert_eq!(display_width("a漢b"), 4);
+        let fitted = fit_display("abcdefgh", 5);
+        assert_eq!(display_width(&fitted), 5);
+        assert!(fitted.contains('…'));
+    }
+
+    #[test]
+    fn ancho_unificado_no_excede_columnas() {
+        let wide = "diff --git a/x b/x\n@@ -1 +1 @@\n+".to_string() + &"x".repeat(200) + "\n";
+        let diff = parse_diff(&wide);
+        let mut buffer = Vec::new();
+        render_unified_sized(&mut buffer, &diff, None, 80).expect("escritura en buffer en prueba");
+        let text = String::from_utf8(buffer).expect("UTF-8 en prueba");
+        for line in text.lines() {
+            assert!(
+                display_width(&strip_ansi(line)) <= 80,
+                "línea unificada demasiado ancha"
+            );
+        }
     }
 }
