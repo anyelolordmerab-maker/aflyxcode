@@ -20,6 +20,13 @@ El usuario quiere paridad con los harnesses competidores: poder configurar temas
 - CUANDO el proveedor no está soportado en la región del usuario, EL SISTEMA DEBERÁ marcarlo como no disponible y NO ofrecer compra ni upgrade dentro de la app.
 - CUANDO se guarda un ajuste inválido, EL SISTEMA DEBERÁ rechazarlo con un mensaccion accionable y dejar la configuración anterior intacta.
 
+### Patrones adoptados de OpenCode v2 (ver `.team/opencode-v2-map.md`)
+- CUANDO se resuelve un ajuste, EL SISTEMA DEBERÁ aplicar precedencia: **bundled < global < proyecto < flag CLI < entorno**.
+- CUANDO se carga un tema, EL SISTEMA DEBERÁ aceptar JSON con `defs` (hex / ansiname / ansi256) y `theme` (mapa nombre→color), con prioridad config/CLI > global (`~/.config/aflyx/themes/`) > bundled y > proyecto (`.aflyx/themes/`).
+- CUANDO se cargan keybinds, EL SISTEMA DEBERÁ leer un mapa `action → tecla` en settings y permitir anularlo por proyecto; sin atajos que bloqueen `Ctrl+C`/`Ctrl+D` de salida.
+- CUANDO se descubren agentes y comandos, EL SISTEMA DEBERÁ leer `agents/*.md` y `commands/*.md` globales y de proyecto con frontmatter (`description`, `mode`, `color`, `permissions`, `agent`) y sustituir `$ARGUMENTS` en el cuerpo; sin npm/Bun ni paquetes externos.
+- Los nombres de proveedores/modelos siguen siendo los del catálogo del proveedor; NO se adopta el catálogo `zen`/`cloud-api.near.ai` ni el endpoint `/zen/go/v1/usage` de OpenCode.
+
 ## Requisitos no funcionales
 - Arranque de la CLI con settings cargados: < 100 ms sin red.
 - Sin red: el catálogo local funciona; el catálogo remoto degrada a caché con aviso.

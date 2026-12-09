@@ -13,6 +13,12 @@
 - [ ] T6 (general): opcional `/v1/models` con caché y degradación sin red — aceptación: sin clave funciona la caché; test.
 - [ ] T7 (debugger + security-auditor): compuertas de M1.
 
+## M1b — Capas, temas JSON y Markdown (patrón OpenCode v2)
+- [ ] T5b (general): resolvedor por capas (bundled/global/proyecto/flag/env) con `settings show --sources` — aceptación: tests de precedencia y fuente mostrada.
+- [ ] T5c (general): temas JSON con `defs`/`theme`, descubrimiento global y de proyecto y aplicación en caliente — aceptación: test de validación y fallback.
+- [ ] T5d (general): keybinds configurables y descubrimiento de `agents/*.md`/`commands/*.md` con frontmatter y `$ARGUMENTS` — aceptación: test de parser y precedencia.
+- [ ] T5e (debugger + security-auditor): compuertas de M1b.
+
 ## M2 — Cuotas y upgrade de proveedor
 - [ ] T8 (general): normalizar 429/plan agotado → `PlanLimit { provider, plan, upgrade_url }` con datos configurables y flag `region_supported` — aceptación: mensaje de upgrade y bloqueo en región no soportada; tests.
 - [ ] T9 (debugger + security-auditor): compuertas de M2.

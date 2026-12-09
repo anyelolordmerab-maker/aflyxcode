@@ -17,6 +17,12 @@ Reutilizar el `config.rs` existente para el esquema base y añadir un archivo `s
 - `main.rs`/`aflyx_main.rs`: registrar los subcomandos nuevos en la CLI del bin `aflyx`.
 - `theme.rs` (nuevo): tabla de temas con códigos ANSI (clave → estilo). Aplicar al render de la CLI y exponer al TUI.
 
+## Capas y descubrimiento (patrón OpenCode v2 adaptado)
+- `settings::resolve(key)` consulta en orden: valores bundled (constantes) → `~/.config/aflyx/settings.toml` → `<workspace>/.aflyx/settings.toml` → flag CLI → variable `AFLYX_*`; gana el primero definido. El `show` indica la fuente de cada valor.
+- Temas: JSON en `~/.config/aflyx/themes/*.json` y `.aflyx/themes/*.json`, con `defs` y `theme`; se valida con `serde` (ya presente) y se aplica en caliente al render. Sin dependencias GUI.
+- Keybinds: mapa en settings con acciones canónicas (`app.exit`, `session.new`, `session.list`, `prompt.submit`, `permission.reply`, `session.switch_model`); la CLI imprime la tabla y la TUI la consumirá en el siguiente bloque.
+- Agentes/comandos: descubrimiento de `agents/*.md` y `commands/*.md` con parser de frontmatter propio (sin crates nuevas), prioridad proyecto > global; `$ARGUMENTS` se sustituye por el argumento del comando.
+
 ## Modelo de datos
 - `settings.toml`: `version = 1`, `[ui] theme = "...", color = true`, `[output] format = "text|json"`.
 - `model_catalog`: `provider`, `model`, `context_window`, `input_price`, `output_price`, `source`, `fetched_at`, `region_supported`, `upgrade_url`, `upgrade_plan_name`.
