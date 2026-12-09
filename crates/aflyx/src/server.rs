@@ -9,11 +9,15 @@ use crate::{
 };
 use axum::{
     extract::State,
-    http::{HeaderMap, StatusCode},
-    response::IntoResponse,
+    http::{HeaderMap, HeaderValue, StatusCode},
+    response::{
+        sse::{Event, KeepAlive, Sse},
+        IntoResponse,
+    },
     routing::{get, post},
     Json, Router,
 };
+use futures::stream;
 use serde_json::{json, Value};
 use std::{net::SocketAddr, path::PathBuf, sync::Arc, time::Duration};
 
@@ -73,6 +77,59 @@ async fn security_policy(State(s): State<AppState>, headers: HeaderMap) -> impl 
     let scopes = crate::policy::configured_scopes();
     (StatusCode::OK,Json(json!({"mode":"single_user_bearer","scopes":scopes,"multi_user":false,"remote_bind":false,"default_is_read_only":true}))).into_response()
 }
+/// `Last-Event-ID` de OpenCode: reanuda desde el último cursor entregado.
+fn last_event_id(headers: &HeaderMap) -> i64 {
+    headers
+        .get("last-event-id")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.trim().parse::<i64>().ok())
+        .unwrap_or(0)
+}
+
+async fn event_stream(State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
+    if !authorized(&headers, &s.token) {
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({"error":"unauthorized"})),
+        )
+            .into_response();
+    }
+    if let Err(r) = scope("events:read") {
+        return r;
+    }
+    let initial = last_event_id(&headers);
+    let store = s.store.clone();
+    let stream = stream::unfold(initial, move |after| {
+        let store = store.clone();
+        async move {
+            loop {
+                match store.list_events_since(after, 100) {
+                    Ok(events) if !events.is_empty() => {
+                        let next = events
+                            .last()
+                            .and_then(|v| v.get("cursor"))
+                            .and_then(Value::as_i64)
+                            .unwrap_or(after);
+                        let event = Event::default()
+                            .id(next.to_string())
+                            .json_data(json!({"events":events,"cursor":next}))
+                            .unwrap_or_else(|_| Event::default().data("{\"events\":[]}"));
+                        return Some((Ok::<_, std::convert::Infallible>(event), next));
+                    }
+                    Ok(_) => {}
+                    Err(error) => {
+                        tracing::warn!("event stream: {error}");
+                    }
+                }
+                tokio::time::sleep(Duration::from_millis(300)).await;
+            }
+        }
+    });
+    Sse::new(stream)
+        .keep_alive(KeepAlive::new().interval(Duration::from_secs(15)))
+        .into_response()
+}
+
 async fn event_feed(
     State(s): State<AppState>,
     headers: HeaderMap,
@@ -1210,6 +1267,7 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
         .route("/v1/mcp/{name}/call", post(mcp_call))
         .route("/v1/security/policy", get(security_policy))
         .route("/v1/events", get(event_feed))
+        .route("/v1/events/stream", get(event_stream))
         .route("/v1/status", get(status))
         .route("/v1/chat", post(chat))
         .route("/v1/context/plan", post(context_plan))
@@ -1283,4 +1341,22 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
     let listener = tokio::net::TcpListener::bind(addr).await?;
     axum::serve(listener, app).await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod sse_tests {
+    use super::*;
+
+    #[test]
+    fn last_event_id_reanuda_desde_cursor() {
+        let mut headers = HeaderMap::new();
+        assert_eq!(last_event_id(&headers), 0);
+        headers.insert("last-event-id", HeaderValue::from_static("42"));
+        assert_eq!(last_event_id(&headers), 42);
+        headers.insert(
+            "last-event-id",
+            HeaderValue::from_str("no-numérico").unwrap(),
+        );
+        assert_eq!(last_event_id(&headers), 0);
+    }
 }
