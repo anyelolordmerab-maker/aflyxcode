@@ -2,6 +2,7 @@
 
 > Estado: revisada · Dueño: usuario · Fecha: 2026-12-08
 > Fuentes: `.team/competitor-tui-cli.md`, `.team/opencode-v2-map.md`, specs `settings-tui` y `ui-superior`.
+> Evaluación honesta del estado actual: `.team/honest-gap-assessment.md` (aún NO superior en agente/multimedia).
 
 ## Objetivo
 Construir un harness que contenga **lo mejor de cada competidor**, lo que cada uno tiene de único, y que **explote sus debilidades reales**, con OpenCode v2 como línea base a superar. Todo en Rust, coste $0, portable y con binario nativo para Termux/Linux/macOS/Windows.
