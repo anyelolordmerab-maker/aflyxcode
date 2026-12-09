@@ -442,27 +442,6 @@ impl App {
         }
     }
 
-    /// Líneas renderizadas del chat (con thinking y spinner).
-    fn chat_lines(&self) -> Vec<String> {
-        let mut lines = Vec::new();
-        for (role, text) in &self.chat.messages {
-            let prefix = match role.as_str() {
-                "user" => "tú",
-                "assistant" => "aflyx",
-                "error" => "error",
-                _ => role.as_str(),
-            };
-            lines.push(format!("{prefix}> {text}"));
-        }
-        if self.chat.pending {
-            lines.push(format!("{} pensando…", self.chat.spinner()));
-        }
-        if self.chat.show_thinking && !self.chat.last_reasoning.is_empty() {
-            lines.push(format!("reasoning: {}", self.chat.last_reasoning));
-        }
-        lines
-    }
-
     /// Sugerencias de `/` para el autocompletado del composer.
     fn suggestions(&self) -> Vec<&'static str> {
         if !self.input.starts_with('/') {
