@@ -2,9 +2,11 @@
 
 use anyhow::Result;
 use crossterm::{
-    event::{self, Event, KeyCode, KeyEventKind, KeyModifiers, MouseEventKind},
+    event::{
+        self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, KeyEventKind, KeyModifiers,
+        MouseEventKind,
+    },
     execute,
-    terminal::{DisableMouseCapture, EnableMouseCapture},
 };
 use ratatui::{
     backend::TestBackend,

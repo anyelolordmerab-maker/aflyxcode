@@ -130,8 +130,6 @@ enum Command {
         #[arg(long)]
         side_by_side: bool,
     },
-    /// Open the Rust TUI (local; no daemon or token required).
-    Tui,
     /// View and change settings, themes and the provider catalog.
     Settings {
         #[command(subcommand)]
@@ -323,7 +321,7 @@ pub async fn run() -> anyhow::Result<()> {
                     .await?,
             )?;
         }
-        Command::Tui => terminal_console(client).await?,
+        Command::Tui => crate::tui::run()?,
         Command::Post { path, file } => {
             if !path.starts_with("/v1/") {
                 anyhow::bail!("only /v1/* API paths are accepted");
@@ -377,6 +375,7 @@ fn segment(id: &str) -> anyhow::Result<String> {
     Ok(id.to_owned())
 }
 
+#[allow(dead_code)] // Consola remota heredada; `Command::Tui` usa la TUI Ratatui local.
 async fn terminal_console(client: ApiClient) -> anyhow::Result<()> {
     println!("Aflyx terminal console — server-backed, no local shell. Type help or quit.");
     let stdin = tokio::io::stdin();
