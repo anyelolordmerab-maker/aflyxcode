@@ -48,7 +48,7 @@ const PALETTE: [&str; 12] = [
     "quit",
 ];
 
-const COMMANDS: [(&str, &str); 33] = [
+const COMMANDS: [(&str, &str); 37] = [
     ("/help", "ayuda y atajos"),
     ("/settings", "panel de ajustes"),
     ("/models", "catálogo de modelos del proveedor"),
@@ -62,7 +62,11 @@ const COMMANDS: [(&str, &str); 33] = [
     ("/compact", "compactar contexto"),
     ("/cost", "coste/tokens de la sesión"),
     ("/theme", "listar y elegir tema"),
-    ("/terminal", "abrir/cerrar terminal PTY integrada"),
+    ("/terminal", "abrir/suspender terminal PTY integrada"),
+    ("/terminal.new", "nueva terminal PTY"),
+    ("/terminal.next", "siguiente terminal"),
+    ("/terminal.replay", "ver últimas líneas"),
+    ("/terminal.export", "guardar buffer"),
     ("/image", "mostrar imagen inline en la TUI"),
     ("/images", "listar imágenes cargadas"),
     ("/rewind", "devolver la última respuesta al composer"),
@@ -269,7 +273,8 @@ struct App {
     queue: Vec<String>,
     viewer: images::ImageViewer,
     image_open: Option<usize>,
-    terminal: Option<terminal::TerminalSession>,
+    terminals: Vec<terminal::TerminalSession>,
+    terminal_index: Option<usize>,
     leader: bool,
 }
 
@@ -348,7 +353,8 @@ impl App {
             queue: Vec::new(),
             viewer: images::ImageViewer::new(),
             image_open: None,
-            terminal: None,
+            terminals: Vec::new(),
+            terminal_index: None,
             leader: false,
         })
     }
@@ -503,24 +509,45 @@ impl App {
         lines
     }
 
-    /// Abre o cierra la terminal PTY (equivalente a `<leader>t` de OpenCode).
+    /// Abre, cierra o alterna la terminal PTY (patrón `<leader>t` de OpenCode).
     fn toggle_terminal(&mut self) {
-        if self.terminal.is_some() {
-            if let Some(mut session) = self.terminal.take() {
-                session.close();
-            }
-            self.push("terminal cerrada");
+        if self.terminal_index.is_some() {
+            self.terminal_index = None;
+            self.push("terminal suspendida (Ctrl+X ↓ para seleccionar)");
+        } else if self.terminals.is_empty() {
+            self.new_terminal();
         } else {
-            match terminal::TerminalSession::new(20, 80) {
-                Ok(session) => {
-                    self.terminal = Some(session);
-                    self.push(
-                        "terminal abierta · Ctrl+X t cierra · Esc cierra · escribe para enviar",
-                    );
-                }
-                Err(error) => self.push(format!("no se pudo abrir la terminal: {error:#}")),
-            }
+            self.terminal_index = Some(0);
+            self.push("terminal reanudada");
         }
+    }
+
+    fn new_terminal(&mut self) {
+        match terminal::TerminalSession::new(20, 80) {
+            Ok(session) => {
+                self.terminals.push(session);
+                self.terminal_index = Some(self.terminals.len() - 1);
+                self.push(format!("terminal #{} abierta", self.terminals.len() - 1));
+            }
+            Err(error) => self.push(format!("no se pudo abrir la terminal: {error:#}")),
+        }
+    }
+
+    fn next_terminal(&mut self) {
+        if self.terminals.is_empty() {
+            return self.new_terminal();
+        }
+        let next = match self.terminal_index {
+            Some(index) => (index + 1) % self.terminals.len(),
+            None => 0,
+        };
+        self.terminal_index = Some(next);
+        self.push(format!("terminal #{next} seleccionada"));
+    }
+
+    fn active_terminal(&mut self) -> Option<&mut terminal::TerminalSession> {
+        self.terminal_index
+            .and_then(|index| self.terminals.get_mut(index))
     }
 
     fn save_session(&self) -> Result<()> {
@@ -649,6 +676,30 @@ impl App {
             }
             return;
         }
+        if let Some(path) = command.strip_prefix("/terminal.export ") {
+            match self.active_terminal() {
+                Some(session) => match session.export(path.trim()) {
+                    Ok(()) => self.push(format!("terminal exportada a {}", path.trim())),
+                    Err(error) => self.push(format!("export: {error:#}")),
+                },
+                None => self.push("no hay terminal activa"),
+            }
+            return;
+        }
+        if let Some(count) = command
+            .strip_prefix("/terminal.replay ")
+            .and_then(|v| v.trim().parse::<usize>().ok())
+        {
+            match self.active_terminal() {
+                Some(session) => {
+                    for line in session.visible(count) {
+                        self.push(line);
+                    }
+                }
+                None => self.push("no hay terminal activa"),
+            }
+            return;
+        }
         if let Some(path) = command.strip_prefix("/image ") {
             match self.viewer.load(path.trim()) {
                 Ok(index) => {
@@ -695,6 +746,12 @@ impl App {
                 }
             }
             "/terminal" => self.toggle_terminal(),
+            "/terminal.new" => self.new_terminal(),
+            "/terminal.next" => self.next_terminal(),
+            "/terminal.replay" => {
+                self.push("usa /terminal.replay <n> para ver las últimas n líneas")
+            }
+            "/terminal.export" => self.push("usa /terminal.export <ruta>"),
             "/image" => self.push("usa /image <ruta.png|gif|mp4>"),
             "/images" => {
                 let images = self.viewer.list();
@@ -1151,9 +1208,9 @@ fn draw_splash(frame: &mut Frame, frame_index: usize, total: usize) {
 fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
     while app.running {
         app.poll_chat();
-        if let Some(session) = app.terminal.as_mut() {
-            session.poll();
-            if let Ok((columns, rows)) = crossterm::terminal::size() {
+        if let Ok((columns, rows)) = crossterm::terminal::size() {
+            for session in &mut app.terminals {
+                session.poll();
                 let _ = session.resize(rows, columns);
             }
         }
@@ -1179,21 +1236,33 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                             continue;
                         }
                         KeyCode::Up => {
-                            if app.terminal.take().is_some() {
+                            if let Some(index) = app.terminal_index.take() {
+                                if let Some(session) = app.terminals.get_mut(index) {
+                                    session.close();
+                                }
+                                app.terminals.remove(index);
+                                app.terminal_index = if app.terminals.is_empty() {
+                                    None
+                                } else {
+                                    Some(0)
+                                };
                                 app.push("terminal cerrada");
                             }
                             continue;
                         }
                         KeyCode::Down => {
-                            if app.terminal.is_some() {
-                                app.push("terminal seleccionada");
-                            }
+                            app.next_terminal();
+                            continue;
+                        }
+                        KeyCode::Char('z') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                            app.terminal_index = None;
+                            app.push("terminal suspendida (Ctrl+X ↓ reanuda)");
                             continue;
                         }
                         _ => {}
                     }
                 }
-                if let Some(session) = app.terminal.as_mut() {
+                if let Some(session) = app.active_terminal() {
                     match key.code {
                         KeyCode::Char(ch) => {
                             let bytes = if key.modifiers.contains(KeyModifiers::CONTROL)
@@ -1620,15 +1689,17 @@ fn draw(frame: &mut Frame, app: &mut App) {
         frame.render_widget(Paragraph::new(Line::from(spans)), toolbar);
     }
 
-    if app.terminal.is_some() {
+    if app.terminal_index.is_some() {
         let pty_lines = app
-            .terminal
-            .as_ref()
+            .active_terminal()
             .map(|session| session.visible(body.height.saturating_sub(2) as usize))
             .unwrap_or_default();
         let visible = pty_lines.into_iter().map(Line::from).collect::<Vec<_>>();
         frame.render_widget(
-            Paragraph::new(visible).block(Block::bordered().title("terminal · Ctrl+X t cierra")),
+            Paragraph::new(visible).block(Block::bordered().title(format!(
+                "terminal #{} · Ctrl+X t suspende · Ctrl+X ↓ cambia",
+                app.terminal_index.unwrap_or(0)
+            ))),
             body,
         );
         frame.render_widget(

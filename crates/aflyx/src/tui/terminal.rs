@@ -135,6 +135,12 @@ impl TerminalSession {
             .collect()
     }
 
+    /// Guarda el buffer de la PTY para inspección o compartir.
+    pub fn export(&self, path: &str) -> Result<()> {
+        std::fs::write(path, String::from_utf8_lossy(&self.output).as_bytes())
+            .with_context(|| format!("exportando terminal a {path}"))
+    }
+
     #[allow(dead_code)] // Estado expuesto para futura barra de estado del PTY.
     pub fn exited(&self) -> bool {
         self.exited
