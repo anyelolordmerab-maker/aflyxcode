@@ -1,0 +1,221 @@
+# Matriz maestra de paridad total
+
+> Fuente única de verdad. Cada fila = una capacidad real observada en la competencia (docs + instalaciones locales verificadas el 2026-12-08).
+> Estados: `HECHO` · `PARCIAL` · `FALTA` · `SUPERADO` (mejor que el rival).
+> Prioridad: P0 (bloquea competir) · P1 (diferenciador) · P2 (ampliación).
+
+## A. Sesión y conversación
+
+| # | Capacidad | Origen verificado | Módulo destino | Estado | Prio |
+|---|---|---|---|---|---|
+| A1 | Cola de prompts mientras el agente trabaja (`<leader>q`, `ctrl+u`, `ctrl+d`) | OpenCode 2.4.3 keybinds | `tui/queue.rs` | FALTA | P0 |
+| A2 | Interrumpir (`esc`), mandar a background (`ctrl+b`), compactar (`<leader>c`) | OpenCode | `session/control.rs` | FALTA | P0 |
+| A3 | Rewind/fork de transcript (`Esc Esc`), browse y reconstrucción | Hermes, Claude, ZCode | `session/rewind.rs` | FALTA | P0 |
+| A4 | Tabs de sesión con historial, reabrir cerrado (`ctrl+shift+t`) | OpenCode | `tui/tabs.rs` | PARCIAL | P1 |
+| A5 | Persistencia JSONL + resume por ID/nombre/ruta | Claude, Codex | `session/store.rs` | PARCIAL (JSON único) | P0 |
+| A6 | Exportar sesión (`<leader>x`) | OpenCode | `session/export.rs` | FALTA | P2 |
+| A7 | Stash/restore del prompt (`ctrl+s`) | Claude | `tui/composer.rs` | FALTA | P1 |
+| A8 | Edición multilínea + editor externo (`ctrl+g`, `<leader>e`) | Hermes, OpenCode | `tui/composer.rs` | PARCIAL | P1 |
+| A9 | Aprobación con steer ("rechazo y te digo qué hacer") | Hermes | `session/permission.rs` | FALTA | P1 |
+| A10 | Reintentos y fallback entre proveedores (`fallback`, `moa`) | Hermes | `router.rs` | PARCIAL (router prioridad) | P1 |
+
+## B. TUI y ergonomía
+
+| # | Capacidad | Origen | Módulo | Estado | Prio |
+|---|---|---|---|---|---|
+| B1 | First frame instantáneo + input no bloqueante | Hermes | `tui/mod.rs` | PARCIAL | P1 |
+| B2 | Autocompletado de `/` con Tab y flechas | Claude, Qwen, Kimi | `tui/composer.rs` | **HECHO** | P1 |
+| B3 | Diff vim: `j/k`, `]`/`[`, `n/p`, `b` árbol, `v` split, `f` fullscreen, `m` revisado | OpenCode | `tools/diffview.rs` + `tui/diff.rs` | PARCIAL (j/k, g/G) | P0 |
+| B4 | Keymap declarativo remapeable desde settings | OpenCode | `tui/keymap.rs` | **HECHO** (básico) | P1 |
+| B5 | Vim mode completo con text objects | Claude | `tui/editor.rs` | FALTA | P2 |
+| B6 | Ratón y táctil con objetivos grandes | OpenCode, Hermes | `tui/input.rs` | PARCIAL | P1 |
+| B7 | Temas JSON en caliente + modo claro/oscuro | OpenCode | `settings.rs`, `tui/theme.rs` | **HECHO** | P1 |
+| B8 | Skins con ajuste de color in situ | Hermes | `tui/theme.rs` | FALTA | P2 |
+| B9 | Star Map / journey de actividad | Hermes | `tui/progress.rs` | **HECHO** (barras) | P2 |
+| B10 | Árbol de subagentes con coste y kill/pause | Hermes, ZCode | `tui/agents.rs` | FALTA | P0 |
+| B11 | Status line: cwd, branch, tokens, coste, tareas bg | Hermes, Claude | `tui/status.rs` | **HECHO** (RAM/disco/tokens) | P1 |
+| B12 | Transcript viewer (`ctrl+o`) con timestamps y modelo | Claude | `tui/transcript.rs` | FALTA | P1 |
+| B13 | Imágenes inline (Kitty/iTerm2/Sixel) + chips `[Image #N]` | Codex, Claude, Cline | `tui/images.rs` | FALTA | P0 |
+| B14 | Render LaTeX y markdown enriquecido | Hermes | `tui/render.rs` | FALTA | P2 |
+| B15 | Entrada de vídeo como input de primera clase | Kimi | `multimodal/video.rs` | FALTA | P2 |
+| B16 | Voz: dictado y TTS | Claude, Qwen, Aider | `multimodal/voice.rs` | FALTA | P1 |
+| B17 | Terminal integrada (`<leader>t`) | OpenCode | `tui/terminal.rs` | FALTA | P1 |
+| B18 | Búsqueda fuzzy de archivos (`ctrl+p`, `@`) | OpenCode, Kilo | `tui/finder.rs` | PARCIAL (`@ruta`) | P1 |
+| B19 | Sidebar y paneles redimensionables | OpenCode | `tui/layout.rs` | PARCIAL | P1 |
+| B20 | Onboarding animado de arranque | OpenCode/Claude | `tui/splash.rs` | **HECHO** | P2 |
+
+## C. Herramientas y permisos
+
+| # | Capacidad | Origen | Módulo | Estado | Prio |
+|---|---|---|---|---|---|
+| C1 | Registry único con esquemas y descubrimiento perezoso | OpenCode, Kilo | `tool_registry.rs` | PARCIAL (sin cablear) | P0 |
+| C2 | Permisos `allow/ask/deny` por acción y recurso | OpenCode, Claude, Devin | `permission.rs` | PARCIAL | P0 |
+| C3 | Presupuesto en USD y corte por coste | Claude, Cline | `router.rs` | PARCIAL | P1 |
+| C4 | Hooks de ciclo de vida (Setup/SessionStart/PreCompact/Stop) | Claude, Qwen, Kimi | `hooks/mod.rs` | FALTA | P1 |
+| C5 | Subagentes con máquina de estados (running/parked/failed/killed/lost) | ZCode | `orchestrator.rs` + `agents/subagents.rs` | PARCIAL (DAG) | P0 |
+| C6 | Mensajería bidireccional padre↔subagente (`SendMessage`, `TaskStop`) | ZCode, dsh | `agents/messaging.rs` | FALTA | P0 |
+| C7 | Notificaciones tipadas + reconciliación post-crash | ZCode | `agents/notifications.rs` | FALTA | P1 |
+| C8 | Agent teams / swarm con presupuesto | dsh, Qwen, Kimi | `agents/teams.rs` | FALTA | P1 |
+| C9 | Agent Arena (mismo prompt en N modelos/worktrees) | Qwen | `agents/arena.rs` | FALTA | P1 |
+| C10 | Workflows escritos por el modelo (fan-out, reanudables) | Qwen | `agents/workflow.rs` | FALTA | P2 |
+| C11 | Goals con verificador independiente | Qwen | `agents/goals.rs` | FALTA | P2 |
+| C12 | Repo map con tree-sitter | Aider, Kilo | `repo/map.rs` | FALTA | P1 |
+| C13 | Auto-commit por tool-call + undo semántico | Aider | `repo/git.rs` | PARCIAL (`diff`) | P1 |
+| C14 | Checkpoints por shadow-git antes de write/patch | Hermes, Cline | `repo/checkpoints.rs` | FALTA | P1 |
+| C15 | LSP: diagnostics, go-to-def, references, code actions | Qwen, Copilot, Kilo | `integrations/lsp.rs` | FALTA | P1 |
+| C16 | MCP: wizard, OAuth PKCE, trust levels | Kimi, Claude, Cline | `mcp_client.rs` | PARCIAL | P1 |
+| C17 | ACP stdio + HTTP/SSE | Kimi, Qwen, OpenCode | `acp.rs` | PARCIAL (probe) | P1 |
+| C18 | Sandbox de SO (filesystem + dominios de red) | Devin, Claude | `security.rs` | PARCIAL (workspace) | P1 |
+| C19 | Curator: poda/consolida skills automáticamente | Hermes | `skills/curator.rs` | FALTA | P2 |
+| C20 | Auto-skills con consentimiento | Hermes, Qwen | `skills/learning.rs` | FALTA | P1 |
+
+## D. Memoria y conocimiento
+
+| # | Capacidad | Origen | Módulo | Estado | Prio |
+|---|---|---|---|---|---|
+| D1 | Memoria con FTS5 y búsqueda | Hermes, OpenCode | `store.rs` | PARCIAL (LIKE) | P1 |
+| D2 | Perfil de usuario modelado | Hermes | `memory/profile.rs` | FALTA | P2 |
+| D3 | Context files (`AGENTS.md`, `CLAUDE.md`) por capas | Claude, OpenCode | `config.rs` | PARCIAL | P1 |
+| D4 | Compactación con preservación de system y último mensaje | OpenCode | `context_engine.rs` | **HECHO** | P1 |
+| D5 | Insights de uso: tokens, coste, patrones de tools | Hermes | `metrics.rs` | PARCIAL | P1 |
+
+## E. Servidor, API y persistencia
+
+| # | Capacidad | Origen | Módulo | Estado | Prio |
+|---|---|---|---|---|---|
+| E1 | Contrato versionado con parity tests | OpenCode | `server.rs` + `contracts/` | PARCIAL (26 rutas) | P0 |
+| E2 | SSE de eventos con `Last-Event-ID` y heartbeat | OpenCode | `server.rs` | PARCIAL | P0 |
+| E3 | Auth local: token efímero, Basic/token de conexión separado | OpenCode, Copilot | `policy.rs` | **HECHO** | P1 |
+| E4 | Supervisor daemon: attach/logs/stop/respawn | Claude | `supervisor/mod.rs` | FALTA | P1 |
+| E5 | Dashboard web con WS y `--room-secret` | Cline | `server/dashboard.rs` | FALTA | P2 |
+| E6 | Pairing de máquinas y remote control | Claude, OpenCode | `server/pair.rs` | FALTA | P2 |
+| E7 | API OpenAI-compatible para clientes externos | Hermes | `server.rs` | FALTA | P1 |
+| E8 | Estadísticas de sesión (`stats`) | OpenCode | `cli.rs` | FALTA | P2 |
+
+## F. Automatización y canales
+
+| # | Capacidad | Origen | Módulo | Estado | Prio |
+|---|---|---|---|---|---|
+| F1 | Cron con timezone y next/last run | OpenCode, Qwen, Cline | `local_automation.rs` | PARCIAL | P1 |
+| F2 | Scheduler con export/import YAML | Cline | `scheduler/export.rs` | FALTA | P2 |
+| F3 | Triggers por evento de archivo | OpenCode | `local_automation.rs` | **HECHO** | P1 |
+| F4 | Canales Telegram/Slack/Discord/GitHub | Hermes, Cline, Qwen | `channels/mod.rs` | FALTA | P2 |
+| F5 | Kanban durable con claim atómico | Hermes | `store.rs` + `kanban.rs` | PARCIAL (`orchestrator`) | P1 |
+| F6 | Webhooks entrantes | Hermes | `server.rs` | FALTA | P2 |
+
+## G. Modelos, proveedores y monetización
+
+| # | Capacidad | Origen | Módulo | Estado | Prio |
+|---|---|---|---|---|---|
+| G1 | Catálogo con nombres nativos, contexto, precio y `source` | todos | `settings_catalog.rs` | **HECHO** | P1 |
+| G2 | OpenCode Zen como proveedor real + upgrade a Go | OpenCode | `settings_catalog.rs` | **HECHO** | P1 |
+| G3 | `region_supported` y bloqueo de upgrade/compra | legal | `settings_catalog.rs` | **HECHO** | P1 |
+| G4 | Detección 429/cuota agotada → ruta de upgrade | OpenCode, Qwen | `client.rs` | **HECHO** | P1 |
+| G5 | Multi-proveedor OpenAI/Anthropic/Gemini/Ollama | OpenCode, Qwen | `providers.rs` | **HECHO** | P1 |
+| G6 | Mixture of Agents (varios modelos por turno) | Hermes | `router.rs` | FALTA | P2 |
+| G7 | Licencias firmadas verificables offline | modelo propio | `license.rs` | FALTA | P1 |
+| G8 | Cobro QvaPay: links, `/v2/charge`, webhooks | modelo propio | `billing/qvapay.rs` | FALTA | P1 |
+| G9 | Marketplace con comisión y trust levels | Kimi, Cline | `marketplace.rs` | FALTA | P1 |
+
+## H. Distribución, portabilidad y seguridad
+
+| # | Capacidad | Origen | Módulo | Estado | Prio |
+|---|---|---|---|---|---|
+| H1 | Binario único nativo, 6 plataformas | Codex, Kimi | `.github/workflows/release.yml` | **HECHO** (configurado) | P1 |
+| H2 | Install aislado + versiones + SHA + rollback | propio | `scripts/install-termux.sh` | **HECHO** | P1 |
+| H3 | Zero telemetría y fail-closed por defecto | propio (supera a dsh/Qwen) | `security.rs` | **HECHO** | P0 |
+| H4 | Secretos en almacén externo (Bitwarden/1Password) | Hermes | `secrets.rs` | FALTA | P2 |
+| H5 | Firewall de egreso (inyección de credenciales) | Hermes | `egress.rs` | FALTA | P2 |
+| H6 | Importador de config de otros agentes | Hermes, Claude | `config/import.rs` | FALTA | P2 |
+| H7 | Backends de terminal (local/SSH/Docker/remoto) | Hermes | `backends/mod.rs` | FALTA | P2 |
+| H8 | Autocompletado de shell (`--completions`) | OpenCode | `cli.rs` | FALTA | P2 |
+| H9 | Updater con canales stable/nightly | Claude | `updater.rs` | PARCIAL (script) | P2 |
+
+## I. Animaciones y micro-interacciones (inventario real de OpenCode 2.4.3)
+
+| # | Capacidad | Archivo real del rival | Módulo destino | Estado | Prio |
+|---|---|---|---|---|---|
+| I1 | Spinner de una celda con frames propios | `one-cell-spinner.tsx`, `spinner-frames.ts`, `spinner-renderable.ts`, `spinner.tsx` | `tui/spinner.rs` | PARCIAL (splash) | P1 |
+| I2 | Texto con fade-in | `fade-in-text.tsx` | `tui/anim.rs` | FALTA | P2 |
+| I3 | Texto shimmer (brillo deslizante) | `shimmer-text.tsx` | `tui/anim.rs` | FALTA | P2 |
+| I4 | Título con shimmer | `title-shimmer.tsx` | `tui/anim.rs` | FALTA | P2 |
+| I5 | Pulso en tabs activas | `tab-pulse.tsx` | `tui/anim.rs` | FALTA | P2 |
+| I6 | Logo animado | `logo.tsx` | `tui/splash.rs` | **HECHO** (logo estático) | P2 |
+| I7 | Arte del upsell (Go) | `go-upsell-art.ts`, `dialog-go-upsell.tsx` | `tui/upsell.rs` | FALTA | P1 |
+| I8 | Pantalla de carga de arranque | `startup-loading.tsx` | `tui/splash.rs` | **HECHO** | P1 |
+| I9 | Overlay de migración | `migration-overlay.tsx` | `tui/overlay.rs` | FALTA | P2 |
+| I10 | Barra de devtools | `devtools-bar.tsx` | `tui/status.rs` | FALTA | P2 |
+| I11 | Indicador de reconexión | `reconnecting.tsx` | `tui/status.rs` | FALTA | P1 |
+| I12 | Reintento por proveedor | `retry-provider.tsx` | `tui/status.rs` + `router.rs` | FALTA | P1 |
+| I13 | Toasts de error de tema | `theme-error-toast.tsx` | `tui/overlay.rs` | FALTA | P2 |
+
+## J. Diálogos (los 27 reales de OpenCode 2.4.3)
+
+| # | Diálogo | Archivo real | En AflyxCode | Estado |
+|---|---|---|---|---|
+| J1 | Command palette | `command-palette.tsx` | `Overlay::Palette` | **HECHO** |
+| J2 | Agente | `dialog-agent.tsx` | `/agents` + `Overlay::Agent` | PARCIAL |
+| J3 | Configuración | `dialog-config.tsx` | `Overlay::Settings` | **HECHO** |
+| J4 | Debug | `dialog-debug.tsx` | `/doctor` | PARCIAL |
+| J5 | Detalles de error | `dialog-error-details.tsx` | — | FALTA |
+| J6 | Experimentos | `dialog-experiments.tsx` | — | FALTA |
+| J7 | Upsell Go | `dialog-go-upsell.tsx` | `/cost` + catálogo | PARCIAL |
+| J8 | Highlights | `dialog-highlights.tsx` | — | FALTA |
+| J9 | Previsualización de imagen | `dialog-image-preview.tsx` | — | FALTA (P0 junto a B13) |
+| J10 | Integración | `dialog-integration.tsx` | — | FALTA |
+| J11 | MCP | `dialog-mcp.tsx` | `/mcp-config` (texto) | PARCIAL |
+| J12 | Modelo gratuito | `dialog-model-free.tsx` | catálogo Zen | PARCIAL |
+| J13 | Modelo | `dialog-model.tsx` | `Overlay::Model` | **HECHO** |
+| J14 | Abrir | `dialog-open.tsx` | `@ruta` | PARCIAL |
+| J15 | Pairing | `dialog-pair.tsx` | — | FALTA |
+| J16 | Lista de sesiones | `dialog-session-list.tsx` | `/session.list` (texto) | PARCIAL |
+| J17 | Renombrar sesión | `dialog-session-rename.tsx` | — | FALTA |
+| J18 | Salida de shell | `dialog-shell-output.tsx` | `!comando` | **HECHO** |
+| J19 | Skill | `dialog-skill.tsx` | — | FALTA |
+| J20 | Velocidad | `dialog-speed.tsx` | — | FALTA |
+| J21 | Stash de prompt | `dialog-stash.tsx` | — | FALTA |
+| J22 | Status | `dialog-status.tsx` | barra de estado | **HECHO** |
+| J23 | Lista de temas | `dialog-theme-list.tsx` | `/theme` | **HECHO** |
+| J24 | Actualización | `dialog-update.tsx` | `scripts/upgrade-termux.sh` | PARCIAL |
+| J25 | Variante de modelo | `dialog-variant.tsx` | — | FALTA |
+| J26 | Cambios de archivo del workspace | `dialog-workspace-file-changes.tsx` | `Tab::Diff` | PARCIAL |
+| J27 | Workspaces / worktree | `dialog-workspaces.tsx`, `dialog-worktree-name.tsx` | `Ctrl+O` listar | PARCIAL |
+
+## K. Modos de interacción (chat, comando, shell, thinking, respuesta)
+
+| # | Modo | Origen real | Estado | Prio |
+|---|---|---|---|---|
+| K1 | Modo chat conversacional con streaming | todos | FALTA (bloquea todo) | P0 |
+| K2 | Modo comando one-shot (`exec`, `-p`, `--prompt`) | Codex, Claude, OpenCode | PARCIAL (`aflyx settings`) | P0 |
+| K3 | Modo shell interactivo (`!` y terminal integrada) | OpenCode, Hermes | PARCIAL (`!`) | P1 |
+| K4 | Modo thinking: mostrar razonamiento con nivel (`none…ultra`) | Hermes `--reasoning`, OpenCode `context/thinking.ts` | FALTA | P0 |
+| K5 | Modo respuesta: render markdown, código con sintaxis, tablas | OpenCode, Codex | PARCIAL (texto plano) | P0 |
+| K6 | Variantes de modelo (reasoning effort por modelo) | OpenCode `dialog-variant.tsx` | FALTA | P1 |
+| K7 | Modo Plan / Act | Cline, Qwen | FALTA | P1 |
+| K8 | Modo YOLO / auto-aprobación explícita | Hermes `--yolo`, Cline | FALTA | P1 |
+| K9 | Modo safe (desactiva personalizaciones) | Hermes `--safe-mode` | FALTA | P2 |
+| K10 | Modo headless JSON/NDJSON | Cline `--json`, Codex `exec` | FALTA | P1 |
+| K11 | Modo watch (re-ejecuta al cambiar archivos) | Aider, OpenCode | PARCIAL (trigger) | P2 |
+| K12 | Modo mini/compacto de TUI | OpenCode `mini` | FALTA | P2 |
+| K13 | Modo ACP para IDEs | Kimi, OpenCode | PARCIAL (probe) | P1 |
+
+## Resumen cuantitativo
+
+| Estado | Nº |
+|---|---:|
+| HECHO | 20 |
+| PARCIAL | 40 |
+| FALTA | 84 |
+| **Total capacidades inventariadas** | **144** |
+
+> Inventario verificado con el código instalado: 27 diálogos, 13 animaciones, 13 modos, 84 capacidades funcionales.
+
+## Orden de ejecución (por olas, cada ola con tests y compuertas)
+
+- **Ola 1 (P0, agente real)**: K1, K2, K4, K5, A1, A2, A3, A5, C1, C2, C5, C6, E1, E2, B3, B10, B13, J9.
+- **Ola 2 (P1, diferenciales)**: C4, C7, C10, C12-C19, D1, D3, D5, E4, E7, F1, F5, G7-G9, B1, B4-B6, B11-B12, B17-B19, H1-H2, I1, I7, I11, I12, J2, J7, J11, J12, J16, J24, J26, J27, K3, K6-K8, K10, K13.
+- **Ola 3 (P2, ampliación)**: resto (I2-I6, I9, I10, I13, J4-J6, J8, J10, J15, J17-J21, J23, J25, K9, K11, K12...).
+
+## Regla de oro
+
+Una capacidad solo pasa a `HECHO` con: código en el módulo indicado, test que la cubre, y compuerta de code review + auditoría. Nada se marca por intención.

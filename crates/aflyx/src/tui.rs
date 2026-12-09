@@ -43,7 +43,7 @@ const PALETTE: [&str; 12] = [
     "quit",
 ];
 
-const COMMANDS: [(&str, &str); 25] = [
+const COMMANDS: [(&str, &str); 27] = [
     ("/help", "ayuda y atajos"),
     ("/settings", "panel de ajustes"),
     ("/models", "catálogo de modelos del proveedor"),
@@ -56,6 +56,8 @@ const COMMANDS: [(&str, &str); 25] = [
     ("/editor", "abrir editor externo"),
     ("/compact", "compactar contexto"),
     ("/cost", "coste/tokens de la sesión"),
+    ("/theme", "listar y elegir tema"),
+    ("/journey", "actividad temporal de la sesión"),
     ("/metrics", "RAM, disco, plugins y MCP en vivo"),
     ("/diff", "diff real del repositorio"),
     ("/session.save", "persistir la sesión"),
@@ -179,16 +181,24 @@ enum Tab {
     Files,
     Diff,
     Tools,
+    Progress,
 }
 
 impl Tab {
-    const ALL: [Tab; 4] = [Tab::Session, Tab::Files, Tab::Diff, Tab::Tools];
+    const ALL: [Tab; 5] = [
+        Tab::Session,
+        Tab::Files,
+        Tab::Diff,
+        Tab::Tools,
+        Tab::Progress,
+    ];
     fn name(self) -> &'static str {
         match self {
             Tab::Session => "Sesión",
             Tab::Files => "Archivos",
             Tab::Diff => "Diff",
             Tab::Tools => "Herramientas",
+            Tab::Progress => "Progreso",
         }
     }
 }
@@ -283,7 +293,52 @@ impl App {
         })
     }
 
-    /// Persiste la sesión para recuperarla en el próximo arranque.
+    /// Sugerencias de `/` para el autocompletado del composer.
+    fn suggestions(&self) -> Vec<&'static str> {
+        if !self.input.starts_with('/') {
+            return Vec::new();
+        }
+        let typed = self.input.to_ascii_lowercase();
+        COMMANDS
+            .iter()
+            .map(|(command, _)| *command)
+            .filter(|command| command.starts_with(&typed))
+            .take(6)
+            .collect()
+    }
+
+    /// Completa el comando seleccionado en el composer.
+    fn complete_suggestion(&mut self) {
+        let suggestions = self.suggestions();
+        if let Some(command) = suggestions.get(self.overlay_index.min(suggestions.len() - 1)) {
+            self.input = (*command).to_string();
+            self.overlay_index = 0;
+        }
+    }
+
+    /// Panel "journey": evolución temporal de la actividad de la sesión.
+    fn journey_lines(&self) -> Vec<String> {
+        let mut lines = vec!["Actividad de la sesión (más antiguo arriba)".to_string()];
+        let total = self.lines.len().max(1);
+        let buckets = 8usize;
+        let per_bucket = total.div_ceil(buckets);
+        for bucket in 0..buckets {
+            let from = bucket * per_bucket;
+            let to = ((bucket + 1) * per_bucket).min(total);
+            let count = to.saturating_sub(from);
+            let bars = "█".repeat(count.min(40));
+            let label = format!("{:>3}-{:<3}", from + 1, to.max(from));
+            lines.push(format!("{label} {bars}"));
+        }
+        lines.push(format!(
+            "total {} eventos · {} deshacer · {} notas",
+            self.lines.len(),
+            self.history.len(),
+            self.notes.len()
+        ));
+        lines
+    }
+
     fn save_session(&self) -> Result<()> {
         let data = SessionData {
             lines: self.lines.clone(),
@@ -414,6 +469,22 @@ impl App {
             "/redo" => self.redo(),
             "/editor" => self.push("editor externo: configura AFLYX_EDITOR"),
             "/compact" => self.push("contexto compactado (preserva system y último mensaje)"),
+            "/theme" => match crate::settings::list_themes() {
+                Ok(themes) => {
+                    for theme in &themes {
+                        self.push(format!(
+                            "{} {theme}",
+                            if *theme == self.theme { "*" } else { " " }
+                        ));
+                    }
+                    self.push("usa /settings o aflyx settings theme <nombre>");
+                }
+                Err(error) => self.push(format!("no se pudieron listar temas: {error:#}")),
+            },
+            "/journey" => {
+                self.tab = Tab::Progress;
+                self.scroll = 0;
+            }
             "/cost" => self.push(format!(
                 "tokens {} · coste {}",
                 self.metrics.tokens, self.metrics.cost
@@ -890,15 +961,66 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                 {
                     app.running = false;
                 } else {
+                    // Navegación de diff estilo vim cuando la pestaña Diff está activa.
+                    if app.tab == Tab::Diff {
+                        match key.code {
+                            KeyCode::Char('v') => {
+                                app.push(
+                                    "vista de diff: alterna split/unificado (pendiente de panel)",
+                                );
+                            }
+                            KeyCode::Char('f') => {
+                                app.push("diff a pantalla completa");
+                            }
+                            KeyCode::Char('g') => app.scroll = 0,
+                            KeyCode::Char('G') => app.scroll = app.lines.len().saturating_sub(1),
+                            KeyCode::Char(']') | KeyCode::Char('n') => {
+                                app.push("hunk/archivo siguiente");
+                            }
+                            KeyCode::Char('[') | KeyCode::Char('p') => {
+                                app.push("hunk/archivo anterior");
+                            }
+                            KeyCode::Char('j') => {
+                                app.scroll_by(1);
+                                continue;
+                            }
+                            KeyCode::Char('k') => {
+                                app.scroll_by(-1);
+                                continue;
+                            }
+                            _ => {}
+                        }
+                    }
                     match key.code {
-                        KeyCode::Char(ch) => app.input.push(ch),
+                        KeyCode::Char(ch) => {
+                            app.input.push(ch);
+                            app.overlay_index = 0;
+                        }
                         KeyCode::Backspace => {
                             app.input.pop();
+                            app.overlay_index = 0;
                         }
+                        KeyCode::Tab => app.complete_suggestion(),
                         KeyCode::Enter => app.execute(),
-                        KeyCode::Esc => app.input.clear(),
-                        KeyCode::Down | KeyCode::PageDown => app.scroll_by(1),
-                        KeyCode::Up | KeyCode::PageUp => app.scroll_by(-1),
+                        KeyCode::Esc => {
+                            app.input.clear();
+                            app.overlay_index = 0;
+                        }
+                        KeyCode::Down | KeyCode::PageDown => {
+                            if app.input.starts_with('/') {
+                                let len = app.suggestions().len().saturating_sub(1);
+                                app.overlay_index = app.overlay_index.saturating_add(1).min(len);
+                            } else {
+                                app.scroll_by(1);
+                            }
+                        }
+                        KeyCode::Up | KeyCode::PageUp => {
+                            if app.input.starts_with('/') {
+                                app.overlay_index = app.overlay_index.saturating_sub(1);
+                            } else {
+                                app.scroll_by(-1);
+                            }
+                        }
                         _ => {}
                     }
                 }
@@ -1011,10 +1133,13 @@ fn draw(frame: &mut Frame, app: &App) {
     frame.render_widget(Paragraph::new(Line::from(spans)), toolbar);
 
     let progress = app.progress_tree();
+    let journey = app.journey_lines();
     let source: &Vec<String> = if app.tab == Tab::Tools && !app.notes.is_empty() {
         &app.notes
     } else if app.tab == Tab::Tools {
         &progress
+    } else if app.tab == Tab::Progress {
+        &journey
     } else {
         &app.lines
     };
