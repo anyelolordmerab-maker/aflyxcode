@@ -239,6 +239,17 @@ enum Command {
     },
     /// Start a command-driven terminal console (no shell execution).
     Tui,
+    /// Run a sandboxed Code Mode script (Rust interpreter, no JS runtime).
+    Code {
+        /// Script inline, p. ej. 'print(glob("*.rs"));'
+        script: Option<String>,
+        /// Archivo con el script.
+        #[arg(long)]
+        file: Option<PathBuf>,
+        /// Permitir run_shell (pide aprobación explícita).
+        #[arg(long)]
+        allow_shell: bool,
+    },
     /// Send a JSON request body from a file to a documented API endpoint.
     Post {
         path: String,
@@ -288,6 +299,35 @@ pub async fn run() -> anyhow::Result<()> {
         Command::Plugins { action } => return run_plugins(action),
         Command::Skills { action } => return run_skills(action),
         Command::Tui => return crate::tui::run(),
+        Command::Code {
+            script,
+            file,
+            allow_shell,
+        } => {
+            let source = match (script, file) {
+                (_, Some(file)) => std::fs::read_to_string(file)
+                    .with_context(|| format!("leyendo {}", file.display()))?,
+                (Some(script), None) => script.clone(),
+                (None, None) => anyhow::bail!("usa: aflyx code '<script>' o --file <ruta>"),
+            };
+            let outcome = crate::tools::codemode::run_script(
+                &source,
+                crate::tools::codemode::Options {
+                    root: std::env::current_dir()?,
+                    allow_shell: *allow_shell,
+                    allow_write: false,
+                },
+            )?;
+            print!("{}", outcome.output);
+            if outcome.truncated {
+                eprintln!("(salida truncada a 100 KB)");
+            }
+            eprintln!(
+                "({} pasos, {} llamadas a herramientas)",
+                outcome.steps, outcome.tool_calls
+            );
+            return Ok(());
+        }
         _ => {}
     }
     let client = ApiClient::from_env(Some(&args.server))?;
@@ -312,6 +352,34 @@ pub async fn run() -> anyhow::Result<()> {
         Command::Plugins { action } => run_plugins(&action)?,
         Command::Skills { action } => run_skills(&action)?,
         Command::Tui => crate::tui::run()?,
+        Command::Code {
+            script,
+            file,
+            allow_shell,
+        } => {
+            let source = match (script, file) {
+                (_, Some(file)) => std::fs::read_to_string(&file)
+                    .with_context(|| format!("leyendo {}", file.display()))?,
+                (Some(script), None) => script.clone(),
+                (None, None) => anyhow::bail!("usa: aflyx code '<script>' o --file <ruta>"),
+            };
+            let outcome = crate::tools::codemode::run_script(
+                &source,
+                crate::tools::codemode::Options {
+                    root: std::env::current_dir()?,
+                    allow_shell,
+                    allow_write: false,
+                },
+            )?;
+            print!("{}", outcome.output);
+            if outcome.truncated {
+                eprintln!("(salida truncada a 100 KB)");
+            }
+            eprintln!(
+                "({} pasos, {} llamadas a herramientas)",
+                outcome.steps, outcome.tool_calls
+            );
+        }
         Command::Status => print_json(&client.get("/v1/status").await?)?,
         Command::Capabilities => print_json(&client.get("/v1/capabilities").await?)?,
         Command::Policy => print_json(&client.get("/v1/security/policy").await?)?,
