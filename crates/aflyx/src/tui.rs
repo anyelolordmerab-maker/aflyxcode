@@ -21,6 +21,7 @@ use ratatui::{
 };
 mod images;
 mod render;
+mod terminal;
 
 use std::{
     collections::BTreeMap,
@@ -47,7 +48,7 @@ const PALETTE: [&str; 12] = [
     "quit",
 ];
 
-const COMMANDS: [(&str, &str); 32] = [
+const COMMANDS: [(&str, &str); 33] = [
     ("/help", "ayuda y atajos"),
     ("/settings", "panel de ajustes"),
     ("/models", "catálogo de modelos del proveedor"),
@@ -61,6 +62,7 @@ const COMMANDS: [(&str, &str); 32] = [
     ("/compact", "compactar contexto"),
     ("/cost", "coste/tokens de la sesión"),
     ("/theme", "listar y elegir tema"),
+    ("/terminal", "abrir/cerrar terminal PTY integrada"),
     ("/image", "mostrar imagen inline en la TUI"),
     ("/images", "listar imágenes cargadas"),
     ("/rewind", "devolver la última respuesta al composer"),
@@ -267,6 +269,8 @@ struct App {
     queue: Vec<String>,
     viewer: images::ImageViewer,
     image_open: Option<usize>,
+    terminal: Option<terminal::TerminalSession>,
+    leader: bool,
 }
 
 impl App {
@@ -344,6 +348,8 @@ impl App {
             queue: Vec::new(),
             viewer: images::ImageViewer::new(),
             image_open: None,
+            terminal: None,
+            leader: false,
         })
     }
 
@@ -495,6 +501,26 @@ impl App {
             self.notes.len()
         ));
         lines
+    }
+
+    /// Abre o cierra la terminal PTY (equivalente a `<leader>t` de OpenCode).
+    fn toggle_terminal(&mut self) {
+        if self.terminal.is_some() {
+            if let Some(mut session) = self.terminal.take() {
+                session.close();
+            }
+            self.push("terminal cerrada");
+        } else {
+            match terminal::TerminalSession::new(20, 80) {
+                Ok(session) => {
+                    self.terminal = Some(session);
+                    self.push(
+                        "terminal abierta · Ctrl+X t cierra · Esc cierra · escribe para enviar",
+                    );
+                }
+                Err(error) => self.push(format!("no se pudo abrir la terminal: {error:#}")),
+            }
+        }
     }
 
     fn save_session(&self) -> Result<()> {
@@ -668,6 +694,7 @@ impl App {
                     }
                 }
             }
+            "/terminal" => self.toggle_terminal(),
             "/image" => self.push("usa /image <ruta.png|gif|mp4>"),
             "/images" => {
                 let images = self.viewer.list();
@@ -1124,6 +1151,12 @@ fn draw_splash(frame: &mut Frame, frame_index: usize, total: usize) {
 fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
     while app.running {
         app.poll_chat();
+        if let Some(session) = app.terminal.as_mut() {
+            session.poll();
+            if let Ok((columns, rows)) = crossterm::terminal::size() {
+                let _ = session.resize(rows, columns);
+            }
+        }
         app.chat.frame = app.chat.frame.wrapping_add(1);
         if app.started.elapsed() >= Duration::from_secs(2) {
             app.metrics = collect_metrics();
@@ -1138,6 +1171,62 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
         }
         match event::read()? {
             Event::Key(key) if key.kind == KeyEventKind::Press => {
+                if app.leader {
+                    app.leader = false;
+                    match key.code {
+                        KeyCode::Char('t') => {
+                            app.toggle_terminal();
+                            continue;
+                        }
+                        KeyCode::Up => {
+                            if app.terminal.take().is_some() {
+                                app.push("terminal cerrada");
+                            }
+                            continue;
+                        }
+                        KeyCode::Down => {
+                            if app.terminal.is_some() {
+                                app.push("terminal seleccionada");
+                            }
+                            continue;
+                        }
+                        _ => {}
+                    }
+                }
+                if let Some(session) = app.terminal.as_mut() {
+                    match key.code {
+                        KeyCode::Char(ch) => {
+                            let bytes = if key.modifiers.contains(KeyModifiers::CONTROL)
+                                && ch.is_ascii_lowercase()
+                            {
+                                vec![ch as u8 - b'a' + 1]
+                            } else {
+                                ch.to_string().into_bytes()
+                            };
+                            if let Err(error) = session.send(&bytes) {
+                                app.push(format!("terminal: {error:#}"));
+                            }
+                            continue;
+                        }
+                        KeyCode::Enter => {
+                            let _ = session.send(b"\r");
+                            continue;
+                        }
+                        KeyCode::Backspace => {
+                            let _ = session.send(b"\x7f");
+                            continue;
+                        }
+                        KeyCode::Esc => {
+                            app.toggle_terminal();
+                            continue;
+                        }
+                        _ => {}
+                    }
+                }
+                if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('x') {
+                    app.leader = true;
+                    continue;
+                }
                 if key.code == KeyCode::Esc && app.image_open.is_some() {
                     app.image_open = None;
                     continue;
@@ -1529,6 +1618,29 @@ fn draw(frame: &mut Frame, app: &mut App) {
             spans.push(Span::raw(" │ "));
         }
         frame.render_widget(Paragraph::new(Line::from(spans)), toolbar);
+    }
+
+    if app.terminal.is_some() {
+        let pty_lines = app
+            .terminal
+            .as_ref()
+            .map(|session| session.visible(body.height.saturating_sub(2) as usize))
+            .unwrap_or_default();
+        let visible = pty_lines.into_iter().map(Line::from).collect::<Vec<_>>();
+        frame.render_widget(
+            Paragraph::new(visible).block(Block::bordered().title("terminal · Ctrl+X t cierra")),
+            body,
+        );
+        frame.render_widget(
+            Paragraph::new(format!(
+                "leader {} · imágenes {}",
+                if app.leader { "activo" } else { "inactivo" },
+                app.viewer.count()
+            ))
+            .style(Style::new().fg(Color::Gray)),
+            status,
+        );
+        return;
     }
 
     let document: Vec<Line<'static>> = if app.tab == Tab::Session {
