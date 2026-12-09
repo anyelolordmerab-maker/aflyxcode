@@ -48,7 +48,7 @@ const PALETTE: [&str; 12] = [
     "quit",
 ];
 
-const COMMANDS: [(&str, &str); 42] = [
+const COMMANDS: [(&str, &str); 43] = [
     ("/help", "ayuda y atajos"),
     ("/settings", "panel de ajustes"),
     ("/models", "catálogo de modelos del proveedor"),
@@ -56,7 +56,7 @@ const COMMANDS: [(&str, &str); 42] = [
     ("/provider", "seleccionar proveedor"),
     ("/model", "seleccionar modelo"),
     ("/btw", "pregunta lateral sin ensuciar la sesión"),
-    ("/undo", "deshacer (OpenCode)"),
+    ("/chat.undo", "deshacer el último cambio del composer"),
     ("/redo", "rehacer (OpenCode)"),
     ("/editor", "abrir editor externo"),
     ("/compact", "compactar contexto"),
@@ -87,7 +87,8 @@ const COMMANDS: [(&str, &str); 42] = [
     ("/mcp-config", "configurar MCP"),
     ("/loop", "tarea recurrente"),
     ("/arena", "mismo prompt en varios proveedores"),
-    ("/checkpoint", "checkpoint reversible"),
+    ("/checkpoint", "crear checkpoint antes de escribir"),
+    ("/undo", "volver al último checkpoint"),
     ("/worktree", "listar worktrees"),
     ("/share", "exportar trazatoria local"),
     ("/quit", "salir"),
@@ -272,6 +273,7 @@ struct App {
     permission_mode: String,
     pending_shell: Option<String>,
     session_path: PathBuf,
+    last_checkpoint: Option<String>,
     metrics: Metrics,
     started: Instant,
     chat: ChatState,
@@ -371,6 +373,7 @@ impl App {
             permission_mode: "ask".to_string(),
             pending_shell: None,
             session_path,
+            last_checkpoint: None,
             metrics: collect_metrics(),
             started: Instant::now(),
             chat: ChatState {
@@ -580,6 +583,54 @@ impl App {
             .and_then(|index| self.terminals.get_mut(index))
     }
 
+    /// Checkpoint automático antes de una herramienta que escribe o ejecuta.
+    fn auto_checkpoint(&mut self, reason: &str) {
+        let root = match crate::settings::config_dir() {
+            Ok(dir) => dir.join("checkpoints"),
+            Err(error) => {
+                self.push(format!("checkpoint: {error:#}"));
+                return;
+            }
+        };
+        let workspace = std::env::current_dir().unwrap_or_default();
+        match crate::checkpoints::CheckpointStore::new(root, workspace) {
+            Ok(store) => match store.snapshot(reason) {
+                Ok(label) => {
+                    self.last_checkpoint = Some(label.clone());
+                    self.push(format!("checkpoint automático: {label}"));
+                    let _ = store.prune(20);
+                }
+                Err(error) => self.push(format!("checkpoint: {error:#}")),
+            },
+            Err(error) => self.push(format!("checkpoint: {error:#}")),
+        }
+    }
+
+    fn undo_checkpoint(&mut self) {
+        let Some(label) = self.last_checkpoint.clone() else {
+            self.push("no hay checkpoint para deshacer");
+            return;
+        };
+        let root = match crate::settings::config_dir() {
+            Ok(dir) => dir.join("checkpoints"),
+            Err(error) => {
+                self.push(format!("checkpoint: {error:#}"));
+                return;
+            }
+        };
+        let workspace = std::env::current_dir().unwrap_or_default();
+        match crate::checkpoints::CheckpointStore::new(root, workspace) {
+            Ok(store) => match store.rollback("HEAD~1") {
+                Ok(()) => {
+                    self.push(format!("undo aplicado desde {label}"));
+                    self.last_checkpoint = None;
+                }
+                Err(error) => self.push(format!("undo: {error:#}")),
+            },
+            Err(error) => self.push(format!("checkpoint: {error:#}")),
+        }
+    }
+
     fn save_session(&self) -> Result<()> {
         let data = SessionData {
             lines: self.lines.clone(),
@@ -698,6 +749,7 @@ impl App {
             return;
         }
         if let Some(rest) = command.strip_prefix('!') {
+            self.auto_checkpoint("antes-de-shell");
             if self.permission_mode == "allow" {
                 self.run_shell(rest);
             } else {
@@ -811,7 +863,7 @@ impl App {
             "/provider" => self.open(Overlay::Provider),
             "/model" => self.open(Overlay::Model),
             "/btw" => self.notes.push("(escribe /btw <pregunta>)".into()),
-            "/undo" => self.undo(),
+            "/chat.undo" => self.undo(),
             "/redo" => self.redo(),
             "/editor" => self.push("editor externo: configura AFLYX_EDITOR"),
             "/queue" => {
@@ -903,23 +955,8 @@ impl App {
             "/mcp-config" => self.push("MCP: edita current/mcp/ o usa aflyx settings mcp"),
             "/loop" => self.push("loop: usa aflyx workflows para programar"),
             "/arena" => self.push("arena: mismo prompt en N proveedores (próxima fase)"),
-            "/checkpoint" => {
-                let root = match crate::settings::config_dir() {
-                    Ok(dir) => dir.join("checkpoints"),
-                    Err(error) => {
-                        self.push(format!("checkpoint: {error:#}"));
-                        return;
-                    }
-                };
-                let workspace = std::env::current_dir().unwrap_or_default();
-                match crate::checkpoints::CheckpointStore::new(root, workspace) {
-                    Ok(store) => match store.snapshot("tui") {
-                        Ok(label) => self.push(format!("checkpoint: {label}")),
-                        Err(error) => self.push(format!("checkpoint: {error:#}")),
-                    },
-                    Err(error) => self.push(format!("checkpoint: {error:#}")),
-                }
-            }
+            "/checkpoint" => self.auto_checkpoint("manual"),
+            "/undo" => self.undo_checkpoint(),
             "/worktree" | "worktree.list" => self.list_worktrees(),
             "/share" => self.push("trayectoria exportada como datos locales"),
             "/quit" | "quit" => self.running = false,
@@ -1918,6 +1955,9 @@ fn draw(frame: &mut Frame, app: &mut App) {
     }
     if area.width >= 90 {
         status_parts.push(format!("img {}", app.viewer.count()));
+        if let Some(label) = &app.last_checkpoint {
+            status_parts.push(format!("ckpt {}", &label[..label.len().min(19)]));
+        }
         status_parts.push(format!("sesión {}s", app.started.elapsed().as_secs()));
         status_parts.push("Ctrl+X leader".to_string());
     }
