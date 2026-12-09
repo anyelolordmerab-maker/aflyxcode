@@ -6,4 +6,5 @@
 pub mod diffview;
 pub mod port;
 pub mod reverse;
+pub mod scaffold;
 pub mod templates;

@@ -76,6 +76,59 @@ pub fn run_settings(action: &SettingsAction) -> anyhow::Result<()> {
     }
 }
 
+#[derive(Subcommand)]
+pub enum PluginsAction {
+    /// List locally installed plugins.
+    List,
+    /// Create a local plugin (Creator mode): manifest + MCP stdio entrypoint.
+    New {
+        name: String,
+        #[arg(long, default_value = "mcp_stdio", value_parser = ["mcp_stdio", "http_loopback"])]
+        transport: String,
+        /// Create under .aflyx/plugins instead of the user config.
+        #[arg(long)]
+        project: bool,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum SkillsAction {
+    /// List locally installed skills.
+    List,
+    /// Create a skill (SKILL.md + references/).
+    New {
+        name: String,
+        #[arg(long)]
+        project: bool,
+    },
+}
+
+pub fn run_plugins(action: &PluginsAction) -> anyhow::Result<()> {
+    match action {
+        PluginsAction::List => crate::tools::scaffold::PluginsCmd::list(),
+        PluginsAction::New {
+            name,
+            transport,
+            project,
+        } => {
+            let dir = crate::tools::scaffold::PluginsCmd::create(name, transport, *project)?;
+            println!("plugin creado en {}", dir.display());
+            Ok(())
+        }
+    }
+}
+
+pub fn run_skills(action: &SkillsAction) -> anyhow::Result<()> {
+    match action {
+        SkillsAction::List => crate::tools::scaffold::SkillsCmd::list(),
+        SkillsAction::New { name, project } => {
+            let dir = crate::tools::scaffold::SkillsCmd::create(name, *project)?;
+            println!("skill creada en {}", dir.display());
+            Ok(())
+        }
+    }
+}
+
 #[derive(Parser)]
 #[command(
     name = "aflyx",
@@ -135,6 +188,16 @@ enum Command {
         #[command(subcommand)]
         action: SettingsAction,
     },
+    /// Create and list local plugins (Creator mode).
+    Plugins {
+        #[command(subcommand)]
+        action: PluginsAction,
+    },
+    /// Create and list skills.
+    Skills {
+        #[command(subcommand)]
+        action: SkillsAction,
+    },
     Status,
     Capabilities,
     Policy,
@@ -163,8 +226,6 @@ enum Command {
         #[arg(long, default_value_t = 50)]
         limit: u32,
     },
-    Skills,
-    Plugins,
     McpServers,
     McpTools {
         name: String,
@@ -224,6 +285,8 @@ pub async fn run() -> anyhow::Result<()> {
             return crate::tools::diffview::DiffCmd::run(commit.as_deref(), *hunk, *side_by_side);
         }
         Command::Settings { action } => return run_settings(action),
+        Command::Plugins { action } => return run_plugins(action),
+        Command::Skills { action } => return run_skills(action),
         Command::Tui => return crate::tui::run(),
         _ => {}
     }
@@ -246,6 +309,8 @@ pub async fn run() -> anyhow::Result<()> {
             side_by_side,
         } => crate::tools::diffview::DiffCmd::run(commit.as_deref(), hunk, side_by_side)?,
         Command::Settings { action } => run_settings(&action)?,
+        Command::Plugins { action } => run_plugins(&action)?,
+        Command::Skills { action } => run_skills(&action)?,
         Command::Tui => crate::tui::run()?,
         Command::Status => print_json(&client.get("/v1/status").await?)?,
         Command::Capabilities => print_json(&client.get("/v1/capabilities").await?)?,
@@ -297,8 +362,6 @@ pub async fn run() -> anyhow::Result<()> {
                 ))
                 .await?,
         )?,
-        Command::Skills => print_json(&client.get("/v1/extensions/skills").await?)?,
-        Command::Plugins => print_json(&client.get("/v1/extensions/plugins").await?)?,
         Command::McpServers => print_json(&client.get("/v1/mcp/servers").await?)?,
         Command::McpTools { name, cursor } => {
             let suffix = cursor

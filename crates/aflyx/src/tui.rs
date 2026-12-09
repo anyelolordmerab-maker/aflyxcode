@@ -1365,11 +1365,16 @@ fn chat_view(app: &App, width: usize) -> Vec<Line<'static>> {
         return lines;
     }
     for (role, text) in &app.chat.messages {
+        let model_label = if app.model == "(auto)" {
+            app.provider.clone()
+        } else {
+            app.model.clone()
+        };
         let (label, color) = match role.as_str() {
-            "user" => ("tú", accent),
-            "assistant" => ("aflyx", good),
-            "error" => ("error", bad),
-            _ => ("·", Color::Gray),
+            "user" => ("tú".to_string(), accent),
+            "assistant" => (model_label, good),
+            "error" => ("error".to_string(), bad),
+            _ => ("·".to_string(), Color::Gray),
         };
         lines.push(Line::from(Span::styled(
             format!("▌ {label}"),
