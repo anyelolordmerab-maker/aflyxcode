@@ -567,13 +567,27 @@ fn splash(terminal: &mut DefaultTerminal) -> Result<()> {
 }
 
 fn draw_splash(frame: &mut Frame, frame_index: usize, total: usize) {
-    let logo = [
-        r#"    _    ____  __  __  __  __   ____   ____ ____  _____ ____  "#,
-        r#"   / \  |  _ \|  \/  | \ \/ /  / ___| / ___|  _ \| ____|  _ \ "#,
-        r#"  / _ \ | |_) | |\/| |  \  /  | |    | |   | | | |  _| | | | |"#,
-        r#" / ___ \|  _ <| |  | |  /  \  | |___ | |___| |_| | |___| |_| |"#,
-        r#"/_/   \_\_| \_\_|  |_| /_/\_\  \____| \____|____/|_____|____/ "#,
+    // Letras explícitas para que el logo diga AFLY XCODE y no una cadena deformada.
+    const LETTERS: [[&str; 5]; 9] = [
+        ["  #  ", " # # ", "#####", "#   #", "#   #"], // A
+        ["#####", "#    ", "#### ", "#    ", "#    "], // F
+        ["#    ", "#    ", "#    ", "#    ", "#####"], // L
+        ["#   #", " # # ", "  #  ", "  #  ", "  #  "], // Y
+        ["#   #", " # # ", "  #  ", " # # ", "#   #"], // X
+        [" ####", "#    ", "#    ", "#    ", " ####"], // C
+        [" ### ", "#   #", "#   #", "#   #", " ### "], // O
+        ["#### ", "#   #", "#   #", "#   #", "#### "], // D
+        ["#####", "#    ", "#### ", "#    ", "#####"], // E
     ];
+    let logo: Vec<String> = (0..5)
+        .map(|row| {
+            LETTERS
+                .iter()
+                .map(|letter| letter[row])
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .collect();
     let area = centered_rect(80, 45, frame.area());
     frame.render_widget(Clear, frame.area());
     let colors = theme_colors("aflyx-dark");
@@ -587,7 +601,7 @@ fn draw_splash(frame: &mut Frame, frame_index: usize, total: usize) {
     );
     let mut lines = logo
         .iter()
-        .map(|line| Line::from(Span::styled(*line, Style::new().fg(colors.0))))
+        .map(|line| Line::from(Span::styled(line.as_str(), Style::new().fg(colors.0))))
         .collect::<Vec<_>>();
     lines.push(Line::from(""));
     lines.push(Line::from(Span::styled(
