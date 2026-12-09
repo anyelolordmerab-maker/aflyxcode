@@ -17,7 +17,7 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
-use futures::stream;
+use futures::{stream, StreamExt};
 use serde_json::{json, Value};
 use std::{net::SocketAddr, path::PathBuf, sync::Arc, time::Duration};
 
@@ -77,6 +77,12 @@ async fn security_policy(State(s): State<AppState>, headers: HeaderMap) -> impl 
     let scopes = crate::policy::configured_scopes();
     (StatusCode::OK,Json(json!({"mode":"single_user_bearer","scopes":scopes,"multi_user":false,"remote_bind":false,"default_is_read_only":true}))).into_response()
 }
+#[derive(Debug, serde::Deserialize)]
+pub struct EventQuery {
+    #[serde(default)]
+    pub kind: Option<String>,
+}
+
 /// `Last-Event-ID` de OpenCode: reanuda desde el último cursor entregado.
 fn last_event_id(headers: &HeaderMap) -> i64 {
     headers
@@ -86,7 +92,11 @@ fn last_event_id(headers: &HeaderMap) -> i64 {
         .unwrap_or(0)
 }
 
-async fn event_stream(State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
+async fn event_stream(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    axum::extract::Query(query): axum::extract::Query<EventQuery>,
+) -> impl IntoResponse {
     if !authorized(&headers, &s.token) {
         return (
             StatusCode::UNAUTHORIZED,
@@ -98,33 +108,53 @@ async fn event_stream(State(s): State<AppState>, headers: HeaderMap) -> impl Int
         return r;
     }
     let initial = last_event_id(&headers);
+    let kind_filter = query.kind.clone();
     let store = s.store.clone();
-    let stream = stream::unfold(initial, move |after| {
-        let store = store.clone();
-        async move {
-            loop {
-                match store.list_events_since(after, 100) {
-                    Ok(events) if !events.is_empty() => {
-                        let next = events
-                            .last()
-                            .and_then(|v| v.get("cursor"))
-                            .and_then(Value::as_i64)
-                            .unwrap_or(after);
-                        let event = Event::default()
-                            .id(next.to_string())
-                            .json_data(json!({"events":events,"cursor":next}))
-                            .unwrap_or_else(|_| Event::default().data("{\"events\":[]}"));
-                        return Some((Ok::<_, std::convert::Infallible>(event), next));
+    let ready = Event::default()
+        .event("ready")
+        .json_data(json!({"cursor":initial, "replay":true}))
+        .unwrap_or_else(|_| Event::default().event("ready").data("{}"));
+    let stream = stream::once(async move { Ok::<_, std::convert::Infallible>(ready) }).chain(
+        stream::unfold(initial, move |after| {
+            let kind_filter = kind_filter.clone();
+            let store = store.clone();
+            async move {
+                loop {
+                    match store.list_events_since(after, 100) {
+                        Ok(mut events) if !events.is_empty() => {
+                            if let Some(kind) = &kind_filter {
+                                events.retain(|value| {
+                                    value.get("kind").and_then(Value::as_str) == Some(kind.as_str())
+                                        || value.get("type").and_then(Value::as_str)
+                                            == Some(kind.as_str())
+                                        || kind == "all"
+                                });
+                            }
+                            if events.is_empty() {
+                                tokio::time::sleep(Duration::from_millis(300)).await;
+                                continue;
+                            }
+                            let next = events
+                                .last()
+                                .and_then(|v| v.get("cursor"))
+                                .and_then(Value::as_i64)
+                                .unwrap_or(after);
+                            let event = Event::default()
+                                .id(next.to_string())
+                                .json_data(json!({"events":events,"cursor":next}))
+                                .unwrap_or_else(|_| Event::default().data("{\"events\":[]}"));
+                            return Some((Ok::<_, std::convert::Infallible>(event), next));
+                        }
+                        Ok(_) => {}
+                        Err(error) => {
+                            tracing::warn!("event stream: {error}");
+                        }
                     }
-                    Ok(_) => {}
-                    Err(error) => {
-                        tracing::warn!("event stream: {error}");
-                    }
+                    tokio::time::sleep(Duration::from_millis(300)).await;
                 }
-                tokio::time::sleep(Duration::from_millis(300)).await;
             }
-        }
-    });
+        }),
+    );
     Sse::new(stream)
         .keep_alive(KeepAlive::new().interval(Duration::from_secs(15)))
         .into_response()
@@ -1268,6 +1298,7 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
         .route("/v1/security/policy", get(security_policy))
         .route("/v1/events", get(event_feed))
         .route("/v1/events/stream", get(event_stream))
+        .route("/v1/event", get(event_stream))
         .route("/v1/status", get(status))
         .route("/v1/chat", post(chat))
         .route("/v1/context/plan", post(context_plan))
