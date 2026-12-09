@@ -3,6 +3,7 @@ mod client;
 mod settings;
 mod settings_catalog;
 mod tools;
+mod tui;
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     cli::run().await

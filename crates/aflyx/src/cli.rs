@@ -130,6 +130,8 @@ enum Command {
         #[arg(long)]
         side_by_side: bool,
     },
+    /// Open the Rust TUI (local; no daemon or token required).
+    Tui,
     /// View and change settings, themes and the provider catalog.
     Settings {
         #[command(subcommand)]
@@ -224,6 +226,7 @@ pub async fn run() -> anyhow::Result<()> {
             return crate::tools::diffview::DiffCmd::run(commit.as_deref(), *hunk, *side_by_side);
         }
         Command::Settings { action } => return run_settings(action),
+        Command::Tui => return crate::tui::run(),
         _ => {}
     }
     let client = ApiClient::from_env(Some(&args.server))?;
@@ -245,6 +248,7 @@ pub async fn run() -> anyhow::Result<()> {
             side_by_side,
         } => crate::tools::diffview::DiffCmd::run(commit.as_deref(), hunk, side_by_side)?,
         Command::Settings { action } => run_settings(&action)?,
+        Command::Tui => crate::tui::run()?,
         Command::Status => print_json(&client.get("/v1/status").await?)?,
         Command::Capabilities => print_json(&client.get("/v1/capabilities").await?)?,
         Command::Policy => print_json(&client.get("/v1/security/policy").await?)?,
