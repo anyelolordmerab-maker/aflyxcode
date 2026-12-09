@@ -328,8 +328,17 @@ command = "/usr/bin/git"
 
     #[tokio::test]
     async fn pool_lock_is_not_held_while_connecting() {
-        // A server that never speaks MCP keeps `connect` busy until it exits.
-        let sh = find_in_path("sh");
+        // Un proceso que nunca habla MCP mantiene `connect` ocupado hasta que termina.
+        #[cfg(windows)]
+        let (program, args) = (
+            find_in_path("cmd.exe"),
+            vec!["/C".to_string(), "ping -n 3 127.0.0.1 >NUL".to_string()],
+        );
+        #[cfg(not(windows))]
+        let (program, args) = (
+            find_in_path("sh"),
+            vec!["-c".to_string(), "sleep 2".to_string()],
+        );
         let cfg: Config = toml::from_str(&format!(
             r#"
             [server]
@@ -341,8 +350,8 @@ database = "/tmp/a.sqlite"
 [[mcp_servers]]
 name = "slow"
 enabled = true
-command = {sh:?}
-args = ["-c", "sleep 2"]
+command = {program:?}
+args = {args:?}
 "#
         ))
         .unwrap();
