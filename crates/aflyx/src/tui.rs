@@ -21,6 +21,7 @@ use ratatui::{
 };
 mod images;
 mod render;
+mod sidebar;
 mod terminal;
 
 use std::{
@@ -48,7 +49,7 @@ const PALETTE: [&str; 12] = [
     "quit",
 ];
 
-const COMMANDS: [(&str, &str); 43] = [
+const COMMANDS: [(&str, &str); 44] = [
     ("/help", "ayuda y atajos"),
     ("/settings", "panel de ajustes"),
     ("/models", "catálogo de modelos del proveedor"),
@@ -87,6 +88,7 @@ const COMMANDS: [(&str, &str); 43] = [
     ("/mcp-config", "configurar MCP"),
     ("/loop", "tarea recurrente"),
     ("/arena", "mismo prompt en varios proveedores"),
+    ("/sidebar", "abrir/cerrar barra lateral"),
     ("/checkpoint", "crear checkpoint antes de escribir"),
     ("/undo", "volver al último checkpoint"),
     ("/worktree", "listar worktrees"),
@@ -286,6 +288,7 @@ struct App {
     terminal_index: Option<usize>,
     leader: bool,
     pool: crate::agent_pool::AgentPool,
+    sidebar_open: bool,
 }
 
 impl App {
@@ -389,6 +392,7 @@ impl App {
             terminal_index: None,
             leader: false,
             pool: Self::new_pool(),
+            sidebar_open: false,
         })
     }
 
@@ -719,6 +723,18 @@ impl App {
         }
     }
 
+    fn toggle_sidebar(&mut self) {
+        self.sidebar_open = !self.sidebar_open;
+        self.push(format!(
+            "barra lateral {}",
+            if self.sidebar_open {
+                "abierta"
+            } else {
+                "cerrada"
+            }
+        ));
+    }
+
     fn next_tab(&mut self) {
         let index = Tab::ALL.iter().position(|t| *t == self.tab).unwrap_or(0);
         self.tab = Tab::ALL[(index + 1) % Tab::ALL.len()];
@@ -955,6 +971,7 @@ impl App {
             "/mcp-config" => self.push("MCP: edita current/mcp/ o usa aflyx settings mcp"),
             "/loop" => self.push("loop: usa aflyx workflows para programar"),
             "/arena" => self.push("arena: mismo prompt en N proveedores (próxima fase)"),
+            "/sidebar" => self.toggle_sidebar(),
             "/checkpoint" => self.auto_checkpoint("manual"),
             "/undo" => self.undo_checkpoint(),
             "/worktree" | "worktree.list" => self.list_worktrees(),
@@ -1372,6 +1389,10 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                     match key.code {
                         KeyCode::Char('t') => {
                             app.toggle_terminal();
+                            continue;
+                        }
+                        KeyCode::Char('b') => {
+                            app.toggle_sidebar();
                             continue;
                         }
                         KeyCode::Up => {
@@ -1832,6 +1853,21 @@ fn draw(frame: &mut Frame, app: &mut App) {
         frame.render_widget(Paragraph::new(Line::from(spans)), toolbar);
     }
 
+    let (sidebar_area, body_area) = if app.sidebar_open && area.width >= 70 {
+        let [left, right] = ratatui::layout::Layout::horizontal([
+            Constraint::Length(sidebar::SESSION_SIDEBAR_WIDTH),
+            Constraint::Min(20),
+        ])
+        .areas(body);
+        (Some(left), right)
+    } else {
+        (None, body)
+    };
+    if let Some(sidebar_area) = sidebar_area {
+        sidebar::render(frame, app, sidebar_area, app.chat.frame);
+    }
+    let body = body_area;
+
     if app.terminal_index.is_some() {
         let pty_lines = app
             .active_terminal()
@@ -1948,6 +1984,10 @@ fn draw(frame: &mut Frame, app: &mut App) {
         footer,
     );
 
+    if tiny && !app.sidebar_open {
+        frame.render_widget(Paragraph::new(sidebar::compact(app)), status);
+        return;
+    }
     let mut status_parts = vec![format!("{} · {}", app.provider, app.model)];
     if area.width >= 60 {
         status_parts.push(format!("perm {}", app.permission_mode));
