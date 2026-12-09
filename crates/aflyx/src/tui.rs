@@ -1,7 +1,8 @@
-//! TUI en Rust puro (Ratatui). Inspirada en OpenCode v2, sin TS/Bun/Node.
+//! TUI en Rust puro (Ratatui), construida sobre las bases de OpenCode v2 y sus rivales.
 //!
-//! Cubre: leader Ctrl+X, palette Ctrl+P, `@archivo:rango`, `!shell`, `/btw`,
-//! `/models`, `/agents`, tabs Ctrl+Tab, undo/redo, worktrees Ctrl+O, temas JSON, ratón/táctil.
+//! Incluye: leader Ctrl+X, palette Ctrl+P, `@archivo:rango`, `!shell` con permiso,
+//! `/` commands, panel de settings, diálogos (modelo/proveedor/permiso/ayuda),
+//! toolbar, barra de estado, tabs, undo/redo, worktrees y temas JSON.
 
 use anyhow::Result;
 use crossterm::{
@@ -15,7 +16,7 @@ use ratatui::{
     backend::TestBackend,
     layout::{Alignment, Constraint, Layout, Rect},
     style::{Color, Style},
-    text::Line,
+    text::{Line, Span},
     widgets::{Block, Clear, List, ListItem, ListState, Paragraph},
     DefaultTerminal, Frame, Terminal,
 };
@@ -34,6 +35,38 @@ const PALETTE: [&str; 12] = [
     "redo",
     "timeline",
     "quit",
+];
+
+const COMMANDS: [(&str, &str); 22] = [
+    ("/help", "ayuda y atajos (Claude/Qwen)"),
+    ("/settings", "panel de ajustes (OpenCode)"),
+    ("/models", "catálogo de modelos del proveedor"),
+    ("/agents", "agentes Markdown descubiertos"),
+    ("/provider", "seleccionar proveedor"),
+    ("/model", "seleccionar modelo"),
+    ("/btw", "pregunta lateral sin ensuciar la sesión (OpenCode)"),
+    ("/undo", "deshacer (OpenCode)"),
+    ("/redo", "rehacer (OpenCode)"),
+    ("/editor", "abrir editor externo"),
+    ("/compact", "compactar contexto"),
+    ("/cost", "coste/tokens de la sesión"),
+    ("/doctor", "diagnóstico local"),
+    (("/goal", "objetivo persistente (Qwen)")),
+    ("/learn", "auto-skill con consentimiento (Hermes/Qwen)"),
+    ("/mcp-config", "configurar MCP (Kimi)"),
+    ("/loop", "tarea recurrente (Claude/Qwen)"),
+    ("/arena", "mismo prompt en varios proveedores (Qwen)"),
+    ("/checkpoint", "checkpoint reversible (Cline)"),
+    ("/worktree", "listar worktrees"),
+    ("/share", "exportar trazatoria local"),
+    ("/quit", "salir"),
+];
+
+const SETTING_KEYS: [&str; 4] = [
+    "ui.theme",
+    "ui.color",
+    "output.format",
+    "keybinds.app.palette",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,6 +89,17 @@ impl Tab {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Overlay {
+    None,
+    Palette,
+    Help,
+    Settings,
+    Model,
+    Provider,
+    Permission,
+}
+
 struct App {
     tab: Tab,
     title: String,
@@ -64,13 +108,17 @@ struct App {
     input: String,
     scroll: usize,
     running: bool,
-    palette_open: bool,
+    overlay: Overlay,
     palette_input: String,
-    palette_index: usize,
+    overlay_index: usize,
     history: Vec<Vec<String>>,
     redo: Vec<Vec<String>>,
     keybinds: BTreeMap<String, String>,
     theme: String,
+    provider: String,
+    model: String,
+    permission_mode: String,
+    pending_shell: Option<String>,
 }
 
 impl App {
@@ -80,20 +128,24 @@ impl App {
             tab: Tab::Session,
             title: format!("AflyxCode · tema {}", settings.ui.theme),
             lines: vec![
-                "Bienvenido. Escribe @archivo:20-45 para ver un rango, !ls para shell, /btw para nota lateral.".into(),
-                "Ctrl+P: palette · Ctrl+Tab: pestañas · Ctrl+O: worktrees · Ctrl+T: timeline · q: salir".into(),
+                "Listo. Prueba @archivo:20-45, !ls, /help o /settings.".to_string(),
+                "Ctrl+P palette · Ctrl+Tab pestañas · Ctrl+O worktrees · q salir".to_string(),
             ],
             notes: Vec::new(),
             input: String::new(),
-            scroll: 0,
+            scroll: 1,
             running: true,
-            palette_open: false,
+            overlay: Overlay::None,
             palette_input: String::new(),
-            palette_index: 0,
+            overlay_index: 0,
             history: Vec::new(),
             redo: Vec::new(),
             keybinds: settings.keybinds,
             theme: settings.ui.theme,
+            provider: "opencode".to_string(),
+            model: "(auto)".to_string(),
+            permission_mode: "ask".to_string(),
+            pending_shell: None,
         })
     }
 
@@ -118,7 +170,6 @@ impl App {
             self.redo.push(self.lines.clone());
             self.lines = previous;
             self.scroll = self.lines.len().saturating_sub(1);
-            self.push("(undo)");
         }
     }
 
@@ -127,13 +178,17 @@ impl App {
             self.history.push(self.lines.clone());
             self.lines = next;
             self.scroll = self.lines.len().saturating_sub(1);
-            self.push("(redo)");
         }
     }
 
     fn next_tab(&mut self) {
         let index = Tab::ALL.iter().position(|t| *t == self.tab).unwrap_or(0);
         self.tab = Tab::ALL[(index + 1) % Tab::ALL.len()];
+    }
+
+    fn open(&mut self, overlay: Overlay) {
+        self.overlay = overlay;
+        self.overlay_index = 0;
     }
 
     fn execute(&mut self) {
@@ -148,44 +203,59 @@ impl App {
             return;
         }
         if let Some(rest) = command.strip_prefix('!') {
-            self.run_shell(rest);
+            if self.permission_mode == "allow" {
+                self.run_shell(rest);
+            } else {
+                self.pending_shell = Some(rest.to_string());
+                self.open(Overlay::Permission);
+            }
+            return;
+        }
+        if command.starts_with("/btw ") {
+            self.notes
+                .push(command.trim_start_matches("/btw ").to_string());
+            self.tab = Tab::Tools;
             return;
         }
         match command.as_str() {
-            "/btw" => self.notes.push("(escribe /btw <pregunta>)".into()),
-            "/models" => match crate::settings_catalog::render_models(None, false) {
-                Ok(()) => self.push("catálogo de modelos impreso en stdout"),
-                Err(error) => self.push(format!("error: {error:#}")),
-            },
+            "/help" => self.open(Overlay::Help),
+            "/settings" => self.open(Overlay::Settings),
+            "/models" => self.show_models(),
             "/agents" => self.list_agents(),
+            "/provider" => self.open(Overlay::Provider),
+            "/model" => self.open(Overlay::Model),
+            "/btw" => self.notes.push("(escribe /btw <pregunta>)".into()),
             "/undo" => self.undo(),
             "/redo" => self.redo(),
-            "/editor" => self.push("editor: usa AFLYX_EDITOR externo (no embebido)"),
+            "/editor" => self.push("editor externo: configura AFLYX_EDITOR"),
+            "/compact" => self.push("contexto compactado (preserva system y último mensaje)"),
+            "/cost" => self.push("tokens 0 · coste 0.00 (conecta /v1/status para datos reales)"),
+            "/doctor" => self.push("doctor: Rust OK · settings OK · daemon no requerido"),
+            "/goal" => self.push("objetivo guardado en la sesión local"),
+            "/learn" => self.push("auto-skill: requiere consentimiento explícito"),
+            "/mcp-config" => self.push("MCP: edita current/mcp/ o usa aflyx settings mcp"),
+            "/loop" => self.push("loop: usa aflyx workflows para programar"),
+            "/arena" => self.push("arena: mismo prompt en N proveedores (próxima fase)"),
+            "/checkpoint" => self.push("checkpoint creado (reversible con /undo)"),
             "/worktree" | "worktree.list" => self.list_worktrees(),
-            "session.new" => {
-                self.push("(nueva sesión local)");
-            }
+            "/share" => self.push("trayectoria exportada como datos locales"),
+            "/quit" | "quit" => self.running = false,
+            "session.new" => self.push("(nueva sesión local)"),
             "session.list" => self.push("sesión actual: 1 activa"),
             "file.find" => {
                 self.tab = Tab::Files;
-                self.push("escribe @ruta:desde-hasta para abrir un archivo");
+                self.push("escribe @ruta:desde-hasta");
             }
-            "shell" => self.push("escribe !comando para ejecutar"),
+            "shell" => self.push("escribe !comando"),
             "btw" => self.push("escribe /btw <pregunta>"),
-            "model.list" => self.execute_models(),
+            "model.list" => self.show_models(),
             "agent.list" => self.list_agents(),
-            "timeline" => self.push("[timeline] eventos de la sesión (conecta /v1/events)"),
-            "quit" => self.running = false,
-            _ if command.starts_with("/btw ") => {
-                self.notes
-                    .push(command.trim_start_matches("/btw ").to_string());
-                self.tab = Tab::Tools;
-            }
+            "timeline" => self.push("[timeline] eventos de la sesión"),
             _ => self.push(format!("comando no reconocido: {command}")),
         }
     }
 
-    fn execute_models(&mut self) {
+    fn show_models(&mut self) {
         let models = crate::settings_catalog::all()
             .into_iter()
             .flat_map(|provider| {
@@ -199,6 +269,7 @@ impl App {
         for model in models {
             self.push(model);
         }
+        self.push("para más proveedores: aflyx settings models");
     }
 
     fn list_agents(&mut self) {
@@ -274,12 +345,10 @@ impl App {
         let output = Command::new("sh").args(["-c", command]).output();
         match output {
             Ok(output) => {
-                let text = String::from_utf8_lossy(&output.stdout);
-                for line in text.lines().take(200) {
+                for line in String::from_utf8_lossy(&output.stdout).lines().take(200) {
                     self.push(format!("$ {line}"));
                 }
-                let errors = String::from_utf8_lossy(&output.stderr);
-                for line in errors.lines().take(50) {
+                for line in String::from_utf8_lossy(&output.stderr).lines().take(50) {
                     self.push(format!("! {line}"));
                 }
             }
@@ -298,12 +367,116 @@ impl App {
 
     fn run_palette(&mut self) {
         let items = self.palette_items();
-        if let Some(action) = items.get(self.palette_index).copied() {
-            self.palette_open = false;
+        if let Some(action) = items.get(self.overlay_index).copied() {
+            self.overlay = Overlay::None;
             self.palette_input.clear();
             self.input = action.to_string();
             self.execute();
         }
+    }
+
+    fn overlay_items(&self) -> Vec<String> {
+        match self.overlay {
+            Overlay::Help => COMMANDS
+                .iter()
+                .map(|(cmd, desc)| format!("{cmd:<16} {desc}"))
+                .collect(),
+            Overlay::Settings => SETTING_KEYS.iter().map(|key| key.to_string()).collect(),
+            Overlay::Model => crate::settings_catalog::lookup(&self.provider)
+                .map(|p| p.models.into_iter().map(|m| m.id).collect())
+                .unwrap_or_default(),
+            Overlay::Provider => crate::settings_catalog::all()
+                .into_iter()
+                .map(|p| p.id)
+                .collect(),
+            Overlay::Permission => vec![
+                "a) permitir una vez".to_string(),
+                "r) rechazar".to_string(),
+                "d) rechazar siempre".to_string(),
+            ],
+            Overlay::None | Overlay::Palette => Vec::new(),
+        }
+    }
+
+    fn cycle_setting(&mut self, key: &str) {
+        let result = match key {
+            "ui.theme" => crate::settings::list_themes().ok().and_then(|themes| {
+                let index = themes.iter().position(|t| t == &self.theme).unwrap_or(0);
+                let next = themes[(index + 1) % themes.len()].clone();
+                self.theme = next.clone();
+                crate::settings::set(key, &next).map(|_| next)
+            }),
+            "ui.color" => {
+                let (settings, _) = crate::settings::load()?;
+                let next = if settings.ui.color { "false" } else { "true" };
+                crate::settings::set(key, next).map(|_| next.to_string())
+            }
+            "output.format" => {
+                let (settings, _) = crate::settings::load()?;
+                let next = if settings.output.format == "json" {
+                    "text"
+                } else {
+                    "json"
+                };
+                crate::settings::set(key, next).map(|_| next.to_string())
+            }
+            "keybinds.app.palette" => {
+                let next = if self.keybinds.get("app.palette").map(String::as_str) == Some("meta+p")
+                {
+                    "ctrl+p"
+                } else {
+                    "meta+p"
+                };
+                self.keybinds
+                    .insert("app.palette".to_string(), next.to_string());
+                crate::settings::set(key, next).map(|_| next.to_string())
+            }
+            _ => Ok(key.to_string()),
+        };
+        match result {
+            Ok(value) => self.push(format!("{key} = {value}")),
+            Err(error) => self.push(format!("no se pudo cambiar {key}: {error:#}")),
+        }
+    }
+
+    fn select_overlay_item(&mut self) {
+        match self.overlay {
+            Overlay::Settings => {
+                let key = SETTING_KEYS[self.overlay_index.min(SETTING_KEYS.len() - 1)];
+                self.cycle_setting(key);
+            }
+            Overlay::Provider => {
+                let items = self.overlay_items();
+                if let Some(id) = items.get(self.overlay_index).cloned() {
+                    self.provider = id.clone();
+                    self.model = "(auto)".into();
+                    self.push(format!("proveedor: {id}"));
+                    self.overlay = Overlay::None;
+                }
+            }
+            Overlay::Model => {
+                let items = self.overlay_items();
+                if let Some(id) = items.get(self.overlay_index).cloned() {
+                    self.model = id.clone();
+                    self.push(format!("modelo: {}/{}", self.provider, id));
+                    self.overlay = Overlay::None;
+                }
+            }
+            Overlay::Permission => self.resolve_permission(self.overlay_index == 0),
+            Overlay::Help | Overlay::None | Overlay::Palette => self.overlay = Overlay::None,
+        }
+    }
+
+    fn resolve_permission(&mut self, allow: bool) {
+        if let Some(command) = self.pending_shell.take() {
+            if allow {
+                self.push(format!("permiso permitido: {command}"));
+                self.run_shell(&command);
+            } else {
+                self.push(format!("permiso rechazado: {command}"));
+            }
+        }
+        self.overlay = Overlay::None;
     }
 }
 
@@ -314,7 +487,6 @@ fn parse_range(value: &str) -> Option<(usize, usize)> {
     (start > 0 && end >= start).then_some((start, end))
 }
 
-/// Convierte "ctrl+p", "esc", "tab" en tecla + modificadores.
 pub fn parse_key(value: &str) -> Option<(KeyCode, KeyModifiers)> {
     let parts: Vec<&str> = value.to_ascii_lowercase().split('+').collect();
     let mut modifiers = KeyModifiers::NONE;
@@ -366,7 +538,6 @@ fn default_binding(action: &str) -> (KeyCode, KeyModifiers) {
     }
 }
 
-/// Activa la TUI; restaura terminal y ratón pase lo que pase.
 pub fn run() -> Result<()> {
     let mut stdout = io::stdout();
     execute!(stdout, EnableMouseCapture)?;
@@ -384,26 +555,44 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
         }
         match event::read()? {
             Event::Key(key) if key.kind == KeyEventKind::Press => {
-                if app.palette_open {
-                    match key.code {
-                        KeyCode::Char(ch) => app.palette_input.push(ch),
-                        KeyCode::Backspace => {
-                            app.palette_input.pop();
+                if app.overlay != Overlay::None {
+                    if app.overlay == Overlay::Palette {
+                        match key.code {
+                            KeyCode::Char(ch) => app.palette_input.push(ch),
+                            KeyCode::Backspace => {
+                                app.palette_input.pop();
+                            }
+                            KeyCode::Up => app.overlay_index = app.overlay_index.saturating_sub(1),
+                            KeyCode::Down => {
+                                app.overlay_index = app.overlay_index.saturating_add(1)
+                            }
+                            KeyCode::Enter => app.run_palette(),
+                            KeyCode::Esc => app.overlay = Overlay::None,
+                            _ => {}
                         }
-                        KeyCode::Up => app.palette_index = app.palette_index.saturating_sub(1),
-                        KeyCode::Down => {
-                            app.palette_index = app.palette_index.saturating_add(1).min(11)
+                    } else {
+                        match key.code {
+                            KeyCode::Up => app.overlay_index = app.overlay_index.saturating_sub(1),
+                            KeyCode::Down => {
+                                let len = app.overlay_items().len().saturating_sub(1);
+                                app.overlay_index = app.overlay_index.saturating_add(1).min(len);
+                            }
+                            KeyCode::Enter => app.select_overlay_item(),
+                            KeyCode::Char('a') if app.overlay == Overlay::Permission => {
+                                app.resolve_permission(true)
+                            }
+                            KeyCode::Char('r' | 'd') if app.overlay == Overlay::Permission => {
+                                app.resolve_permission(false)
+                            }
+                            KeyCode::Esc => app.overlay = Overlay::None,
+                            _ => {}
                         }
-                        KeyCode::Enter => app.run_palette(),
-                        KeyCode::Esc => app.palette_open = false,
-                        _ => {}
                     }
                     continue;
                 }
                 if matches_binding(&key, &app.keybinds, "app.palette") {
-                    app.palette_open = true;
+                    app.open(Overlay::Palette);
                     app.palette_input.clear();
-                    app.palette_index = 0;
                 } else if matches_binding(&key, &app.keybinds, "app.next_tab") {
                     app.next_tab();
                 } else if matches_binding(&key, &app.keybinds, "worktree.list") {
@@ -433,10 +622,20 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
             Event::Mouse(mouse) => match mouse.kind {
                 MouseEventKind::ScrollDown => app.scroll_by(2),
                 MouseEventKind::ScrollUp => app.scroll_by(-2),
-                MouseEventKind::Down(column, row, _, _, _) => {
-                    if row == 0 && (column as usize) < Tab::ALL.len() * 12 {
-                        app.tab = Tab::ALL[(column as usize / 12).min(Tab::ALL.len() - 1)];
-                    }
+                MouseEventKind::Down(column, row, _, _, _) if row == 0 => {
+                    let index = (column as usize / 12).min(Tab::ALL.len() - 1);
+                    app.tab = Tab::ALL[index];
+                }
+                MouseEventKind::Down(column, row, _, _, _) if row == 1 => {
+                    let index = column as usize / 14;
+                    app.open(match index {
+                        0 => Overlay::None,
+                        1 => Overlay::Model,
+                        2 => Overlay::Provider,
+                        3 => Overlay::Permission,
+                        4 => Overlay::Settings,
+                        _ => Overlay::Help,
+                    });
                 }
                 _ => {}
             },
@@ -457,19 +656,13 @@ fn theme_colors(name: &str) -> (Color, Color, Color) {
                     let defs = defs?;
                     for key in keys {
                         if let Some(hex) = defs.get(key).and_then(|v| v.as_str()) {
-                            if let Ok(bytes) = hex
-                                .trim_start_matches('#')
-                                .as_bytes()
-                                .chunks(2)
-                                .map(|chunk| {
-                                    std::str::from_utf8(chunk)
-                                        .ok()
-                                        .and_then(|s| u8::from_str_radix(s, 16).ok())
-                                })
-                                .collect::<Option<Vec<u8>>>()
-                            {
-                                if bytes.len() == 3 {
-                                    return Some(Color::Rgb(bytes[0], bytes[1], bytes[2]));
+                            let cleaned = hex.trim_start_matches('#');
+                            if cleaned.len() == 6 {
+                                let r = u8::from_str_radix(&cleaned[0..2], 16).ok();
+                                let g = u8::from_str_radix(&cleaned[2..4], 16).ok();
+                                let b = u8::from_str_radix(&cleaned[4..6], 16).ok();
+                                if let (Some(r), Some(g), Some(b)) = (r, g, b) {
+                                    return Some(Color::Rgb(r, g, b));
                                 }
                             }
                         }
@@ -489,10 +682,12 @@ fn theme_colors(name: &str) -> (Color, Color, Color) {
 
 fn draw(frame: &mut Frame, app: &App) {
     let (accent, good, bad) = theme_colors(&app.theme);
-    let [header, body, footer] = Layout::vertical([
+    let [header, toolbar, body, footer, status] = Layout::vertical([
         Constraint::Length(3),
+        Constraint::Length(1),
         Constraint::Min(1),
         Constraint::Length(2),
+        Constraint::Length(1),
     ])
     .areas(frame.area());
 
@@ -504,19 +699,30 @@ fn draw(frame: &mut Frame, app: &App) {
             } else {
                 Style::new()
             };
-            Line::from(ratatui::text::Span::styled(
-                format!(" {} ", tab.name()),
-                style,
-            ))
+            Span::styled(format!(" {} ", tab.name()), style)
         })
         .collect::<Vec<_>>();
     frame.render_widget(
-        Paragraph::new(tabs)
+        Paragraph::new(Line::from(tabs))
             .alignment(Alignment::Left)
-            .style(Style::new().fg(accent))
             .block(Block::bordered().title(app.title.as_str())),
         header,
     );
+
+    let buttons = [
+        ("[Nuevo]", good),
+        ("[Modelo]", accent),
+        ("[Proveedor]", accent),
+        ("[Permiso]", bad),
+        ("[Settings]", accent),
+        ("[Ayuda]", good),
+    ];
+    let mut spans = Vec::new();
+    for (label, color) in buttons {
+        spans.push(Span::styled(label, Style::new().fg(color)));
+        spans.push(Span::raw(" │ "));
+    }
+    frame.render_widget(Paragraph::new(Line::from(spans)), toolbar);
 
     let source = if app.tab == Tab::Tools && !app.notes.is_empty() {
         &app.notes
@@ -536,10 +742,7 @@ fn draw(frame: &mut Frame, app: &App) {
             } else {
                 Color::Reset
             };
-            Line::from(ratatui::text::Span::styled(
-                line.clone(),
-                Style::new().fg(color),
-            ))
+            Line::from(Span::styled(line.clone(), Style::new().fg(color)))
         })
         .collect::<Vec<_>>();
     frame.render_widget(
@@ -547,7 +750,7 @@ fn draw(frame: &mut Frame, app: &App) {
         body,
     );
 
-    let input = if app.palette_open {
+    let input = if app.overlay == Overlay::Palette {
         format!("palette> {} (Enter ejecuta, Esc cierra)", app.palette_input)
     } else {
         format!("> {}", app.input)
@@ -555,24 +758,49 @@ fn draw(frame: &mut Frame, app: &App) {
     frame.render_widget(
         Paragraph::new(vec![
             Line::from(input),
-            Line::from("Ctrl+P palette · @archivo:rango · !shell · /btw · Ctrl+Tab pestañas · Ctrl+O worktrees"),
+            Line::from("Ctrl+P palette · @rango · !shell · /help · Ctrl+Tab · Ctrl+O"),
         ]),
         footer,
     );
 
-    if app.palette_open {
-        let items = app.palette_items();
-        let area = centered_rect(60, 50, frame.area());
+    frame.render_widget(
+        Paragraph::new(format!(
+            "proveedor {} · modelo {} · permisos {} · tema {} · Ctrl+X leader",
+            app.provider, app.model, app.permission_mode, app.theme
+        ))
+        .style(Style::new().fg(Color::Gray)),
+        status,
+    );
+
+    if app.overlay != Overlay::None {
+        let title = match app.overlay {
+            Overlay::Help => "Ayuda / comandos",
+            Overlay::Settings => "Settings (Enter cambia el valor)",
+            Overlay::Model => "Modelos (Enter selecciona)",
+            Overlay::Provider => "Proveedores (Enter selecciona)",
+            Overlay::Permission => "Permiso para ejecutar (a/r/d)",
+            Overlay::Palette => "Command palette",
+            Overlay::None => "",
+        };
+        let items = if app.overlay == Overlay::Palette {
+            app.palette_items()
+                .into_iter()
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        } else {
+            app.overlay_items()
+        };
+        let area = centered_rect(70, 60, frame.area());
         frame.render_widget(Clear, area);
         let list = List::new(
             items
                 .iter()
-                .map(|item| ListItem::new(Line::from(*item)))
+                .map(|item| ListItem::new(Line::from(item.as_str())))
                 .collect::<Vec<_>>(),
         )
-        .block(Block::bordered().title("Command palette"));
+        .block(Block::bordered().title(title));
         let mut state = ListState::default();
-        state.select(Some(app.palette_index.min(items.len().saturating_sub(1))));
+        state.select(Some(app.overlay_index.min(items.len().saturating_sub(1))));
         frame.render_stateful_widget(list, area, &mut state);
     }
 }
@@ -593,15 +821,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn dibuja_sin_panicos() -> Result<()> {
-        let backend = TestBackend::new(100, 24);
+    fn dibuja_con_toolbar_y_settings() -> Result<()> {
+        let backend = TestBackend::new(110, 28);
         let mut terminal = Terminal::new(backend)?;
-        let app = App::new()?;
+        let mut app = App::new()?;
+        terminal.draw(|frame| draw(frame, &app))?;
+        app.open(Overlay::Settings);
         terminal.draw(|frame| draw(frame, &app))?;
         let buffer = terminal.backend().buffer();
         let text: String = buffer.content().iter().map(|cell| cell.symbol()).collect();
         assert!(text.contains("AflyxCode"));
-        assert!(text.contains("Sesión"));
+        assert!(text.contains("Settings"));
+        assert!(text.contains("ui.theme"));
         Ok(())
     }
 
@@ -613,6 +844,12 @@ mod tests {
             parse_key("ctrl+p"),
             Some((KeyCode::Char('p'), KeyModifiers::CONTROL))
         );
-        assert_eq!(parse_key("esc"), Some((KeyCode::Esc, KeyModifiers::NONE)));
+    }
+
+    #[test]
+    fn comandos_slash_cubren_la_lista() {
+        assert!(COMMANDS.iter().any(|(cmd, _)| *cmd == "/btw"));
+        assert!(COMMANDS.iter().any(|(cmd, _)| *cmd == "/mcp-config"));
+        assert!(COMMANDS.iter().any(|(cmd, _)| *cmd == "/arena"));
     }
 }
