@@ -63,4 +63,4 @@
 - 140 capacidades: **27 HECHO · 36 PARCIAL · 64 FALTA**.
 - Ya cerradas con paridad funcional básica: chat, cola de prompts, thinking, rewind, persistencia JSONL, Code Mode, Creator mode, catálogo de proveedores, settings por capas, diff, TUI responsive.
 - Compuertas: 87 tests en verde, clippy limpio, CI verde en 4 plataformas.
-- Siguiente capacidad: **C5/C6 — subagentes con máquina de estados y mensajería bidireccional** (P0, ZCode/DSH). Cerradas: E2, K5, B13 y K3.
+- Siguiente capacidad: **C14 — checkpoints por shadow-git antes de write/patch/shell** (P1, Hermes/Cline). Cerradas: E2, K5, B13, K3, C5/C6.
