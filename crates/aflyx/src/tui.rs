@@ -376,7 +376,7 @@ pub fn run() -> Result<()> {
     result.and(cleanup.map_err(Into::into))
 }
 
-fn event_loop(mut terminal: DefaultTerminal, app: &mut App) -> Result<()> {
+fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
     while app.running {
         terminal.draw(|frame| draw(frame, app))?;
         if !event::poll(Duration::from_millis(120))? {
