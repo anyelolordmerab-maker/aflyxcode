@@ -1353,10 +1353,7 @@ mod sse_tests {
         assert_eq!(last_event_id(&headers), 0);
         headers.insert("last-event-id", HeaderValue::from_static("42"));
         assert_eq!(last_event_id(&headers), 42);
-        headers.insert(
-            "last-event-id",
-            HeaderValue::from_str("no-numérico").unwrap(),
-        );
+        headers.insert("last-event-id", HeaderValue::from_static("no-numerico"));
         assert_eq!(last_event_id(&headers), 0);
     }
 }
