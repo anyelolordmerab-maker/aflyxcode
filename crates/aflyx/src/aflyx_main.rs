@@ -1,4 +1,5 @@
 mod agent_pool;
+mod checkpoints;
 mod cli;
 mod client;
 mod settings;

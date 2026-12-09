@@ -903,7 +903,23 @@ impl App {
             "/mcp-config" => self.push("MCP: edita current/mcp/ o usa aflyx settings mcp"),
             "/loop" => self.push("loop: usa aflyx workflows para programar"),
             "/arena" => self.push("arena: mismo prompt en N proveedores (próxima fase)"),
-            "/checkpoint" => self.push("checkpoint creado (reversible con /undo)"),
+            "/checkpoint" => {
+                let root = match crate::settings::config_dir() {
+                    Ok(dir) => dir.join("checkpoints"),
+                    Err(error) => {
+                        self.push(format!("checkpoint: {error:#}"));
+                        return;
+                    }
+                };
+                let workspace = std::env::current_dir().unwrap_or_default();
+                match crate::checkpoints::CheckpointStore::new(root, workspace) {
+                    Ok(store) => match store.snapshot("tui") {
+                        Ok(label) => self.push(format!("checkpoint: {label}")),
+                        Err(error) => self.push(format!("checkpoint: {error:#}")),
+                    },
+                    Err(error) => self.push(format!("checkpoint: {error:#}")),
+                }
+            }
             "/worktree" | "worktree.list" => self.list_worktrees(),
             "/share" => self.push("trayectoria exportada como datos locales"),
             "/quit" | "quit" => self.running = false,
@@ -2030,5 +2046,117 @@ mod tests {
             let lines = wrap_text(&source, width);
             assert!(lines.iter().all(|line| text_width(line) <= width));
         }
+    }
+
+    fn buffer_lines(terminal: &Terminal<TestBackend>) -> Vec<String> {
+        let buffer = terminal.backend().buffer();
+        let width = buffer.area.width as usize;
+        buffer
+            .content()
+            .chunks(width)
+            .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
+            .collect()
+    }
+
+    #[test]
+    fn render_chat_exacto_80x24() -> Result<()> {
+        let backend = TestBackend::new(80, 24);
+        let mut terminal = Terminal::new(backend)?;
+        let mut app = App::new()?;
+        app.chat.messages.push(("user".into(), "hola".into()));
+        app.chat
+            .messages
+            .push(("assistant".into(), "respuesta".into()));
+        terminal.draw(|frame| draw(frame, &mut app))?;
+        let lines = buffer_lines(&terminal);
+        assert!(lines[0].contains("AflyxCode"), "header: {}", lines[0]);
+        assert!(lines[4].contains("Sesión"), "body title: {}", lines[4]);
+        assert!(lines[5].contains("▌ tú"), "row user: {}", lines[5]);
+        assert!(lines[6].contains("hola"), "row user text: {}", lines[6]);
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.contains("▌ opencode") || line.contains("▌ (auto)")),
+            "la respuesta debe llevar el nombre del proveedor/modelo"
+        );
+        assert!(
+            lines.iter().any(|line| line.contains("prompt")),
+            "composer: {:?}",
+            &lines[19..]
+        );
+        assert!(
+            lines.iter().any(|line| line.contains("opencode")),
+            "status: {:?}",
+            &lines[20..]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn render_termux_40x16_sin_desbordes() -> Result<()> {
+        let backend = TestBackend::new(40, 16);
+        let mut terminal = Terminal::new(backend)?;
+        let mut app = App::new()?;
+        for message in ["texto ".repeat(30), "`aflyx code` ".repeat(20)] {
+            app.chat.messages.push(("assistant".into(), message));
+        }
+        terminal.draw(|frame| draw(frame, &mut app))?;
+        let lines = buffer_lines(&terminal);
+        assert_eq!(lines.len(), 16);
+        for line in &lines {
+            assert_eq!(line.chars().count(), 40, "ancho exacto: {line}");
+        }
+        assert!(lines[0].contains("AflyxCode"));
+        assert!(lines[15].contains("opencode"));
+        Ok(())
+    }
+
+    #[test]
+    fn render_diffs_y_agente_con_titulos_reales() -> Result<()> {
+        let backend = TestBackend::new(90, 24);
+        let mut terminal = Terminal::new(backend)?;
+        let mut app = App::new()?;
+        app.tab = Tab::Diff;
+        terminal.draw(|frame| draw(frame, &mut app))?;
+        let lines = buffer_lines(&terminal);
+        assert!(lines.iter().any(|line| line.contains("Diff")));
+
+        app.tab = Tab::Agents;
+        app.pool.register(
+            "explore",
+            crate::agent_pool::AgentConfig {
+                runtime: "explore".into(),
+                model: Some("hy4-flash-free".into()),
+                effort: None,
+                timeout: std::time::Duration::from_secs(5),
+            },
+        );
+        let id = app
+            .pool
+            .spawn("explore", "tarea de prueba", "explore")
+            .expect("spawn");
+        terminal.draw(|frame| draw(frame, &mut app))?;
+        let lines = buffer_lines(&terminal);
+        assert!(lines.iter().any(|line| line.contains("Agentes")));
+        assert!(lines.iter().any(|line| line.contains(&format!("#{id}"))));
+        Ok(())
+    }
+
+    #[test]
+    fn render_imagen_en_terminal_de_prueba() -> Result<()> {
+        let backend = TestBackend::new(80, 24);
+        let mut terminal = Terminal::new(backend)?;
+        let mut app = App::new()?;
+        let dir = std::env::temp_dir();
+        let png = dir.join(format!("aflyx-render-{}.png", std::process::id()));
+        let image = image::DynamicImage::new_rgb8(8, 8);
+        image.save(&png)?;
+        let index = app.viewer.load(png.to_string_lossy().as_ref())?;
+        app.image_open = Some(index);
+        terminal.draw(|frame| draw(frame, &mut app))?;
+        let lines = buffer_lines(&terminal);
+        assert!(lines.iter().any(|line| line.contains("Imagen #0")));
+        let _ = std::fs::remove_file(&png);
+        Ok(())
     }
 }

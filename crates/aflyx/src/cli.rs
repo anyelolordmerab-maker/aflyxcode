@@ -77,6 +77,58 @@ pub fn run_settings(action: &SettingsAction) -> anyhow::Result<()> {
 }
 
 #[derive(Subcommand)]
+pub enum CheckpointAction {
+    /// Show checkpoint store status.
+    Status,
+    /// List recent checkpoints.
+    List,
+    /// Create a snapshot before a write/patch/shell action.
+    Snapshot { reason: String },
+    /// Roll back the workspace to a revision.
+    Rollback { revision: String },
+    /// Prune old checkpoints.
+    Prune {
+        #[arg(long, default_value_t = 20)]
+        keep: usize,
+    },
+    /// Delete the whole checkpoint store.
+    Clear,
+}
+
+fn checkpoint_store() -> anyhow::Result<crate::checkpoints::CheckpointStore> {
+    let root = crate::settings::config_dir()?.join("checkpoints");
+    let workspace = std::env::current_dir()?;
+    crate::checkpoints::CheckpointStore::new(root, workspace)
+}
+
+pub fn run_checkpoint(action: &CheckpointAction) -> anyhow::Result<()> {
+    let store = checkpoint_store()?;
+    match action {
+        CheckpointAction::Status => println!("{}", store.status()?),
+        CheckpointAction::List => {
+            for line in store.list()? {
+                println!("{line}");
+            }
+        }
+        CheckpointAction::Snapshot { reason } => {
+            println!("checkpoint: {}", store.snapshot(reason)?);
+        }
+        CheckpointAction::Rollback { revision } => {
+            store.rollback(revision)?;
+            println!("rollback a {revision} completado");
+        }
+        CheckpointAction::Prune { keep } => {
+            println!("{} checkpoints podados", store.prune(*keep)?);
+        }
+        CheckpointAction::Clear => {
+            store.clear()?;
+            println!("checkpoints eliminados");
+        }
+    }
+    Ok(())
+}
+
+#[derive(Subcommand)]
 pub enum AgentAction {
     /// List registered subagent providers.
     Providers,
@@ -251,6 +303,11 @@ enum Command {
         #[command(subcommand)]
         action: SettingsAction,
     },
+    /// Filesystem checkpoints (shadow-git) with rollback.
+    Checkpoint {
+        #[command(subcommand)]
+        action: CheckpointAction,
+    },
     /// Subagent management (spawn/SendMessage/TaskStop).
     Agent {
         #[command(subcommand)]
@@ -364,6 +421,7 @@ pub async fn run() -> anyhow::Result<()> {
             return crate::tools::diffview::DiffCmd::run(commit.as_deref(), *hunk, *side_by_side);
         }
         Command::Settings { action } => return run_settings(action),
+        Command::Checkpoint { action } => return run_checkpoint(action),
         Command::Agent { action } => return run_agent(action),
         Command::Plugins { action } => return run_plugins(action),
         Command::Skills { action } => return run_skills(action),
@@ -418,6 +476,7 @@ pub async fn run() -> anyhow::Result<()> {
             side_by_side,
         } => crate::tools::diffview::DiffCmd::run(commit.as_deref(), hunk, side_by_side)?,
         Command::Settings { action } => run_settings(&action)?,
+        Command::Checkpoint { action } => run_checkpoint(&action)?,
         Command::Agent { action } => run_agent(&action)?,
         Command::Plugins { action } => run_plugins(&action)?,
         Command::Skills { action } => run_skills(&action)?,
