@@ -20,7 +20,7 @@ use ratatui::{
     widgets::{Block, Clear, List, ListItem, ListState, Paragraph},
     DefaultTerminal, Frame, Terminal,
 };
-use std::{collections::BTreeMap, env, fs, io, process::Command, time::Duration};
+use std::{collections::BTreeMap, env, fs, io, process::Command, thread, time::Duration};
 
 const PALETTE: [&str; 12] = [
     "session.new",
@@ -399,17 +399,23 @@ impl App {
     }
 
     fn cycle_setting(&mut self, key: &str) {
-        let result = match key {
-            "ui.theme" => crate::settings::list_themes().ok().and_then(|themes| {
+        let result: Result<String> = (|| match key {
+            "ui.theme" => {
+                let themes = crate::settings::list_themes()?;
+                if themes.is_empty() {
+                    anyhow::bail!("no hay temas disponibles");
+                }
                 let index = themes.iter().position(|t| t == &self.theme).unwrap_or(0);
                 let next = themes[(index + 1) % themes.len()].clone();
                 self.theme = next.clone();
-                crate::settings::set(key, &next).map(|_| next)
-            }),
+                crate::settings::set(key, &next)?;
+                Ok(next)
+            }
             "ui.color" => {
                 let (settings, _) = crate::settings::load()?;
                 let next = if settings.ui.color { "false" } else { "true" };
-                crate::settings::set(key, next).map(|_| next.to_string())
+                crate::settings::set(key, next)?;
+                Ok(next.to_string())
             }
             "output.format" => {
                 let (settings, _) = crate::settings::load()?;
@@ -418,7 +424,8 @@ impl App {
                 } else {
                     "json"
                 };
-                crate::settings::set(key, next).map(|_| next.to_string())
+                crate::settings::set(key, next)?;
+                Ok(next.to_string())
             }
             "keybinds.app.palette" => {
                 let next = if self.keybinds.get("app.palette").map(String::as_str) == Some("meta+p")
@@ -429,10 +436,11 @@ impl App {
                 };
                 self.keybinds
                     .insert("app.palette".to_string(), next.to_string());
-                crate::settings::set(key, next).map(|_| next.to_string())
+                crate::settings::set(key, next)?;
+                Ok(next.to_string())
             }
             _ => Ok(key.to_string()),
-        };
+        })();
         match result {
             Ok(value) => self.push(format!("{key} = {value}")),
             Err(error) => self.push(format!("no se pudo cambiar {key}: {error:#}")),
@@ -541,10 +549,57 @@ fn default_binding(action: &str) -> (KeyCode, KeyModifiers) {
 pub fn run() -> Result<()> {
     let mut stdout = io::stdout();
     execute!(stdout, EnableMouseCapture)?;
+    ratatui::run(|terminal| splash(terminal))?;
     let mut app = App::new()?;
     let result = ratatui::run(|terminal| event_loop(terminal, &mut app));
     let cleanup = execute!(stdout, DisableMouseCapture);
     result.and(cleanup.map_err(Into::into))
+}
+
+/// Pantalla de arranque animada, inspirada en la entrada de OpenCode pero con marca AflyxCode.
+fn splash(terminal: &mut DefaultTerminal) -> Result<()> {
+    const FRAMES: usize = 16;
+    for frame in 0..FRAMES {
+        terminal.draw(|f| draw_splash(f, frame, FRAMES))?;
+        thread::sleep(Duration::from_millis(45));
+    }
+    Ok(())
+}
+
+fn draw_splash(frame: &mut Frame, frame_index: usize, total: usize) {
+    let logo = [
+        r#"    _    ____  __  __  __  __   ____   ____ ____  _____ ____  "#,
+        r#"   / \  |  _ \|  \/  | \ \/ /  / ___| / ___|  _ \| ____|  _ \ "#,
+        r#"  / _ \ | |_) | |\/| |  \  /  | |    | |   | | | |  _| | | | |"#,
+        r#" / ___ \|  _ <| |  | |  /  \  | |___ | |___| |_| | |___| |_| |"#,
+        r#"/_/   \_\_| \_\_|  |_| /_/\_\  \____| \____|____/|_____|____/ "#,
+    ];
+    let area = centered_rect(80, 45, frame.area());
+    frame.render_widget(Clear, frame.area());
+    let colors = theme_colors("aflyx-dark");
+    let progress = (frame_index * 40) / total.max(1);
+    let spinner = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
+    let glyph = spinner[frame_index % spinner.len()];
+    let bar = format!(
+        "{}{}",
+        "█".repeat(progress),
+        "░".repeat(40usize.saturating_sub(progress))
+    );
+    let mut lines = logo
+        .iter()
+        .map(|line| Line::from(Span::styled(*line, Style::new().fg(colors.0))))
+        .collect::<Vec<_>>();
+    lines.push(Line::from(""));
+    lines.push(Line::from(Span::styled(
+        format!("{glyph}  Cargando proveedores, skills y MCP…"),
+        Style::new().fg(colors.1),
+    )));
+    lines.push(Line::from(Span::styled(bar, Style::new().fg(colors.0))));
+    lines.push(Line::from("AflyxCode · Rust nativo · BYOK"));
+    frame.render_widget(
+        Paragraph::new(lines).block(Block::bordered().title("AflyxCode")),
+        area,
+    );
 }
 
 fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
