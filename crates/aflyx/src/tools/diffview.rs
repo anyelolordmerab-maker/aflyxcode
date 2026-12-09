@@ -32,7 +32,8 @@ struct Palette {
 
 impl Palette {
     fn detect() -> Self {
-        let no_color = env::var_os("NO_COLOR").is_some()
+        // NO_COLOR solo desactiva si está presente y NO vacío (convención NO_COLOR).
+        let no_color = env::var("NO_COLOR").map(|v| !v.is_empty()).unwrap_or(false)
             || env::var("CLICOLOR").map(|v| v == "0").unwrap_or(false);
         if no_color {
             return Self {
@@ -43,7 +44,8 @@ impl Palette {
                 reset: "",
             };
         }
-        // COLORFGBG=<fg>;<bg>: fondo 0-7 implica terminal clara.
+        // COLORFGBG=<fg>;<bg>: 0-6 oscuros, 7 gris claro, 8-15 brillantes.
+        // 15;0 = blanco sobre negro (oscuro); 0;15 = negro sobre blanco (claro).
         let light = env::var("COLORFGBG")
             .ok()
             .and_then(|value| {
@@ -52,7 +54,7 @@ impl Palette {
                     .next()
                     .and_then(|bg| bg.parse::<u8>().ok())
             })
-            .map(|bg| bg < 8)
+            .map(|bg| bg >= 7)
             .unwrap_or(false);
         if light {
             Self {
@@ -79,7 +81,9 @@ fn sanitize(text: &str) -> String {
     text.chars()
         .map(|ch| match ch {
             '\x1b' => '\u{241b}'.to_string(),
-            '\t' => "\t".to_string(),
+            // Expandir tabulaciones a 4 columnas: si no, el recorte por columnas
+            // las cuenta como 1 y la salida desborda el ancho acotado.
+            '\t' => "    ".to_string(),
             ch if ch.is_control() => "\u{fffd}".to_string(),
             ch => ch.to_string(),
         })
@@ -490,13 +494,18 @@ pub fn render_unified_sized<W: Write>(
         for hunk in hunks {
             let mut old_no = hunk.old_start;
             let mut new_no = hunk.new_start;
+            let context = if hunk.context.is_empty() {
+                String::new()
+            } else {
+                format!(" {}", hunk.context)
+            };
             let header = format!(
-                "@@ -{},{} +{},{} @@ {}  [hunk {}/{}]",
+                "@@ -{},{} +{},{} @@{}  [hunk {}/{}]",
                 hunk.old_start,
                 hunk.old_count,
                 hunk.new_start,
                 hunk.new_count,
-                hunk.context,
+                context,
                 hunk.index,
                 diff.total_hunks()
             );
@@ -565,13 +574,18 @@ pub fn render_side_by_side<W: Write>(
             palette.reset
         )?;
         for hunk in hunks {
+            let context = if hunk.context.is_empty() {
+                String::new()
+            } else {
+                format!(" {}", hunk.context)
+            };
             let header = format!(
-                "@@ -{},{} +{},{} @@ {}  [hunk {}/{}]",
+                "@@ -{},{} +{},{} @@{}  [hunk {}/{}]",
                 hunk.old_start,
                 hunk.old_count,
                 hunk.new_start,
                 hunk.new_count,
-                hunk.context,
+                context,
                 hunk.index,
                 diff.total_hunks()
             );
@@ -906,6 +920,17 @@ mod tests {
         let fitted = fit_display("abcdefgh", 5);
         assert_eq!(display_width(&fitted), 5);
         assert!(fitted.contains('…'));
+    }
+
+    #[test]
+    fn tabulaciones_y_header_sin_espacio_extra() {
+        assert_eq!(sanitize("a\tb"), "a    b");
+        assert_eq!(display_width(&sanitize("a\tb")), 6);
+        let diff = parse_diff("diff --git a/x b/x\n@@ -1 +1 @@\n+ok\n");
+        let mut buffer = Vec::new();
+        render_unified(&mut buffer, &diff, None).expect("escritura en buffer en prueba");
+        let text = String::from_utf8(buffer).expect("UTF-8 en prueba");
+        assert!(!text.contains("@@   [hunk"));
     }
 
     #[test]
