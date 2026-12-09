@@ -638,11 +638,14 @@ async fn extensions_skills(State(s): State<AppState>, headers: HeaderMap) -> imp
     let home = std::env::var_os("HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| project.clone());
-    let roots = vec![
+    let mut roots = vec![
         project.join(".agents/skills"),
         project.join(".aflyx/skills"),
         home.join(".config/aflyx/skills"),
     ];
+    if let Ok(dir) = std::env::var("AFLYX_SKILLS_DIR") {
+        roots.push(PathBuf::from(dir));
+    }
     let skills = crate::extensions::discover_skills(&roots);
     (StatusCode::OK, Json(json!({"skills":skills,"roots":roots}))).into_response()
 }
@@ -661,10 +664,13 @@ async fn extensions_plugins(State(s): State<AppState>, headers: HeaderMap) -> im
     let home = std::env::var_os("HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| project.clone());
-    let roots = vec![
+    let mut roots = vec![
         project.join(".aflyx/plugins"),
         home.join(".config/aflyx/plugins"),
     ];
+    if let Ok(dir) = std::env::var("AFLYX_PLUGINS_DIR") {
+        roots.push(PathBuf::from(dir));
+    }
     let plugins = crate::extensions::discover_plugins(&roots);
     let entries: Vec<_> = plugins
         .into_iter()
