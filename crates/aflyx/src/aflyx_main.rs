@@ -1,3 +1,4 @@
+mod agent_pool;
 mod cli;
 mod client;
 mod settings;

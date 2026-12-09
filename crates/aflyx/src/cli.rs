@@ -77,6 +77,59 @@ pub fn run_settings(action: &SettingsAction) -> anyhow::Result<()> {
 }
 
 #[derive(Subcommand)]
+pub enum AgentAction {
+    /// List registered subagent providers.
+    Providers,
+    /// List agents in this process.
+    List,
+    /// Spawn a local subagent.
+    Spawn {
+        name: String,
+        provider: String,
+        prompt: String,
+    },
+    /// SendMessage to an agent.
+    Send { id: usize, message: String },
+    /// TaskStop an agent.
+    Stop { id: usize },
+    /// Park an agent.
+    Park { id: usize },
+    /// Resume a parked agent.
+    Resume { id: usize },
+}
+
+pub fn run_agent(action: &AgentAction) -> anyhow::Result<()> {
+    use crate::agent_pool::{AgentConfig, AgentPool};
+    let mut pool = AgentPool::new();
+    pool.register("local", AgentConfig::default());
+    match action {
+        AgentAction::Providers => {
+            for name in pool.provider_names() {
+                println!("{name}");
+            }
+        }
+        AgentAction::List => {
+            for line in pool.tree() {
+                println!("{line}");
+            }
+        }
+        AgentAction::Spawn {
+            name,
+            provider,
+            prompt,
+        } => {
+            let id = pool.spawn(name, prompt, provider)?;
+            println!("subagente #{id} creado");
+        }
+        AgentAction::Send { id, message } => pool.send(*id, message)?,
+        AgentAction::Stop { id } => pool.stop(*id)?,
+        AgentAction::Park { id } => pool.park(*id)?,
+        AgentAction::Resume { id } => pool.resume(*id)?,
+    }
+    Ok(())
+}
+
+#[derive(Subcommand)]
 pub enum PluginsAction {
     /// List locally installed plugins.
     List,
@@ -188,6 +241,11 @@ enum Command {
         #[command(subcommand)]
         action: SettingsAction,
     },
+    /// Subagent management (spawn/SendMessage/TaskStop).
+    Agent {
+        #[command(subcommand)]
+        action: AgentAction,
+    },
     /// Create and list local plugins (Creator mode).
     Plugins {
         #[command(subcommand)]
@@ -296,6 +354,7 @@ pub async fn run() -> anyhow::Result<()> {
             return crate::tools::diffview::DiffCmd::run(commit.as_deref(), *hunk, *side_by_side);
         }
         Command::Settings { action } => return run_settings(action),
+        Command::Agent { action } => return run_agent(action),
         Command::Plugins { action } => return run_plugins(action),
         Command::Skills { action } => return run_skills(action),
         Command::Tui => return crate::tui::run(),
@@ -349,6 +408,7 @@ pub async fn run() -> anyhow::Result<()> {
             side_by_side,
         } => crate::tools::diffview::DiffCmd::run(commit.as_deref(), hunk, side_by_side)?,
         Command::Settings { action } => run_settings(&action)?,
+        Command::Agent { action } => run_agent(&action)?,
         Command::Plugins { action } => run_plugins(&action)?,
         Command::Skills { action } => run_skills(&action)?,
         Command::Tui => crate::tui::run()?,

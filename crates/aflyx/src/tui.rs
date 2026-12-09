@@ -48,7 +48,7 @@ const PALETTE: [&str; 12] = [
     "quit",
 ];
 
-const COMMANDS: [(&str, &str); 37] = [
+const COMMANDS: [(&str, &str); 42] = [
     ("/help", "ayuda y atajos"),
     ("/settings", "panel de ajustes"),
     ("/models", "catálogo de modelos del proveedor"),
@@ -62,6 +62,11 @@ const COMMANDS: [(&str, &str); 37] = [
     ("/compact", "compactar contexto"),
     ("/cost", "coste/tokens de la sesión"),
     ("/theme", "listar y elegir tema"),
+    ("/agents", "árbol de subagentes"),
+    ("/agent.spawn", "crear subagente"),
+    ("/agent.send", "SendMessage a un subagente"),
+    ("/agent.stop", "TaskStop de un subagente"),
+    ("/agent.park", "park de un subagente"),
     ("/terminal", "abrir/suspender terminal PTY integrada"),
     ("/terminal.new", "nueva terminal PTY"),
     ("/terminal.next", "siguiente terminal"),
@@ -213,6 +218,7 @@ enum Tab {
     Diff,
     Tools,
     Progress,
+    Agents,
 }
 
 impl Tab {
@@ -230,6 +236,7 @@ impl Tab {
             Tab::Diff => "Diff",
             Tab::Tools => "Herramientas",
             Tab::Progress => "Progreso",
+            Tab::Agents => "Agentes",
         }
     }
 }
@@ -276,9 +283,31 @@ struct App {
     terminals: Vec<terminal::TerminalSession>,
     terminal_index: Option<usize>,
     leader: bool,
+    pool: crate::agent_pool::AgentPool,
 }
 
 impl App {
+    fn new_pool() -> crate::agent_pool::AgentPool {
+        let mut pool = crate::agent_pool::AgentPool::new();
+        for (name, model) in [
+            ("explore", None),
+            ("coder", None),
+            ("plan", None),
+            ("local", Some("hy4-flash-free")),
+        ] {
+            pool.register(
+                name,
+                crate::agent_pool::AgentConfig {
+                    runtime: name.to_string(),
+                    model: model.map(str::to_string),
+                    effort: None,
+                    timeout: std::time::Duration::from_secs(120),
+                },
+            );
+        }
+        pool
+    }
+
     fn new() -> Result<Self> {
         let (settings, _) = crate::settings::load()?;
         let session_path = session_dir().join("current.json");
@@ -356,6 +385,7 @@ impl App {
             terminals: Vec::new(),
             terminal_index: None,
             leader: false,
+            pool: Self::new_pool(),
         })
     }
 
@@ -676,6 +706,49 @@ impl App {
             }
             return;
         }
+        if let Some(args) = command.strip_prefix("/agent.spawn ") {
+            let parts: Vec<&str> = args.splitn(3, ' ').collect();
+            if parts.len() < 3 {
+                self.push("usa /agent.spawn <nombre> <proveedor> <prompt>");
+            } else {
+                match self.pool.spawn(parts[0], parts[2], parts[1]) {
+                    Ok(id) => self.push(format!("subagente #{id} creado ({})", parts[0])),
+                    Err(error) => self.push(format!("spawn: {error:#}")),
+                }
+            }
+            self.tab = Tab::Agents;
+            return;
+        }
+        if let Some(args) = command.strip_prefix("/agent.send ") {
+            let parts: Vec<&str> = args.splitn(2, ' ').collect();
+            if let (Some(id), Some(message)) = (
+                parts.first().and_then(|v| v.parse::<usize>().ok()),
+                parts.get(1),
+            ) {
+                if let Err(error) = self.pool.send(id, message) {
+                    self.push(format!("send: {error:#}"));
+                }
+            } else {
+                self.push("usa /agent.send <id> <mensaje>");
+            }
+            return;
+        }
+        if let Some(raw) = command.strip_prefix("/agent.stop ") {
+            if let Ok(id) = raw.trim().parse::<usize>() {
+                if let Err(error) = self.pool.stop(id) {
+                    self.push(format!("stop: {error:#}"));
+                }
+            }
+            return;
+        }
+        if let Some(raw) = command.strip_prefix("/agent.park ") {
+            if let Ok(id) = raw.trim().parse::<usize>() {
+                if let Err(error) = self.pool.park(id) {
+                    self.push(format!("park: {error:#}"));
+                }
+            }
+            return;
+        }
         if let Some(path) = command.strip_prefix("/terminal.export ") {
             match self.active_terminal() {
                 Some(session) => match session.export(path.trim()) {
@@ -728,7 +801,13 @@ impl App {
             "/help" => self.open(Overlay::Help),
             "/settings" => self.open(Overlay::Settings),
             "/models" => self.show_models(),
-            "/agents" => self.list_agents(),
+            "/agents" => {
+                for line in self.pool.tree() {
+                    self.push(line);
+                }
+                self.list_agents();
+                self.tab = Tab::Agents;
+            }
             "/provider" => self.open(Overlay::Provider),
             "/model" => self.open(Overlay::Model),
             "/btw" => self.notes.push("(escribe /btw <pregunta>)".into()),
@@ -1208,6 +1287,7 @@ fn draw_splash(frame: &mut Frame, frame_index: usize, total: usize) {
 fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
     while app.running {
         app.poll_chat();
+        app.pool.tick();
         if let Ok((columns, rows)) = crossterm::terminal::size() {
             for session in &mut app.terminals {
                 session.poll();
@@ -1719,12 +1799,15 @@ fn draw(frame: &mut Frame, app: &mut App) {
     } else {
         let progress = app.progress_tree();
         let journey = app.journey_lines();
+        let agent_tree = app.pool.tree();
         let source: &Vec<String> = if app.tab == Tab::Tools && !app.notes.is_empty() {
             &app.notes
         } else if app.tab == Tab::Tools {
             &progress
         } else if app.tab == Tab::Progress {
             &journey
+        } else if app.tab == Tab::Agents {
+            &agent_tree
         } else {
             &app.lines
         };
