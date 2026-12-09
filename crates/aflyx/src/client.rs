@@ -62,13 +62,20 @@ impl ApiClient {
             })
         };
         if !status.is_success() {
-            bail!(
-                "server returned HTTP {status}: {}",
-                value
-                    .get("message")
-                    .or_else(|| value.get("error"))
-                    .unwrap_or(&value)
-            );
+            let body_text = String::from_utf8_lossy(&bytes);
+            let detail = value
+                .get("message")
+                .or_else(|| value.get("error"))
+                .unwrap_or(&value);
+            if let Some(limit) = crate::settings_catalog::plan_limit(status.as_u16(), &body_text) {
+                bail!(
+                    "HTTP {status}: {detail}. Plan '{}' agotado: contrata {} en {} (lo gestiona el proveedor).",
+                    limit.provider,
+                    limit.plan,
+                    limit.upgrade_url
+                );
+            }
+            bail!("server returned HTTP {status}: {detail}");
         }
         Ok(value)
     }

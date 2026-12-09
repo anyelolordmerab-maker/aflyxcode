@@ -9,6 +9,73 @@ use std::{
 };
 use tokio::io::AsyncBufReadExt;
 
+#[derive(Subcommand)]
+pub enum SettingsAction {
+    /// Print effective settings (secrets are never stored here).
+    Show {
+        /// Show where each value comes from.
+        #[arg(long)]
+        sources: bool,
+        /// Emit JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Set a key (ui.theme, ui.color, output.format, keybinds.<action>).
+    Set { key: String, value: String },
+    /// Change the active theme (bundled or JSON in themes/).
+    Theme { name: String },
+    /// List available themes.
+    Themes,
+    /// List providers and their upgrade paths.
+    Providers {
+        #[arg(long)]
+        json: bool,
+    },
+    /// List models from the local catalog (provider names are native).
+    Models {
+        #[arg(long)]
+        provider: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show plan/upgrade information for a provider.
+    Quota {
+        #[arg(long, default_value = "opencode")]
+        provider: String,
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+pub fn run_settings(action: &SettingsAction) -> anyhow::Result<()> {
+    match action {
+        SettingsAction::Show { sources, json } => crate::settings::show(*sources, *json),
+        SettingsAction::Set { key, value } => {
+            let path = crate::settings::set(key, value)?;
+            println!("guardado en {}", path.display());
+            Ok(())
+        }
+        SettingsAction::Theme { name } => {
+            let path = crate::settings::set_theme(name)?;
+            println!("tema '{name}' guardado en {}", path.display());
+            Ok(())
+        }
+        SettingsAction::Themes => {
+            for theme in crate::settings::list_themes()? {
+                println!("{theme}");
+            }
+            Ok(())
+        }
+        SettingsAction::Providers { json } => crate::settings_catalog::render_providers(*json),
+        SettingsAction::Models { provider, json } => {
+            crate::settings_catalog::render_models(provider.as_deref(), *json)
+        }
+        SettingsAction::Quota { provider, json } => {
+            crate::settings_catalog::render_quota(provider, *json)
+        }
+    }
+}
+
 #[derive(Parser)]
 #[command(
     name = "aflyx",
@@ -62,6 +129,11 @@ enum Command {
         /// Show two aligned columns.
         #[arg(long)]
         side_by_side: bool,
+    },
+    /// View and change settings, themes and the provider catalog.
+    Settings {
+        #[command(subcommand)]
+        action: SettingsAction,
     },
     Status,
     Capabilities,
@@ -151,6 +223,7 @@ pub async fn run() -> anyhow::Result<()> {
         } => {
             return crate::tools::diffview::DiffCmd::run(commit.as_deref(), *hunk, *side_by_side);
         }
+        Command::Settings { action } => return run_settings(action),
         _ => {}
     }
     let client = ApiClient::from_env(Some(&args.server))?;
@@ -171,6 +244,7 @@ pub async fn run() -> anyhow::Result<()> {
             hunk,
             side_by_side,
         } => crate::tools::diffview::DiffCmd::run(commit.as_deref(), hunk, side_by_side)?,
+        Command::Settings { action } => run_settings(&action)?,
         Command::Status => print_json(&client.get("/v1/status").await?)?,
         Command::Capabilities => print_json(&client.get("/v1/capabilities").await?)?,
         Command::Policy => print_json(&client.get("/v1/security/policy").await?)?,
