@@ -13,7 +13,7 @@ Reutilizar el `config.rs` existente para el esquema base y añadir un archivo `s
 ## Arquitectura
 - `config.rs`: añade `Settings` (tema, formato de salida, confirmaciones) con `load_or_default`, `atomic_save`, validación de esquema y `version`.
 - `settings.rs` (nuevo): comandos `show`, `set`, `theme`, `providers`, `models`, `quota`; resolución de secretos redactados.
-- `catalog.rs` (nuevo): struct `ProviderCatalog` y `ModelEntry` (nombre del proveedor, nombre del modelo, contexto, precio, fuente, `region_supported`, `upgrade_url`, `upgrade_plan_name`). Carga desde `catalog.toml` y opcionalmente desde API del proveedor; normaliza errores 429 a `PlanLimit { provider, upgrade }`.
+- `catalog.rs` (nuevo): struct `ProviderCatalog` y `ModelEntry` (nombre del proveedor, nombre del modelo, contexto, precio, fuente, `region_supported`, `upgrade_url`, `upgrade_plan_name`, `requires_native_client`). Carga desde `catalog.toml` y opcionalmente desde `/v1/models`; para OpenCode Zen usa `https://opencode.ai/inference/v1/models` y mapea los endpoints nativos publicados (OpenAI-compatible, Anthropic Messages, Google v1beta y System One); normaliza errores 429/`FreeUsageLimitError` a `PlanLimit { provider, plan: "Go", upgrade }`.
 - `main.rs`/`aflyx_main.rs`: registrar los subcomandos nuevos en la CLI del bin `aflyx`.
 - `theme.rs` (nuevo): tabla de temas con códigos ANSI (clave → estilo). Aplicar al render de la CLI y exponer al TUI.
 

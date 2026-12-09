@@ -25,7 +25,9 @@ El usuario quiere paridad con los harnesses competidores: poder configurar temas
 - CUANDO se carga un tema, EL SISTEMA DEBERÁ aceptar JSON con `defs` (hex / ansiname / ansi256) y `theme` (mapa nombre→color), con prioridad config/CLI > global (`~/.config/aflyx/themes/`) > bundled y > proyecto (`.aflyx/themes/`).
 - CUANDO se cargan keybinds, EL SISTEMA DEBERÁ leer un mapa `action → tecla` en settings y permitir anularlo por proyecto; sin atajos que bloqueen `Ctrl+C`/`Ctrl+D` de salida.
 - CUANDO se descubren agentes y comandos, EL SISTEMA DEBERÁ leer `agents/*.md` y `commands/*.md` globales y de proyecto con frontmatter (`description`, `mode`, `color`, `permissions`, `agent`) y sustituir `$ARGUMENTS` en el cuerpo; sin npm/Bun ni paquetes externos.
-- Los nombres de proveedores/modelos siguen siendo los del catálogo del proveedor; NO se adopta el catálogo `zen`/`cloud-api.near.ai` ni el endpoint `/zen/go/v1/usage` de OpenCode.
+- **OpenCode Zen/Console SE soporta como proveedor** (uno más, igual que Anthropic/OpenAI/OpenRouter): el usuario configura su clave y elige modelos con su ID nativo (`opencode/<model-id>` en la app). Endpoints publicados: `https://opencode.ai/inference/openai/v1/chat/completions` (y `/responses`), `https://opencode.ai/inference/anthropic/v1/messages`, `https://opencode.ai/inference/google/v1beta/...`, `https://opencode.ai/inference/systemone/v1/systemone`; catálogo en `https://opencode.ai/inference/v1/models`.
+- CUANDO el catálogo de OpenCode Zen marca un modelo como gratuito, EL SISTEMA DEBERÁ reflejar la nota oficial ("los modelos gratuitos requieren el cliente OpenCode; otros clientes deben usar modelos de pago o Go") y ofrecer el enlace de upgrade a **Go** del propio proveedor, sin cobrar dentro de la app.
+- NO se adopta `cloud-api.near.ai` como backend propio ni el endpoint `/zen/go/v1/usage` como fuente de verdad de nuestra app: el catálogo se obtiene de `/inference/v1/models` y se guarda como dato con `source`/`fetched_at`.
 
 ## Requisitos no funcionales
 - Arranque de la CLI con settings cargados: < 100 ms sin red.
