@@ -44,7 +44,7 @@ const PALETTE: [&str; 12] = [
     "quit",
 ];
 
-const COMMANDS: [(&str, &str); 29] = [
+const COMMANDS: [(&str, &str); 30] = [
     ("/help", "ayuda y atajos"),
     ("/settings", "panel de ajustes"),
     ("/models", "catálogo de modelos del proveedor"),
@@ -58,6 +58,7 @@ const COMMANDS: [(&str, &str); 29] = [
     ("/compact", "compactar contexto"),
     ("/cost", "coste/tokens de la sesión"),
     ("/theme", "listar y elegir tema"),
+    ("/rewind", "devolver la última respuesta al composer"),
     ("/queue", "prompts en cola"),
     ("/thinking", "mostrar/ocultar razonamiento"),
     ("/journey", "actividad temporal de la sesión"),
@@ -282,6 +283,20 @@ impl App {
                 ]
             });
         let scroll = lines.len().saturating_sub(1);
+        let chat_messages = fs::read_to_string(session_path.with_extension("jsonl"))
+            .ok()
+            .map(|text| {
+                text.lines()
+                    .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+                    .filter_map(|value| {
+                        Some((
+                            value.get("role")?.as_str()?.to_string(),
+                            value.get("content")?.as_str()?.to_string(),
+                        ))
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
         Ok(Self {
             tab: Tab::Session,
             title: format!("AflyxCode · tema {theme}"),
@@ -313,7 +328,10 @@ impl App {
             session_path,
             metrics: collect_metrics(),
             started: Instant::now(),
-            chat: ChatState::default(),
+            chat: ChatState {
+                messages: chat_messages,
+                ..ChatState::default()
+            },
             rx: None,
             session_id: format!("tui-{}", std::process::id()),
             queue: Vec::new(),
@@ -388,6 +406,30 @@ impl App {
             Err(mpsc::TryRecvError::Disconnected) => {
                 self.chat.pending = false;
                 self.rx = None;
+            }
+        }
+    }
+
+    /// Interrumpe la respuesta en curso (descarta el resultado del hilo).
+    fn interrupt(&mut self) {
+        if self.chat.pending {
+            self.rx = None;
+            self.chat.pending = false;
+            self.chat
+                .messages
+                .push(("system".into(), "[interrumpido]".into()));
+        }
+    }
+
+    /// Devuelve el último mensaje del asistente al composer para editarlo.
+    fn rewind(&mut self) {
+        if let Some((role, text)) = self.chat.messages.pop() {
+            if role == "assistant" {
+                self.input = text;
+                self.push("última respuesta devuelta al composer (edita y reenvía)");
+            } else {
+                self.chat.messages.push((role, text));
+                self.push("no hay respuesta del asistente que rebobinar");
             }
         }
     }
@@ -479,6 +521,15 @@ impl App {
             fs::create_dir_all(parent)?;
         }
         fs::write(&self.session_path, serde_json::to_string_pretty(&data)?)?;
+        // JSONL del chat: una línea por mensaje (formato de sesión de Claude/Codex).
+        let jsonl = self
+            .chat
+            .messages
+            .iter()
+            .map(|(role, text)| serde_json::json!({"role": role, "content": text}).to_string())
+            .collect::<Vec<_>>()
+            .join("\n");
+        fs::write(self.session_path.with_extension("jsonl"), jsonl)?;
         Ok(())
     }
 
@@ -611,6 +662,7 @@ impl App {
                     }
                 }
             }
+            "/rewind" => self.rewind(),
             "/thinking" => {
                 self.chat.show_thinking = !self.chat.show_thinking;
                 self.push(format!(
@@ -1159,8 +1211,12 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                         KeyCode::Tab => app.complete_suggestion(),
                         KeyCode::Enter => app.execute(),
                         KeyCode::Esc => {
-                            app.input.clear();
-                            app.overlay_index = 0;
+                            if app.chat.pending {
+                                app.interrupt();
+                            } else {
+                                app.input.clear();
+                                app.overlay_index = 0;
+                            }
                         }
                         KeyCode::Down | KeyCode::PageDown => {
                             if app.input.starts_with('/') {
