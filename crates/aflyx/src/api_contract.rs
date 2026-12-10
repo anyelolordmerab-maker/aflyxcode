@@ -55,6 +55,9 @@ async fn dispatch(State(state): State<AppState>, request: Request) -> Response {
         .unwrap_or_else(|_| Bytes::new());
     let payload: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
 
+    let segments: Vec<&str> = path.trim_matches('/').split('/').collect();
+    let segment = |index: usize| -> Option<&str> { segments.get(index).copied() };
+
     match (method.as_str(), path.as_str()) {
         ("GET", "/api/info") => (
             StatusCode::OK,
@@ -267,6 +270,246 @@ async fn dispatch(State(state): State<AppState>, request: Request) -> Response {
         ("GET", "/api/pty") => (StatusCode::OK, Json(json!({"sessions":[]}))).into_response(),
         ("GET", "/api/experimental/flag") => {
             (StatusCode::OK, Json(json!({"flags":[]}))).into_response()
+        }
+        ("GET", "/api/session") => (
+            StatusCode::OK,
+            Json(json!(state.store.list_sessions(100).unwrap_or_default())),
+        )
+            .into_response(),
+        ("POST", "/api/session") => {
+            let id = payload
+                .get("id")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .unwrap_or_else(|| {
+                    format!(
+                        "session-{}",
+                        chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)
+                    )
+                });
+            match state.store.create_session(&id) {
+                Ok(session) => (StatusCode::OK, Json(session)).into_response(),
+                Err(error) => (
+                    StatusCode::BAD_REQUEST,
+                    Json(json!({"error":error.to_string()})),
+                )
+                    .into_response(),
+            }
+        }
+        ("GET", "/api/session/stats") => (
+            StatusCode::OK,
+            Json(state.store.session_stats().unwrap_or(json!({}))),
+        )
+            .into_response(),
+        ("GET", "/api/task") => (
+            StatusCode::OK,
+            Json(json!(state.store.list_tasks(100).unwrap_or_default())),
+        )
+            .into_response(),
+        ("GET", "/api/config/shells") => {
+            (StatusCode::OK, Json(json!(["sh", "bash", "zsh"]))).into_response()
+        }
+        ("PATCH", "/api/config") => {
+            let mut changed = 0usize;
+            if let Some(table) = payload.as_object() {
+                for (key, value) in table {
+                    let val = match value {
+                        Value::Bool(b) => b.to_string(),
+                        Value::String(s) => s.clone(),
+                        Value::Number(n) => n.to_string(),
+                        _ => continue,
+                    };
+                    if crate::settings::set(key, &val).is_ok() {
+                        changed += 1;
+                    }
+                }
+            }
+            (StatusCode::OK, Json(json!({"updated":changed}))).into_response()
+        }
+        ("GET", "/api/project") => (
+            StatusCode::OK,
+            Json(json!([{"id":"local","path":state.workspace_root.display().to_string()}])),
+        )
+            .into_response(),
+        ("GET", "/api/command") => (
+            StatusCode::OK,
+            Json(json!([
+                "/help",
+                "/settings",
+                "/theme",
+                "/models",
+                "/agents",
+                "/provider",
+                "/model",
+                "/btw",
+                "/undo",
+                "/chat.undo",
+                "/redo",
+                "/editor",
+                "/compact",
+                "/cost",
+                "/doctor",
+                "/goal",
+                "/learn",
+                "/mcp-config",
+                "/loop",
+                "/arena",
+                "/checkpoint",
+                "/worktree",
+                "/share",
+                "/quit",
+                "/queue",
+                "/thinking",
+                "/image",
+                "/images",
+                "/journey",
+                "/sidebar",
+                "/terminal",
+                "/terminal.new",
+                "/terminal.next",
+                "/terminal.replay",
+                "/terminal.export",
+                "/session.save",
+                "/agent.spawn",
+                "/agent.send",
+                "/agent.stop",
+                "/agent.park",
+                "/port",
+                "/reverse",
+                "/new",
+                "/diff"
+            ])),
+        )
+            .into_response(),
+        ("GET", "/api/reference") => (
+            StatusCode::OK,
+            Json(json!({"contract":"opencode-v2.4.3","version":env!("CARGO_PKG_VERSION")})),
+        )
+            .into_response(),
+        ("GET", "/api/experimental/migration/v1/status") => (
+            StatusCode::OK,
+            Json(json!({"version":env!("CARGO_PKG_VERSION"),"complete":true})),
+        )
+            .into_response(),
+        _ if segment(0) == Some("api") && segment(1) == Some("session") => {
+            let Some(id) = segment(2) else {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(json!({"error":"session id required"})),
+                )
+                    .into_response();
+            };
+            match (method.as_str(), segment(3)) {
+                ("GET", None) => {
+                    let sessions = state.store.list_sessions(500).unwrap_or_default();
+                    match sessions
+                        .into_iter()
+                        .find(|s| s.get("id").and_then(Value::as_str) == Some(id))
+                    {
+                        Some(session) => (StatusCode::OK, Json(session)).into_response(),
+                        None => (
+                            StatusCode::NOT_FOUND,
+                            Json(json!({"error":"session not found"})),
+                        )
+                            .into_response(),
+                    }
+                }
+                ("DELETE", None) => match state.store.remove_session(id) {
+                    Ok(true) => (StatusCode::OK, Json(json!({"deleted":id}))).into_response(),
+                    Ok(false) => (
+                        StatusCode::NOT_FOUND,
+                        Json(json!({"error":"session not found"})),
+                    )
+                        .into_response(),
+                    Err(error) => (
+                        StatusCode::BAD_REQUEST,
+                        Json(json!({"error":error.to_string()})),
+                    )
+                        .into_response(),
+                },
+                ("GET", Some("message")) => (
+                    StatusCode::OK,
+                    Json(json!(state
+                        .store
+                        .list_messages(id, 500)
+                        .unwrap_or_default())),
+                )
+                    .into_response(),
+                ("GET", Some("context")) => (
+                    StatusCode::OK,
+                    Json(
+                        json!({"messages":state.store.list_messages(id, 500).unwrap_or_default()}),
+                    ),
+                )
+                    .into_response(),
+                ("GET", Some("stats")) => (
+                    StatusCode::OK,
+                    Json(state.store.session_stats().unwrap_or(json!({}))),
+                )
+                    .into_response(),
+                ("GET", Some("diff")) => {
+                    let output = std::process::Command::new("git")
+                        .args(["diff", "--no-color"])
+                        .current_dir(&state.workspace_root)
+                        .output();
+                    match output {
+                        Ok(output) => (
+                            StatusCode::OK,
+                            Json(json!({"diff":String::from_utf8_lossy(&output.stdout)})),
+                        )
+                            .into_response(),
+                        Err(error) => (
+                            StatusCode::BAD_REQUEST,
+                            Json(json!({"error":error.to_string()})),
+                        )
+                            .into_response(),
+                    }
+                }
+                ("GET", Some("instructions")) => {
+                    let path = state.workspace_root.join("AGENTS.md");
+                    match std::fs::read_to_string(path) {
+                        Ok(text) => {
+                            (StatusCode::OK, Json(json!({"instructions":text}))).into_response()
+                        }
+                        Err(_) => {
+                            (StatusCode::OK, Json(json!({"instructions":""}))).into_response()
+                        }
+                    }
+                }
+                ("POST", Some("fork")) => {
+                    let target = payload.get("id").and_then(Value::as_str).unwrap_or(id);
+                    match state.store.fork_session(id, target) {
+                        Ok(count) => (StatusCode::OK, Json(json!({"id":target,"copied":count})))
+                            .into_response(),
+                        Err(error) => (
+                            StatusCode::BAD_REQUEST,
+                            Json(json!({"error":error.to_string()})),
+                        )
+                            .into_response(),
+                    }
+                }
+                ("PATCH", Some("rename")) | ("POST", Some("rename")) => {
+                    let name = payload
+                        .get("name")
+                        .and_then(Value::as_str)
+                        .unwrap_or("sin nombre");
+                    match state.store.rename_session(id, name) {
+                        Ok(_) => {
+                            (StatusCode::OK, Json(json!({"id":id,"name":name}))).into_response()
+                        }
+                        Err(error) => (
+                            StatusCode::BAD_REQUEST,
+                            Json(json!({"error":error.to_string()})),
+                        )
+                            .into_response(),
+                    }
+                }
+                _ => (
+                    StatusCode::NOT_IMPLEMENTED,
+                    Json(json!({"error":"session operation not implemented","id":id})),
+                )
+                    .into_response(),
+            }
         }
         _ => (
             StatusCode::NOT_IMPLEMENTED,

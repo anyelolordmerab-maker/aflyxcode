@@ -143,6 +143,107 @@ impl Store {
         })?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
+
+    pub fn create_session(&self, id: &str) -> anyhow::Result<serde_json::Value> {
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        c.execute(
+            "INSERT INTO sessions(id,created_at,updated_at) VALUES(?1,unixepoch(),unixepoch()) ON CONFLICT(id) DO NOTHING",
+            [id],
+        )?;
+        Ok(serde_json::json!({"id":id,"createdAt":0,"updatedAt":0}))
+    }
+
+    pub fn fork_session(&self, source: &str, target: &str) -> anyhow::Result<usize> {
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        c.execute(
+            "INSERT INTO sessions(id,created_at,updated_at) SELECT ?1,unixepoch(),unixepoch() WHERE EXISTS(SELECT 1 FROM sessions WHERE id=?2)",
+            rusqlite::params![target, source],
+        )?;
+        let copied = c.execute(
+            "INSERT INTO messages(id,session_id,role,content,created_at)
+             SELECT hex(randomblob(16)), ?1, role, content, unixepoch() FROM messages WHERE session_id=?2",
+            rusqlite::params![target, source],
+        )?;
+        Ok(copied)
+    }
+
+    pub fn list_sessions(&self, limit: u32) -> anyhow::Result<Vec<serde_json::Value>> {
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        let mut stmt = c.prepare(
+            "SELECT id, created_at, updated_at FROM sessions ORDER BY updated_at DESC LIMIT ?1",
+        )?;
+        let rows = stmt.query_map([limit], |row| {
+            Ok(serde_json::json!({
+                "id": row.get::<_, String>(0)?,
+                "createdAt": row.get::<_, i64>(1)?,
+                "updatedAt": row.get::<_, i64>(2)?,
+            }))
+        })?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(Into::into)
+    }
+
+    pub fn list_messages(
+        &self,
+        session: &str,
+        limit: u32,
+    ) -> anyhow::Result<Vec<serde_json::Value>> {
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        let mut stmt = c.prepare(
+            "SELECT id, role, content, created_at FROM messages WHERE session_id=?1 ORDER BY created_at ASC, id ASC LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(rusqlite::params![session, limit], |row| {
+            Ok(serde_json::json!({
+                "id": row.get::<_, String>(0)?,
+                "role": row.get::<_, String>(1)?,
+                "content": row.get::<_, String>(2)?,
+                "createdAt": row.get::<_, i64>(3)?,
+            }))
+        })?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(Into::into)
+    }
+
+    pub fn remove_session(&self, session: &str) -> anyhow::Result<bool> {
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        let messages = c.execute("DELETE FROM messages WHERE session_id=?1", [session])?;
+        let sessions = c.execute("DELETE FROM sessions WHERE id=?1", [session])?;
+        Ok(sessions > 0 || messages > 0)
+    }
+
+    pub fn rename_session(&self, session: &str, name: &str) -> anyhow::Result<bool> {
+        self.event(
+            "session.renamed",
+            &serde_json::json!({"session_id":session,"name":name}).to_string(),
+        )?;
+        Ok(true)
+    }
+
+    pub fn session_stats(&self) -> anyhow::Result<serde_json::Value> {
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        let sessions: i64 = c.query_row("SELECT COUNT(*) FROM sessions", [], |row| row.get(0))?;
+        let messages: i64 = c.query_row("SELECT COUNT(*) FROM messages", [], |row| row.get(0))?;
+        Ok(serde_json::json!({"sessions":sessions,"messages":messages}))
+    }
+
     pub fn save_chat(
         &self,
         session: &str,
@@ -1138,5 +1239,45 @@ mod permissions_tests {
                 assert_eq!(mode(path), 0o600, "{}", path.display());
             }
         }
+    }
+
+    #[test]
+    fn sessions_list_messages_y_stats_reales() {
+        use super::*;
+        let dir = std::env::temp_dir().join(format!("aflyx-session-api-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = Store::open(&dir.join("db.sqlite")).expect("abrir store");
+        let response = crate::models::ChatResponse {
+            id: "r1".into(),
+            provider: "local".into(),
+            model: "test".into(),
+            content: "respuesta".into(),
+            usage: crate::models::Usage {
+                input_tokens: 1,
+                output_tokens: 2,
+                cost_usd: 0.0,
+                cost_is_estimate: true,
+            },
+            fallback_count: 0,
+        };
+        let messages = vec![crate::models::Message {
+            role: crate::models::Role::User,
+            content: "hola".into(),
+        }];
+        store
+            .save_chat("s1", &messages, &response)
+            .expect("guardar chat");
+        assert_eq!(store.list_sessions(10).expect("listar").len(), 1);
+        assert!(store.list_messages("s1", 10).expect("mensajes").len() >= 2);
+        assert_eq!(store.session_stats().expect("stats")["sessions"], 1);
+        assert!(store.rename_session("s1", "nombre").expect("renombrar"));
+        assert!(store
+            .create_session("s2")
+            .expect("crear")
+            .get("id")
+            .is_some());
+        assert!(store.fork_session("s1", "s3").expect("fork") >= 2);
+        assert!(store.remove_session("s1").expect("borrar"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
