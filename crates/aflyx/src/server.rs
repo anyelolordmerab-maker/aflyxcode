@@ -284,7 +284,7 @@ async fn chat_stream(
             };
             (code, Json(json!({"error":error.to_string()}))).into_response()
         }
-        Ok((provider, model, mut rx)) => {
+        Ok((provider, model, rx)) => {
             let save_store = std::sync::Arc::new(s.store.clone());
             let stream = stream::unfold(
                 (

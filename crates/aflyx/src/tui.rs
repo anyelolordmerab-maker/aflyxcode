@@ -107,7 +107,7 @@ const SETTING_KEYS: [&str; 4] = [
 #[derive(Debug)]
 enum ChatEvent {
     Token(String),
-    Done(String),
+    Done(#[allow(dead_code)] String),
     Error(String),
 }
 

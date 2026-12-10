@@ -70,7 +70,7 @@ pub fn spawn_monitor() -> mpsc::Receiver<DaemonSnapshot> {
                 cost,
                 events: 0,
             },
-            Err(error) => DaemonSnapshot {
+            Err(_error) => DaemonSnapshot {
                 status: if std::env::var("AFLYX_API_TOKEN").is_err() {
                     "sin token".into()
                 } else {
