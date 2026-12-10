@@ -7,7 +7,7 @@ use axum::{
     body::Bytes,
     extract::Request,
     extract::State,
-    http::{Method, StatusCode},
+    http::StatusCode,
     response::{IntoResponse, Response},
     Json, Router,
 };
@@ -283,7 +283,6 @@ async fn dispatch(State(state): State<AppState>, request: Request) -> Response {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
 
     #[test]
     fn contrato_tiene_195_operaciones() {

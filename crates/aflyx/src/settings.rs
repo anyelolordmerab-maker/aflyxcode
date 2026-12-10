@@ -1,3 +1,4 @@
+#![allow(dead_code)] // Módulo usado por el bin CLI; el daemon solo lo enlaza.
 //! Configuración de usuario por capas para la CLI `aflyx`.
 //!
 //! Precedencia: bundled < global < proyecto < entorno. Sin secretos en este archivo.

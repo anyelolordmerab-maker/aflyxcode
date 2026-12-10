@@ -1,3 +1,4 @@
+#![allow(dead_code)] // Módulo usado por el bin CLI; el daemon solo lo enlaza.
 //! Catálogo local de proveedores/modelos. Los nombres son los del proveedor.
 
 use anyhow::Result;
