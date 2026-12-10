@@ -1,4 +1,6 @@
 mod acp;
+mod api_contract;
+mod api_contract_generated;
 mod automation;
 mod config;
 mod context_engine;
@@ -14,6 +16,8 @@ mod policy;
 mod providers;
 mod router;
 mod server;
+mod settings;
+mod settings_catalog;
 mod store;
 mod tool_registry;
 mod workspace;

@@ -22,21 +22,21 @@ use serde_json::{json, Value};
 use std::{net::SocketAddr, path::PathBuf, sync::Arc, time::Duration};
 
 #[derive(Clone)]
-struct AppState {
-    cfg: Arc<Config>,
-    store: Store,
-    router: ModelRouter,
-    automation: AutomationEngine,
-    workspace: Workspace,
-    workspace_root: PathBuf,
-    orchestrator: Orchestrator,
-    workflow_slots: Arc<tokio::sync::Semaphore>,
-    chat_slots: Arc<tokio::sync::Semaphore>,
-    mcp_slots: Arc<tokio::sync::Semaphore>,
-    mcp: std::sync::Arc<crate::mcp_client::McpManager>,
-    token: Option<String>,
+pub(crate) struct AppState {
+    pub(crate) cfg: Arc<Config>,
+    pub(crate) store: Store,
+    pub(crate) router: ModelRouter,
+    pub(crate) automation: AutomationEngine,
+    pub(crate) workspace: Workspace,
+    pub(crate) workspace_root: PathBuf,
+    pub(crate) orchestrator: Orchestrator,
+    pub(crate) workflow_slots: Arc<tokio::sync::Semaphore>,
+    pub(crate) chat_slots: Arc<tokio::sync::Semaphore>,
+    pub(crate) mcp_slots: Arc<tokio::sync::Semaphore>,
+    pub(crate) mcp: std::sync::Arc<crate::mcp_client::McpManager>,
+    pub(crate) token: Option<String>,
 }
-fn authorized(headers: &HeaderMap, token: &Option<String>) -> bool {
+pub(crate) fn authorized(headers: &HeaderMap, token: &Option<String>) -> bool {
     let host_ok = headers
         .get(axum::http::header::HOST)
         .and_then(|v| v.to_str().ok())
@@ -1474,6 +1474,7 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
         .route("/v1/tasks/{id}/complete", post(complete_task))
         .layer(axum::extract::DefaultBodyLimit::max(2 * 1024 * 1024))
         .with_state(state.clone());
+    let app = crate::api_contract::register(app).with_state(state.clone());
     let local_state = state.clone();
     let local_tick = cfg.automation.tick_seconds.max(2);
     tokio::spawn(async move {
