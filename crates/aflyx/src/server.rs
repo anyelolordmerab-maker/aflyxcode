@@ -238,6 +238,134 @@ async fn status(State(s): State<AppState>, headers: HeaderMap) -> impl IntoRespo
     let cost = s.store.daily_cost().unwrap_or(0.0);
     (StatusCode::OK,Json(json!({"ok":true,"daily_cost_usd":cost,"daily_budget_usd":s.cfg.budgets.daily_usd,"provider_count":s.cfg.providers.iter().filter(|p|p.enabled).count()}))).into_response()
 }
+
+/// Streaming real de chat: tokens del proveedor llegan como `data:` SSE.
+async fn chat_stream(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<ChatRequest>,
+) -> impl IntoResponse {
+    if !authorized(&headers, &s.token) {
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({"error":"unauthorized"})),
+        )
+            .into_response();
+    }
+    if let Err(r) = scope("chat:run") {
+        return r;
+    }
+    if req.messages.is_empty() || req.messages.len() > 256 {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error":"messages must contain 1..=256 entries"})),
+        )
+            .into_response();
+    }
+    let permit = match s.chat_slots.clone().try_acquire_owned() {
+        Ok(permit) => permit,
+        Err(_) => {
+            return (
+                StatusCode::TOO_MANY_REQUESTS,
+                Json(json!({"error":"chat concurrency limit reached; retry later"})),
+            )
+                .into_response()
+        }
+    };
+    let session = req.session();
+    let messages = req.messages.clone();
+    match s.router.stream(req.clone()).await {
+        Err(error) => {
+            drop(permit);
+            let code = match &error {
+                crate::error::AflyxError::BudgetExceeded { .. } => StatusCode::PAYMENT_REQUIRED,
+                crate::error::AflyxError::Provider { .. } => StatusCode::BAD_GATEWAY,
+                _ => StatusCode::INTERNAL_SERVER_ERROR,
+            };
+            (code, Json(json!({"error":error.to_string()}))).into_response()
+        }
+        Ok((provider, model, mut rx)) => {
+            let save_store = std::sync::Arc::new(s.store.clone());
+            let stream = stream::unfold(
+                (
+                    save_store,
+                    rx,
+                    permit,
+                    session,
+                    messages,
+                    provider,
+                    model,
+                    String::new(),
+                ),
+                move |(
+                    save_store,
+                    mut rx,
+                    permit,
+                    session,
+                    messages,
+                    provider,
+                    model,
+                    mut text,
+                )| async move {
+                    let chunk = rx.recv().await;
+                    let event = match chunk {
+                        Some(Ok(delta)) => {
+                            text.push_str(&delta);
+                            Event::default()
+                                .event("delta")
+                                .json_data(json!({"text": delta}))
+                                .unwrap_or_else(|_| Event::default().event("delta").data("{}"))
+                        }
+                        Some(Err(error)) => Event::default().event("error").data(error.to_string()),
+                        None => {
+                            if !text.is_empty() {
+                                let response = crate::models::ChatResponse {
+                                    id: format!(
+                                        "stream-{}",
+                                        std::time::SystemTime::now()
+                                            .duration_since(std::time::UNIX_EPOCH)
+                                            .unwrap_or_default()
+                                            .as_nanos()
+                                    ),
+                                    provider: provider.clone(),
+                                    model: model.clone(),
+                                    content: text.clone(),
+                                    usage: crate::models::Usage {
+                                        input_tokens: 0,
+                                        output_tokens: 0,
+                                        cost_usd: 0.0,
+                                        cost_is_estimate: true,
+                                    },
+                                    fallback_count: 0,
+                                };
+                                let store_local = (*save_store).clone();
+                                if let Err(error) =
+                                    store_local.save_chat(&session, &messages, &response)
+                                {
+                                    tracing::error!(error=%error, "stream chat persistence failed");
+                                }
+                            }
+                            Event::default()
+                                .event("done")
+                                .json_data(json!({"session_id": session.clone()}))
+                                .unwrap_or_else(|_| Event::default().event("done").data("{}"))
+                        }
+                    };
+                    Some((
+                        Ok::<_, std::convert::Infallible>(event),
+                        (
+                            save_store, rx, permit, session, messages, provider, model, text,
+                        ),
+                    ))
+                },
+            );
+            Sse::new(stream)
+                .keep_alive(KeepAlive::new().interval(Duration::from_secs(15)))
+                .into_response()
+        }
+    }
+}
+
 async fn chat(
     State(s): State<AppState>,
     headers: HeaderMap,
@@ -1301,6 +1429,7 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
         .route("/v1/event", get(event_stream))
         .route("/v1/status", get(status))
         .route("/v1/chat", post(chat))
+        .route("/v1/chat/stream", post(chat_stream))
         .route("/v1/context/plan", post(context_plan))
         .route("/v1/memory", post(memory_create))
         .route("/v1/memory/search", post(memory_search))

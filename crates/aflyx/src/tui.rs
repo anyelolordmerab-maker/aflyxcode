@@ -24,6 +24,7 @@ mod render;
 mod sidebar;
 mod terminal;
 
+use futures::StreamExt;
 use std::{
     collections::BTreeMap,
     env, fs, io,
@@ -102,6 +103,13 @@ const SETTING_KEYS: [&str; 4] = [
     "output.format",
     "keybinds.app.palette",
 ];
+
+#[derive(Debug)]
+enum ChatEvent {
+    Token(String),
+    Done(String),
+    Error(String),
+}
 
 #[derive(Debug, Clone, Default)]
 struct ChatState {
@@ -279,7 +287,7 @@ struct App {
     metrics: Metrics,
     started: Instant,
     chat: ChatState,
-    rx: Option<mpsc::Receiver<Result<String, String>>>,
+    rx: Option<mpsc::Receiver<ChatEvent>>,
     session_id: String,
     queue: Vec<String>,
     viewer: images::ImageViewer,
@@ -400,7 +408,7 @@ impl App {
         })
     }
 
-    /// Envía un prompt al daemon en un hilo aparte (no bloquea la TUI).
+    /// Envía un prompt al daemon en un hilo aparte y consume el streaming SSE.
     fn start_chat(&mut self, prompt: String) {
         if self.chat.pending {
             self.queue.push(prompt);
@@ -411,68 +419,84 @@ impl App {
             return;
         }
         self.chat.messages.push(("user".into(), prompt.clone()));
+        self.chat.messages.push(("assistant".into(), String::new()));
         self.chat.pending = true;
         self.chat.last_reasoning.clear();
         let session_id = self.session_id.clone();
         let (tx, rx) = mpsc::channel();
         self.rx = Some(rx);
         thread::spawn(move || {
-            let result = (|| -> Result<String, String> {
+            let result = (|| -> Result<(), String> {
+                let token = std::env::var("AFLYX_API_TOKEN")
+                    .map_err(|_| "AFLYX_API_TOKEN no definido".to_string())?;
+                let server = std::env::var("AFLYX_SERVER")
+                    .unwrap_or_else(|_| "http://127.0.0.1:8787".to_string());
+                let mut url = reqwest::Url::parse(&server)
+                    .map_err(|error| format!("servidor inválido: {error}"))?;
+                let prefix = url.path().trim_end_matches('/').to_string();
+                url.set_path(&format!("{prefix}/v1/chat/stream"));
                 let runtime = tokio::runtime::Builder::new_current_thread()
                     .enable_all()
                     .build()
                     .map_err(|error| format!("runtime: {error}"))?;
+                let stream_tx = tx.clone();
                 runtime.block_on(async move {
-                    let client = crate::client::ApiClient::from_env(None)
-                        .map_err(|error| format!("cliente: {error:#}"))?;
+                    let http = reqwest::Client::builder()
+                        .connect_timeout(Duration::from_secs(5))
+                        .redirect(reqwest::redirect::Policy::none())
+                        .build()
+                        .map_err(|error| format!("cliente: {error}"))?;
                     let body = serde_json::json!({
                         "session_id": session_id,
-                        "messages": [{"role": "user", "content": prompt}]
+                        "messages": [{"role":"user","content":prompt}]
                     });
-                    let value = client
-                        .post("/v1/chat", Some(body))
+                    let response = http
+                        .post(url)
+                        .bearer_auth(token)
+                        .json(&body)
+                        .send()
                         .await
-                        .map_err(|error| format!("{error:#}"))?;
-                    let text = value
-                        .get("text")
-                        .or_else(|| value.get("content"))
-                        .and_then(|v| v.as_str())
-                        .map(str::to_string)
-                        .unwrap_or_else(|| value.to_string());
-                    Ok(text)
+                        .map_err(|error| format!("conectando: {error}"))?;
+                    let status = response.status();
+                    if !status.is_success() {
+                        let text = response.text().await.unwrap_or_default();
+                        return Err(format!("HTTP {status}: {text}"));
+                    }
+                    let mut stream = response.bytes_stream();
+                    let mut buffer = String::new();
+                    while let Some(chunk) = stream.next().await {
+                        let chunk = chunk.map_err(|error| format!("stream: {error}"))?;
+                        buffer.push_str(&String::from_utf8_lossy(&chunk));
+                        while let Some(position) = buffer.find('\n') {
+                            let line: String = buffer.drain(..=position).collect();
+                            let line = line.trim();
+                            let Some(payload) = line.strip_prefix("data:") else {
+                                continue;
+                            };
+                            let value: serde_json::Value =
+                                match serde_json::from_str(payload.trim()) {
+                                    Ok(value) => value,
+                                    Err(_) => continue,
+                                };
+                            if let Some(text) = value.get("text").and_then(|v| v.as_str()) {
+                                let _ = stream_tx.send(ChatEvent::Token(text.to_string()));
+                            } else if let Some(id) =
+                                value.get("session_id").and_then(|v| v.as_str())
+                            {
+                                let _ = stream_tx.send(ChatEvent::Done(id.to_string()));
+                            }
+                        }
+                    }
+                    Ok(())
                 })
             })();
-            let _ = tx.send(result);
+            if let Err(error) = result {
+                let _ = tx.send(ChatEvent::Error(error));
+            }
         });
     }
 
-    /// Recoge la respuesta del hilo de chat, si terminó.
-    fn poll_chat(&mut self) {
-        let Some(rx) = &self.rx else {
-            return;
-        };
-        match rx.try_recv() {
-            Ok(Ok(text)) => {
-                self.chat.messages.push(("assistant".into(), text));
-                self.chat.pending = false;
-                self.rx = None;
-                self.next_queued();
-            }
-            Ok(Err(error)) => {
-                self.chat.messages.push(("error".into(), error));
-                self.chat.pending = false;
-                self.rx = None;
-                self.next_queued();
-            }
-            Err(mpsc::TryRecvError::Empty) => {}
-            Err(mpsc::TryRecvError::Disconnected) => {
-                self.chat.pending = false;
-                self.rx = None;
-            }
-        }
-    }
-
-    /// Interrumpe la respuesta en curso (descarta el resultado del hilo).
+    /// Interrumpe la respuesta en curso.
     fn interrupt(&mut self) {
         if self.chat.pending {
             self.rx = None;
@@ -483,15 +507,50 @@ impl App {
         }
     }
 
-    /// Devuelve el último mensaje del asistente al composer para editarlo.
+    /// Devuelve el último mensaje del asistente al composer.
     fn rewind(&mut self) {
-        if let Some((role, text)) = self.chat.messages.pop() {
-            if role == "assistant" {
+        if self.chat.messages.last().map(|(role, _)| role.as_str()) == Some("assistant") {
+            if let Some((_, text)) = self.chat.messages.pop() {
                 self.input = text;
-                self.push("última respuesta devuelta al composer (edita y reenvía)");
-            } else {
-                self.chat.messages.push((role, text));
-                self.push("no hay respuesta del asistente que rebobinar");
+                self.push("última respuesta devuelta al composer");
+            }
+        } else {
+            self.push("no hay respuesta del asistente que rebobinar");
+        }
+    }
+
+    /// Recoge fragmentos del hilo de streaming y actualiza el mensaje en vivo.
+    fn poll_chat(&mut self) {
+        let Some(rx) = &self.rx else {
+            return;
+        };
+        loop {
+            match rx.try_recv() {
+                Ok(ChatEvent::Token(text)) => {
+                    if let Some((_, content)) = self.chat.messages.last_mut() {
+                        content.push_str(&text);
+                    }
+                    self.scroll = self.chat.messages.len().saturating_sub(1);
+                }
+                Ok(ChatEvent::Done(_)) => {
+                    self.chat.pending = false;
+                    self.rx = None;
+                    self.next_queued();
+                    break;
+                }
+                Ok(ChatEvent::Error(error)) => {
+                    self.chat.messages.push(("error".into(), error));
+                    self.chat.pending = false;
+                    self.rx = None;
+                    self.next_queued();
+                    break;
+                }
+                Err(mpsc::TryRecvError::Empty) => break,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.chat.pending = false;
+                    self.rx = None;
+                    break;
+                }
             }
         }
     }

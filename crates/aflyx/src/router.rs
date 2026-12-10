@@ -5,6 +5,7 @@ use crate::{
     providers::ProviderClient,
     store::Store,
 };
+use tokio::sync::mpsc;
 use uuid::Uuid;
 
 #[derive(Clone)]
@@ -30,6 +31,32 @@ impl ModelRouter {
             daily_budget: cfg.budgets.daily_usd,
         })
     }
+    /// Streaming con el mismo proveedor y límite de presupuesto que `complete`.
+    pub async fn stream(
+        &self,
+        req: ChatRequest,
+    ) -> Result<
+        (
+            String,
+            String,
+            mpsc::UnboundedReceiver<Result<String, AflyxError>>,
+        ),
+        AflyxError,
+    > {
+        let provider = self.providers.first().ok_or_else(|| AflyxError::Provider {
+            provider: "router".into(),
+            message: "no hay proveedores con credenciales".into(),
+            retryable: false,
+        })?;
+        let max = req.max_output_tokens.unwrap_or(2048).min(32768);
+        let rx = provider.stream(&req.messages, max, req.temperature).await?;
+        Ok((
+            provider.name().to_string(),
+            provider.model().to_string(),
+            rx,
+        ))
+    }
+
     pub async fn complete(&self, req: ChatRequest) -> Result<ChatResponse, AflyxError> {
         if self.providers.is_empty() {
             return Err(AflyxError::Provider {

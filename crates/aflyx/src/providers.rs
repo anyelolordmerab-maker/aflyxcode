@@ -3,9 +3,11 @@ use crate::{
     error::AflyxError,
     models::{Message, ProviderReply, Role},
 };
+use futures::StreamExt;
 use reqwest::{header, Client};
 use serde_json::{json, Value};
 use std::time::Duration;
+use tokio::sync::mpsc;
 
 #[derive(Clone)]
 pub struct ProviderClient {
@@ -100,6 +102,122 @@ impl ProviderClient {
         }
         Ok(body)
     }
+
+    /// Extrae un fragmento de texto de una línea SSE (`data: {...}`).
+    pub fn parse_sse_delta(line: &str) -> Option<String> {
+        let payload = line.strip_prefix("data:")?.trim();
+        if payload == "[DONE]" {
+            return None;
+        }
+        let value: Value = serde_json::from_str(payload).ok()?;
+        value
+            .pointer("/choices/0/delta/content")
+            .or_else(|| value.pointer("/choices/0/delta/text"))
+            .or_else(|| value.pointer("/delta/text"))
+            .and_then(Value::as_str)
+            .map(str::to_string)
+    }
+
+    /// Streaming real: devuelve fragmentos de texto tal como llegan del proveedor.
+    pub async fn stream(
+        &self,
+        messages: &[Message],
+        max_output: u32,
+        temperature: Option<f32>,
+    ) -> Result<mpsc::UnboundedReceiver<Result<String, AflyxError>>, AflyxError> {
+        if self.cfg.kind != "openai_compatible" {
+            return Err(AflyxError::Provider {
+                provider: self.cfg.name.clone(),
+                message: "streaming disponible para proveedores openai_compatible".into(),
+                retryable: false,
+            });
+        }
+        let msgs: Vec<Value> = messages
+            .iter()
+            .map(|m| {
+                json!({
+                    "role": match m.role { Role::System => "system", Role::User => "user", Role::Assistant => "assistant" },
+                    "content": m.content
+                })
+            })
+            .collect();
+        let mut body = json!({
+            "model": self.cfg.model,
+            "messages": msgs,
+            "max_tokens": max_output,
+            "stream": true
+        });
+        if let Some(temp) = temperature {
+            body["temperature"] = json!(temp);
+        }
+        let url = format!(
+            "{}/chat/completions",
+            self.cfg.base_url.trim_end_matches('/')
+        );
+        let response = self
+            .client
+            .post(url)
+            .bearer_auth(&self.api_key)
+            .json(&body)
+            .send()
+            .await
+            .map_err(|error| AflyxError::Provider {
+                provider: self.cfg.name.clone(),
+                message: error.to_string(),
+                retryable: true,
+            })?;
+        let status = response.status();
+        if !status.is_success() {
+            let body = read_body_capped(response)
+                .await
+                .unwrap_or_else(|message| format!("HTTP {status}: {message}").into_bytes());
+            return Err(AflyxError::Provider {
+                provider: self.cfg.name.clone(),
+                message: format!("HTTP {status}: {}", String::from_utf8_lossy(&body)),
+                retryable: status.as_u16() == 429 || status.is_server_error(),
+            });
+        }
+        let (tx, rx) = mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            let provider = Self::parse_sse_delta;
+            let mut stream = response.bytes_stream();
+            let mut buffer = String::new();
+            let mut total = 0usize;
+            while let Some(chunk) = stream.next().await {
+                let chunk = match chunk {
+                    Ok(chunk) => chunk,
+                    Err(error) => {
+                        let _ = tx.send(Err(AflyxError::Provider {
+                            provider: "stream".into(),
+                            message: error.to_string(),
+                            retryable: true,
+                        }));
+                        return;
+                    }
+                };
+                total += chunk.len();
+                if total > 4_000_000 {
+                    let _ = tx.send(Err(AflyxError::Provider {
+                        provider: "stream".into(),
+                        message: "respuesta de streaming demasiado grande".into(),
+                        retryable: false,
+                    }));
+                    return;
+                }
+                buffer.push_str(&String::from_utf8_lossy(&chunk));
+                while let Some(position) = buffer.find('\n') {
+                    let line: String = buffer.drain(..=position).collect();
+                    if let Some(delta) = provider(line.trim()) {
+                        if tx.send(Ok(delta)).is_err() {
+                            return;
+                        }
+                    }
+                }
+            }
+        });
+        Ok(rx)
+    }
+
     async fn openai_compatible(
         &self,
         messages: &[Message],
@@ -336,5 +454,21 @@ mod tests {
         .await;
         let err = complete(&base).await;
         assert!(err.to_string().contains("HTTP 302"), "{err}");
+    }
+
+    #[test]
+    fn parsea_fragmentos_sse_reales() {
+        let delta = r#"data: {"choices":[{"delta":{"content":"hola"}}]}"#;
+        assert_eq!(
+            ProviderClient::parse_sse_delta(delta).as_deref(),
+            Some("hola")
+        );
+        let done = r#"data: [DONE]"#;
+        assert_eq!(ProviderClient::parse_sse_delta(done), None);
+        let anthropic = r#"data: {"type":"content_block_delta","delta":{"text":"mundo"}}"#;
+        assert_eq!(
+            ProviderClient::parse_sse_delta(anthropic).as_deref(),
+            Some("mundo")
+        );
     }
 }
