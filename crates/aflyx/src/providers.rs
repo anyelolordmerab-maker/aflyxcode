@@ -197,7 +197,6 @@ impl ProviderClient {
         }
         let (tx, rx) = mpsc::unbounded_channel();
         tokio::spawn(async move {
-            let provider = Self::parse_sse_delta;
             let mut stream = response.bytes_stream();
             let mut buffer = String::new();
             let mut total = 0usize;
