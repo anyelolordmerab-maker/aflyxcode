@@ -1,3 +1,4 @@
+#![allow(dead_code)] // Módulo compartido por CLI, TUI y daemon; cada bin usa un subconjunto.
 //! Herramientas de andamiaje, portabilidad e ingeniería inversa del CLI `aflyx`.
 //!
 //! Los comandos se registran en `aflyx_main.rs`; este módulo sólo agrupa su
