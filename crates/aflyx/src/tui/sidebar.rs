@@ -26,6 +26,7 @@ pub struct DaemonSnapshot {
     pub latency_ms: u64,
     pub tokens: String,
     pub cost: String,
+    #[allow(dead_code)] // Reservado para el contador de eventos del journal.
     pub events: usize,
 }
 
