@@ -22,6 +22,10 @@ impl Workspace {
         let root = fs::canonicalize(root)?;
         Ok(Self { root })
     }
+    pub fn resolve_path(&self, relative: &str) -> anyhow::Result<PathBuf> {
+        self.resolve(relative, false)
+    }
+
     fn resolve(&self, relative: &str, allow_missing_leaf: bool) -> anyhow::Result<PathBuf> {
         let rel = Path::new(relative);
         if rel.as_os_str().is_empty() || rel.is_absolute() {

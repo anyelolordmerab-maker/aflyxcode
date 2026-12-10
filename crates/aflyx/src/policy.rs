@@ -19,6 +19,7 @@ const DEFAULT_SCOPES: &[&str] = &[
     "automation:read",
     "events:read",
     "mcp:read",
+    "tools:run",
 ];
 
 pub fn configured_scopes() -> BTreeSet<String> {

@@ -73,12 +73,12 @@ impl PortCmd {
     /// Ejecuta el análisis y muestra el resultado por stdout.
     pub fn run(&self) -> Result<()> {
         let lookup = std::env::var_os("PATH").unwrap_or_default();
-        println!("{}", self.run_with_lookup(&lookup)?);
+        println!("{}", self.render(&lookup)?);
         Ok(())
     }
 
     /// Variante interna con `PATH` inyectable; devuelve el texto ya formateado.
-    fn run_with_lookup(&self, lookup: &OsStr) -> Result<String> {
+    pub fn render(&self, lookup: &OsStr) -> Result<String> {
         let binary = find_in_path("rust-anything", lookup).ok_or(PortError::NotInstalled)?;
         if !self.path.is_dir() {
             return Err(PortError::MissingPath(self.path.clone()).into());
@@ -464,7 +464,7 @@ mod tests {
         let dir = tmp();
         let cmd = PortCmd::new(dir.path(), None, Vec::new(), false, false);
         let error = cmd
-            .run_with_lookup(OsStr::new(""))
+            .render(OsStr::new(""))
             .expect_err("sin rust-anything debe fallar");
         assert!(error.to_string().contains(INSTALL_HINT));
     }
@@ -519,7 +519,7 @@ mod tests {
             true,
         );
         let rendered = json_cmd
-            .run_with_lookup(dir.path().as_os_str())
+            .render(dir.path().as_os_str())
             .unwrap_or_else(|error| panic!("stub json: {error}"));
         let value: Value = serde_json::from_str(&rendered)
             .unwrap_or_else(|error| panic!("JSON inválido: {error}; {rendered}"));
@@ -530,7 +530,7 @@ mod tests {
 
         let human_cmd = PortCmd::new(&repo, None, Vec::new(), false, false);
         let human = human_cmd
-            .run_with_lookup(dir.path().as_os_str())
+            .render(dir.path().as_os_str())
             .unwrap_or_else(|error| panic!("stub humano: {error}"));
         assert!(human.contains("Start here: app.py"));
     }

@@ -20,6 +20,7 @@ mod settings;
 mod settings_catalog;
 mod store;
 mod tool_registry;
+mod tools;
 mod workspace;
 
 use anyhow::Context;

@@ -7,7 +7,7 @@ use axum::{
     body::Bytes,
     extract::Request,
     extract::State,
-    http::StatusCode,
+    http::{Method, StatusCode},
     response::{IntoResponse, Response},
     Json, Router,
 };
@@ -18,16 +18,12 @@ use crate::server::AppState;
 /// Registra las 195 operaciones del contrato sin duplicar rutas propias.
 pub fn register(mut router: Router<AppState>) -> Router<AppState> {
     let mut seen = std::collections::HashSet::new();
-    for (method, path, _operation) in crate::api_contract_generated::OPERATIONS {
-        if !seen.insert((method, path)) {
-            continue;
+    for (_method, path, _operation) in crate::api_contract_generated::OPERATIONS {
+        // axum no permite registrar dos veces la misma ruta: una sola ruta por path
+        // y el método se valida dentro de `dispatch` contra el contrato.
+        if seen.insert(path) {
+            router = router.route(path, axum::routing::any(dispatch));
         }
-        let methods = crate::api_contract_generated::OPERATIONS
-            .iter()
-            .filter(|(m, p, _)| *m == method && *p == path)
-            .count();
-        let _ = methods;
-        router = router.route(path, axum::routing::any(dispatch));
     }
     router
 }
@@ -54,6 +50,26 @@ async fn dispatch(State(state): State<AppState>, request: Request) -> Response {
         .await
         .unwrap_or_else(|_| Bytes::new());
     let payload: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+
+    let allowed = crate::api_contract_generated::OPERATIONS
+        .iter()
+        .any(|(m, p, _)| *m == method.as_str() && *p == path);
+    if !allowed {
+        return (
+            StatusCode::METHOD_NOT_ALLOWED,
+            Json(json!({"error":"method_not_allowed","method":method.as_str(),"path":path})),
+        )
+            .into_response();
+    }
+    if let Err(response) =
+        crate::policy::require(if method == Method::GET || method == Method::HEAD {
+            "status:read"
+        } else {
+            "workspace:write"
+        })
+    {
+        return response;
+    }
 
     let segments: Vec<&str> = path.trim_matches('/').split('/').collect();
     let segment = |index: usize| -> Option<&str> { segments.get(index).copied() };

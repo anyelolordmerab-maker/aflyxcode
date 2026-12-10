@@ -3,6 +3,7 @@
 //! Los comandos se registran en `aflyx_main.rs`; este módulo sólo agrupa su
 //! implementación para que puedan probarse de forma aislada.
 
+pub mod api;
 pub mod codemode;
 pub mod diffview;
 pub mod port;

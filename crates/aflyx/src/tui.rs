@@ -50,7 +50,7 @@ const PALETTE: [&str; 12] = [
     "quit",
 ];
 
-const COMMANDS: [(&str, &str); 44] = [
+const COMMANDS: [(&str, &str); 50] = [
     ("/help", "ayuda y atajos"),
     ("/settings", "panel de ajustes"),
     ("/models", "catálogo de modelos del proveedor"),
@@ -82,6 +82,12 @@ const COMMANDS: [(&str, &str); 44] = [
     ("/journey", "actividad temporal de la sesión"),
     ("/metrics", "RAM, disco, plugins y MCP en vivo"),
     ("/diff", "diff real del repositorio"),
+    ("/port", "traducir un repo a Rust con gate"),
+    ("/reverse", "analizar binario o archivo"),
+    ("/new", "generar proyecto desde plantilla"),
+    ("/plugin", "crear plugin local"),
+    ("/skill", "crear skill local"),
+    ("/code", "ejecutar Code Mode sandboxed"),
     ("/session.save", "persistir la sesión"),
     ("/doctor", "diagnóstico local"),
     ("/goal", "objetivo persistente"),
@@ -903,6 +909,75 @@ impl App {
                 if let Err(error) = self.pool.park(id) {
                     self.push(format!("park: {error:#}"));
                 }
+            }
+            return;
+        }
+        if let Some(path) = command.strip_prefix("/port ") {
+            match crate::tools::api::port_plan(path.trim(), false) {
+                Ok(plan) => {
+                    for line in plan.lines().take(80) {
+                        self.push(line);
+                    }
+                }
+                Err(error) => self.push(format!("port: {error:#}")),
+            }
+            return;
+        }
+        if let Some(path) = command.strip_prefix("/reverse ") {
+            match crate::tools::api::reverse_file(path.trim()) {
+                Ok(value) => self.push(value.to_string()),
+                Err(error) => self.push(format!("reverse: {error:#}")),
+            }
+            return;
+        }
+        if let Some(args) = command.strip_prefix("/new ") {
+            let parts: Vec<&str> = args.split_whitespace().collect();
+            match parts.as_slice() {
+                [name, template] => match crate::tools::api::template_new(name, template) {
+                    Ok(message) => self.push(message),
+                    Err(error) => self.push(format!("new: {error:#}")),
+                },
+                [name] => match crate::tools::api::template_new(name, "cli") {
+                    Ok(message) => self.push(message),
+                    Err(error) => self.push(format!("new: {error:#}")),
+                },
+                _ => self.push("usa /new <nombre> [cli|api|daemon|mcp|tui]"),
+            }
+            return;
+        }
+        if let Some(name) = command.strip_prefix("/plugin ") {
+            match crate::tools::api::plugin_new(name.trim(), "mcp_stdio") {
+                Ok(path) => self.push(format!("plugin creado en {path}")),
+                Err(error) => self.push(format!("plugin: {error:#}")),
+            }
+            return;
+        }
+        if let Some(name) = command.strip_prefix("/skill ") {
+            match crate::tools::api::skill_new(name.trim()) {
+                Ok(path) => self.push(format!("skill creada en {path}")),
+                Err(error) => self.push(format!("skill: {error:#}")),
+            }
+            return;
+        }
+        if let Some(source) = command.strip_prefix("/code ") {
+            match crate::tools::codemode::run_script(
+                source,
+                crate::tools::codemode::Options {
+                    root: std::env::current_dir().unwrap_or_default(),
+                    allow_shell: false,
+                    allow_write: false,
+                },
+            ) {
+                Ok(outcome) => {
+                    for line in outcome.output.lines().take(80) {
+                        self.push(line);
+                    }
+                    self.push(format!(
+                        "code mode: {} pasos, {} herramientas",
+                        outcome.steps, outcome.tool_calls
+                    ));
+                }
+                Err(error) => self.push(format!("code: {error:#}")),
             }
             return;
         }

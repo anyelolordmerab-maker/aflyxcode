@@ -100,7 +100,7 @@ fn benchmark_contrato_opencode_195_operaciones() {
     for line in &missing {
         report.push_str(&format!("- {line}\n"));
     }
-    fs::write(".team/FUNCTIONAL-BENCHMARK.md", report).expect("escribir benchmark");
+    fs::write("target/FUNCTIONAL-BENCHMARK.md", report).expect("escribir benchmark");
 
     assert!(covered >= 20, "cobertura real insuficiente: {covered}/195");
     assert!(

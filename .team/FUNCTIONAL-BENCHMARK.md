@@ -3,7 +3,7 @@
 - Operaciones del contrato: 195
 - Operaciones cubiertas de forma real: 20
 - Operaciones pendientes: 175
-- Rutas registradas en AflyxCode: 28
+- Rutas registradas en AflyxCode: 34
 
 ## Pendientes
 

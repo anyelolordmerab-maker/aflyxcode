@@ -10,6 +10,7 @@ use crate::{
 use axum::{
     extract::State,
     http::{HeaderMap, StatusCode},
+    response::Response,
     response::{
         sse::{Event, KeepAlive, Sse},
         IntoResponse,
@@ -49,6 +50,17 @@ pub(crate) fn authorized(headers: &HeaderMap, token: &Option<String>) -> bool {
         && token
             .as_deref()
             .is_some_and(|t| crate::policy::token_matches(headers, t))
+}
+
+fn tools_authorized(headers: &HeaderMap, state: &AppState) -> Result<(), Response> {
+    if !authorized(headers, &state.token) {
+        return Err((
+            StatusCode::UNAUTHORIZED,
+            Json(json!({"error":"unauthorized"})),
+        )
+            .into_response());
+    }
+    crate::policy::require("tools:run")
 }
 fn scope(scope: &str) -> Result<(), axum::response::Response> {
     crate::policy::require(scope)
@@ -237,6 +249,190 @@ async fn status(State(s): State<AppState>, headers: HeaderMap) -> impl IntoRespo
     }
     let cost = s.store.daily_cost().unwrap_or(0.0);
     (StatusCode::OK,Json(json!({"ok":true,"daily_cost_usd":cost,"daily_budget_usd":s.cfg.budgets.daily_usd,"provider_count":s.cfg.providers.iter().filter(|p|p.enabled).count()}))).into_response()
+}
+
+/// Herramientas de desarrollo expuestas como API (mismo motor que CLI/TUI).
+async fn tools_capabilities(State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
+    if let Err(response) = tools_authorized(&headers, &s) {
+        return response;
+    }
+    (StatusCode::OK, Json(crate::tools::api::capabilities())).into_response()
+}
+
+async fn tools_port(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    if let Err(response) = tools_authorized(&headers, &s) {
+        return response;
+    }
+    let Some(path) = body.get("path").and_then(serde_json::Value::as_str) else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error":"path required"})),
+        )
+            .into_response();
+    };
+    let path = match s.workspace.resolve_path(path) {
+        Ok(path) => path,
+        Err(error) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({"error":format!("path outside workspace: {error}")})),
+            )
+                .into_response()
+        }
+    };
+    match crate::tools::api::port_plan(path.to_string_lossy().as_ref(), true) {
+        Ok(plan) => match serde_json::from_str::<serde_json::Value>(&plan) {
+            Ok(value) => (StatusCode::OK, Json(value)).into_response(),
+            Err(_) => (StatusCode::OK, Json(json!({"plan":plan}))).into_response(),
+        },
+        Err(error) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error":error.to_string()})),
+        )
+            .into_response(),
+    }
+}
+
+async fn tools_reverse(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    if let Err(response) = tools_authorized(&headers, &s) {
+        return response;
+    }
+    let Some(path) = body.get("path").and_then(serde_json::Value::as_str) else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error":"path required"})),
+        )
+            .into_response();
+    };
+    let path = match s.workspace.resolve_path(path) {
+        Ok(path) => path,
+        Err(error) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({"error":format!("path outside workspace: {error}")})),
+            )
+                .into_response()
+        }
+    };
+    match crate::tools::api::reverse_file(path.to_string_lossy().as_ref()) {
+        Ok(value) => (StatusCode::OK, Json(value)).into_response(),
+        Err(error) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error":error.to_string()})),
+        )
+            .into_response(),
+    }
+}
+
+async fn tools_diff(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    if let Err(response) = tools_authorized(&headers, &s) {
+        return response;
+    }
+    let commit = body.get("commit").and_then(serde_json::Value::as_str);
+    let hunk = body
+        .get("hunk")
+        .and_then(serde_json::Value::as_u64)
+        .map(|v| v as usize);
+    let side_by_side = body
+        .get("side_by_side")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false);
+    match crate::tools::api::diff(commit, hunk, side_by_side) {
+        Ok(text) => (
+            StatusCode::OK,
+            Json(json!({"diff":text, "side_by_side":side_by_side})),
+        )
+            .into_response(),
+        Err(error) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error":error.to_string()})),
+        )
+            .into_response(),
+    }
+}
+
+async fn tools_new(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    if let Err(response) = tools_authorized(&headers, &s) {
+        return response;
+    }
+    let (Some(name), Some(template)) = (
+        body.get("name").and_then(serde_json::Value::as_str),
+        body.get("template").and_then(serde_json::Value::as_str),
+    ) else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error":"name and template required"})),
+        )
+            .into_response();
+    };
+    match crate::tools::api::template_new(name, template) {
+        Ok(message) => (StatusCode::OK, Json(json!({"result":message}))).into_response(),
+        Err(error) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error":error.to_string()})),
+        )
+            .into_response(),
+    }
+}
+
+async fn tools_code(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    if let Err(response) = tools_authorized(&headers, &s) {
+        return response;
+    }
+    let Some(script) = body.get("script").and_then(serde_json::Value::as_str) else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error":"script required"})),
+        )
+            .into_response();
+    };
+    let allow_shell = body
+        .get("allow_shell")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false)
+        && crate::policy::allows("tools:admin");
+    let options = crate::tools::codemode::Options {
+        root: s.workspace_root.clone(),
+        allow_shell,
+        allow_write: false,
+    };
+    match crate::tools::codemode::run_script(script, options) {
+        Ok(outcome) => (
+            StatusCode::OK,
+            Json(json!({
+                "output":outcome.output,
+                "steps":outcome.steps,
+                "tool_calls":outcome.tool_calls,
+                "truncated":outcome.truncated
+            })),
+        )
+            .into_response(),
+        Err(error) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error":error.to_string()})),
+        )
+            .into_response(),
+    }
 }
 
 /// Streaming real de chat: tokens del proveedor llegan como `data:` SSE.
@@ -1438,6 +1634,12 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
         .route("/v1/event", get(event_stream))
         .route("/v1/status", get(status))
         .route("/v1/chat", post(chat))
+        .route("/v1/tools/code", post(tools_code))
+        .route("/v1/tools/new", post(tools_new))
+        .route("/v1/tools/diff", post(tools_diff))
+        .route("/v1/tools/reverse", post(tools_reverse))
+        .route("/v1/tools/port", post(tools_port))
+        .route("/v1/tools/capabilities", get(tools_capabilities))
         .route("/v1/chat/stream", post(chat_stream))
         .route("/v1/context/plan", post(context_plan))
         .route("/v1/memory", post(memory_create))
