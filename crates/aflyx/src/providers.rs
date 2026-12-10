@@ -104,6 +104,24 @@ impl ProviderClient {
     }
 
     /// Extrae un fragmento de texto de una línea SSE (`data: {...}`).
+    /// Clasifica un fragmento SSE como texto, razonamiento o fin de flujo.
+    pub fn parse_sse_event(line: &str) -> Option<(&'static str, String)> {
+        let payload = line.strip_prefix("data:")?.trim();
+        if payload == "[DONE]" {
+            return None;
+        }
+        let value: Value = serde_json::from_str(payload).ok()?;
+        if let Some(text) = value
+            .pointer("/choices/0/delta/reasoning_content")
+            .or_else(|| value.pointer("/choices/0/delta/reasoning"))
+            .or_else(|| value.pointer("/delta/thinking"))
+            .and_then(Value::as_str)
+        {
+            return Some(("thinking", text.to_string()));
+        }
+        Self::parse_sse_delta(line).map(|text| ("delta", text))
+    }
+
     pub fn parse_sse_delta(line: &str) -> Option<String> {
         let payload = line.strip_prefix("data:")?.trim();
         if payload == "[DONE]" {
@@ -207,8 +225,9 @@ impl ProviderClient {
                 buffer.push_str(&String::from_utf8_lossy(&chunk));
                 while let Some(position) = buffer.find('\n') {
                     let line: String = buffer.drain(..=position).collect();
-                    if let Some(delta) = provider(line.trim()) {
-                        if tx.send(Ok(delta)).is_err() {
+                    if let Some((kind, delta)) = Self::parse_sse_event(line.trim()) {
+                        let prefix = if kind == "thinking" { "thinking:" } else { "" };
+                        if tx.send(Ok(format!("{prefix}{delta}"))).is_err() {
                             return;
                         }
                     }
@@ -454,6 +473,20 @@ mod tests {
         .await;
         let err = complete(&base).await;
         assert!(err.to_string().contains("HTTP 302"), "{err}");
+    }
+
+    #[test]
+    fn clasifica_thinking_y_delta() {
+        let thinking = r#"data: {"choices":[{"delta":{"reasoning_content":"pienso"}}]}"#;
+        assert_eq!(
+            ProviderClient::parse_sse_event(thinking),
+            Some(("thinking", "pienso".into()))
+        );
+        let delta = r#"data: {"choices":[{"delta":{"content":"hola"}}]}"#;
+        assert_eq!(
+            ProviderClient::parse_sse_event(delta),
+            Some(("delta", "hola".into()))
+        );
     }
 
     #[test]

@@ -107,6 +107,7 @@ const SETTING_KEYS: [&str; 4] = [
 #[derive(Debug)]
 enum ChatEvent {
     Token(String),
+    Thinking(String),
     Done(#[allow(dead_code)] String),
     Error(String),
 }
@@ -118,6 +119,8 @@ struct ChatState {
     show_thinking: bool,
     last_reasoning: String,
     frame: u64,
+    tokens_per_second: f64,
+    first_token_ms: u64,
 }
 
 impl ChatState {
@@ -422,6 +425,8 @@ impl App {
         self.chat.messages.push(("assistant".into(), String::new()));
         self.chat.pending = true;
         self.chat.last_reasoning.clear();
+        self.chat.tokens_per_second = 0.0;
+        self.chat.first_token_ms = 0;
         let session_id = self.session_id.clone();
         let (tx, rx) = mpsc::channel();
         self.rx = Some(rx);
@@ -464,6 +469,7 @@ impl App {
                     }
                     let mut stream = response.bytes_stream();
                     let mut buffer = String::new();
+                    let mut event_kind = "delta".to_string();
                     while let Some(chunk) = stream.next().await {
                         let chunk = chunk.map_err(|error| format!("stream: {error}"))?;
                         buffer.push_str(&String::from_utf8_lossy(&chunk));
@@ -479,7 +485,13 @@ impl App {
                                     Err(_) => continue,
                                 };
                             if let Some(text) = value.get("text").and_then(|v| v.as_str()) {
-                                let _ = stream_tx.send(ChatEvent::Token(text.to_string()));
+                                let event = if event_kind == "thinking" {
+                                    ChatEvent::Thinking(text.to_string())
+                                } else {
+                                    ChatEvent::Token(text.to_string())
+                                };
+                                let _ = stream_tx.send(event);
+                                event_kind = "delta".to_string();
                             } else if let Some(id) =
                                 value.get("session_id").and_then(|v| v.as_str())
                             {
@@ -521,34 +533,48 @@ impl App {
 
     /// Recoge fragmentos del hilo de streaming y actualiza el mensaje en vivo.
     fn poll_chat(&mut self) {
-        let Some(rx) = &self.rx else {
+        if self.rx.is_none() {
             return;
-        };
+        }
         loop {
-            match rx.try_recv() {
-                Ok(ChatEvent::Token(text)) => {
+            let event = {
+                let Some(rx) = self.rx.as_ref() else {
+                    break;
+                };
+                match rx.try_recv() {
+                    Ok(event) => event,
+                    Err(mpsc::TryRecvError::Empty) => break,
+                    Err(mpsc::TryRecvError::Disconnected) => {
+                        self.chat.pending = false;
+                        self.rx = None;
+                        break;
+                    }
+                }
+            };
+            match event {
+                ChatEvent::Thinking(text) => {
+                    self.chat.last_reasoning.push_str(&text);
+                    if !self.chat.show_thinking {
+                        self.push(format!("reasoning: {text}"));
+                    }
+                }
+                ChatEvent::Token(text) => {
                     if let Some((_, content)) = self.chat.messages.last_mut() {
                         content.push_str(&text);
                     }
                     self.scroll = self.chat.messages.len().saturating_sub(1);
                 }
-                Ok(ChatEvent::Done(_)) => {
+                ChatEvent::Done(_) => {
                     self.chat.pending = false;
                     self.rx = None;
                     self.next_queued();
                     break;
                 }
-                Ok(ChatEvent::Error(error)) => {
+                ChatEvent::Error(error) => {
                     self.chat.messages.push(("error".into(), error));
                     self.chat.pending = false;
                     self.rx = None;
                     self.next_queued();
-                    break;
-                }
-                Err(mpsc::TryRecvError::Empty) => break,
-                Err(mpsc::TryRecvError::Disconnected) => {
-                    self.chat.pending = false;
-                    self.rx = None;
                     break;
                 }
             }

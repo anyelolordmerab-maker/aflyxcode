@@ -310,11 +310,20 @@ async fn chat_stream(
                     let chunk = rx.recv().await;
                     let event = match chunk {
                         Some(Ok(delta)) => {
-                            text.push_str(&delta);
-                            Event::default()
-                                .event("delta")
-                                .json_data(json!({"text": delta}))
-                                .unwrap_or_else(|_| Event::default().event("delta").data("{}"))
+                            if let Some(reasoning) = delta.strip_prefix("thinking:") {
+                                Event::default()
+                                    .event("thinking")
+                                    .json_data(json!({"text": reasoning}))
+                                    .unwrap_or_else(|_| {
+                                        Event::default().event("thinking").data("{}")
+                                    })
+                            } else {
+                                text.push_str(&delta);
+                                Event::default()
+                                    .event("delta")
+                                    .json_data(json!({"text": delta}))
+                                    .unwrap_or_else(|_| Event::default().event("delta").data("{}"))
+                            }
                         }
                         Some(Err(error)) => Event::default().event("error").data(error.to_string()),
                         None => {
