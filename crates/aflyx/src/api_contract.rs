@@ -15,6 +15,58 @@ use serde_json::{json, Value};
 
 use crate::server::AppState;
 
+/// Convierte rutas OpenAPI con `/*` a sintaxis axum 0.8 (`{*tail}`).
+fn axum_path(path: &str) -> String {
+    if path.ends_with("/*") {
+        format!("{}/{{*tail}}", path.strip_suffix("/*").expect("checked"))
+    } else {
+        path.to_string()
+    }
+}
+
+/// Normaliza una ruta real a la forma del contrato para comparar métodos.
+fn contract_path(path: &str) -> String {
+    // Partes con wildcard: OpenAPI usa `/*`, axum usa `{*tail}`.
+    for prefix in [
+        "/api/fs/read/",
+        "/api/experimental/skill/",
+        "/api/experimental/artifacts/",
+    ] {
+        if path.starts_with(prefix) {
+            if let Some(rest) = path.strip_prefix(prefix) {
+                if let Some(index) = rest.find("/file/") {
+                    let end = prefix.len() + index + "/file".len();
+                    return format!("{}/*", &path[..end]);
+                }
+            }
+            if let Some(index) = path.find("/view/") {
+                return format!("{}/*", &path[..index + "/view".len()]);
+            }
+            return format!("{}/*", prefix.trim_end_matches('/'));
+        }
+    }
+    let actual: Vec<&str> = path.trim_matches('/').split('/').collect();
+    for (_method, template, _operation) in crate::api_contract_generated::OPERATIONS {
+        if template.contains('*') {
+            continue;
+        }
+        let expected: Vec<&str> = template.trim_matches('/').split('/').collect();
+        if expected.len() != actual.len() {
+            continue;
+        }
+        let matches = expected
+            .iter()
+            .zip(actual.iter())
+            .all(|(expected, actual)| {
+                expected.starts_with('{') && expected.ends_with('}') || expected == actual
+            });
+        if matches {
+            return template.to_string();
+        }
+    }
+    path.to_string()
+}
+
 /// Registra las 195 operaciones del contrato sin duplicar rutas propias.
 pub fn register(mut router: Router<AppState>) -> Router<AppState> {
     let mut seen = std::collections::HashSet::new();
@@ -22,7 +74,7 @@ pub fn register(mut router: Router<AppState>) -> Router<AppState> {
         // axum no permite registrar dos veces la misma ruta: una sola ruta por path
         // y el método se valida dentro de `dispatch` contra el contrato.
         if seen.insert(path) {
-            router = router.route(path, axum::routing::any(dispatch));
+            router = router.route(&axum_path(path), axum::routing::any(dispatch));
         }
     }
     router
@@ -51,9 +103,13 @@ async fn dispatch(State(state): State<AppState>, request: Request) -> Response {
         .unwrap_or_else(|_| Bytes::new());
     let payload: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
 
+    let normalized_path = contract_path(&path);
     let allowed = crate::api_contract_generated::OPERATIONS
         .iter()
-        .any(|(m, p, _)| *m == method.as_str() && *p == path);
+        .any(|(m, p, _)| {
+            *m == method.as_str() && axum_path(p) == normalized_path
+                || *m == method.as_str() && *p == normalized_path
+        });
     if !allowed {
         return (
             StatusCode::METHOD_NOT_ALLOWED,
@@ -407,6 +463,90 @@ async fn dispatch(State(state): State<AppState>, request: Request) -> Response {
             Json(json!({"version":env!("CARGO_PKG_VERSION"),"complete":true})),
         )
             .into_response(),
+        _ if method == Method::GET && path.starts_with("/api/fs/read/") => {
+            let tail = path.strip_prefix("/api/fs/read/").unwrap_or("");
+            match state.workspace.read(tail) {
+                Ok(text) => (StatusCode::OK, Json(json!({"content":text}))).into_response(),
+                Err(error) => (
+                    StatusCode::BAD_REQUEST,
+                    Json(json!({"error":error.to_string()})),
+                )
+                    .into_response(),
+            }
+        }
+        ("GET", "/api/experimental/skill/{skillID}/file/*") => {
+            let tail = path.split("/file/").nth(1).unwrap_or("");
+            match state.workspace.read(tail) {
+                Ok(text) => (StatusCode::OK, Json(json!({"content":text}))).into_response(),
+                Err(error) => (
+                    StatusCode::BAD_REQUEST,
+                    Json(json!({"error":error.to_string()})),
+                )
+                    .into_response(),
+            }
+        }
+        ("GET", "/api/experimental/artifacts/{artifactID}/view/*") => (
+            StatusCode::NOT_IMPLEMENTED,
+            Json(json!({"error":"artifacts requieren almacenamiento cloud"})),
+        )
+            .into_response(),
+        _ if method == Method::GET && path.starts_with("/api/fs/read/") => {
+            let tail = path.strip_prefix("/api/fs/read/").unwrap_or("");
+            match state.workspace.read(tail) {
+                Ok(text) => (StatusCode::OK, Json(json!({"content":text}))).into_response(),
+                Err(error) => (
+                    StatusCode::BAD_REQUEST,
+                    Json(json!({"error":error.to_string()})),
+                )
+                    .into_response(),
+            }
+        }
+        _ if segment(0) == Some("api")
+            && segment(1) == Some("experimental")
+            && segment(2) == Some("session")
+            && segment(4) == Some("instructions")
+            && segment(5) == Some("entries") =>
+        {
+            let session = segment(3).expect("checked");
+            match (method.as_str(), segment(6)) {
+                ("GET", None) => (
+                    StatusCode::OK,
+                    Json(json!(state
+                        .store
+                        .instruction_entries(session)
+                        .unwrap_or_default())),
+                )
+                    .into_response(),
+                ("PUT", Some(key)) => match state.store.put_instruction(
+                    session,
+                    key,
+                    payload.get("value").and_then(Value::as_str).unwrap_or(""),
+                ) {
+                    Ok(()) => (StatusCode::OK, Json(json!({"key":key}))).into_response(),
+                    Err(error) => (
+                        StatusCode::BAD_REQUEST,
+                        Json(json!({"error":error.to_string()})),
+                    )
+                        .into_response(),
+                },
+                ("DELETE", Some(key)) => match state.store.remove_instruction(session, key) {
+                    Ok(true) => (StatusCode::OK, Json(json!({"removed":key}))).into_response(),
+                    Ok(false) => {
+                        (StatusCode::NOT_FOUND, Json(json!({"error":"not found"}))).into_response()
+                    }
+                    Err(error) => (
+                        StatusCode::BAD_REQUEST,
+                        Json(json!({"error":error.to_string()})),
+                    )
+                        .into_response(),
+                },
+                _ => (
+                    StatusCode::NOT_IMPLEMENTED,
+                    Json(json!({"error":"instruction operation"})),
+                )
+                    .into_response(),
+            }
+        }
         _ if segment(0) == Some("api") && segment(1) == Some("session") => {
             let Some(id) = segment(2) else {
                 return (
@@ -504,6 +644,120 @@ async fn dispatch(State(state): State<AppState>, request: Request) -> Response {
                             .into_response(),
                     }
                 }
+                ("PATCH", None) => match state.store.update_session(id, &payload) {
+                    Ok(value) => (StatusCode::OK, Json(value)).into_response(),
+                    Err(error) => (
+                        StatusCode::BAD_REQUEST,
+                        Json(json!({"error":error.to_string()})),
+                    )
+                        .into_response(),
+                },
+                ("GET", Some("environment")) => (
+                    StatusCode::OK,
+                    Json(state.store.session_env(id).unwrap_or(json!({}))),
+                )
+                    .into_response(),
+                ("PUT", Some("environment")) => match state.store.set_session_env(id, &payload) {
+                    Ok(()) => (StatusCode::OK, Json(json!({"saved":true}))).into_response(),
+                    Err(error) => (
+                        StatusCode::BAD_REQUEST,
+                        Json(json!({"error":error.to_string()})),
+                    )
+                        .into_response(),
+                },
+                ("GET", Some("inbox")) => (
+                    StatusCode::OK,
+                    Json(json!(state.store.inbox(id).unwrap_or_default())),
+                )
+                    .into_response(),
+                ("POST", Some("inbox")) => match state.store.add_inbox(id, &payload) {
+                    Ok(message_id) => {
+                        (StatusCode::OK, Json(json!({"id":message_id}))).into_response()
+                    }
+                    Err(error) => (
+                        StatusCode::BAD_REQUEST,
+                        Json(json!({"error":error.to_string()})),
+                    )
+                        .into_response(),
+                },
+                ("PATCH", Some("inbox")) | ("DELETE", Some("inbox")) => {
+                    let Some(item) = segment(4) else {
+                        return (
+                            StatusCode::BAD_REQUEST,
+                            Json(json!({"error":"inbox id required"})),
+                        )
+                            .into_response();
+                    };
+                    let ok = if method == Method::DELETE {
+                        state.store.cancel_inbox(id, item)
+                    } else {
+                        state.store.update_inbox(id, item, &payload)
+                    };
+                    match ok {
+                        Ok(true) => (StatusCode::OK, Json(json!({"applied":true}))).into_response(),
+                        Ok(false) => (StatusCode::NOT_FOUND, Json(json!({"error":"not found"})))
+                            .into_response(),
+                        Err(error) => (
+                            StatusCode::BAD_REQUEST,
+                            Json(json!({"error":error.to_string()})),
+                        )
+                            .into_response(),
+                    }
+                }
+                ("GET", Some("form")) => (
+                    StatusCode::OK,
+                    Json(json!(state.store.forms(id).unwrap_or_default())),
+                )
+                    .into_response(),
+                ("POST", Some("form")) => match state.store.add_form(id, &payload) {
+                    Ok(form_id) => (StatusCode::OK, Json(json!({"id":form_id}))).into_response(),
+                    Err(error) => (
+                        StatusCode::BAD_REQUEST,
+                        Json(json!({"error":error.to_string()})),
+                    )
+                        .into_response(),
+                },
+                ("GET", Some("permission")) if segment(4).is_some() => {
+                    let request = segment(4).expect("checked");
+                    match state.store.get_permission(id, request) {
+                        Ok(Some(value)) => (StatusCode::OK, Json(value)).into_response(),
+                        Ok(None) => (StatusCode::NOT_FOUND, Json(json!({"error":"not found"})))
+                            .into_response(),
+                        Err(error) => (
+                            StatusCode::BAD_REQUEST,
+                            Json(json!({"error":error.to_string()})),
+                        )
+                            .into_response(),
+                    }
+                }
+                ("GET", Some("permission")) => (
+                    StatusCode::OK,
+                    Json(json!(state.store.permissions(id).unwrap_or_default())),
+                )
+                    .into_response(),
+                ("POST", Some("permission")) if segment(5) == Some("reply") => {
+                    let request = segment(4).expect("checked");
+                    match state.store.reply_permission(id, request, &payload) {
+                        Ok(true) => (StatusCode::OK, Json(json!({"replied":true}))).into_response(),
+                        Ok(false) => (StatusCode::NOT_FOUND, Json(json!({"error":"not found"})))
+                            .into_response(),
+                        Err(error) => (
+                            StatusCode::BAD_REQUEST,
+                            Json(json!({"error":error.to_string()})),
+                        )
+                            .into_response(),
+                    }
+                }
+                ("POST", Some("permission")) => match state.store.add_permission(id, &payload) {
+                    Ok(permission_id) => {
+                        (StatusCode::OK, Json(json!({"id":permission_id}))).into_response()
+                    }
+                    Err(error) => (
+                        StatusCode::BAD_REQUEST,
+                        Json(json!({"error":error.to_string()})),
+                    )
+                        .into_response(),
+                },
                 ("PATCH", Some("rename")) | ("POST", Some("rename")) => {
                     let name = payload
                         .get("name")
@@ -554,5 +808,18 @@ mod tests {
         for (method, path, _) in crate::api_contract_generated::OPERATIONS {
             assert!(seen.insert((method, path)), "duplicado: {method} {path}");
         }
+    }
+
+    #[test]
+    fn convierte_wildcards_para_axum() {
+        assert_eq!(super::axum_path("/api/fs/read/*"), "/api/fs/read/{*tail}");
+        assert_eq!(
+            super::contract_path("/api/fs/read/src/main.rs"),
+            "/api/fs/read/*"
+        );
+        assert_eq!(
+            super::contract_path("/api/session/s1/message"),
+            "/api/session/{sessionID}/message"
+        );
     }
 }

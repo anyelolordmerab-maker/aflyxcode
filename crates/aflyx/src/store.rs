@@ -86,6 +86,12 @@ impl Store {
             CREATE INDEX IF NOT EXISTS idx_memories_expiry ON memories(expires_at);
             CREATE TABLE IF NOT EXISTS local_workflows(id TEXT PRIMARY KEY, spec TEXT NOT NULL, approved INTEGER NOT NULL DEFAULT 0, enabled INTEGER NOT NULL DEFAULT 0, next_run_at INTEGER NOT NULL DEFAULT 0, trigger_state TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS local_workflow_runs(id TEXT PRIMARY KEY, workflow_id TEXT NOT NULL, started_at INTEGER NOT NULL, finished_at INTEGER, success INTEGER, result_json TEXT, error TEXT, FOREIGN KEY(workflow_id) REFERENCES local_workflows(id));
+            CREATE TABLE IF NOT EXISTS session_meta(session_id TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(session_id,key));
+            CREATE TABLE IF NOT EXISTS session_inbox(id TEXT PRIMARY KEY, session_id TEXT NOT NULL, status TEXT NOT NULL, payload TEXT NOT NULL, created_at INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS session_forms(id TEXT PRIMARY KEY, session_id TEXT NOT NULL, status TEXT NOT NULL, payload TEXT NOT NULL, created_at INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS session_permissions(id TEXT PRIMARY KEY, session_id TEXT NOT NULL, status TEXT NOT NULL, payload TEXT NOT NULL, created_at INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS session_instructions(session_id TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(session_id,key));
+            CREATE TABLE IF NOT EXISTS session_environment(session_id TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS runtime_lock(id TEXT PRIMARY KEY CHECK(id='global'), owner TEXT NOT NULL, acquired_at INTEGER NOT NULL);
             CREATE INDEX IF NOT EXISTS idx_local_workflow_runs ON local_workflow_runs(workflow_id,started_at DESC);")?;
         let has_next_run: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('local_workflows') WHERE name='next_run_at')", [], |r| r.get(0))?;
@@ -142,6 +148,335 @@ impl Store {
             Ok(serde_json::json!({"cursor":r.get::<_,i64>(0)?,"timestamp":r.get::<_,i64>(1)?,"kind":r.get::<_,String>(2)?,"payload":r.get::<_,String>(3)?}))
         })?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+
+    fn set_meta(&self, session: &str, key: &str, value: &str) -> anyhow::Result<()> {
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        c.execute(
+            "INSERT INTO session_meta(session_id,key,value,updated_at) VALUES(?1,?2,?3,unixepoch())
+             ON CONFLICT(session_id,key) DO UPDATE SET value=excluded.value, updated_at=unixepoch()",
+            params![session, key, value],
+        )?;
+        Ok(())
+    }
+
+    #[allow(dead_code)] // API de sesión: se usa desde handlers y tests según el grupo.
+    fn get_meta(&self, session: &str, key: &str) -> anyhow::Result<Option<String>> {
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        c.query_row(
+            "SELECT value FROM session_meta WHERE session_id=?1 AND key=?2",
+            params![session, key],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(Into::into)
+    }
+
+    pub fn update_session(
+        &self,
+        session: &str,
+        patch: &serde_json::Value,
+    ) -> anyhow::Result<serde_json::Value> {
+        let Some(table) = patch.as_object() else {
+            anyhow::bail!("update payload must be an object")
+        };
+        for (key, value) in table {
+            self.set_meta(session, key, &value.to_string())?;
+        }
+        self.event_best_effort(
+            "session.updated",
+            &serde_json::json!({"session_id":session}).to_string(),
+        );
+        Ok(serde_json::json!({"id":session,"updated":table.len()}))
+    }
+
+    pub fn session_env(&self, session: &str) -> anyhow::Result<serde_json::Value> {
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        let raw: Option<String> = c
+            .query_row(
+                "SELECT value FROM session_environment WHERE session_id=?1",
+                [session],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(raw
+            .and_then(|raw| serde_json::from_str(&raw).ok())
+            .unwrap_or(serde_json::json!({})))
+    }
+
+    pub fn set_session_env(&self, session: &str, value: &serde_json::Value) -> anyhow::Result<()> {
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        c.execute(
+            "INSERT INTO session_environment(session_id,value,updated_at) VALUES(?1,?2,unixepoch())
+             ON CONFLICT(session_id) DO UPDATE SET value=excluded.value, updated_at=unixepoch()",
+            params![session, value.to_string()],
+        )?;
+        Ok(())
+    }
+
+    pub fn instruction_entries(&self, session: &str) -> anyhow::Result<Vec<serde_json::Value>> {
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        let mut stmt = c.prepare(
+            "SELECT key,value FROM session_instructions WHERE session_id=?1 ORDER BY key",
+        )?;
+        let rows = stmt.query_map([session], |row| {
+            Ok(serde_json::json!({"key":row.get::<_,String>(0)?,"value":row.get::<_,String>(1)?}))
+        })?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(Into::into)
+    }
+
+    pub fn put_instruction(&self, session: &str, key: &str, value: &str) -> anyhow::Result<()> {
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        c.execute(
+            "INSERT INTO session_instructions(session_id,key,value,updated_at) VALUES(?1,?2,?3,unixepoch())
+             ON CONFLICT(session_id,key) DO UPDATE SET value=excluded.value, updated_at=unixepoch()",
+            params![session,key,value],
+        )?;
+        Ok(())
+    }
+
+    pub fn remove_instruction(&self, session: &str, key: &str) -> anyhow::Result<bool> {
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        Ok(c.execute(
+            "DELETE FROM session_instructions WHERE session_id=?1 AND key=?2",
+            params![session, key],
+        )? > 0)
+    }
+
+    pub fn add_inbox(&self, session: &str, payload: &serde_json::Value) -> anyhow::Result<String> {
+        let id = Uuid::new_v4().to_string();
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        c.execute(
+            "INSERT INTO session_inbox(id,session_id,status,payload,created_at) VALUES(?1,?2,'pending',?3,unixepoch())",
+            params![id,session,payload.to_string()],
+        )?;
+        Ok(id)
+    }
+
+    pub fn inbox(&self, session: &str) -> anyhow::Result<Vec<serde_json::Value>> {
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        let mut stmt = c.prepare(
+            "SELECT id,status,payload FROM session_inbox WHERE session_id=?1 ORDER BY created_at",
+        )?;
+        let rows = stmt.query_map([session], |row| {
+            let payload: String = row.get(2)?;
+            Ok(serde_json::json!({"id":row.get::<_,String>(0)?,"status":row.get::<_,String>(1)?,"payload":serde_json::from_str::<serde_json::Value>(&payload).unwrap_or(serde_json::Value::Null)}))
+        })?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(Into::into)
+    }
+
+    pub fn cancel_inbox(&self, session: &str, id: &str) -> anyhow::Result<bool> {
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        Ok(c.execute(
+            "DELETE FROM session_inbox WHERE session_id=?1 AND id=?2",
+            params![session, id],
+        )? > 0)
+    }
+
+    pub fn update_inbox(
+        &self,
+        session: &str,
+        id: &str,
+        patch: &serde_json::Value,
+    ) -> anyhow::Result<bool> {
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        Ok(c.execute(
+            "UPDATE session_inbox SET payload=?3 WHERE session_id=?1 AND id=?2",
+            params![session, id, patch.to_string()],
+        )? > 0)
+    }
+
+    pub fn add_form(&self, session: &str, payload: &serde_json::Value) -> anyhow::Result<String> {
+        let id = Uuid::new_v4().to_string();
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        c.execute("INSERT INTO session_forms(id,session_id,status,payload,created_at) VALUES(?1,?2,'open',?3,unixepoch())", params![id,session,payload.to_string()])?;
+        Ok(id)
+    }
+
+    pub fn forms(&self, session: &str) -> anyhow::Result<Vec<serde_json::Value>> {
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        let mut stmt = c.prepare(
+            "SELECT id,status,payload FROM session_forms WHERE session_id=?1 ORDER BY created_at",
+        )?;
+        let rows = stmt.query_map([session], |row| {
+            let payload: String = row.get(2)?;
+            Ok(serde_json::json!({"id":row.get::<_,String>(0)?,"status":row.get::<_,String>(1)?,"payload":serde_json::from_str::<serde_json::Value>(&payload).unwrap_or(serde_json::Value::Null)}))
+        })?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(Into::into)
+    }
+
+    #[allow(dead_code)] // Parte de la API de sesión; se usa desde handlers y tests.
+    pub fn get_form(&self, session: &str, id: &str) -> anyhow::Result<Option<serde_json::Value>> {
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        let raw: Option<String> = c
+            .query_row(
+                "SELECT payload FROM session_forms WHERE session_id=?1 AND id=?2",
+                params![session, id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(raw.and_then(|raw| serde_json::from_str(&raw).ok()))
+    }
+
+    #[allow(dead_code)] // Parte de la API de sesión; se usa desde handlers y tests.
+    pub fn cancel_form(&self, session: &str, id: &str) -> anyhow::Result<bool> {
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        Ok(c.execute(
+            "DELETE FROM session_forms WHERE session_id=?1 AND id=?2",
+            params![session, id],
+        )? > 0)
+    }
+
+    #[allow(dead_code)] // Parte de la API de sesión; se usa desde handlers y tests.
+    pub fn reply_form(
+        &self,
+        session: &str,
+        id: &str,
+        answer: &serde_json::Value,
+    ) -> anyhow::Result<bool> {
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        Ok(c.execute(
+            "UPDATE session_forms SET status='answered', payload=?3 WHERE session_id=?1 AND id=?2",
+            params![session, id, answer.to_string()],
+        )? > 0)
+    }
+
+    pub fn add_permission(
+        &self,
+        session: &str,
+        payload: &serde_json::Value,
+    ) -> anyhow::Result<String> {
+        let id = Uuid::new_v4().to_string();
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        c.execute("INSERT INTO session_permissions(id,session_id,status,payload,created_at) VALUES(?1,?2,'pending',?3,unixepoch())", params![id,session,payload.to_string()])?;
+        Ok(id)
+    }
+
+    pub fn permissions(&self, session: &str) -> anyhow::Result<Vec<serde_json::Value>> {
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        let mut stmt = c.prepare("SELECT id,status,payload FROM session_permissions WHERE session_id=?1 ORDER BY created_at")?;
+        let rows = stmt.query_map([session], |row| {
+            let payload: String = row.get(2)?;
+            Ok(serde_json::json!({"id":row.get::<_,String>(0)?,"status":row.get::<_,String>(1)?,"payload":serde_json::from_str::<serde_json::Value>(&payload).unwrap_or(serde_json::Value::Null)}))
+        })?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(Into::into)
+    }
+
+    pub fn get_permission(
+        &self,
+        session: &str,
+        id: &str,
+    ) -> anyhow::Result<Option<serde_json::Value>> {
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        let row: Option<(String, String)> = c
+            .query_row(
+                "SELECT status,payload FROM session_permissions WHERE session_id=?1 AND id=?2",
+                params![session, id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        Ok(row.map(|(status,payload)| serde_json::json!({"id":id,"status":status,"payload":serde_json::from_str::<serde_json::Value>(&payload).unwrap_or(serde_json::Value::Null)})))
+    }
+
+    pub fn reply_permission(
+        &self,
+        session: &str,
+        id: &str,
+        reply: &serde_json::Value,
+    ) -> anyhow::Result<bool> {
+        let status = reply
+            .get("reply")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("deny");
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        Ok(c.execute(
+            "UPDATE session_permissions SET status=?3, payload=?4 WHERE session_id=?1 AND id=?2",
+            params![session, id, status, reply.to_string()],
+        )? > 0)
+    }
+
+    #[allow(dead_code)] // Parte de la API de sesión; se usa desde handlers y tests.
+    pub fn get_message(
+        &self,
+        session: &str,
+        id: &str,
+    ) -> anyhow::Result<Option<serde_json::Value>> {
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        let row: Option<(String, String, String)> = c
+            .query_row(
+                "SELECT role,content,created_at FROM messages WHERE session_id=?1 AND id=?2",
+                params![session, id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .optional()?;
+        Ok(row.map(|(role,content,created_at)| serde_json::json!({"id":id,"role":role,"content":content,"createdAt":created_at})))
     }
 
     pub fn create_session(&self, id: &str) -> anyhow::Result<serde_json::Value> {
@@ -1276,6 +1611,49 @@ mod permissions_tests {
             .expect("crear")
             .get("id")
             .is_some());
+        assert!(store
+            .update_session("s2", &serde_json::json!({"title":"demo"}))
+            .is_ok());
+        assert!(store
+            .set_session_env("s2", &serde_json::json!({"PWD":"/tmp"}))
+            .is_ok());
+        assert_eq!(store.session_env("s2").expect("env")["PWD"], "/tmp");
+        store
+            .put_instruction("s2", "style", "conciso")
+            .expect("instrucción");
+        assert_eq!(
+            store
+                .instruction_entries("s2")
+                .expect("instrucciones")
+                .len(),
+            1
+        );
+        let inbox_id = store
+            .add_inbox("s2", &serde_json::json!({"question":"q"}))
+            .expect("inbox");
+        assert_eq!(store.inbox("s2").expect("inbox list").len(), 1);
+        assert!(store
+            .update_inbox("s2", &inbox_id, &serde_json::json!({"question":"q2"}))
+            .expect("update inbox"));
+        assert!(store.cancel_inbox("s2", &inbox_id).expect("cancel inbox"));
+        let form_id = store
+            .add_form("s2", &serde_json::json!({"fields":[]}))
+            .expect("form");
+        assert!(store.get_form("s2", &form_id).expect("get form").is_some());
+        assert!(store
+            .reply_form("s2", &form_id, &serde_json::json!({"answer":"ok"}))
+            .expect("reply form"));
+        let permission_id = store
+            .add_permission("s2", &serde_json::json!({"action":"bash"}))
+            .expect("permission");
+        assert!(store
+            .get_permission("s2", &permission_id)
+            .expect("get permission")
+            .is_some());
+        assert!(store
+            .reply_permission("s2", &permission_id, &serde_json::json!({"reply":"allow"}))
+            .expect("reply permission"));
+        assert_eq!(store.permissions("s2").expect("permissions").len(), 1);
         assert!(store.fork_session("s1", "s3").expect("fork") >= 2);
         assert!(store.remove_session("s1").expect("borrar"));
         let _ = std::fs::remove_dir_all(&dir);
