@@ -1,4 +1,3 @@
-#![allow(dead_code)] // Módulo compartido; se cablea al loop en el siguiente bloque.
 //! Hooks de ciclo de vida (patrón Claude Code / Hermes / OpenCode).
 //!
 //! Orden real: SessionStart → PreToolUse → execute → PostToolUse → Stop.
@@ -19,6 +18,7 @@ pub enum HookPhase {
 }
 
 impl HookPhase {
+    #[allow(dead_code)] // Usado por reportes de hooks.
     pub fn label(self) -> &'static str {
         match self {
             HookPhase::SessionStart => "session_start",

@@ -3,6 +3,7 @@ mod checkpoints;
 mod cli;
 mod client;
 mod cron;
+mod hooks;
 mod settings;
 mod settings_catalog;
 mod tools;

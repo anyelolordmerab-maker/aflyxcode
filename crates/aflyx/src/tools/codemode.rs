@@ -324,7 +324,8 @@ impl Parser {
                 let expr = self.parse_expr()?;
                 self.expect(Token::Symbol(')'))?;
                 self.eat(&Token::Symbol(';'));
-                Ok(Stmt::Print(expr))
+                // print es una herramienta real: pasa por PreToolUse/PostToolUse.
+                Ok(Stmt::Expr(Expr::Call("print".to_string(), vec![expr])))
             }
             Token::Ident(name) => {
                 if self.tokens.get(self.pos + 1) == Some(&Token::Symbol('=')) {
@@ -549,6 +550,8 @@ pub struct Outcome {
     pub tool_calls: usize,
     pub steps: usize,
     pub truncated: bool,
+    /// Eventos de hooks ejecutados, en orden real.
+    pub hook_events: Vec<crate::hooks::HookResult>,
 }
 
 struct Interpreter {
@@ -558,9 +561,24 @@ struct Interpreter {
     tool_calls: usize,
     steps: usize,
     truncated: bool,
+    hooks: Vec<crate::hooks::Hook>,
+    hook_events: Vec<crate::hooks::HookResult>,
 }
 
 impl Interpreter {
+    fn run_hooks(&mut self, phase: crate::hooks::HookPhase, label: &str) -> Result<()> {
+        let hooks = self.hooks.clone();
+        let root = self.options.root.clone();
+        let (allowed, results) = crate::hooks::run_phase(&hooks, phase, &root)?;
+        for result in results {
+            self.hook_events.push(result);
+        }
+        if !allowed {
+            bail!("hook deny bloqueó {label}");
+        }
+        Ok(())
+    }
+
     fn resolve(&self, raw: &str) -> Result<PathBuf> {
         let path = Path::new(raw);
         if path.is_absolute() {
@@ -615,13 +633,14 @@ impl Interpreter {
     }
 
     fn tool(&mut self, name: &str, args: Vec<Value>) -> Result<Value> {
+        self.run_hooks(crate::hooks::HookPhase::PreToolUse, &format!("tool {name}"))?;
         self.tool_calls += 1;
         if self.tool_calls > MAX_TOOL_CALLS {
             bail!("presupuesto agotado: {MAX_TOOL_CALLS} llamadas a herramientas");
         }
         let arg = |index: usize| -> Value { args.get(index).cloned().unwrap_or(Value::Null) };
         let text = |index: usize| -> String { arg(index).render() };
-        match name {
+        let result: Result<Value> = match name {
             "print" => {
                 self.emit(&format!(
                     "{}\n",
@@ -713,7 +732,12 @@ impl Interpreter {
                 ))
             }
             other => bail!("herramienta desconocida: {other} (usa search(\"...\") para listar)"),
-        }
+        };
+        self.run_hooks(
+            crate::hooks::HookPhase::PostToolUse,
+            &format!("tool {name}"),
+        )?;
+        result
     }
 
     fn emit(&mut self, text: &str) {
@@ -928,6 +952,8 @@ pub fn run_script(source: &str, options: Options) -> Result<Outcome> {
     let tokens = lex(source)?;
     let mut parser = Parser { tokens, pos: 0 };
     let program = parser.parse_program()?;
+    let root = options.root.clone();
+    let hooks = crate::hooks::load(&[root.join(".aflyx"), root.clone()]).unwrap_or_default();
     let mut interpreter = Interpreter {
         options,
         scopes: vec![BTreeMap::new()],
@@ -935,15 +961,20 @@ pub fn run_script(source: &str, options: Options) -> Result<Outcome> {
         tool_calls: 0,
         steps: 0,
         truncated: false,
+        hooks,
+        hook_events: Vec::new(),
     };
+    interpreter.run_hooks(crate::hooks::HookPhase::SessionStart, "session")?;
     for stmt in &program {
         interpreter.exec(stmt)?;
     }
+    interpreter.run_hooks(crate::hooks::HookPhase::Stop, "session")?;
     Ok(Outcome {
         output: interpreter.output,
         tool_calls: interpreter.tool_calls,
         steps: interpreter.steps,
         truncated: interpreter.truncated,
+        hook_events: interpreter.hook_events,
     })
 }
 
@@ -1028,5 +1059,59 @@ mod tests {
         let outcome = run("print(search(\"file\"));", &root).expect("corre");
         assert!(outcome.output.contains("read_file"));
         assert!(outcome.output.contains("write_file"));
+    }
+
+    #[test]
+    fn hooks_orden_y_deny_bloquea_herramienta() {
+        let root = temp_root("hooks");
+        std::fs::create_dir_all(root.join(".aflyx")).expect("dir hooks");
+        std::fs::write(
+            root.join(".aflyx/hooks.json"),
+            r#"[
+              {"phase":"session_start","command":"echo","args":["start"]},
+              {"phase":"pre_tool_use","command":"echo","args":["deny"]},
+              {"phase":"post_tool_use","command":"echo","args":["post"]},
+              {"phase":"stop","command":"echo","args":["stop"]}
+            ]"#,
+        )
+        .expect("hooks.json");
+        let options = Options {
+            root: root.clone(),
+            allow_shell: false,
+            allow_write: false,
+        };
+        let error = run_script("print(1 + 1);", options).expect_err("deny debe bloquear");
+        assert!(error.to_string().contains("hook deny bloqueó tool print"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn hooks_allow_ejecuta_y_registra_post_y_stop() {
+        let root = temp_root("hooks-ok");
+        std::fs::create_dir_all(root.join(".aflyx")).expect("dir hooks");
+        std::fs::write(
+            root.join(".aflyx/hooks.json"),
+            r#"[
+              {"phase":"session_start","command":"echo","args":["start"]},
+              {"phase":"pre_tool_use","command":"echo","args":["allow"]},
+              {"phase":"post_tool_use","command":"echo","args":["post"]},
+              {"phase":"stop","command":"echo","args":["stop"]}
+            ]"#,
+        )
+        .expect("hooks.json");
+        let options = Options {
+            root: root.clone(),
+            allow_shell: false,
+            allow_write: false,
+        };
+        let outcome = run_script("print(2 + 2);", options).expect("debe correr");
+        assert_eq!(outcome.output, "4\n");
+        let stdout: Vec<&str> = outcome
+            .hook_events
+            .iter()
+            .map(|event| event.stdout.as_str())
+            .collect();
+        assert_eq!(stdout, vec!["start", "allow", "post", "stop"]);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
