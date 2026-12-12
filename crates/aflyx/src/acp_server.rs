@@ -66,7 +66,7 @@ pub fn dispatch(
                 .get("cwd")
                 .and_then(Value::as_str)
                 .map(PathBuf::from)
-                .unwrap_or_else(|| root.clone());
+                .unwrap_or_else(|| root.to_path_buf());
             if !cwd.is_absolute() {
                 return Ok(Some(error(id, -32602, "cwd debe ser ruta absoluta")));
             }
