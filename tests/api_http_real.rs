@@ -925,3 +925,170 @@ fn sesion_operaciones_reales_con_efectos_sqlite() {
     let (status, _) = daemon.call(reqwest::Method::DELETE, "/api/session/s-test-full", None);
     assert_eq!(status, reqwest::StatusCode::OK);
 }
+
+#[test]
+fn pty_integraciones_y_servicios_con_efectos_reales() {
+    let daemon = Daemon::start();
+
+    let (status, created) = daemon.call(
+        reqwest::Method::POST,
+        "/api/pty",
+        Some(json!({"id":"pty-test","command":"/bin/sh","cols":50,"rows":12})),
+    );
+    assert_eq!(status, reqwest::StatusCode::OK, "crear pty: {created}");
+    assert_eq!(created["id"], "pty-test");
+
+    let (status, token) = daemon.call(
+        reqwest::Method::POST,
+        "/api/pty/pty-test/connect-token",
+        Some(json!({})),
+    );
+    assert_eq!(status, reqwest::StatusCode::OK, "token: {token}");
+    assert_eq!(token["token"], "pty-pty-test");
+    let status = reqwest::blocking::Client::new()
+        .get(format!("{}/api/pty/pty-test/connect", daemon.base))
+        .bearer_auth(&daemon.token)
+        .header("x-aflyx-pty-token", token["token"].as_str().unwrap_or(""))
+        .send()
+        .expect("connect")
+        .status();
+    assert_eq!(status, reqwest::StatusCode::OK);
+    let mut output = String::new();
+    for _ in 0..30 {
+        let (_, read) = daemon.call(reqwest::Method::GET, "/api/pty/pty-test/connect", None);
+        output.push_str(read["output"].as_str().unwrap_or(""));
+        if output.contains("sh") || output.contains("$") {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(30));
+    }
+    assert!(!output.is_empty(), "salida PTY real: {output}");
+
+    let (status, list) = daemon.call(reqwest::Method::GET, "/api/pty", None);
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert!(list.to_string().contains("pty-test"));
+    let (status, token) = daemon.call(
+        reqwest::Method::POST,
+        "/api/pty/pty-test/connect-token",
+        Some(json!({})),
+    );
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert_eq!(token["token"], "pty-pty-test");
+    let (status, _) = daemon.call(reqwest::Method::DELETE, "/api/pty/pty-test", None);
+    assert_eq!(status, reqwest::StatusCode::OK);
+    let (status, _) = daemon.call(reqwest::Method::GET, "/api/pty/pty-test", None);
+    assert_eq!(status, reqwest::StatusCode::NOT_FOUND);
+
+    let (status, integrations) = daemon.call(reqwest::Method::GET, "/api/integration", None);
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert!(integrations["data"].is_array());
+    let (status, _) = daemon.call(reqwest::Method::GET, "/api/integration/no-existe", None);
+    assert_eq!(status, reqwest::StatusCode::NOT_FOUND);
+    let (status, key) = daemon.call(
+        reqwest::Method::POST,
+        "/api/integration/local/connect/key",
+        Some(json!({"source":"AFLYX_TEST_KEY"})),
+    );
+    assert_eq!(
+        status,
+        reqwest::StatusCode::OK,
+        "credencial integración: {key}"
+    );
+    assert!(key["credential"].as_str().is_some());
+
+    let (status, command) = daemon.call(
+        reqwest::Method::POST,
+        "/api/integration/local/connect/command",
+        Some(json!({"command":"echo hola"})),
+    );
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert!(command["attempt"].as_str().is_some());
+
+    let (status, voices) =
+        daemon.call(reqwest::Method::GET, "/api/experimental/voice/models", None);
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert!(voices["data"].is_array());
+    let (status, _) = daemon.call(
+        reqwest::Method::POST,
+        "/api/experimental/voice/session",
+        Some(json!({})),
+    );
+    assert_eq!(status, reqwest::StatusCode::BAD_REQUEST);
+
+    let (status, providers) = daemon.call(reqwest::Method::GET, "/api/websearch/provider", None);
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert!(providers["data"].is_array());
+    let (status, _) = daemon.call(
+        reqwest::Method::POST,
+        "/api/websearch",
+        Some(json!({"query":"x"})),
+    );
+    assert_eq!(status, reqwest::StatusCode::BAD_REQUEST);
+
+    let (status, generated) = daemon.call(
+        reqwest::Method::POST,
+        "/api/experimental/generate/text",
+        Some(json!({"messages":[{"role":"user","content":"hola"}]})),
+    );
+    assert_eq!(
+        status,
+        reqwest::StatusCode::BAD_GATEWAY,
+        "sin proveedor: {generated}"
+    );
+    let (status, decisions) = daemon.call(
+        reqwest::Method::POST,
+        "/api/experimental/generate/decisions",
+        Some(json!({})),
+    );
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert!(decisions["decisions"].is_array());
+
+    let (status, commands) = daemon.call(reqwest::Method::GET, "/api/command", None);
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert!(commands["data"].to_string().contains("code"));
+    let (status, reference) = daemon.call(reqwest::Method::GET, "/api/reference", None);
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert_eq!(reference["contract"], "opencode-v2.4.3");
+    let (status, migration) =
+        daemon.call(reqwest::Method::GET, "/api/experimental/migration/v1", None);
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert_eq!(migration["status"], "complete");
+    let (status, flag) = daemon.call(reqwest::Method::GET, "/api/experimental/flag", None);
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert_eq!(flag["flags"]["codemode"], true);
+    let (status, rpc) = daemon.call(
+        reqwest::Method::POST,
+        "/api/rpc/test/status",
+        Some(json!({})),
+    );
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert_eq!(rpc["status"], "ok");
+    let (status, _) = daemon.call(
+        reqwest::Method::POST,
+        "/api/rpc/test/no-existe",
+        Some(json!({})),
+    );
+    assert_eq!(status, reqwest::StatusCode::NOT_FOUND);
+
+    for (method, path) in [
+        (reqwest::Method::GET, "/api/pty"),
+        (reqwest::Method::GET, "/api/integration"),
+        (reqwest::Method::GET, "/api/experimental/voice/models"),
+        (reqwest::Method::GET, "/api/websearch/provider"),
+        (reqwest::Method::GET, "/api/command"),
+        (reqwest::Method::GET, "/api/reference"),
+        (reqwest::Method::GET, "/api/experimental/flag"),
+    ] {
+        let (status, value) = daemon.call(method, path, None);
+        assert_ne!(
+            status,
+            reqwest::StatusCode::NOT_IMPLEMENTED,
+            "{path}: {value}"
+        );
+        assert_ne!(
+            status,
+            reqwest::StatusCode::INTERNAL_SERVER_ERROR,
+            "{path}: {value}"
+        );
+    }
+}

@@ -16,7 +16,7 @@ pub struct PtySession {
     pub cols: u16,
     pub rows: u16,
     writer: Box<dyn std::io::Write + Send>,
-    reader: Box<dyn Read + Send>,
+    output: Arc<Mutex<Vec<u8>>>,
     child: Box<dyn portable_pty::Child + Send + Sync>,
 }
 
@@ -43,15 +43,35 @@ impl PtySession {
             .slave
             .spawn_command(builder)
             .with_context(|| format!("lanzando {command}"))?;
-        let reader = pair.master.try_clone_reader()?;
+        let mut reader = pair.master.try_clone_reader()?;
         let writer = pair.master.take_writer()?;
+        let output = Arc::new(Mutex::new(Vec::new()));
+        let reader_output = Arc::clone(&output);
+        std::thread::spawn(move || {
+            let mut buffer = [0u8; 4096];
+            loop {
+                match reader.read(&mut buffer) {
+                    Ok(0) => break,
+                    Ok(count) => {
+                        if let Ok(mut out) = reader_output.lock() {
+                            out.extend_from_slice(&buffer[..count]);
+                            if out.len() > 200_000 {
+                                let split = out.len() - 100_000;
+                                out.drain(..split);
+                            }
+                        }
+                    }
+                    Err(_) => break,
+                }
+            }
+        });
         Ok(Self {
             id,
             command: command.to_string(),
             cols,
             rows,
             writer,
-            reader,
+            output,
             child,
         })
     }
@@ -63,9 +83,10 @@ impl PtySession {
     }
 
     fn read(&mut self, limit: usize) -> Result<String> {
-        let mut buffer = vec![0u8; limit.min(64 * 1024)];
-        let count = self.reader.read(&mut buffer)?;
-        Ok(String::from_utf8_lossy(&buffer[..count]).to_string())
+        let mut out = self.output.lock().expect("mutex output PTY");
+        let count = out.len().min(limit.min(64 * 1024));
+        let bytes: Vec<u8> = out.drain(..count).collect();
+        Ok(String::from_utf8_lossy(&bytes).to_string())
     }
 
     fn json(&mut self) -> Value {
@@ -133,7 +154,12 @@ impl PtyPool {
     }
 
     pub fn snapshot(&self, id: &str) -> Result<String> {
-        self.read(id, 100_000)
+        let sessions = self.inner.lock().expect("mutex PTY");
+        let session = sessions
+            .get(id)
+            .ok_or_else(|| anyhow::anyhow!("pty {id} no existe"))?;
+        let out = session.output.lock().expect("mutex output PTY");
+        Ok(String::from_utf8_lossy(&out).to_string())
     }
 
     pub fn remove(&self, id: &str) -> bool {

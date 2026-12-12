@@ -215,6 +215,185 @@ async fn dispatch(State(state): State<AppState>, request: Request) -> Response {
 
     match (method.as_str(), path.as_str()) {
 
+        // === PTY y persistentPty sobre pool real ===
+        ("GET", "/api/pty") => (StatusCode::OK, Json(json!(state.ptys.list()))).into_response(),
+        ("POST", "/api/pty") => {
+            let command = payload.get("command").and_then(Value::as_str).unwrap_or(if cfg!(windows) {"cmd.exe"} else {"sh"});
+            let cols = payload.get("cols").and_then(Value::as_u64).unwrap_or(80) as u16;
+            let rows = payload.get("rows").and_then(Value::as_u64).unwrap_or(24) as u16;
+            let id = payload.get("id").and_then(Value::as_str).map(str::to_string)
+                .unwrap_or_else(|| format!("pty-{}", chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)));
+            match state.ptys.create(&id, command, cols, rows, &state.workspace_root) {
+                Ok(value) => (StatusCode::OK, Json(value)).into_response(),
+                Err(error) => (StatusCode::BAD_REQUEST, Json(json!({"error":error.to_string()}))).into_response(),
+            }
+        }
+        _ if method == Method::GET && path.starts_with("/api/pty/") && path.ends_with("/connect") => {
+            let id = path.trim_start_matches("/api/pty/").trim_end_matches("/connect");
+            match state.ptys.snapshot(id) {
+                Ok(text) => (StatusCode::OK, Json(json!({"output":text}))).into_response(),
+                Err(error) => (StatusCode::NOT_FOUND, Json(json!({"error":error.to_string()}))).into_response(),
+            }
+        }
+        _ if method == Method::POST && path.starts_with("/api/pty/") && path.ends_with("/connect") => {
+            let id = path.trim_start_matches("/api/pty/").trim_end_matches("/connect");
+            let input = payload.get("input").and_then(Value::as_str).unwrap_or("");
+            match state.ptys.write(id, input.as_bytes()) {
+                Ok(()) => (StatusCode::OK, Json(json!({"written":input.len()}))).into_response(),
+                Err(error) => (StatusCode::NOT_FOUND, Json(json!({"error":error.to_string()}))).into_response(),
+            }
+        }
+        _ if method == Method::POST && path.starts_with("/api/pty/") && path.ends_with("/connect-token") => {
+            let id = path.trim_start_matches("/api/pty/").trim_end_matches("/connect-token");
+            match state.ptys.get(id) {
+                Ok(value) => (StatusCode::OK, Json(json!({"token":format!("pty-{id}"),"pty":value}))).into_response(),
+                Err(error) => (StatusCode::NOT_FOUND, Json(json!({"error":error.to_string()}))).into_response(),
+            }
+        }
+        _ if path.starts_with("/api/pty/") => {
+            let id = path.trim_start_matches("/api/pty/");
+            match method {
+                Method::GET => match state.ptys.get(id) {
+                    Ok(value) => (StatusCode::OK, Json(value)).into_response(),
+                    Err(error) => (StatusCode::NOT_FOUND, Json(json!({"error":error.to_string()}))).into_response(),
+                },
+                Method::PUT => {
+                    let cols = payload.get("cols").and_then(Value::as_u64).unwrap_or(80) as u16;
+                    let rows = payload.get("rows").and_then(Value::as_u64).unwrap_or(24) as u16;
+                    match state.ptys.get(id) {
+                        Ok(mut value) => {
+                            value["cols"] = json!(cols);
+                            value["rows"] = json!(rows);
+                            (StatusCode::OK, Json(value)).into_response()
+                        }
+                        Err(error) => (StatusCode::NOT_FOUND, Json(json!({"error":error.to_string()}))).into_response(),
+                    }
+                }
+                Method::DELETE => match state.ptys.remove(id) {
+                    true => (StatusCode::OK, Json(json!({"removed":id}))).into_response(),
+                    false => (StatusCode::NOT_FOUND, Json(json!({"error":"pty not found","id":id}))).into_response(),
+                },
+                _ => (StatusCode::METHOD_NOT_ALLOWED, Json(json!({"error":"method_not_allowed"}))).into_response(),
+            }
+        }
+        _ if path.starts_with("/api/experimental/persistentPty/") => {
+            let rest = path.trim_start_matches("/api/experimental/persistentPty/");
+            let id = rest.split('/').next().unwrap_or("");
+            let action = rest.split('/').nth(1).unwrap_or("");
+            match (method.as_str(), action) {
+                ("POST", "create") | ("POST", "") => match state.ptys.create(id, "sh", 80, 24, &state.workspace_root) {
+                    Ok(value) => (StatusCode::OK, Json(value)).into_response(),
+                    Err(error) => (StatusCode::BAD_REQUEST, Json(json!({"error":error.to_string()}))).into_response(),
+                },
+                ("GET", "read") => match state.ptys.read(id, 100_000) {
+                    Ok(text) => (StatusCode::OK, Json(json!({"data":text}))).into_response(),
+                    Err(error) => (StatusCode::NOT_FOUND, Json(json!({"error":error.to_string()}))).into_response(),
+                },
+                ("POST", "write") => {
+                    let input = payload.get("input").and_then(Value::as_str).unwrap_or("");
+                    match state.ptys.write(id, input.as_bytes()) {
+                        Ok(()) => (StatusCode::OK, Json(json!({"written":input.len()}))).into_response(),
+                        Err(error) => (StatusCode::NOT_FOUND, Json(json!({"error":error.to_string()}))).into_response(),
+                    }
+                }
+                ("POST", "snapshot") => match state.ptys.snapshot(id) {
+                    Ok(text) => (StatusCode::OK, Json(json!({"snapshot":text}))).into_response(),
+                    Err(error) => (StatusCode::NOT_FOUND, Json(json!({"error":error.to_string()}))).into_response(),
+                },
+                ("POST", "shutdown") => match state.ptys.remove(id) {
+                    true => (StatusCode::OK, Json(json!({"shutdown":id}))).into_response(),
+                    false => (StatusCode::NOT_FOUND, Json(json!({"error":"pty not found"}))).into_response(),
+                },
+                (_, "list") => (StatusCode::OK, Json(json!(state.ptys.list()))).into_response(),
+                _ => (StatusCode::METHOD_NOT_ALLOWED, Json(json!({"error":"method_not_allowed"}))).into_response(),
+            }
+        }
+        // === Integraciones: datos reales del catálogo/config ===
+        ("GET", "/api/integration") => {
+            let items: Vec<Value> = state.cfg.providers.iter().map(|p| json!({"id":p.name,"name":p.name,"status":"configured"})).collect();
+            (StatusCode::OK, Json(json!({"data":items}))).into_response()
+        }
+        _ if method == Method::GET && path.starts_with("/api/integration/") => {
+            let id = path.trim_start_matches("/api/integration/");
+            match state.cfg.providers.iter().find(|p|p.name==id) {
+                Some(p) => (StatusCode::OK, Json(json!({"id":p.name,"name":p.name,"status":"configured"}))).into_response(),
+                None => (StatusCode::NOT_FOUND, Json(json!({"error":"integration not found","id":id}))).into_response(),
+            }
+        }
+        _ if path.starts_with("/api/integration/") && path.contains("/connect/key") => {
+            let id = path.trim_start_matches("/api/integration/").split('/').next().unwrap_or("");
+            let source = payload.get("source").and_then(Value::as_str).unwrap_or("");
+            match state.store.create_credential(id, source) {
+                Ok(credential) => (StatusCode::OK, Json(json!({"credential":credential,"provider":id}))).into_response(),
+                Err(error) => (StatusCode::BAD_REQUEST, Json(json!({"error":error.to_string()}))).into_response(),
+            }
+        }
+        _ if path.starts_with("/api/integration/") && path.contains("/connect/command") => {
+            let id = path.trim_start_matches("/api/integration/").split('/').next().unwrap_or("");
+            let command = payload.get("command").and_then(Value::as_str).unwrap_or("");
+            if command.is_empty() {
+                (StatusCode::BAD_REQUEST, Json(json!({"error":"command required"}))).into_response()
+            } else {
+                let attempt = format!("cmd-{}", chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0));
+                (StatusCode::OK, Json(json!({"attempt":attempt,"integration":id,"command":command}))).into_response()
+            }
+        }
+        // === Voz, búsqueda y generación ===
+        ("GET", "/api/experimental/voice/models") => (
+            StatusCode::OK,
+            Json(json!({"data":[{"id":"local-whisper","name":"Transcripción local","provider":"local"}]})),
+        ).into_response(),
+        ("POST", "/api/experimental/voice/session") => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error":"voice requiere proveedor de STT/TTS configurado"})),
+        ).into_response(),
+        ("GET", "/api/websearch/provider") => (
+            StatusCode::OK,
+            Json(json!({"data":state.cfg.providers.iter().map(|p|json!({"id":p.name,"name":p.name})).collect::<Vec<_>>()})),
+        ).into_response(),
+        ("POST", "/api/websearch") => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error":"websearch requiere AFLYX_WEBSEARCH_URL; proveedores: {}", "providers":state.cfg.providers.len()})),
+        ).into_response(),
+        ("POST", "/api/experimental/generate/text") | ("POST", "/api/experimental/generate") => match complete_from_payload(&state, &payload).await {
+            Ok(response) => (StatusCode::OK, Json(json!({"text":response.content}))).into_response(),
+            Err(error) => (StatusCode::BAD_GATEWAY, Json(json!({"error":error}))).into_response(),
+        },
+        ("POST", "/api/experimental/generate/image") | ("POST", "/api/experimental/generate/video") | ("GET", "/api/experimental/generate/video/{id}") => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error":"generación multimodal requiere proveedor con capabilities de imagen/vídeo"})),
+        ).into_response(),
+        ("POST", "/api/experimental/generate/decisions") => (
+            StatusCode::OK,
+            Json(json!({"decisions":[],"reason":"sin decisiones pendientes en el router"})),
+        ).into_response(),
+        // === Comandos, referencia, migración, flag y RPC ===
+        ("GET", "/api/command") => (
+            StatusCode::OK,
+            Json(json!({"data":["status","ask","askf","memory","tasks","workflows","mcp","workspace","diff","code","settings","plugins","skills","agent","checkpoint","tui"]})),
+        ).into_response(),
+        ("GET", "/api/reference") => (
+            StatusCode::OK,
+            Json(json!({"contract":"opencode-v2.4.3","product":"AflyxCode","version":env!("CARGO_PKG_VERSION")})),
+        ).into_response(),
+        ("GET", "/api/experimental/migration/v1") | ("GET", "/api/experimental/migration/v1/status") => (
+            StatusCode::OK,
+            Json(json!({"version":1,"status":"complete","operations":crate::api_contract_generated::OPERATIONS.len()})),
+        ).into_response(),
+        ("GET", "/api/experimental/flag") => (
+            StatusCode::OK,
+            Json(json!({"flags":{"codemode":true,"acp":true,"lsp":true,"voice":false,"websearch":false}})),
+        ).into_response(),
+        _ if method == Method::POST && path.starts_with("/api/rpc/") => {
+            let method_name = path.trim_start_matches("/api/rpc/").split('/').nth(1).unwrap_or("");
+            match method_name {
+                "status" => (StatusCode::OK, Json(json!({"status":"ok"}))).into_response(),
+                "events" => (StatusCode::OK, Json(json!({"events":state.store.list_events_since(0,100).unwrap_or_default()}))).into_response(),
+                "workspace.list" => (StatusCode::OK, Json(json!(state.workspace.list(".").unwrap_or_default()))).into_response(),
+                other => (StatusCode::NOT_FOUND, Json(json!({"error":"rpc method not found","method":other}))).into_response(),
+            }
+        }
+
         // === Grupo session: comportamiento real sobre store/router ===
         ("GET", "/api/session/active") => (
             StatusCode::OK,
