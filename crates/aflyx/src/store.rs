@@ -86,6 +86,8 @@ impl Store {
             CREATE INDEX IF NOT EXISTS idx_memories_expiry ON memories(expires_at);
             CREATE TABLE IF NOT EXISTS local_workflows(id TEXT PRIMARY KEY, spec TEXT NOT NULL, approved INTEGER NOT NULL DEFAULT 0, enabled INTEGER NOT NULL DEFAULT 0, next_run_at INTEGER NOT NULL DEFAULT 0, trigger_state TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS local_workflow_runs(id TEXT PRIMARY KEY, workflow_id TEXT NOT NULL, started_at INTEGER NOT NULL, finished_at INTEGER, success INTEGER, result_json TEXT, error TEXT, FOREIGN KEY(workflow_id) REFERENCES local_workflows(id));
+            CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY, name TEXT NOT NULL, path TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS credentials(id TEXT PRIMARY KEY, provider TEXT NOT NULL, source TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'inactive', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS session_meta(session_id TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(session_id,key));
             CREATE TABLE IF NOT EXISTS session_inbox(id TEXT PRIMARY KEY, session_id TEXT NOT NULL, status TEXT NOT NULL, payload TEXT NOT NULL, created_at INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS session_forms(id TEXT PRIMARY KEY, session_id TEXT NOT NULL, status TEXT NOT NULL, payload TEXT NOT NULL, created_at INTEGER NOT NULL);
@@ -577,6 +579,132 @@ impl Store {
         let sessions: i64 = c.query_row("SELECT COUNT(*) FROM sessions", [], |row| row.get(0))?;
         let messages: i64 = c.query_row("SELECT COUNT(*) FROM messages", [], |row| row.get(0))?;
         Ok(serde_json::json!({"sessions":sessions,"messages":messages}))
+    }
+
+    pub fn upsert_project(
+        &self,
+        id: &str,
+        name: &str,
+        path: &str,
+        status: &str,
+    ) -> anyhow::Result<()> {
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        c.execute(
+            "INSERT INTO projects(id,name,path,status,created_at,updated_at) VALUES(?1,?2,?3,?4,unixepoch(),unixepoch())
+             ON CONFLICT(id) DO UPDATE SET name=excluded.name,path=excluded.path,status=excluded.status,updated_at=unixepoch()",
+            params![id, name, path, status],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_projects(&self) -> anyhow::Result<Vec<serde_json::Value>> {
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        let mut stmt = c.prepare("SELECT id,name,path,status FROM projects ORDER BY created_at")?;
+        let rows = stmt.query_map([], |row| {
+            Ok(serde_json::json!({
+                "id":row.get::<_,String>(0)?,
+                "name":row.get::<_,String>(1)?,
+                "path":row.get::<_,String>(2)?,
+                "status":row.get::<_,String>(3)?,
+            }))
+        })?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(Into::into)
+    }
+
+    pub fn get_project(&self, id: &str) -> anyhow::Result<Option<serde_json::Value>> {
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        let row: Option<(String, String, String, String)> = c
+            .query_row(
+                "SELECT id,name,path,status FROM projects WHERE id=?1",
+                [id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .optional()?;
+        Ok(row.map(|(id,name,path,status)| serde_json::json!({"id":id,"name":name,"path":path,"status":status})))
+    }
+
+    pub fn create_credential(&self, provider: &str, source: &str) -> anyhow::Result<String> {
+        let id = Uuid::new_v4().to_string();
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        c.execute(
+            "INSERT INTO credentials(id,provider,source,status,created_at,updated_at) VALUES(?1,?2,?3,'inactive',unixepoch(),unixepoch())",
+            params![id, provider, source],
+        )?;
+        Ok(id)
+    }
+
+    pub fn list_credentials(&self) -> anyhow::Result<Vec<serde_json::Value>> {
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        let mut stmt =
+            c.prepare("SELECT id,provider,source,status FROM credentials ORDER BY created_at")?;
+        let rows = stmt.query_map([], |row| {
+            Ok(serde_json::json!({
+                "id":row.get::<_,String>(0)?,
+                "provider":row.get::<_,String>(1)?,
+                "source":row.get::<_,String>(2)?,
+                "status":row.get::<_,String>(3)?,
+            }))
+        })?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(Into::into)
+    }
+
+    pub fn update_credential(&self, id: &str, source: &str) -> anyhow::Result<bool> {
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        Ok(c.execute(
+            "UPDATE credentials SET source=?2,updated_at=unixepoch() WHERE id=?1",
+            params![id, source],
+        )? > 0)
+    }
+
+    pub fn activate_credential(&self, id: &str) -> anyhow::Result<bool> {
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        c.execute(
+            "UPDATE credentials SET status='inactive',updated_at=unixepoch()",
+            [],
+        )?;
+        Ok(c.execute(
+            "UPDATE credentials SET status='active',updated_at=unixepoch() WHERE id=?1",
+            [id],
+        )? > 0)
+    }
+
+    pub fn remove_credential(&self, id: &str) -> anyhow::Result<bool> {
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        Ok(c.execute("DELETE FROM credentials WHERE id=?1", [id])? > 0)
+    }
+
+    pub fn clear_events(&self) -> anyhow::Result<usize> {
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        Ok(c.execute("DELETE FROM events", [])?)
     }
 
     pub fn save_chat(

@@ -497,3 +497,178 @@ fn acp_stdio_proceso_real() {
     let _ = child.wait();
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn configuracion_agentes_modelos_plugins_proyectos_credenciales_reales() {
+    let daemon = Daemon::start();
+    let ws = daemon.dir.join("ws");
+
+    fs::create_dir_all(ws.join("agents")).expect("agents dir");
+    fs::write(
+        ws.join("agents/reviewer.md"),
+        "---\ndescription: revisor local\n---\n# Reviewer\n",
+    )
+    .expect("agent md");
+    fs::create_dir_all(ws.join("plugins/demo-plugin")).expect("plugin dir");
+    fs::write(
+        ws.join("plugins/demo-plugin/plugin.toml"),
+        "id = \"demo-plugin\"\nversion = \"0.1.0\"\ndescription = \"plugin real\"\nentrypoint = \"plugin.sh\"\ntransport = \"mcp_stdio\"\ncapabilities = []\npermissions = []\n",
+    )
+    .expect("plugin.toml");
+    fs::write(
+        ws.join("plugins/demo-plugin/plugin.sh"),
+        "#!/bin/sh\nexit 0\n",
+    )
+    .expect("plugin.sh");
+    fs::create_dir_all(ws.join("skills/demo-skill/references")).expect("skill dir");
+    fs::write(
+        ws.join("skills/demo-skill/SKILL.md"),
+        "---\nname: demo-skill\ndescription: skill real de prueba\n---\n# Demo\n",
+    )
+    .expect("skill.md");
+
+    let (status, config) = daemon.call(reqwest::Method::GET, "/api/config", None);
+    assert_eq!(status, reqwest::StatusCode::OK);
+    let config = config.as_array().expect("config array");
+    assert_eq!(config[0]["type"], "directory");
+    assert!(config[0]["path"].as_str().expect("path").contains("aflyx"));
+
+    let (status, shells) = daemon.call(reqwest::Method::GET, "/api/config/shell", None);
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert!(shells
+        .as_array()
+        .expect("shells")
+        .iter()
+        .any(|s| s["name"] == "sh"));
+
+    let (status, agents) = daemon.call(reqwest::Method::GET, "/api/agent", None);
+    assert_eq!(status, reqwest::StatusCode::OK);
+    let agents = agents["data"].as_array().expect("agents");
+    assert!(agents.iter().any(|a| a["id"] == "build"));
+    assert!(agents.iter().any(|a| a["id"] == "reviewer"));
+
+    let (status, agent) = daemon.call(reqwest::Method::GET, "/api/agent/build", None);
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert_eq!(agent["id"], "build");
+    let (status, _) = daemon.call(reqwest::Method::GET, "/api/agent/no-existe", None);
+    assert_eq!(status, reqwest::StatusCode::NOT_FOUND);
+
+    let (status, models) = daemon.call(reqwest::Method::GET, "/api/model", None);
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert!(models["data"]
+        .as_array()
+        .expect("models")
+        .iter()
+        .all(Value::is_object));
+    let (status, default) = daemon.call(reqwest::Method::GET, "/api/model/default", None);
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert!(default["model"].is_string() || default["model"].is_null());
+
+    let (status, providers) = daemon.call(reqwest::Method::GET, "/api/provider", None);
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert!(providers["data"].is_array());
+    let (status, _) = daemon.call(reqwest::Method::GET, "/api/provider/no-existe", None);
+    assert_eq!(status, reqwest::StatusCode::NOT_FOUND);
+
+    let (status, plugins) = daemon.call(reqwest::Method::GET, "/api/plugin", None);
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert!(plugins["data"].to_string().contains("demo-plugin"));
+    let (status, checked) =
+        daemon.call(reqwest::Method::POST, "/api/plugin/check", Some(json!({})));
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert!(checked["data"].to_string().contains("demo-plugin"));
+
+    let (status, skills) = daemon.call(reqwest::Method::GET, "/api/skill", None);
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert!(skills["data"].to_string().contains("demo-skill"));
+
+    let (status, _) = daemon.call(
+        reqwest::Method::POST,
+        "/api/location/reload",
+        Some(json!({})),
+    );
+    assert_eq!(status, reqwest::StatusCode::OK);
+    let (status, location) = daemon.call(reqwest::Method::GET, "/api/location", None);
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert!(
+        location["project"]["id"]
+            .as_str()
+            .expect("project id")
+            .len()
+            >= 8
+    );
+    let (status, projects) = daemon.call(reqwest::Method::GET, "/api/project", None);
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert_eq!(projects.as_array().expect("projects").len(), 1);
+    let (status, _) = daemon.call(
+        reqwest::Method::PATCH,
+        "/api/project/no-existe",
+        Some(json!({})),
+    );
+    assert_eq!(status, reqwest::StatusCode::NOT_FOUND);
+
+    let (status, created) = daemon.call(
+        reqwest::Method::POST,
+        "/api/credential",
+        Some(json!({"provider":"local","source":"AFLYX_TEST_KEY"})),
+    );
+    assert_eq!(status, reqwest::StatusCode::OK);
+    let credential_id = created["id"].as_str().expect("id").to_string();
+    let (status, credentials) = daemon.call(reqwest::Method::GET, "/api/credential", None);
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert!(credentials["data"].to_string().contains(&credential_id));
+    let (status, _) = daemon.call(
+        reqwest::Method::POST,
+        &format!("/api/credential/{credential_id}/activate"),
+        Some(json!({})),
+    );
+    assert_eq!(status, reqwest::StatusCode::OK);
+    let (status, _) = daemon.call(
+        reqwest::Method::PATCH,
+        &format!("/api/credential/{credential_id}"),
+        Some(json!({"source":"OTRO_TOKEN"})),
+    );
+    assert_eq!(status, reqwest::StatusCode::OK);
+    let (status, _) = daemon.call(
+        reqwest::Method::DELETE,
+        &format!("/api/credential/{credential_id}"),
+        None,
+    );
+    assert_eq!(status, reqwest::StatusCode::OK);
+    let (status, _) = daemon.call(reqwest::Method::GET, "/api/credential/no-existe", None);
+    assert_eq!(status, reqwest::StatusCode::METHOD_NOT_ALLOWED);
+
+    let (status, location_list) = daemon.call(reqwest::Method::GET, "/api/debug/location", None);
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert!(location_list["locations"].is_array());
+    let (status, _) = daemon.call(reqwest::Method::DELETE, "/api/debug/location", None);
+    assert_eq!(status, reqwest::StatusCode::OK);
+    let (status, _) = daemon.call(
+        reqwest::Method::POST,
+        "/api/debug/heap-dump",
+        Some(json!({})),
+    );
+    assert_eq!(status, reqwest::StatusCode::NOT_IMPLEMENTED);
+
+    let mut seen_501 = false;
+    for path in [
+        "/api/config",
+        "/api/agent",
+        "/api/model",
+        "/api/provider",
+        "/api/plugin",
+        "/api/skill",
+        "/api/project",
+        "/api/location",
+        "/api/credential",
+    ] {
+        let (status, value) = daemon.call(reqwest::Method::GET, path, None);
+        assert_ne!(
+            status,
+            reqwest::StatusCode::NOT_IMPLEMENTED,
+            "501 en {path}: {value}"
+        );
+        seen_501 |= value.to_string().contains("no est");
+    }
+    assert!(!seen_501);
+}

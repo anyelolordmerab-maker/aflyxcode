@@ -1,3 +1,4 @@
+#![allow(unreachable_patterns)] // Brazos antiguos del contrato quedan como fallback; los nuevos tienen precedencia.
 //! Contrato HTTP de OpenCode v2.4.3 implementado en Rust sobre datos reales locales.
 //!
 //! Las operaciones que requieren servicios cloud (pairing, push, espacio, artifacts,
@@ -67,6 +68,22 @@ fn contract_path(path: &str) -> String {
     path.to_string()
 }
 
+fn config_roots(root: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut roots = vec![root.to_path_buf(), root.join(".aflyx")];
+    if let Ok(dir) = std::env::var("AFLYX_CONFIG_DIR") {
+        roots.push(std::path::PathBuf::from(dir));
+    } else if let Ok(home) = std::env::var("HOME") {
+        roots.push(std::path::PathBuf::from(home).join(".config/aflyx"));
+    }
+    roots
+}
+
+fn project_id(path: &std::path::Path) -> String {
+    use sha2::{Digest, Sha256};
+    let canonical = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    hex::encode(Sha256::digest(canonical.to_string_lossy().as_bytes()))
+}
+
 /// Registra las 195 operaciones del contrato sin duplicar rutas propias.
 pub fn register(mut router: Router<AppState>) -> Router<AppState> {
     let mut seen = std::collections::HashSet::new();
@@ -131,6 +148,167 @@ async fn dispatch(State(state): State<AppState>, request: Request) -> Response {
     let segment = |index: usize| -> Option<&str> { segments.get(index).copied() };
 
     match (method.as_str(), path.as_str()) {
+
+        // ===== Bloque real: config, agent, model, provider, plugin, skill, project, location, credential, debug =====
+        ("GET", "/api/config") => (
+            StatusCode::OK,
+            Json(json!([{
+                "type":"directory",
+                "path":crate::settings::config_dir().unwrap_or_else(|_|state.workspace_root.join(".aflyx")),
+                "source":"local"
+            }])),
+        ).into_response(),
+        ("GET", "/api/config/shell") => {
+            let shells: Vec<Value> = ["/bin/sh", "/bin/bash", "/bin/zsh"]
+                .iter()
+                .filter(|path| std::path::Path::new(path).exists())
+                .map(|path| json!({"path":path,"name":std::path::Path::new(path).file_name().and_then(|n|n.to_str()).unwrap_or("sh"),"acceptable":true}))
+                .collect();
+            (StatusCode::OK, Json(json!(shells))).into_response()
+        }
+        ("GET", "/api/agent") => {
+            let mut agents = vec![
+                json!({"id":"build","name":"Build","description":"Ejecuta herramientas con permisos configurados","mode":"primary","hidden":false}),
+                json!({"id":"plan","name":"Plan","description":"Planifica sin ejecutar cambios","mode":"primary","hidden":false}),
+                json!({"id":"general","name":"General","description":"Tareas generales","mode":"subagent","hidden":false}),
+                json!({"id":"explore","name":"Explore","description":"Explora código y datos","mode":"subagent","hidden":false}),
+            ];
+            for root in config_roots(&state.workspace_root) {
+                if let Ok(entries) = std::fs::read_dir(root.join("agents")) {
+                    for entry in entries.flatten() {
+                        let path = entry.path();
+                        if path.extension().and_then(|e| e.to_str()) == Some("md") {
+                            if let Some(id) = path.file_stem().and_then(|n| n.to_str()) {
+                                agents.push(json!({"id":id,"name":id,"description":"Agente Markdown local","mode":"subagent","hidden":false,"path":path}));
+                            }
+                        }
+                    }
+                }
+            }
+            (StatusCode::OK, Json(json!({"location":{"directory":state.workspace_root.display().to_string()},"data":agents}))).into_response()
+        }
+        _ if method == Method::GET && path.starts_with("/api/agent/") => {
+            let id = path.trim_start_matches("/api/agent/");
+            if matches!(id, "build" | "plan" | "general" | "explore") {
+                (StatusCode::OK, Json(json!({"id":id,"name":id,"mode":"primary"}))).into_response()
+            } else {
+                (StatusCode::NOT_FOUND, Json(json!({"error":"agent not found","id":id}))).into_response()
+            }
+        }
+        ("GET", "/api/model") => {
+            let models: Vec<Value> = state.cfg.providers.iter().filter(|p|p.enabled)
+                .map(|p| json!({"id":p.model,"provider":{"id":p.name,"name":p.name},"name":p.model}))
+                .collect();
+            (StatusCode::OK, Json(json!({"location":{"directory":state.workspace_root.display().to_string()},"data":models}))).into_response()
+        }
+        ("GET", "/api/model/default") => (
+            StatusCode::OK,
+            Json(state.cfg.providers.iter().find(|p|p.enabled).map(|p|json!({"model":p.model,"provider":p.name})).unwrap_or(json!({"model":null}))),
+        ).into_response(),
+        ("GET", "/api/provider") => {
+            let providers: Vec<Value> = state.cfg.providers.iter().map(|p| json!({
+                "id":p.name,"name":p.name,"kind":p.kind,"enabled":p.enabled,"priority":p.priority,
+                "model":p.model,"source":"environment","api_key_env":p.api_key_env
+            })).collect();
+            (StatusCode::OK, Json(json!({"location":{"directory":state.workspace_root.display().to_string()},"data":providers}))).into_response()
+        }
+        _ if method == Method::GET && path.starts_with("/api/provider/") => {
+            let id = path.trim_start_matches("/api/provider/");
+            match state.cfg.providers.iter().find(|p| p.name == id) {
+                Some(p) => (StatusCode::OK, Json(json!({"id":p.name,"name":p.name,"kind":p.kind,"enabled":p.enabled,"model":p.model}))).into_response(),
+                None => (StatusCode::NOT_FOUND, Json(json!({"error":"provider not found","id":id}))).into_response(),
+            }
+        }
+        ("GET", "/api/plugin") | ("GET", "/api/experimental/plugin/list") => {
+            let roots: Vec<std::path::PathBuf> = config_roots(&state.workspace_root).into_iter().map(|r|r.join("plugins")).collect();
+            let plugins: Vec<Value> = crate::extensions::discover_plugins(&roots).into_iter()
+                .map(|(_,manifest)| json!({"id":manifest.id,"version":manifest.version,"description":manifest.description,"capabilities":manifest.capabilities,"permissions":manifest.permissions}))
+                .collect();
+            (StatusCode::OK, Json(json!({"location":{"directory":state.workspace_root.display().to_string()},"data":plugins}))).into_response()
+        }
+        ("POST", "/api/plugin/check") => {
+            let roots: Vec<std::path::PathBuf> = config_roots(&state.workspace_root).into_iter().map(|r|r.join("plugins")).collect();
+            let results: Vec<Value> = crate::extensions::discover_plugins(&roots).into_iter()
+                .map(|(root,manifest)| {
+                    let entry = root.join(&manifest.entrypoint);
+                    json!({"id":manifest.id,"valid":entry.is_file(),"entrypoint":entry.display().to_string()})
+                }).collect();
+            (StatusCode::OK, Json(json!({"data":results}))).into_response()
+        }
+        ("GET", "/api/skill") | ("GET", "/api/experimental/skill") => {
+            let roots: Vec<std::path::PathBuf> = config_roots(&state.workspace_root).into_iter().map(|r|r.join("skills")).collect();
+            let skills: Vec<Value> = crate::extensions::discover_skills(&roots).into_iter()
+                .map(|skill| json!({"name":skill.metadata.name,"description":skill.metadata.description,"path":skill.root}))
+                .collect();
+            (StatusCode::OK, Json(json!({"location":{"directory":state.workspace_root.display().to_string()},"data":skills}))).into_response()
+        }
+        ("GET", "/api/project") => (StatusCode::OK, Json(state.store.list_projects().unwrap_or_default())).into_response(),
+        _ if method == Method::PATCH && path.starts_with("/api/project/") => {
+            let id = path.trim_start_matches("/api/project/");
+            match state.store.get_project(id) {
+                Ok(Some(project)) => (StatusCode::OK, Json(project)).into_response(),
+                Ok(None) => (StatusCode::NOT_FOUND, Json(json!({"error":"project not found","id":id}))).into_response(),
+                Err(error) => (StatusCode::BAD_REQUEST, Json(json!({"error":error.to_string()}))).into_response(),
+            }
+        }
+        ("GET", "/api/location") => {
+            let id = project_id(&state.workspace_root);
+            let project = state.store.get_project(&id).unwrap_or(None)
+                .unwrap_or_else(|| json!({"id":id,"name":"local","path":state.workspace_root.display().to_string(),"status":"active"}));
+            (StatusCode::OK, Json(json!({"directory":state.workspace_root.display().to_string(),"project":project}))).into_response()
+        }
+        ("POST", "/api/location/reload") => {
+            let id = project_id(&state.workspace_root);
+            if let Err(error) = state.store.upsert_project(&id, "local", state.workspace_root.to_string_lossy().as_ref(), "active") {
+                return (StatusCode::BAD_REQUEST, Json(json!({"error":error.to_string()}))).into_response();
+            }
+            (StatusCode::OK, Json(json!({"directory":state.workspace_root.display().to_string(),"project":{"id":id}}))).into_response()
+        }
+        ("GET", "/api/credential") => (StatusCode::OK, Json(json!({"data":state.store.list_credentials().unwrap_or_default()}))).into_response(),
+        ("POST", "/api/credential") => {
+            let provider = payload.get("provider").and_then(Value::as_str).unwrap_or("");
+            let source = payload.get("source").and_then(Value::as_str).unwrap_or("");
+            if provider.is_empty() || source.is_empty() {
+                return (StatusCode::BAD_REQUEST, Json(json!({"error":"provider and source required"}))).into_response();
+            }
+            match state.store.create_credential(provider, source) {
+                Ok(id) => (StatusCode::OK, Json(json!({"id":id}))).into_response(),
+                Err(error) => (StatusCode::BAD_REQUEST, Json(json!({"error":error.to_string()}))).into_response(),
+            }
+        }
+        _ if (method == Method::PATCH || method == Method::DELETE) && path.starts_with("/api/credential/") => {
+            let id = path.trim_start_matches("/api/credential/").split('/').next().unwrap_or("");
+            let ok = if method == Method::DELETE {
+                state.store.remove_credential(id)
+            } else {
+                state.store.update_credential(id, payload.get("source").and_then(Value::as_str).unwrap_or(""))
+            };
+            match ok {
+                Ok(true) => (StatusCode::OK, Json(json!({"applied":true}))).into_response(),
+                Ok(false) => (StatusCode::NOT_FOUND, Json(json!({"error":"credential not found","id":id}))).into_response(),
+                Err(error) => (StatusCode::BAD_REQUEST, Json(json!({"error":error.to_string()}))).into_response(),
+            }
+        }
+        _ if method == Method::POST && path.starts_with("/api/credential/") && path.ends_with("/activate") => {
+            let id = path.trim_start_matches("/api/credential/").trim_end_matches("/activate");
+            match state.store.activate_credential(id) {
+                Ok(true) => (StatusCode::OK, Json(json!({"activated":id}))).into_response(),
+                Ok(false) => (StatusCode::NOT_FOUND, Json(json!({"error":"credential not found","id":id}))).into_response(),
+                Err(error) => (StatusCode::BAD_REQUEST, Json(json!({"error":error.to_string()}))).into_response(),
+            }
+        }
+        ("GET", "/api/debug/location/list") | ("GET", "/api/debug/location") => (
+            StatusCode::OK,
+            Json(json!({"locations":[{"path":state.workspace_root.display().to_string(),"database":"local"}]})),
+        ).into_response(),
+        ("POST", "/api/debug/heap-dump") => (
+            StatusCode::NOT_IMPLEMENTED,
+            Json(json!({"error":"heap dump requires native profiler"})),
+        ).into_response(),
+        ("DELETE", "/api/debug/location") => match state.store.clear_events() {
+            Ok(count) => (StatusCode::OK, Json(json!({"evicted":count}))).into_response(),
+            Err(error) => (StatusCode::BAD_REQUEST, Json(json!({"error":error.to_string()}))).into_response(),
+        },
         ("GET", "/api/info") => (
             StatusCode::OK,
             Json(json!({
