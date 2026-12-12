@@ -23,6 +23,7 @@ mod images;
 mod render;
 mod sidebar;
 mod terminal;
+mod trajectory;
 
 use futures::StreamExt;
 use std::{
@@ -50,7 +51,7 @@ const PALETTE: [&str; 12] = [
     "quit",
 ];
 
-const COMMANDS: [(&str, &str); 50] = [
+const COMMANDS: [(&str, &str); 51] = [
     ("/help", "ayuda y atajos"),
     ("/settings", "panel de ajustes"),
     ("/models", "catálogo de modelos del proveedor"),
@@ -80,6 +81,7 @@ const COMMANDS: [(&str, &str); 50] = [
     ("/queue", "prompts en cola"),
     ("/thinking", "mostrar/ocultar razonamiento"),
     ("/journey", "actividad temporal de la sesión"),
+    ("/timeline", "trayectoria real desde /v1/events"),
     ("/metrics", "RAM, disco, plugins y MCP en vivo"),
     ("/diff", "diff real del repositorio"),
     ("/port", "traducir un repo a Rust con gate"),
@@ -304,6 +306,7 @@ struct App {
     terminals: Vec<terminal::TerminalSession>,
     terminal_index: Option<usize>,
     leader: bool,
+    trajectory_cursor: i64,
     pool: crate::agent_pool::AgentPool,
     sidebar_open: bool,
     health: sidebar::DaemonSnapshot,
@@ -410,6 +413,7 @@ impl App {
             terminals: Vec::new(),
             terminal_index: None,
             leader: false,
+            trajectory_cursor: 0,
             pool: Self::new_pool(),
             sidebar_open: false,
             health: sidebar::DaemonSnapshot::default(),
@@ -818,6 +822,24 @@ impl App {
         }
     }
 
+    /// Carga la trayectoria real desde el journal de eventos del daemon.
+    fn load_trajectory(&mut self) {
+        self.tab = Tab::Progress;
+        match trajectory::fetch(self.trajectory_cursor, 100) {
+            Ok((events, next)) => {
+                self.trajectory_cursor = next;
+                if events.is_empty() {
+                    self.push("trayectoria: sin eventos nuevos");
+                } else {
+                    for line in trajectory::render(&events) {
+                        self.push(line);
+                    }
+                }
+            }
+            Err(error) => self.push(format!("trayectoria: {error:#}")),
+        }
+    }
+
     fn toggle_sidebar(&mut self) {
         self.sidebar_open = !self.sidebar_open;
         self.push(format!(
@@ -1151,7 +1173,7 @@ impl App {
             "btw" => self.push("escribe /btw <pregunta>"),
             "model.list" => self.show_models(),
             "agent.list" => self.list_agents(),
-            "timeline" => self.push("[timeline] eventos de la sesión"),
+            "timeline" => self.load_trajectory(),
             _ => self.push(format!("comando no reconocido: {command}")),
         }
     }
@@ -1675,7 +1697,7 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                     app.list_worktrees();
                     app.tab = Tab::Tools;
                 } else if matches_binding(&key, &app.keybinds, "session.timeline") {
-                    app.push("[timeline] eventos de la sesión");
+                    app.load_trajectory();
                 } else if matches_binding(&key, &app.keybinds, "app.exit")
                     || (key.code == KeyCode::Char('c')
                         && key.modifiers.contains(KeyModifiers::CONTROL))
