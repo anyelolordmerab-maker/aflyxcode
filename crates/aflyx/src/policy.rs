@@ -34,6 +34,21 @@ pub fn configured_scopes() -> BTreeSet<String> {
     }
 }
 
+/// Scopes efectivos: si se configuró `*`, expansiona los scopes conocidos.
+pub fn effective_scopes() -> BTreeSet<String> {
+    let configured = configured_scopes();
+    if configured.contains("*") {
+        let mut scopes: BTreeSet<String> = DEFAULT_SCOPES
+            .iter()
+            .map(|scope| scope.to_string())
+            .collect();
+        scopes.insert("*".to_string());
+        scopes
+    } else {
+        configured
+    }
+}
+
 pub fn allows(scope: &str) -> bool {
     let scopes = configured_scopes();
     scopes.contains("*") || scopes.contains(scope)

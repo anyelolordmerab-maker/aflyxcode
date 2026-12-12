@@ -362,7 +362,16 @@ impl Store {
                 |row| row.get(0),
             )
             .optional()?;
-        Ok(raw.and_then(|raw| serde_json::from_str(&raw).ok()))
+        Ok(raw.and_then(|raw| {
+            serde_json::from_str::<serde_json::Value>(&raw)
+                .ok()
+                .map(|value| {
+                    let mut object = serde_json::Map::new();
+                    object.insert("id".into(), serde_json::Value::String(id.to_string()));
+                    object.insert("payload".into(), value);
+                    serde_json::Value::Object(object)
+                })
+        }))
     }
 
     #[allow(dead_code)] // Parte de la API de sesión; se usa desde handlers y tests.
@@ -511,22 +520,54 @@ impl Store {
     }
 
     pub fn list_sessions(&self, limit: u32) -> anyhow::Result<Vec<serde_json::Value>> {
+        let mut sessions: Vec<serde_json::Value> = {
+            let c = self
+                .conn
+                .lock()
+                .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+            let mut stmt = c.prepare(
+                "SELECT id, created_at, updated_at FROM sessions ORDER BY updated_at DESC LIMIT ?1",
+            )?;
+            let rows = stmt.query_map([limit], |row| {
+                Ok(serde_json::json!({
+                    "id": row.get::<_, String>(0)?,
+                    "createdAt": row.get::<_, i64>(1)?,
+                    "updatedAt": row.get::<_, i64>(2)?,
+                }))
+            })?;
+            rows.collect::<std::result::Result<Vec<_>, _>>()?
+        };
+        for session in &mut sessions {
+            if let Some(id) = session.get("id").and_then(|v| v.as_str()) {
+                if let Ok(metadata) = self.session_metadata(id) {
+                    if let Some(object) = session.as_object_mut() {
+                        object.insert("metadata".into(), metadata);
+                    }
+                }
+            }
+        }
+        Ok(sessions)
+    }
+
+    pub fn session_metadata(&self, session: &str) -> anyhow::Result<serde_json::Value> {
         let c = self
             .conn
             .lock()
             .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
-        let mut stmt = c.prepare(
-            "SELECT id, created_at, updated_at FROM sessions ORDER BY updated_at DESC LIMIT ?1",
-        )?;
-        let rows = stmt.query_map([limit], |row| {
-            Ok(serde_json::json!({
-                "id": row.get::<_, String>(0)?,
-                "createdAt": row.get::<_, i64>(1)?,
-                "updatedAt": row.get::<_, i64>(2)?,
-            }))
+        let mut stmt =
+            c.prepare("SELECT key,value FROM session_meta WHERE session_id=?1 ORDER BY key")?;
+        let rows = stmt.query_map([session], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
         })?;
-        rows.collect::<std::result::Result<Vec<_>, _>>()
-            .map_err(Into::into)
+        let mut map = serde_json::Map::new();
+        for row in rows {
+            let (key, value) = row?;
+            map.insert(
+                key,
+                serde_json::from_str(&value).unwrap_or(serde_json::Value::String(value)),
+            );
+        }
+        Ok(serde_json::Value::Object(map))
     }
 
     pub fn list_messages(
@@ -564,10 +605,11 @@ impl Store {
     }
 
     pub fn rename_session(&self, session: &str, name: &str) -> anyhow::Result<bool> {
-        self.event(
+        self.set_meta(session, "name", name)?;
+        self.event_best_effort(
             "session.renamed",
             &serde_json::json!({"session_id":session,"name":name}).to_string(),
-        )?;
+        );
         Ok(true)
     }
 

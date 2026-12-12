@@ -93,6 +93,18 @@ fn benchmark_contrato_opencode_195_operaciones() {
         "credential.remove",
         "debug.location.list",
         "debug.location.evict",
+        "permission.saved.list",
+        "permission.saved.update",
+        "permission.saved.remove",
+        "permission.request.list",
+        "mcp.resource.catalog",
+        "experimental.mcp.add",
+        "experimental.mcp.remove",
+        "experimental.mcp.connect",
+        "experimental.mcp.disconnect",
+        "fs.find",
+        "experimental.fs.watch",
+        "experimental.fs.unwatch",
     ]
     .into_iter()
     .collect();

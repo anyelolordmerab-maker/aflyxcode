@@ -924,6 +924,13 @@ impl Interpreter {
     }
 }
 
+/// Lista archivos del repo que coinciden con un patrón simple (`*.rs`).
+pub fn glob_files(root: &Path, pattern: &str) -> Result<Vec<String>> {
+    let mut out = Vec::new();
+    collect_glob(root, root, pattern, &mut out)?;
+    Ok(out)
+}
+
 fn collect_glob(root: &Path, dir: &Path, pattern: &str, out: &mut Vec<String>) -> Result<()> {
     let extension = pattern.strip_prefix("*.").filter(|ext| !ext.contains('/'));
     for entry in fs::read_dir(dir)?.flatten() {

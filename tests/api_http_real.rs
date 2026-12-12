@@ -34,6 +34,8 @@ impl Daemon {
         let port = listener.local_addr().expect("addr").port();
         drop(listener);
         let base = format!("http://127.0.0.1:{port}");
+        let config_dir = dir.join("config");
+        fs::create_dir_all(&config_dir).expect("crear config dir");
         let config = dir.join("aflyx.toml");
         fs::write(
             &config,
@@ -53,6 +55,7 @@ impl Daemon {
             .args(["--config", config.to_string_lossy().as_ref(), "serve"])
             .env("AFLYX_API_TOKEN", &token)
             .env("AFLYX_API_SCOPES", "*")
+            .env("AFLYX_CONFIG_DIR", &config_dir)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
@@ -671,4 +674,254 @@ fn configuracion_agentes_modelos_plugins_proyectos_credenciales_reales() {
         seen_501 |= value.to_string().contains("no est");
     }
     assert!(!seen_501);
+}
+
+#[test]
+fn permisos_mcp_y_fs_con_efectos_reales() {
+    let daemon = Daemon::start();
+    let ws = daemon.dir.join("ws");
+    fs::write(ws.join("real.rs"), "fn real() {}\n").expect("archivo real");
+
+    let (status, saved) = daemon.call(reqwest::Method::GET, "/api/permission/saved", None);
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert!(saved["data"]
+        .as_array()
+        .expect("data")
+        .iter()
+        .any(|item| item["id"] == "workspace:read"));
+
+    let (status, _) = daemon.call(
+        reqwest::Method::PATCH,
+        "/api/permission/saved/workspace:read",
+        Some(json!({"effect":"allow"})),
+    );
+    assert_eq!(status, reqwest::StatusCode::OK);
+    let (status, _) = daemon.call(
+        reqwest::Method::PATCH,
+        "/api/permission/saved/no-existe",
+        Some(json!({})),
+    );
+    assert_eq!(status, reqwest::StatusCode::NOT_FOUND);
+    let (status, _) = daemon.call(
+        reqwest::Method::DELETE,
+        "/api/permission/saved/workspace:read",
+        None,
+    );
+    assert_eq!(status, reqwest::StatusCode::OK);
+
+    let (status, requests) = daemon.call(reqwest::Method::GET, "/api/permission/request", None);
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert!(requests["data"].is_array());
+
+    let (status, _) = daemon.call(
+        reqwest::Method::PUT,
+        "/api/experimental/mcp/demo",
+        Some(json!({"name":"demo","command":"/bin/echo"})),
+    );
+    assert_eq!(status, reqwest::StatusCode::OK);
+    let mcp_file = daemon.dir.join("config/mcp.toml");
+    assert!(fs::read_to_string(&mcp_file)
+        .expect("mcp.toml")
+        .contains("demo"));
+
+    let (status, connected) = daemon.call(
+        reqwest::Method::POST,
+        "/api/experimental/mcp/demo/connect",
+        Some(json!({})),
+    );
+    assert_eq!(status, reqwest::StatusCode::OK, "{connected}");
+    assert_eq!(connected["connected"], "demo");
+    let (status, _) = daemon.call(reqwest::Method::DELETE, "/api/experimental/mcp/demo", None);
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert!(!fs::read_to_string(&mcp_file)
+        .unwrap_or_default()
+        .contains("demo"));
+
+    let (status, catalog) = daemon.call(reqwest::Method::GET, "/api/mcp/resource", None);
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert!(catalog["data"].is_array());
+
+    let (status, found) = daemon.call(reqwest::Method::GET, "/api/fs/find?pattern=*.rs", None);
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert!(found["matches"].to_string().contains("real.rs"));
+
+    let (status, _) = daemon.call(
+        reqwest::Method::POST,
+        "/api/experimental/fs/watch",
+        Some(json!({"path":"real.rs"})),
+    );
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert!(
+        fs::read_to_string(daemon.dir.join("config/fs_watches.json"))
+            .expect("watches")
+            .contains("real.rs")
+    );
+    let (status, _) = daemon.call(
+        reqwest::Method::DELETE,
+        "/api/experimental/fs/watch",
+        Some(json!({"path":"real.rs"})),
+    );
+    assert_eq!(status, reqwest::StatusCode::OK);
+
+    let (status, events) = daemon.call(reqwest::Method::GET, "/api/event", None);
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert!(events["events"].is_array());
+
+    for (method, path) in [
+        (reqwest::Method::GET, "/api/permission/saved"),
+        (reqwest::Method::GET, "/api/mcp"),
+        (reqwest::Method::GET, "/api/fs/find?pattern=*.rs"),
+        (reqwest::Method::GET, "/api/event"),
+    ] {
+        let (status, value) = daemon.call(method, path, None);
+        assert_ne!(
+            status,
+            reqwest::StatusCode::NOT_IMPLEMENTED,
+            "{path}: {value}"
+        );
+        assert_ne!(
+            status,
+            reqwest::StatusCode::INTERNAL_SERVER_ERROR,
+            "{path}: {value}"
+        );
+    }
+}
+
+#[test]
+fn sesion_operaciones_reales_con_efectos_sqlite() {
+    let daemon = Daemon::start();
+
+    let (status, created) = daemon.call(
+        reqwest::Method::POST,
+        "/api/session",
+        Some(json!({"id":"s-test-full"})),
+    );
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert_eq!(created["id"], "s-test-full");
+
+    let (status, updated) = daemon.call(
+        reqwest::Method::PATCH,
+        "/api/session/s-test-full",
+        Some(json!({"title":"Título real","model":"hy4-flash-free"})),
+    );
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert_eq!(updated["updated"], 2);
+
+    let (status, listed) = daemon.call(reqwest::Method::GET, "/api/session", None);
+    assert_eq!(status, reqwest::StatusCode::OK);
+    let session = listed
+        .as_array()
+        .expect("array")
+        .iter()
+        .find(|item| item["id"] == "s-test-full")
+        .expect("sesión listada");
+    assert_eq!(session["metadata"]["title"], "Título real");
+    assert_eq!(session["metadata"]["model"], "hy4-flash-free");
+
+    let (_status, got) = daemon.call(reqwest::Method::GET, "/api/session/s-test-full", None);
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert_eq!(got["metadata"]["title"], "Título real");
+
+    let (status, synthetic) = daemon.call(
+        reqwest::Method::POST,
+        "/api/session/s-test-full/synthetic",
+        Some(json!({"content":"mensaje sintético real"})),
+    );
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert_eq!(synthetic["stored"], true);
+
+    let (status, messages) = daemon.call(
+        reqwest::Method::GET,
+        "/api/session/s-test-full/message",
+        None,
+    );
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert!(messages.as_array().expect("messages").len() >= 2);
+    assert!(messages.to_string().contains("mensaje sintético real"));
+
+    let (status, context) = daemon.call(
+        reqwest::Method::GET,
+        "/api/session/s-test-full/context",
+        None,
+    );
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert!(context["messages"].is_array());
+
+    let (status, stats) = daemon.call(
+        reqwest::Method::GET,
+        "/api/experimental/session/stats",
+        None,
+    );
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert!(stats["sessions"].as_i64().expect("sessions") >= 1);
+    assert!(stats["messages"].as_i64().expect("messages") >= 2);
+
+    let (status, _renamed) = daemon.call(
+        reqwest::Method::PATCH,
+        "/api/session/s-test-full",
+        Some(json!({"name":"Renombrada"})),
+    );
+    assert_eq!(status, reqwest::StatusCode::OK);
+    let (_status, got) = daemon.call(reqwest::Method::GET, "/api/session/s-test-full", None);
+    assert_eq!(got["metadata"]["name"], "Renombrada");
+
+    let (status, fork) = daemon.call(
+        reqwest::Method::POST,
+        "/api/session/s-test-full/fork",
+        Some(json!({"id":"s-fork"})),
+    );
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert!(fork["copied"].as_u64().expect("copied") >= 2);
+
+    let (status, form) = daemon.call(
+        reqwest::Method::POST,
+        "/api/session/s-test-full/form",
+        Some(json!({"fields":["a"]})),
+    );
+    assert_eq!(status, reqwest::StatusCode::OK);
+    let form_id = form["id"].as_str().expect("form id").to_string();
+    let (status, form_get) = daemon.call(
+        reqwest::Method::GET,
+        &format!("/api/session/s-test-full/form/{form_id}"),
+        None,
+    );
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert_eq!(form_get["id"], form_id);
+    let (status, _) = daemon.call(
+        reqwest::Method::POST,
+        &format!("/api/session/s-test-full/form/{form_id}/reply"),
+        Some(json!({"answer":"ok"})),
+    );
+    assert_eq!(status, reqwest::StatusCode::OK);
+
+    let (status, permission) = daemon.call(
+        reqwest::Method::POST,
+        "/api/session/s-test-full/permission",
+        Some(json!({"action":"bash","resource":"ls"})),
+    );
+    assert_eq!(status, reqwest::StatusCode::OK);
+    let permission_id = permission["id"]
+        .as_str()
+        .expect("permission id")
+        .to_string();
+    let (status, _) = daemon.call(
+        reqwest::Method::POST,
+        &format!("/api/session/s-test-full/permission/{permission_id}/reply"),
+        Some(json!({"reply":"allow"})),
+    );
+    assert_eq!(status, reqwest::StatusCode::OK);
+
+    let (status, _) = daemon.call(
+        reqwest::Method::PUT,
+        "/api/experimental/push/session/s-test-full",
+        Some(json!({"device":"local"})),
+    );
+    assert_eq!(status, reqwest::StatusCode::OK);
+    let (_status, got) = daemon.call(reqwest::Method::GET, "/api/session/s-test-full", None);
+    assert!(got["metadata"]["push"].to_string().contains("push"));
+
+    let (status, _) = daemon.call(reqwest::Method::GET, "/api/session/no-existe", None);
+    assert_eq!(status, reqwest::StatusCode::NOT_FOUND);
+    let (status, _) = daemon.call(reqwest::Method::DELETE, "/api/session/s-test-full", None);
+    assert_eq!(status, reqwest::StatusCode::OK);
 }
