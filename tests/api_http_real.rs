@@ -339,7 +339,6 @@ fn herramientas_lsp_y_sse_con_comportamiento_real() {
         .expect("sse");
     assert!(response.status().is_success());
     use std::io::BufRead;
-    use std::io::Read;
     let mut reader = std::io::BufReader::new(response);
     let mut sse = String::new();
     for _ in 0..20 {
