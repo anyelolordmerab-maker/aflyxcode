@@ -727,12 +727,10 @@ impl Store {
     ) -> anyhow::Result<String> {
         let id = Uuid::new_v4().to_string();
         let raw = serde_json::to_string(spec)?;
-        let next_run = match &spec.trigger {
-            crate::local_automation::Trigger::Interval { every_seconds } => {
-                chrono::Utc::now().timestamp() + *every_seconds as i64
-            }
-            _ => 0,
-        };
+        let next_run = spec
+            .next_run(chrono::Utc::now())
+            .unwrap_or(None)
+            .unwrap_or(0);
         let c = self
             .conn
             .lock()
@@ -871,7 +869,34 @@ impl Store {
             .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
         let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         tx.execute("UPDATE local_workflow_runs SET finished_at=unixepoch(),success=?2,result_json=?3,error=?4 WHERE id=?1",params![run,success,serde_json::to_string(result)?,if error.is_empty(){None}else{Some(error)}])?;
-        tx.execute("UPDATE local_workflows SET next_run_at=unixepoch()+CAST(json_extract(spec,'$.trigger.every_seconds') AS INTEGER),updated_at=unixepoch() WHERE id=(SELECT workflow_id FROM local_workflow_runs WHERE id=?1) AND approved=1 AND enabled=1 AND json_extract(spec,'$.trigger.type')='interval'",[run])?;
+        let workflow_id: Option<String> = tx
+            .query_row(
+                "SELECT workflow_id FROM local_workflow_runs WHERE id=?1",
+                [run],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if let Some(workflow_id) = workflow_id {
+            let raw: Option<String> = tx
+                .query_row(
+                    "SELECT spec FROM local_workflows WHERE id=?1",
+                    [&workflow_id],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            if let Some(raw) = raw {
+                if let Ok(spec) =
+                    serde_json::from_str::<crate::local_automation::WorkflowSpec>(&raw)
+                {
+                    if let Ok(Some(next)) = spec.next_run(chrono::Utc::now()) {
+                        tx.execute(
+                            "UPDATE local_workflows SET next_run_at=?2,updated_at=unixepoch() WHERE id=?1",
+                            params![workflow_id, next],
+                        )?;
+                    }
+                }
+            }
+        }
         tx.execute(
             "DELETE FROM runtime_lock WHERE id='global' AND owner=?1",
             [run],
@@ -1053,12 +1078,8 @@ impl Store {
             if locked == 0 {
                 continue;
             }
-            let next = match &spec.trigger {
-                crate::local_automation::Trigger::Interval { every_seconds } => {
-                    now + *every_seconds as i64
-                }
-                _ => 0,
-            };
+            let now_dt = chrono::DateTime::from_timestamp(now, 0).unwrap_or_else(chrono::Utc::now);
+            let next = spec.next_run(now_dt).unwrap_or(None).unwrap_or(0);
             let changed=tx.execute("UPDATE local_workflows SET next_run_at=?2,updated_at=unixepoch() WHERE id=?1 AND approved=1 AND enabled=1 AND next_run_at<=?3",params![id,next,now])?;
             if changed == 1 {
                 tx.execute(

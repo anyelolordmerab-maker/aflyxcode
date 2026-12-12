@@ -13,8 +13,22 @@ use uuid::Uuid;
 pub enum Trigger {
     Manual,
     Startup,
-    Interval { every_seconds: u64 },
-    FileChanged { path: PathBuf, poll_seconds: u64 },
+    Interval {
+        every_seconds: u64,
+    },
+    FileChanged {
+        path: PathBuf,
+        poll_seconds: u64,
+    },
+    Cron {
+        expression: String,
+        #[serde(default = "default_timezone")]
+        timezone: String,
+    },
+}
+
+fn default_timezone() -> String {
+    "UTC".to_string()
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -90,6 +104,23 @@ pub struct WorkflowResult {
 }
 
 impl WorkflowSpec {
+    /// Próxima ejecución UTC para el trigger (si aplica).
+    pub fn next_run(&self, now: chrono::DateTime<chrono::Utc>) -> anyhow::Result<Option<i64>> {
+        match &self.trigger {
+            Trigger::Interval { every_seconds } => {
+                Ok(Some(now.timestamp() + *every_seconds as i64))
+            }
+            Trigger::Cron {
+                expression,
+                timezone,
+            } => {
+                let cron = crate::cron::CronTrigger::parse(expression.as_str(), timezone.as_str())?;
+                Ok(Some(cron.next_timestamp(now)?))
+            }
+            _ => Ok(None),
+        }
+    }
+
     pub fn validate(&self, policy: &RuntimePolicy) -> anyhow::Result<()> {
         if self.name.trim().is_empty() || self.name.len() > 120 {
             anyhow::bail!("workflow name must contain 1..=120 bytes");
@@ -105,6 +136,13 @@ impl WorkflowSpec {
                 if *every_seconds < 5 || *every_seconds > 31_536_000 =>
             {
                 anyhow::bail!("interval trigger must be between 5 seconds and one year")
+            }
+            Trigger::Cron {
+                expression,
+                timezone,
+            } => {
+                crate::cron::CronTrigger::parse(expression, timezone)
+                    .map_err(|error| anyhow::anyhow!("cron inválido: {error}"))?;
             }
             Trigger::FileChanged { path, poll_seconds } => {
                 if *poll_seconds < 10 || *poll_seconds > 3600 {

@@ -8,6 +8,7 @@ use crate::{
     workspace::Workspace,
 };
 use axum::{
+    body::Bytes,
     extract::State,
     http::{HeaderMap, StatusCode},
     response::Response,
@@ -249,6 +250,54 @@ async fn status(State(s): State<AppState>, headers: HeaderMap) -> impl IntoRespo
     }
     let cost = s.store.daily_cost().unwrap_or(0.0);
     (StatusCode::OK,Json(json!({"ok":true,"daily_cost_usd":cost,"daily_budget_usd":s.cfg.budgets.daily_usd,"provider_count":s.cfg.providers.iter().filter(|p|p.enabled).count()}))).into_response()
+}
+
+async fn workflows_export(State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
+    if let Err(response) = tools_authorized(&headers, &s) {
+        return response;
+    }
+    match crate::workflows_io::export(&s.store) {
+        Ok(yaml) => (
+            StatusCode::OK,
+            [(
+                axum::http::header::CONTENT_TYPE,
+                axum::http::HeaderValue::from_static("application/yaml"),
+            )],
+            yaml,
+        )
+            .into_response(),
+        Err(error) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error":error.to_string()})),
+        )
+            .into_response(),
+    }
+}
+
+async fn workflows_import(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> impl IntoResponse {
+    if let Err(response) = tools_authorized(&headers, &s) {
+        return response;
+    }
+    let yaml = String::from_utf8_lossy(&body).to_string();
+    let policy = crate::local_automation::RuntimePolicy {
+        workspace_root: s.workspace_root.clone(),
+        allowed_executables: s.cfg.automation.allowed_executables.clone(),
+        allowed_termux_commands: s.cfg.automation.allowed_termux_commands.clone(),
+        max_runtime_seconds: s.cfg.automation.max_runtime_seconds,
+        max_actions: 32,
+    };
+    match crate::workflows_io::import(&s.store, &policy, &yaml) {
+        Ok(ids) => (StatusCode::OK, Json(json!({"imported":ids}))).into_response(),
+        Err(error) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error":error.to_string()})),
+        )
+            .into_response(),
+    }
 }
 
 /// Herramientas de desarrollo expuestas como API (mismo motor que CLI/TUI).

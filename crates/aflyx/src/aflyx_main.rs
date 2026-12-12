@@ -2,6 +2,7 @@ mod agent_pool;
 mod checkpoints;
 mod cli;
 mod client;
+mod cron;
 mod settings;
 mod settings_catalog;
 mod tools;

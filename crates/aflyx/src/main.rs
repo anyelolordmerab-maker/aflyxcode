@@ -4,6 +4,7 @@ mod api_contract_generated;
 mod automation;
 mod config;
 mod context_engine;
+mod cron;
 mod error;
 mod extensions;
 mod local_automation;
@@ -21,6 +22,7 @@ mod settings_catalog;
 mod store;
 mod tool_registry;
 mod tools;
+mod workflows_io;
 mod workspace;
 
 use anyhow::Context;
