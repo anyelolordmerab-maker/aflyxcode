@@ -18,6 +18,7 @@ mod models;
 mod orchestrator;
 mod policy;
 mod providers;
+mod pty_pool;
 mod router;
 mod server;
 mod settings;

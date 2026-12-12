@@ -36,6 +36,7 @@ pub(crate) struct AppState {
     pub(crate) mcp_slots: Arc<tokio::sync::Semaphore>,
     pub(crate) mcp: std::sync::Arc<crate::mcp_client::McpManager>,
     pub(crate) token: Option<String>,
+    pub(crate) ptys: crate::pty_pool::PtyPool,
 }
 pub(crate) fn authorized(headers: &HeaderMap, token: &Option<String>) -> bool {
     let host_ok = headers
@@ -1709,6 +1710,7 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
         chat_slots: Arc::new(tokio::sync::Semaphore::new(2)),
         mcp_slots: Arc::new(tokio::sync::Semaphore::new(4)),
         mcp: std::sync::Arc::new(crate::mcp_client::McpManager::new(Arc::new(cfg.clone()))),
+        ptys: crate::pty_pool::PtyPool::default(),
     };
     let app = Router::new()
         .route("/health", get(health))
