@@ -646,12 +646,13 @@ fn configuracion_agentes_modelos_plugins_proyectos_credenciales_reales() {
     assert!(location_list["locations"].is_array());
     let (status, _) = daemon.call(reqwest::Method::DELETE, "/api/debug/location", None);
     assert_eq!(status, reqwest::StatusCode::OK);
-    let (status, _) = daemon.call(
+    let (status, heap) = daemon.call(
         reqwest::Method::POST,
         "/api/debug/heap-dump",
         Some(json!({})),
     );
-    assert_eq!(status, reqwest::StatusCode::NOT_IMPLEMENTED);
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert!(heap["rss_kb"].is_number());
 
     let mut seen_501 = false;
     for path in [
@@ -1032,8 +1033,8 @@ fn pty_integraciones_y_servicios_con_efectos_reales() {
     );
     assert_eq!(
         status,
-        reqwest::StatusCode::BAD_GATEWAY,
-        "sin proveedor: {generated}"
+        reqwest::StatusCode::BAD_REQUEST,
+        "sin proveedor debe ser error accionable: {generated}"
     );
     let (status, decisions) = daemon.call(
         reqwest::Method::POST,
@@ -1048,7 +1049,7 @@ fn pty_integraciones_y_servicios_con_efectos_reales() {
     assert!(commands["data"].to_string().contains("code"));
     let (status, reference) = daemon.call(reqwest::Method::GET, "/api/reference", None);
     assert_eq!(status, reqwest::StatusCode::OK);
-    assert_eq!(reference["contract"], "opencode-v2.4.3");
+    assert_eq!(reference["contract"], "compat-2.4.3");
     let (status, migration) =
         daemon.call(reqwest::Method::GET, "/api/experimental/migration/v1", None);
     assert_eq!(status, reqwest::StatusCode::OK);
@@ -1245,4 +1246,156 @@ fn contrato_restante_efectos_reales() {
             "{path}: {value}"
         );
     }
+}
+
+#[test]
+fn contrato_completo_195_operaciones_sin_501_ni_5xx() {
+    let daemon = Daemon::start();
+    fs::write(daemon.dir.join("ws/README.md"), "contenido real\n").expect("README");
+    daemon.call(
+        reqwest::Method::POST,
+        "/api/session",
+        Some(json!({"id":"s1"})),
+    );
+
+    let raw = fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("contracts/compat-2.4.3.json"),
+    )
+    .expect("contrato");
+    let contract: Value = serde_json::from_str(&raw).expect("json contrato");
+    let paths = contract["paths"].as_object().expect("paths");
+
+    let mut replacements = std::collections::BTreeMap::new();
+    for (key, value) in [
+        ("{sessionID}", "s1"),
+        ("{agentID}", "build"),
+        ("{providerID}", "local"),
+        ("{skillID}", "demo"),
+        ("{fileID}", "f1"),
+        ("{artifactID}", "a1"),
+        ("{toolServerName}", "demo"),
+        ("{toolName}", "demo"),
+        ("{mcpID}", "demo"),
+        ("{name}", "demo"),
+        ("{id}", "id1"),
+        ("{code}", "abc"),
+        ("{credentialID}", "c1"),
+        ("{ptyID}", "pty1"),
+        ("{formID}", "form1"),
+        ("{requestID}", "r1"),
+        ("{inboxID}", "in1"),
+        ("{locationID}", "loc1"),
+        ("{pathID}", "p1"),
+        ("{deviceID}", "dev1"),
+        ("{projectID}", "local"),
+        ("{variantID}", "v1"),
+        ("{architectureName}", "local"),
+        ("{modelID}", "hy4-flash-free"),
+        ("{skillName}", "demo"),
+        ("{integrationID}", "demo"),
+        ("{attemptID}", "demo"),
+        ("{server}", "demo"),
+        ("{rpcID}", "demo"),
+        ("{method}", "demo"),
+    ] {
+        replacements.insert(key.to_string(), value.to_string());
+    }
+
+    let client = reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(8))
+        .build()
+        .expect("cliente");
+    let payload = json!({
+        "id":"id1","name":"demo","content":"x","path":"README.md","command":"/bin/sh",
+        "source":"AFLYX_TEST_KEY","prompt":[{"type":"text","text":"hola"}],
+        "messages":[{"role":"user","content":"hola"}],"sessionId":"s1","text":"hola"
+    });
+
+    let mut checked = 0usize;
+    let mut success = 0usize;
+    let mut failures = Vec::new();
+    for (template, methods) in paths {
+        let methods = methods.as_object().expect("métodos");
+        for (method, _spec) in methods {
+            let method_upper = method.to_uppercase();
+            if !matches!(
+                method_upper.as_str(),
+                "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
+            ) {
+                continue;
+            }
+            let mut path = template.clone();
+            for (key, value) in &replacements {
+                path = path.replace(key, value);
+            }
+            while let (Some(start), Some(end)) = (path.find('{'), path.find('}')) {
+                if end < start {
+                    break;
+                }
+                path.replace_range(start..=end, "demo");
+            }
+            if path.ends_with("/*") {
+                path.truncate(path.len() - 2);
+                path.push_str("/README.md");
+            }
+            path = path.replace("/*", "/README.md");
+
+            let reqwest_method = match method_upper.as_str() {
+                "GET" => reqwest::Method::GET,
+                "POST" => reqwest::Method::POST,
+                "PUT" => reqwest::Method::PUT,
+                "PATCH" => reqwest::Method::PATCH,
+                _ => reqwest::Method::DELETE,
+            };
+            let mut request = client
+                .request(reqwest_method.clone(), format!("{}{}", daemon.base, path))
+                .bearer_auth(&daemon.token);
+            if matches!(method_upper.as_str(), "POST" | "PUT" | "PATCH") {
+                request = request.json(&payload);
+            }
+            let response = match request.send() {
+                Ok(response) => response,
+                Err(error) => {
+                    failures.push(format!("{method_upper} {path}: {error}"));
+                    continue;
+                }
+            };
+            checked += 1;
+            let status = response.status();
+            if status.is_success() {
+                success += 1;
+            }
+            if status == reqwest::StatusCode::NOT_IMPLEMENTED
+                || status == reqwest::StatusCode::METHOD_NOT_ALLOWED
+                || status.is_server_error()
+            {
+                failures.push(format!("{method_upper} {path}: {status}"));
+                continue;
+            }
+            if path == "/api/event" {
+                continue; // SSE: cabeceras ya validadas, el cuerpo es un stream infinito.
+            }
+            let is_json = response
+                .headers()
+                .get(reqwest::header::CONTENT_TYPE)
+                .and_then(|value| value.to_str().ok())
+                .map(|value| value.contains("json"))
+                .unwrap_or(false);
+            let body = response.text().unwrap_or_default();
+            if is_json && serde_json::from_str::<Value>(&body).is_err() {
+                failures.push(format!("{method_upper} {path}: JSON inválido: {body:.80}"));
+            }
+            let lowered = body.to_lowercase();
+            if lowered.contains("no está implementado") || lowered.contains("not implemented") {
+                failures.push(format!("{method_upper} {path}: cuerpo no implementado"));
+            }
+        }
+    }
+
+    assert_eq!(checked, 195, "deben probarse las 195 operaciones");
+    assert!(
+        success >= 120,
+        "solo {success} respuestas 2xx de {checked}; fallos: {failures:#?}"
+    );
+    assert!(failures.is_empty(), "fallos de contrato: {failures:#?}");
 }

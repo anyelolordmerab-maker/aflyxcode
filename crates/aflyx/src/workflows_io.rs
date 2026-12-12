@@ -1,4 +1,4 @@
-//! Export/import de workflows YAML (patrón Cline), validados antes de crear.
+//! Export/import de workflows YAML, validados antes de crear.
 
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
@@ -92,14 +92,11 @@ mod tests {
     #[test]
     fn rechaza_version_desconocida() {
         let yaml = "version: 9\nworkflows: []\n";
-        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let unique = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let path =
-            std::env::temp_dir().join(format!("aflyx-yaml-{}-{unique}.sqlite", std::process::id()));
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("workflows.sqlite");
         let store = crate::store::Store::open(&path).expect("store");
         assert!(import(&store, &policy(), yaml).is_err());
         drop(store);
-        let _ = std::fs::remove_file(path);
     }
 
     #[test]

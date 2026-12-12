@@ -1,4 +1,4 @@
-//! Hooks de ciclo de vida (patrón Claude Code / Hermes / OpenCode).
+//! Hooks de ciclo de vida.
 //!
 //! Orden real: SessionStart → PreToolUse → execute → PostToolUse → Stop.
 //! Un hook `deny` en PreToolUse bloquea la herramienta y emite un evento.

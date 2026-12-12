@@ -60,7 +60,7 @@ const COMMANDS: [(&str, &str); 52] = [
     ("/model", "seleccionar modelo"),
     ("/btw", "pregunta lateral sin ensuciar la sesión"),
     ("/chat.undo", "deshacer el último cambio del composer"),
-    ("/redo", "rehacer (OpenCode)"),
+    ("/redo", "rehacer"),
     ("/editor", "abrir editor externo"),
     ("/compact", "compactar contexto"),
     ("/cost", "coste/tokens de la sesión"),
@@ -646,7 +646,7 @@ impl App {
         lines
     }
 
-    /// Abre, cierra o alterna la terminal PTY (patrón `<leader>t` de OpenCode).
+    /// Abre, cierra o alterna la terminal PTY (atajo `<leader>t`).
     fn toggle_terminal(&mut self) {
         if self.terminal_index.is_some() {
             self.terminal_index = None;
@@ -747,7 +747,7 @@ impl App {
             fs::create_dir_all(parent)?;
         }
         fs::write(&self.session_path, serde_json::to_string_pretty(&data)?)?;
-        // JSONL del chat: una línea por mensaje (formato de sesión de Claude/Codex).
+        // JSONL del chat: una línea por mensaje.
         let jsonl = self
             .chat
             .messages
@@ -872,7 +872,7 @@ impl App {
         if command.is_empty() {
             return;
         }
-        // Texto libre = mensaje de chat (igual que OpenCode/DSH).
+        // Texto libre = mensaje de chat.
         if !command.starts_with(['/', '!', '@']) && !PALETTE.contains(&command.as_str()) {
             self.start_chat(command);
             return;
@@ -1514,7 +1514,7 @@ pub fn run() -> Result<()> {
     result.and(cleanup.map_err(Into::into))
 }
 
-/// Pantalla de arranque animada, inspirada en la entrada de OpenCode pero con marca AflyxCode.
+/// Pantalla de arranque animada con marca AflyxCode.
 fn splash(terminal: &mut DefaultTerminal) -> Result<()> {
     const FRAMES: usize = 16;
     for frame in 0..FRAMES {
@@ -1873,7 +1873,7 @@ fn theme_colors(name: &str) -> (Color, Color, Color) {
 }
 
 fn title_shimmer(title: &str, frame: u64, accent: Color) -> Line<'static> {
-    // Brillo deslizante (estilo shimmer de OpenCode) sobre el título.
+    // Brillo deslizante sobre el título.
     let len = title.chars().count().max(1) as u64;
     let spans = title
         .chars()
@@ -1945,7 +1945,7 @@ pub fn wrap_text(text: &str, width: usize) -> Vec<String> {
     out
 }
 
-/// Vista de chat estructurada por rol (estructura de OpenCode, estilo propio).
+/// Vista de chat estructurada por rol.
 fn chat_view(app: &App, width: usize) -> Vec<Line<'static>> {
     let (accent, good, bad) = theme_colors(&app.theme);
     let inner = width.saturating_sub(6).max(8);

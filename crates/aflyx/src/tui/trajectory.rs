@@ -1,4 +1,4 @@
-//! Trajectory view real sobre `/v1/events` (patrón DSH/OpenCode).
+//! Trajectory view real sobre `/v1/events`.
 
 use anyhow::{bail, Context, Result};
 use serde_json::Value;

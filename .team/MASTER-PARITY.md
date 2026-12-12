@@ -199,12 +199,49 @@
 | K12 | Modo mini/compacto de TUI | OpenCode `mini` | FALTA | FALTA |
 | K13 | Modo ACP para IDEs | Kimi, OpenCode | PARCIAL (probe) | HECHO |
 
+## L. Extensiones de producto propias (contrato `/api/ext`)
+
+> Cada fila define el comportamiento observable esperado (petición → respuesta y efecto real), su prueba de rigor y la mejora respecto al contrato base. No se marca `HECHO` sin prueba real ejecutada.
+
+| # | Capacidad | Comportamiento exacto esperado | Prueba real | Mejora propia | Estado |
+|---|---|---|---|---|---|
+| L1 | Estado agregado de sesión | `GET /api/ext/sessions/{id}/status` → 200 `{data:{environment,changeRequests,subagents,sideConversations,backgroundJobs,unread}}`; datos del store, no constantes | `ext_sesiones...` (HTTP real + SQLite) | Agrega en una llamada lo que el contrato base reparte en 4 endpoints | HECHO |
+| L2 | No leídos | `POST .../unread` → `unread:true` persistido; `POST .../read` → `unread:false` y `readAt`; `GET status` lo refleja | `ext_sesiones...` | Estado por sesión con lectura/escritura idempotente | HECHO |
+| L3 | Archivar todas | `POST /api/ext/sessions/archive-all` → 200 `{archived:N}` y `archived:true` en cada sesión | `ext_archivo_timeline_agentes_automatizacion_modelos` (archiva 2 sesiones y verifica `archived:true`) | Operación masiva atómica por sesión | HECHO |
+| L4 | Conversaciones laterales | `POST .../{id}/side` → 200 `{id,parent,copiedMessages}`; crea sesión hija, copia mensajes, `parentSource`; `GET .../sides` lista | `ext_sesiones...` | Sidechat con historial copiado y linaje explícito | HECHO |
+| L5 | Reanudar sesión | `POST .../{id}/resume` → 200 `{resumed:true,resumeCount:+1,resumedAt}`, `pending:false` | `ext_sesiones...` | Reanudación idempotente y contador auditable | HECHO |
+| L6 | Timeline | `GET .../{id}/timeline` → 200 `{nodes,blockers,progress:{completed,total,ratio}}` desde eventos reales | `ext_archivo_timeline_agentes_automatizacion_modelos` (nodos y progreso reales) | Progreso y bloqueos derivados de eventos, no de texto libre | HECHO |
+| L7 | Recordatorios de TODO | `GET/PUT .../{id}/reminders` → 200 objeto persistido `{enabled,afterMessages,cooldownSeconds}` | `ext_sesiones...` | Recordatorio por sesión con cooldown | HECHO |
+| L8 | Previsualización de compactación | `POST .../{id}/compaction/preview` → 200 `{summary,olderSummarized,keptRecent,estimatedTokens,preview:true}`; `apply:true` persiste | `ext_sesiones...` | Vista previa determinista sin gastar modelo | HECHO |
+| L9 | Referencias a sesión/archivo | `POST .../{id}/references` → 200 `{added,references[]}`; rutas confinadas al workspace; `GET` devuelve lo persistido | `ext_sesiones...` | Referencias tipadas y validadas contra traversal | HECHO |
+| L10 | Importar conversaciones | `POST /api/ext/sessions/import` → 200 `{imported:N}`; crea sesiones y mensajes reales en SQLite | `ext_sesiones...` | Importación idempotente por hash de título | HECHO |
+| L11 | Instrucciones por fuente | `GET .../{id}/instructions` → 200 `{sources:[{source,path,sha256,bytes}],overrides}` leyendo archivos reales | `ext_sesiones...` | Hash por fuente para detectar cambios incrementales | HECHO |
+| L12 | Conectores MCP/CLI | `GET/POST /api/ext/connectors`, `DELETE /{name}`, `GET /{name}/accounts`, `POST /{name}/auth`; token validado contra `userInfoUrl` real; cuenta activa solo con 2xx | `ext_voz_oauth_im...` | Cuentas por conector y validación remota antes de guardar | HECHO |
+| L13 | Importar conectores locales | `POST /api/ext/connectors/import` → 200 `{imported:[...]}`; lee configs indicadas por el cliente (`sources`) sin rutas de terceros en código | `ext_voz_oauth_im...` | Importación explícita y segura, sin escanear el HOME por defecto | HECHO |
+| L14 | OAuth device flow | `POST .../auth {method:"device"}` → 200 `{attemptID,verificationUri,userCode}`; `POST /api/ext/oauth/{attempt}/complete` intercambia `device_code` en `tokenUrl` y guarda token | `ext_oauth_remoto_tts_revision_y_cloud` (device flow + token intercambiado contra mock) | Flujo real con token de cada despliegue, sin app compartida | HECHO |
+| L15 | Marketplace Git | `POST /api/ext/marketplace/sources` valida con `git ls-remote`; `POST /install` clona/actualiza, exige manifiesto y devuelve commit; `DELETE` elimina solo dentro de plugins | `ext_marketplace...` | Instalación reproducible por commit y token por variable de entorno | HECHO |
+| L16 | Pairing remoto | `GET /api/ext/remote` → dispositivos; `POST /remote/pair` → `{device,loginUrl,qrPayload,token}` con TTL; `DELETE /remote/devices/{id}` revoca | `ext_oauth_remoto_tts_revision_y_cloud` (pair, listado y revocación) | Token efímero y revocación por dispositivo | HECHO |
+| L17 | Voz ASR | `POST /api/ext/voice/transcribe` → 200 `{text,provider}`; llama al endpoint ASR real con `Authorization: Bearer`; 400 accionable sin credencial | `ext_voz_oauth_im...` (mock HTTP verifica petición) | Multipart real y credencial por perfil | HECHO |
+| L18 | Voz TTS | `POST /api/ext/voice/speech` → 200 `{audio_base64,content_type,bytes}` llamando al endpoint TTS real | `ext_oauth_remoto_tts_revision_y_cloud` (audio devuelto y bytes > 0) | Devuelve audio binario base64 sin escribir en disco | HECHO |
+| L19 | Bots IM | `POST /api/ext/im/bots` valida `getMe`; `POST /im/send` entrega texto y devuelve respuesta del proveedor; token guardado 0600 | `ext_voz_oauth_im...` (Telegram mock) | Token enmascarado en API y almacén local | HECHO |
+| L20 | Búsqueda difusa bilingüe | `GET /api/ext/search?q=` → 200 `{results,incomplete}`; subsecuencia + alias ES/EN; rutas y sesiones; corta a `limit` | `ext_marketplace...` (`cpt`→`compactar`) | Encuentra abreviaturas sin índice previo | HECHO |
+| L21 | Revisión de PRs | `GET /api/ext/code-review/prs` → lista real de GitHub; `POST .../comments` publica con token; base URL configurable | `ext_oauth_remoto_tts_revision_y_cloud` (lista y comentario de PR contra GitHub mock) | Revisión sin salir del agente | HECHO |
+| L22 | Worktrees | `GET /api/ext/worktrees` lista porcelain; `POST` crea con rama/base/remoto; `POST /{name}/stage|commit|restore`; `DELETE`; `GET /changes` | `ext_worktree_restore_cambios_grep_y_borrado` (restore exige confirm, commit y borrado) | Timeout duro de 3 s y `restore` exige `confirm:true` | HECHO |
+| L23 | Agentes y mensajes | `GET /api/ext/agents` → concurrencia/uso/límite; `POST /agents/{name}/message` entrega a sesión destino | `ext_archivo_timeline_agentes_automatizacion_modelos` (lista y entrega cruzada; 404 si no existe) | Mensajería cruzada opt-in | HECHO |
+| L24 | FS binario | `POST /api/ext/fs/write-bytes` → escribe base64, valida traversal, devuelve bytes | `ext_marketplace...` | Escritura binaria con confinamiento | HECHO |
+| L25 | Aplicar parches | `POST /api/ext/tools/apply-patch` → `git apply`, 200 `{applied,files}` o 400 con stderr | `ext_marketplace...` | Parche atómico con lista de archivos | HECHO |
+| L26 | Glob/Grep parciales | `GET/POST /api/ext/fs/glob|grep` → `{files|matches,incomplete,truncated}`; no falla por directorios ilegibles | `ext_worktree_restore_cambios_grep_y_borrado` (grep real) + `ext_marketplace...` (glob) | Resultados parciales explícitos | HECHO |
+| L27 | Automatizaciones | `POST /api/ext/automations/{id}/observations` persiste; `GET recommendations` sugiere revisión semanal por antigüedad de commit | `ext_archivo_timeline_agentes_automatizacion_modelos` (observación persistida y recomendaciones) | Observaciones adjuntas sin sobrescribir la instrucción | HECHO |
+| L28 | Ajustes de modelos | `GET/PUT /api/ext/settings/models` persiste orden; `POST /settings/api-keys` delega en almacén 0600; `GET /credentials` solo máscaras | `ext_archivo_timeline_agentes_automatizacion_modelos` (orden PUT/GET) + `ext_sesiones...` (credenciales) | Sin mutar variables de entorno globales | HECHO |
+| L29 | Credenciales locales | `auth.json` 0600, directorio 0700, escritura atómica, rechazo de symlink; prioridad petición > entorno > fichero; importación explícita | `ext_sesiones...` | Igual o mejor que los almacenes locales de referencia | HECHO |
+| L30 | Proxy cloud | Cualquier operación cloud se reenvía a `AFLYX_CLOUD_BASE` con `AFLYX_CLOUD_TOKEN`; 400 accionable si falta configuración | `ext_oauth_remoto_tts_revision_y_cloud` (proxy a base configurada) | Sin éxito falso y con credencial del despliegue | HECHO |
+
 ## Resumen cuantitativo
 
 | Estado | Nº |
 |---|---:|
-| HECHO | 44 |
-| PARCIAL | 46 |
+| HECHO | 56 |
+| PARCIAL | 34 |
 | FALTA | 50 |
 | **Total capacidades inventariadas** | **140** |
 

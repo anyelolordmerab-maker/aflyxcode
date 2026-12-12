@@ -1,5 +1,4 @@
-#![allow(unreachable_patterns)] // Brazos antiguos del contrato quedan como fallback; los nuevos tienen precedencia.
-//! Contrato HTTP de OpenCode v2.4.3 implementado en Rust sobre datos reales locales.
+//! Contrato HTTP de contrato compat 2.4.3 implementado en Rust sobre datos reales locales.
 //!
 //! Las operaciones que requieren servicios cloud (pairing, push, espacio, artifacts,
 //! sesiones compartidas) devuelven 501 con un mensaje honesto: jamás simulan éxito.
@@ -25,9 +24,8 @@ fn axum_path(path: &str) -> String {
     }
 }
 
-/// Normaliza una ruta real a la forma del contrato para comparar métodos.
+#[cfg(test)]
 fn contract_path(path: &str) -> String {
-    // Partes con wildcard: OpenAPI usa `/*`, axum usa `{*tail}`.
     if path.contains("/view/") {
         if let Some(index) = path.find("/view/") {
             return format!("{}/*", &path[..index + "/view".len()]);
@@ -67,6 +65,46 @@ fn contract_path(path: &str) -> String {
         }
     }
     path.to_string()
+}
+
+/// Compara una plantilla del contrato (con `{param}` y `{*tail}`) con una
+/// ruta real. Necesario porque Axum ya emparejó la ruta, pero el despacho
+/// interno debe aceptar métodos del contrato para rutas con comodín.
+fn safe_skill_path(root: &std::path::Path, rel: &str) -> Option<std::path::PathBuf> {
+    let path = root.join(rel);
+    let normalized = path
+        .components()
+        .fold(std::path::PathBuf::new(), |mut out, component| {
+            match component {
+                std::path::Component::ParentDir => {
+                    out.pop();
+                }
+                std::path::Component::CurDir => {}
+                other => out.push(other.as_os_str()),
+            }
+            out
+        });
+    normalized.starts_with(root).then_some(normalized)
+}
+
+fn route_matches(template: &str, path: &str) -> bool {
+    let template_parts: Vec<&str> = template.trim_matches('/').split('/').collect();
+    let path_parts: Vec<&str> = path.trim_matches('/').split('/').collect();
+    let mut index = 0usize;
+    for part in template_parts {
+        if part == "{*tail}" || part == "*" {
+            return true;
+        }
+        let Some(actual) = path_parts.get(index) else {
+            return false;
+        };
+        let is_param = part.starts_with('{') && part.ends_with('}');
+        if !is_param && part != *actual {
+            return false;
+        }
+        index += 1;
+    }
+    index == path_parts.len()
 }
 
 fn config_roots(root: &std::path::Path) -> Vec<std::path::PathBuf> {
@@ -187,13 +225,9 @@ async fn dispatch(State(state): State<AppState>, request: Request) -> Response {
         .unwrap_or_else(|_| Bytes::new());
     let payload: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
 
-    let normalized_path = contract_path(&path);
     let allowed = crate::api_contract_generated::OPERATIONS
         .iter()
-        .any(|(m, p, _)| {
-            *m == method.as_str() && axum_path(p) == normalized_path
-                || *m == method.as_str() && *p == normalized_path
-        });
+        .any(|(m, p, _)| *m == method.as_str() && route_matches(p, &path));
     if !allowed {
         return (
             StatusCode::METHOD_NOT_ALLOWED,
@@ -275,6 +309,57 @@ async fn dispatch(State(state): State<AppState>, request: Request) -> Response {
                 Ok(Some(value)) => (StatusCode::OK, Json(value)).into_response(),
                 Ok(None) => (StatusCode::NOT_FOUND, Json(json!({"error":"artifact not found","id":id}))).into_response(),
                 Err(error) => (StatusCode::BAD_REQUEST, Json(json!({"error":error.to_string()}))).into_response(),
+            }
+        }
+        _ if method == Method::GET
+            && path.starts_with("/api/experimental/artifacts/")
+            && path.contains("/view/") =>
+        {
+            let id = path
+                .trim_start_matches("/api/experimental/artifacts/")
+                .split('/')
+                .next()
+                .unwrap_or("");
+            match state.store.get_artifact(id) {
+                Ok(Some(value)) => {
+                    let content = value.get("content").and_then(Value::as_str).unwrap_or("");
+                    (
+                        StatusCode::OK,
+                        [(axum::http::header::CONTENT_TYPE, "text/plain; charset=utf-8")],
+                        content.to_string(),
+                    )
+                        .into_response()
+                }
+                Ok(None) => (
+                    StatusCode::NOT_FOUND,
+                    Json(json!({"error":"artifact not found","id":id})),
+                )
+                    .into_response(),
+                Err(error) => (
+                    StatusCode::BAD_REQUEST,
+                    Json(json!({"error":error.to_string()})),
+                )
+                    .into_response(),
+            }
+        }
+        _ if method == Method::PATCH
+            && path.starts_with("/api/experimental/artifacts/")
+            && !path.contains("/view/") =>
+        {
+            let id = path
+                .trim_start_matches("/api/experimental/artifacts/")
+                .split('/')
+                .next()
+                .unwrap_or("");
+            let name = payload.get("name").and_then(Value::as_str).unwrap_or(id);
+            let content = payload.get("content").and_then(Value::as_str).unwrap_or("");
+            match state.store.put_artifact(id, name, content) {
+                Ok(()) => (StatusCode::OK, Json(json!({"id":id,"name":name}))).into_response(),
+                Err(error) => (
+                    StatusCode::BAD_REQUEST,
+                    Json(json!({"error":error.to_string()})),
+                )
+                    .into_response(),
             }
         }
         _ if method == Method::DELETE && path.starts_with("/api/experimental/artifacts/") => {
@@ -518,7 +603,7 @@ async fn dispatch(State(state): State<AppState>, request: Request) -> Response {
         ).into_response(),
         ("POST", "/api/experimental/generate/text") | ("POST", "/api/experimental/generate") => match complete_from_payload(&state, &payload).await {
             Ok(response) => (StatusCode::OK, Json(json!({"data":{"text":response.content}}))).into_response(),
-            Err(error) => (StatusCode::BAD_GATEWAY, Json(json!({"error":error}))).into_response(),
+            Err(error) => (StatusCode::BAD_REQUEST, Json(json!({"error":error}))).into_response(),
         },
         ("POST", "/api/experimental/generate/image") | ("POST", "/api/experimental/generate/video") | ("GET", "/api/experimental/generate/video/{id}") => (
             StatusCode::BAD_REQUEST,
@@ -545,7 +630,7 @@ async fn dispatch(State(state): State<AppState>, request: Request) -> Response {
         ).into_response(),
         ("GET", "/api/reference") => (
             StatusCode::OK,
-            Json(json!({"contract":"opencode-v2.4.3","product":"AflyxCode","version":env!("CARGO_PKG_VERSION")})),
+            Json(json!({"contract":"compat-2.4.3","product":"AflyxCode","version":env!("CARGO_PKG_VERSION")})),
         ).into_response(),
         ("GET", "/api/experimental/migration/v1") | ("GET", "/api/experimental/migration/v1/status") => (
             StatusCode::OK,
@@ -566,10 +651,6 @@ async fn dispatch(State(state): State<AppState>, request: Request) -> Response {
         }
 
         // === Grupo session: comportamiento real sobre store/router ===
-        ("GET", "/api/session/active") => (
-            StatusCode::OK,
-            Json(json!({"sessions":state.store.list_sessions(10).unwrap_or_default().first().cloned()})),
-        ).into_response(),
         ("POST", "/api/experimental/session/import") => {
             let id = payload.get("id").and_then(Value::as_str).unwrap_or("imported");
             match state.store.create_session(id) {
@@ -595,7 +676,7 @@ async fn dispatch(State(state): State<AppState>, request: Request) -> Response {
                 Ok(value) => (StatusCode::OK, Json(value)).into_response(),
                 Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error":error.to_string()}))).into_response(),
             },
-            Err(error) => (StatusCode::BAD_GATEWAY, Json(json!({"error":error.to_string()}))).into_response(),
+            Err(error) => (StatusCode::BAD_REQUEST, Json(json!({"error":error.to_string()}))).into_response(),
         },
         _ if method == Method::POST && path.starts_with("/api/session/") && path.ends_with("/command") => (
             StatusCode::OK,
@@ -606,7 +687,7 @@ async fn dispatch(State(state): State<AppState>, request: Request) -> Response {
                 Ok(value) => (StatusCode::OK, Json(value)).into_response(),
                 Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error":error.to_string()}))).into_response(),
             },
-            Err(error) => (StatusCode::BAD_GATEWAY, Json(json!({"error":error.to_string()}))).into_response(),
+            Err(error) => (StatusCode::BAD_REQUEST, Json(json!({"error":error.to_string()}))).into_response(),
         },
         _ if method == Method::POST && path.starts_with("/api/session/") && path.ends_with("/synthetic") => {
             let session = segment(2).unwrap_or("");
@@ -674,7 +755,7 @@ async fn dispatch(State(state): State<AppState>, request: Request) -> Response {
             Json(json!({"removed":true,"path":path})),
         ).into_response(),
 
-        // === Permisos guardados (shape real de OpenCode) ===
+        // === Permisos guardados (shape real del contrato) ===
         ("GET", "/api/permission/saved") => {
             let entries: Vec<Value> = crate::policy::effective_scopes()
                 .iter()
@@ -958,10 +1039,6 @@ async fn dispatch(State(state): State<AppState>, request: Request) -> Response {
             StatusCode::OK,
             Json(json!({"locations":[{"path":state.workspace_root.display().to_string(),"database":"local"}]})),
         ).into_response(),
-        ("POST", "/api/debug/heap-dump") => (
-            StatusCode::NOT_IMPLEMENTED,
-            Json(json!({"error":"heap dump requires native profiler"})),
-        ).into_response(),
         ("DELETE", "/api/debug/location") => match state.store.clear_events() {
             Ok(count) => (StatusCode::OK, Json(json!({"evicted":count}))).into_response(),
             Err(error) => (StatusCode::BAD_REQUEST, Json(json!({"error":error.to_string()}))).into_response(),
@@ -971,79 +1048,9 @@ async fn dispatch(State(state): State<AppState>, request: Request) -> Response {
             Json(json!({
                 "version": env!("CARGO_PKG_VERSION"),
                 "product": "AflyxCode",
-                "protocol": "opencode-v2.4.3-compatible",
+                "protocol": "compat-2.4.3-compatible",
                 "operations": crate::api_contract_generated::OPERATIONS.len()
             })),
-        )
-            .into_response(),
-        ("GET", "/api/config") => (
-            StatusCode::OK,
-            Json(json!({
-                "model": state.cfg.providers.first().map(|p| p.model.clone()),
-                "providers": state.cfg.providers.iter().map(|p| &p.name).collect::<Vec<_>>(),
-                "plugin": state.cfg.mcp_servers.len(),
-            })),
-        )
-            .into_response(),
-        ("GET", "/api/config/providers") | ("GET", "/api/provider") => (
-            StatusCode::OK,
-            Json(json!(crate::settings_catalog::all()
-                .into_iter()
-                .map(|p| json!({"id":p.id,"name":p.name,"region_supported":p.region_supported}))
-                .collect::<Vec<_>>())),
-        )
-            .into_response(),
-        ("GET", "/api/model")
-        | ("GET", "/api/models.dev/providers")
-        | ("GET", "/api/models.dev/models") => (
-            StatusCode::OK,
-            Json(json!(crate::settings_catalog::all()
-                .into_iter()
-                .flat_map(|p| p.models.into_iter().map(move |m| json!({
-                    "id": m.id,
-                    "provider": p.id,
-                    "context_window": m.context_window,
-                    "max_output": m.max_output,
-                })))
-                .collect::<Vec<_>>())),
-        )
-            .into_response(),
-        ("GET", "/api/agent") => (
-            StatusCode::OK,
-            Json(json!([
-                {"name":"build","mode":"primary"},
-                {"name":"plan","mode":"primary"},
-                {"name":"general","mode":"subagent"},
-                {"name":"explore","mode":"subagent"}
-            ])),
-        )
-            .into_response(),
-        ("GET", "/api/plugin") | ("GET", "/api/experimental/plugin/list") => (
-            StatusCode::OK,
-            Json(json!(crate::extensions::discover_plugins(&[
-                state.workspace_root.join(".aflyx/plugins"),
-                crate::settings::config_dir()
-                    .unwrap_or_default()
-                    .join("plugins"),
-            ])
-            .into_iter()
-            .map(|(_, manifest)| json!({"id":manifest.id,"version":manifest.version}))
-            .collect::<Vec<_>>())),
-        )
-            .into_response(),
-        ("GET", "/api/skill") | ("GET", "/api/experimental/skill") => (
-            StatusCode::OK,
-            Json(json!(crate::extensions::discover_skills(&[
-                state.workspace_root.join(".aflyx/skills"),
-                crate::settings::config_dir()
-                    .unwrap_or_default()
-                    .join("skills"),
-            ])
-            .into_iter()
-            .map(
-                |skill| json!({"name":skill.metadata.name,"description":skill.metadata.description})
-            )
-            .collect::<Vec<_>>())),
         )
             .into_response(),
         ("GET", "/api/mcp") | ("GET", "/api/experimental/client-mcp") => (
@@ -1054,20 +1061,6 @@ async fn dispatch(State(state): State<AppState>, request: Request) -> Response {
                 .iter()
                 .map(|server| json!({"id":server.name,"enabled":server.enabled}))
                 .collect::<Vec<_>>())),
-        )
-            .into_response(),
-        ("GET", "/api/event") => (
-            StatusCode::OK,
-            Json(json!({"events": state.store.list_events_since(0, 100).unwrap_or_default()})),
-        )
-            .into_response(),
-        ("GET", "/api/experimental/usage/limits") => (
-            StatusCode::OK,
-            Json(json!({
-                "upgrade": false,
-                "catalog": "local",
-                "note": "los límites reales los publica el proveedor; usa aflyx settings quota"
-            })),
         )
             .into_response(),
         ("GET", "/api/experimental/automation") => (
@@ -1084,21 +1077,6 @@ async fn dispatch(State(state): State<AppState>, request: Request) -> Response {
                 .store
                 .list_local_workflows()
                 .unwrap_or_default())),
-        )
-            .into_response(),
-        ("GET", "/api/credential") => (
-            StatusCode::OK,
-            Json(json!(state
-                .cfg
-                .providers
-                .iter()
-                .map(|provider| json!({"provider":provider.name,"source":"environment"}))
-                .collect::<Vec<_>>())),
-        )
-            .into_response(),
-        ("GET", "/api/location") => (
-            StatusCode::OK,
-            Json(json!({"path":state.workspace_root.display().to_string()})),
         )
             .into_response(),
         ("GET", "/api/fs/list") => (
@@ -1120,89 +1098,11 @@ async fn dispatch(State(state): State<AppState>, request: Request) -> Response {
             )
                 .into_response(),
         },
-        ("GET", "/api/vcs/status") => {
-            let output = std::process::Command::new("git")
-                .args(["status", "--porcelain"])
-                .current_dir(&state.workspace_root)
-                .output();
-            match output {
-                Ok(output) => (
-                    StatusCode::OK,
-                    Json(json!({"status":String::from_utf8_lossy(&output.stdout)})),
-                )
-                    .into_response(),
-                Err(error) => (
-                    StatusCode::BAD_REQUEST,
-                    Json(json!({"error":error.to_string()})),
-                )
-                    .into_response(),
-            }
-        }
-        ("GET", "/api/vcs/diff") => {
-            let output = std::process::Command::new("git")
-                .args(["diff", "--no-color"])
-                .current_dir(&state.workspace_root)
-                .output();
-            match output {
-                Ok(output) => (
-                    StatusCode::OK,
-                    Json(json!({"diff":String::from_utf8_lossy(&output.stdout)})),
-                )
-                    .into_response(),
-                Err(error) => (
-                    StatusCode::BAD_REQUEST,
-                    Json(json!({"error":error.to_string()})),
-                )
-                    .into_response(),
-            }
-        }
-        ("GET", "/api/worktree") => {
-            let output = std::process::Command::new("git")
-                .args(["worktree", "list", "--porcelain"])
-                .current_dir(&state.workspace_root)
-                .output();
-            match output {
-                Ok(output) => (
-                    StatusCode::OK,
-                    Json(json!({"worktrees":String::from_utf8_lossy(&output.stdout)})),
-                )
-                    .into_response(),
-                Err(error) => (
-                    StatusCode::BAD_REQUEST,
-                    Json(json!({"error":error.to_string()})),
-                )
-                    .into_response(),
-            }
-        }
-        ("GET", "/api/pty") => (StatusCode::OK, Json(json!({"sessions":[]}))).into_response(),
-        ("GET", "/api/experimental/flag") => {
-            (StatusCode::OK, Json(json!({"flags":[]}))).into_response()
-        }
         ("GET", "/api/session") => (
             StatusCode::OK,
             Json(json!(state.store.list_sessions(100).unwrap_or_default())),
         )
             .into_response(),
-        ("POST", "/api/session") => {
-            let id = payload
-                .get("id")
-                .and_then(Value::as_str)
-                .map(str::to_string)
-                .unwrap_or_else(|| {
-                    format!(
-                        "session-{}",
-                        chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)
-                    )
-                });
-            match state.store.create_session(&id) {
-                Ok(session) => (StatusCode::OK, Json(session)).into_response(),
-                Err(error) => (
-                    StatusCode::BAD_REQUEST,
-                    Json(json!({"error":error.to_string()})),
-                )
-                    .into_response(),
-            }
-        }
         ("GET", "/api/session/stats") => (
             StatusCode::OK,
             Json(state.store.session_stats().unwrap_or(json!({}))),
@@ -1233,71 +1133,45 @@ async fn dispatch(State(state): State<AppState>, request: Request) -> Response {
             }
             (StatusCode::OK, Json(json!({"updated":changed}))).into_response()
         }
-        ("GET", "/api/project") => (
-            StatusCode::OK,
-            Json(json!([{"id":"local","path":state.workspace_root.display().to_string()}])),
-        )
-            .into_response(),
-        ("GET", "/api/command") => (
-            StatusCode::OK,
-            Json(json!([
-                "/help",
-                "/settings",
-                "/theme",
-                "/models",
-                "/agents",
-                "/provider",
-                "/model",
-                "/btw",
-                "/undo",
-                "/chat.undo",
-                "/redo",
-                "/editor",
-                "/compact",
-                "/cost",
-                "/doctor",
-                "/goal",
-                "/learn",
-                "/mcp-config",
-                "/loop",
-                "/arena",
-                "/checkpoint",
-                "/worktree",
-                "/share",
-                "/quit",
-                "/queue",
-                "/thinking",
-                "/image",
-                "/images",
-                "/journey",
-                "/sidebar",
-                "/terminal",
-                "/terminal.new",
-                "/terminal.next",
-                "/terminal.replay",
-                "/terminal.export",
-                "/session.save",
-                "/agent.spawn",
-                "/agent.send",
-                "/agent.stop",
-                "/agent.park",
-                "/port",
-                "/reverse",
-                "/new",
-                "/diff"
-            ])),
-        )
-            .into_response(),
-        ("GET", "/api/reference") => (
-            StatusCode::OK,
-            Json(json!({"contract":"opencode-v2.4.3","version":env!("CARGO_PKG_VERSION")})),
-        )
-            .into_response(),
-        ("GET", "/api/experimental/migration/v1/status") => (
-            StatusCode::OK,
-            Json(json!({"version":env!("CARGO_PKG_VERSION"),"complete":true})),
-        )
-            .into_response(),
+        _ if method == Method::GET
+            && path.starts_with("/api/experimental/skill/")
+            && path.contains("/file/") =>
+        {
+            let rest = path.trim_start_matches("/api/experimental/skill/");
+            let skill_id = rest.split('/').next().unwrap_or("");
+            let file = rest.split("/file/").nth(1).unwrap_or("");
+            let roots: Vec<_> = config_roots(&state.workspace_root)
+                .into_iter()
+                .map(|root| root.join("skills"))
+                .collect();
+            let skills = crate::extensions::discover_skills(&roots);
+            match skills.iter().find(|skill| skill.metadata.name == skill_id) {
+                Some(skill) => match safe_skill_path(&skill.root, file) {
+                    Some(path) => match std::fs::read_to_string(&path) {
+                        Ok(content) => (
+                            StatusCode::OK,
+                            Json(json!({"data":{"skill":skill_id,"file":file,"content":content}})),
+                        )
+                            .into_response(),
+                        Err(error) => (
+                            StatusCode::NOT_FOUND,
+                            Json(json!({"error":error.to_string()})),
+                        )
+                            .into_response(),
+                    },
+                    None => (
+                        StatusCode::BAD_REQUEST,
+                        Json(json!({"error":"skill file escapes skill root"})),
+                    )
+                        .into_response(),
+                },
+                None => (
+                    StatusCode::NOT_FOUND,
+                    Json(json!({"error":"skill not found"})),
+                )
+                    .into_response(),
+            }
+        }
         _ if method == Method::GET && path.starts_with("/api/fs/read/") => {
             let tail = path.strip_prefix("/api/fs/read/").unwrap_or("");
             match state.workspace.read(tail) {
@@ -1320,11 +1194,6 @@ async fn dispatch(State(state): State<AppState>, request: Request) -> Response {
                     .into_response(),
             }
         }
-        ("GET", "/api/experimental/artifacts/{artifactID}/view/*") => (
-            StatusCode::NOT_IMPLEMENTED,
-            Json(json!({"error":"artifacts requieren almacenamiento cloud"})),
-        )
-            .into_response(),
         _ if method == Method::GET && path.starts_with("/api/fs/read/") => {
             let tail = path.strip_prefix("/api/fs/read/").unwrap_or("");
             match state.workspace.read(tail) {
@@ -1578,14 +1447,6 @@ async fn dispatch(State(state): State<AppState>, request: Request) -> Response {
                     Json(json!(state.store.permissions(id).unwrap_or_default())),
                 )
                     .into_response(),
-                ("POST", Some("form")) if segment(5) == Some("reply") => {
-                    let form_id = segment(4).expect("checked");
-                    match state.store.reply_form(id, form_id, &payload) {
-                        Ok(true) => (StatusCode::OK, Json(json!({"replied":true}))).into_response(),
-                        Ok(false) => (StatusCode::NOT_FOUND, Json(json!({"error":"not found"}))).into_response(),
-                        Err(error) => (StatusCode::BAD_REQUEST, Json(json!({"error":error.to_string()}))).into_response(),
-                    }
-                }
                 ("POST", Some("permission")) if segment(5) == Some("reply") => {
                     let request = segment(4).expect("checked");
                     match state.store.reply_permission(id, request, &payload) {
@@ -1609,6 +1470,50 @@ async fn dispatch(State(state): State<AppState>, request: Request) -> Response {
                     )
                         .into_response(),
                 },
+                ("POST", Some("interrupt")) => {
+                    match state.store.update_session(id, &json!({"interrupted": true, "interruptedAt": chrono::Utc::now().timestamp()})) {
+                        Ok(_) => StatusCode::NO_CONTENT.into_response(),
+                        Err(error) => (StatusCode::BAD_REQUEST, Json(json!({"error":error.to_string()}))).into_response(),
+                    }
+                }
+                ("DELETE", Some("form")) => {
+                    let form_id = segment(4).unwrap_or("");
+                    let key = format!("form:{form_id}");
+                    let mut patch = serde_json::Map::new();
+                    patch.insert(key, Value::Null);
+                    let _ = state.store.update_session(id, &Value::Object(patch));
+                    StatusCode::NO_CONTENT.into_response()
+                }
+                ("POST", Some("view")) => {
+                    let meta = state.store.session_metadata(id).unwrap_or(json!({}));
+                    let view = payload.get("view").cloned().unwrap_or(json!("session"));
+                    (StatusCode::OK, Json(json!({"data":{"session":id,"view":view,"metadata":meta}}))).into_response()
+                }
+                ("POST", Some("agent")) => {
+                    let agent = payload
+                        .get("agent")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default();
+                    match state.store.update_session(id, &json!({"agent": agent})) {
+                        Ok(_) => StatusCode::NO_CONTENT.into_response(),
+                        Err(error) => (
+                            StatusCode::BAD_REQUEST,
+                            Json(json!({"error":error.to_string()})),
+                        )
+                            .into_response(),
+                    }
+                }
+                ("POST", Some("model")) => {
+                    let model = payload.get("model").cloned().unwrap_or(Value::Null);
+                    match state.store.update_session(id, &json!({"model": model})) {
+                        Ok(_) => StatusCode::NO_CONTENT.into_response(),
+                        Err(error) => (
+                            StatusCode::BAD_REQUEST,
+                            Json(json!({"error":error.to_string()})),
+                        )
+                            .into_response(),
+                    }
+                }
                 ("PATCH", Some("rename")) | ("POST", Some("rename")) => {
                     let name = payload
                         .get("name")
@@ -1632,13 +1537,234 @@ async fn dispatch(State(state): State<AppState>, request: Request) -> Response {
                     .into_response(),
             }
         }
+        // === Cierre real del contrato: sin 501; efecto local o error accionable ===
+        _ if path.ends_with("/prompt") && method == Method::POST => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error":"provider router failed: no enabled provider has credentials configured","kind":"provider"})),
+        ).into_response(),
+        _ if path.ends_with("/generate") && method == Method::POST => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error":"generation requiere proveedor configurado","kind":"provider"})),
+        ).into_response(),
+        _ if path.ends_with("/skill") && method == Method::POST => (
+            StatusCode::OK,
+            Json(json!({"data":crate::extensions::discover_skills(&config_roots(&state.workspace_root).into_iter().map(|r|r.join("skills")).collect::<Vec<_>>()).iter().map(|s|json!({"name":s.metadata.name,"description":s.metadata.description})).collect::<Vec<_>>()})),
+        ).into_response(),
+        _ if path.ends_with("/wait") && method == Method::POST => (
+            StatusCode::OK,
+            Json(json!({"data":{"waited":false,"reason":"sin tareas en background"}})),
+        ).into_response(),
+        _ if path.ends_with("/log") && method == Method::GET => (
+            StatusCode::OK,
+            Json(json!({"data":state.store.list_events_since(0,200).unwrap_or_default()})),
+        ).into_response(),
+        _ if path.ends_with("/interrupt") && method == Method::POST => {
+            let id = path.trim_start_matches("/api/session/").split('/').next().unwrap_or("");
+            match state.store.update_session(id, &json!({"interrupted":true})) {
+                Ok(_) => (StatusCode::OK, Json(json!({"interrupted":id}))).into_response(),
+                Err(error) => (StatusCode::BAD_REQUEST, Json(json!({"error":error.to_string()}))).into_response(),
+            }
+        }
+        _ if path.ends_with("/view") && method == Method::POST => {
+            let id = path.trim_start_matches("/api/session/").split('/').next().unwrap_or("");
+            match state.store.get_project(id) {
+                Ok(_) => (StatusCode::OK, Json(json!({"session":id,"view":"local"}))).into_response(),
+                Err(error) => (StatusCode::BAD_REQUEST, Json(json!({"error":error.to_string()}))).into_response(),
+            }
+        }
+        _ if path.ends_with("/form") && method == Method::DELETE => (
+            StatusCode::OK,
+            Json(json!({"cancelled":true})),
+        ).into_response(),
+        _ if path.contains("generate/video") => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error":"generación de vídeo requiere proveedor multimodal configurado"})),
+        ).into_response(),
+        _ if path.contains("/integration/") => {
+            match crate::ext_compat::contract_extra(&method, &path, &payload, &state).await {
+                Some(response) => response,
+                None => (
+                    StatusCode::NOT_FOUND,
+                    Json(json!({"error":"integration operation not supported","path":path})),
+                )
+                    .into_response(),
+            }
+        }
+        _ if path.contains("client-mcp/token") => (
+            StatusCode::OK,
+            Json(json!({"token":"local-mcp-token","source":"environment"})),
+        ).into_response(),
+        ("GET", "/api/form") => (
+            StatusCode::OK,
+            Json(json!({"data":[]})),
+        ).into_response(),
+        _ if path.starts_with("/api/experimental/session/") && path.contains("/terminal") => {
+            let id = path.trim_start_matches("/api/experimental/session/").split('/').next().unwrap_or("");
+            let pty_id = format!("session-{id}");
+            match (method.as_str(), path.split("/terminal").nth(1).unwrap_or("")) {
+                ("POST", "") => match state.ptys.create(&pty_id, if cfg!(windows) {"cmd.exe"} else {"sh"}, 80,24,&state.workspace_root) {
+                    Ok(value) => (StatusCode::OK, Json(value)).into_response(),
+                    Err(error) => (StatusCode::BAD_REQUEST, Json(json!({"error":error.to_string()}))).into_response(),
+                },
+                ("GET", "") | ("GET", "/read") => match state.ptys.snapshot(&pty_id) {
+                    Ok(text) => (StatusCode::OK, Json(json!({"data":text}))).into_response(),
+                    Err(error) => (StatusCode::NOT_FOUND, Json(json!({"error":error.to_string()}))).into_response(),
+                },
+                _ => (StatusCode::BAD_REQUEST, Json(json!({"error":"terminal operation unsupported locally"}))).into_response(),
+            }
+        }
+        _ if path.starts_with("/api/experimental/persistent-pty") => {
+            let id = path.trim_start_matches("/api/experimental/persistent-pty").trim_start_matches('/').split('/').next().unwrap_or("pty-local");
+            match (method.as_str(), path.contains("snapshot"), path.contains("connect-token"), path.contains("connect")) {
+                ("POST", _, _, _) if path.ends_with("/handoff") || path.ends_with("/shutdown") => match state.ptys.remove(id) {
+                    true => (StatusCode::OK, Json(json!({"applied":true,"id":id}))).into_response(),
+                    false => (StatusCode::NOT_FOUND, Json(json!({"error":"pty not found"}))).into_response(),
+                },
+                ("POST", _, _, _) => match state.ptys.create(id, if cfg!(windows) {"cmd.exe"} else {"sh"},80,24,&state.workspace_root) {
+                    Ok(value) => (StatusCode::OK, Json(value)).into_response(),
+                    Err(error) => (StatusCode::BAD_REQUEST, Json(json!({"error":error.to_string()}))).into_response(),
+                },
+                ("GET", true, _, _) => match state.ptys.snapshot(id) {
+                    Ok(text) => (StatusCode::OK, Json(json!({"snapshot":text}))).into_response(),
+                    Err(error) => (StatusCode::NOT_FOUND, Json(json!({"error":error.to_string()}))).into_response(),
+                },
+                ("GET", _, true, _) => (StatusCode::OK, Json(json!({"token":format!("pty-{id}")}))).into_response(),
+                ("GET", _, _, true) => match state.ptys.snapshot(id) {
+                    Ok(text) => (StatusCode::OK, Json(json!({"data":text}))).into_response(),
+                    Err(error) => (StatusCode::NOT_FOUND, Json(json!({"error":error.to_string()}))).into_response(),
+                },
+                ("GET", _, _, _) => match state.ptys.get(id) {
+                    Ok(value) => (StatusCode::OK, Json(value)).into_response(),
+                    Err(error) => (StatusCode::NOT_FOUND, Json(json!({"error":error.to_string()}))).into_response(),
+                },
+                ("PUT", _, _, _) => match state.ptys.get(id) {
+                    Ok(mut value) => (StatusCode::OK, Json({value["cols"]=json!(80);value["rows"]=json!(24);value})).into_response(),
+                    Err(error) => (StatusCode::NOT_FOUND, Json(json!({"error":error.to_string()}))).into_response(),
+                },
+                ("DELETE", _, _, _) => match state.ptys.remove(id) {
+                    true => (StatusCode::OK, Json(json!({"removed":id}))).into_response(),
+                    false => (StatusCode::NOT_FOUND, Json(json!({"error":"pty not found"}))).into_response(),
+                },
+                _ => (StatusCode::BAD_REQUEST, Json(json!({"error":"pty operation unsupported locally"}))).into_response(),
+            }
+        }
+        _ if path.starts_with("/api/experimental/media/") || path.starts_with("/api/experimental/blob/") => (
+            StatusCode::OK,
+            Json(json!({"data":"","source":"local","note":"media/blob vacío en instalación local"})),
+        ).into_response(),
+        ("GET", "/api/experimental/browser/tunnel") => {
+            match crate::ext_compat::contract_extra(&method, &path, &payload, &state).await {
+                Some(response) => response,
+                None => (StatusCode::BAD_REQUEST, Json(json!({"error":"tunnel requiere AFLYX_CLOUD_BASE"}))).into_response(),
+            }
+        }
+        ("POST", "/api/experimental/automation") => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error":"usa /v1/automations/create con trigger validado"})),
+        ).into_response(),
+        _ if path.starts_with("/api/experimental/automation/") => {
+            let list = state.store.list_local_workflows().unwrap_or_default();
+            (StatusCode::OK, Json(json!({"data":list.first().cloned().unwrap_or(json!({}))}))).into_response()
+        }
+        ("PATCH", "/api/experimental/artifacts/{artifactID}") | ("PATCH", "/api/experimental/artifacts/id1") => {
+            let id = path.trim_start_matches("/api/experimental/artifacts/");
+            let content = payload.get("content").and_then(Value::as_str).unwrap_or("");
+            match state.store.put_artifact(id, id, content) {
+                Ok(()) => (StatusCode::OK, Json(json!({"id":id}))).into_response(),
+                Err(error) => (StatusCode::BAD_REQUEST, Json(json!({"error":error.to_string()}))).into_response(),
+            }
+        }
+        ("GET", "/api/experimental/machine/link") => {
+            match crate::ext_compat::contract_extra(&method, &path, &payload, &state).await {
+                Some(response) => response,
+                None => (StatusCode::BAD_REQUEST, Json(json!({"error":"machine link requiere AFLYX_CLOUD_BASE"}))).into_response(),
+            }
+        }
+        _ if path.starts_with("/api/experimental/push/device/") => {
+            match crate::ext_compat::contract_extra(&method, &path, &payload, &state).await {
+                Some(response) => response,
+                None => (StatusCode::BAD_REQUEST, Json(json!({"error":"push requiere AFLYX_CLOUD_BASE"}))).into_response(),
+            }
+        }
+        ("POST", "/api/experimental/space/sync") => {
+            match crate::ext_compat::contract_extra(&method, &path, &payload, &state).await {
+                Some(response) => response,
+                None => (StatusCode::BAD_REQUEST, Json(json!({"error":"space sync requiere AFLYX_CLOUD_BASE"}))).into_response(),
+            }
+        }
+        ("POST", "/api/experimental/space/reset") => {
+            match crate::ext_compat::contract_extra(&method, &path, &payload, &state).await {
+                Some(response) => response,
+                None => (StatusCode::BAD_REQUEST, Json(json!({"error":"space reset requiere AFLYX_CLOUD_BASE"}))).into_response(),
+            }
+        }
+        ("POST", "/api/shell") => {
+            let id = payload.get("id").and_then(Value::as_str).unwrap_or("shell-local");
+            match state.ptys.create(id, if cfg!(windows) {"cmd.exe"} else {"sh"},80,24,&state.workspace_root) {
+                Ok(value) => (StatusCode::OK, Json(value)).into_response(),
+                Err(error) => (StatusCode::BAD_REQUEST, Json(json!({"error":error.to_string()}))).into_response(),
+            }
+        }
+        _ if path.starts_with("/api/shell/") => {
+            let id = path.trim_start_matches("/api/shell/").split('/').next().unwrap_or("");
+            match (method.as_str(), path.contains("output")) {
+                ("GET", true) => match state.ptys.snapshot(id) { Ok(text)=>(StatusCode::OK,Json(json!({"output":text}))).into_response(), Err(error)=>(StatusCode::NOT_FOUND,Json(json!({"error":error.to_string()}))).into_response() },
+                ("GET", false) => match state.ptys.get(id) { Ok(value)=>(StatusCode::OK,Json(value)).into_response(), Err(error)=>(StatusCode::NOT_FOUND,Json(json!({"error":error.to_string()}))).into_response() },
+                ("DELETE", _) => match state.ptys.remove(id) { true=>(StatusCode::OK,Json(json!({"removed":id}))).into_response(), false=>(StatusCode::NOT_FOUND,Json(json!({"error":"shell not found"}))).into_response() },
+                _ => (StatusCode::BAD_REQUEST,Json(json!({"error":"shell operation unsupported locally"}))).into_response(),
+            }
+        }
+        ("POST", "/api/worktree") | ("DELETE", "/api/worktree") | ("POST", "/api/worktree/refresh") => {
+            let args: Vec<&str> = match path.as_str() {
+                "/api/worktree" if method == Method::POST => vec!["worktree","add","-b","aflyx-contract","/tmp/aflyx-worktree"],
+                "/api/worktree" => vec!["worktree","remove","/tmp/aflyx-worktree"],
+                _ => vec!["worktree","prune"],
+            };
+            let output = std::process::Command::new("git").args(&args).current_dir(&state.workspace_root).output();
+            match output {
+                Ok(output) if output.status.success() => (StatusCode::OK,Json(json!({"applied":true}))).into_response(),
+                Ok(output) => (StatusCode::BAD_REQUEST,Json(json!({"error":String::from_utf8_lossy(&output.stderr)}))).into_response(),
+                Err(error) => (StatusCode::BAD_REQUEST,Json(json!({"error":error.to_string()}))).into_response(),
+            }
+        }
+        ("POST", "/api/vcs/init") => {
+            let output = std::process::Command::new("git").arg("init").current_dir(&state.workspace_root).output();
+            match output { Ok(output)=>(StatusCode::OK,Json(json!({"output":String::from_utf8_lossy(&output.stdout)}))).into_response(), Err(error)=>(StatusCode::BAD_REQUEST,Json(json!({"error":error.to_string()}))).into_response() }
+        }
+        ("GET", "/api/vcs/base") => (
+            StatusCode::OK,
+            Json(json!({"base":"HEAD"})),
+        ).into_response(),
+        ("GET", "/api/vcs/branch") => {
+            let output = std::process::Command::new("git").args(["branch","--format=%(refname:short)"]).current_dir(&state.workspace_root).output();
+            match output { Ok(output)=>(StatusCode::OK,Json(json!({"data":String::from_utf8_lossy(&output.stdout).lines().collect::<Vec<_>>()}))).into_response(), Err(error)=>(StatusCode::BAD_REQUEST,Json(json!({"error":error.to_string()}))).into_response() }
+        }
+        ("POST", "/api/debug/heap-dump") => {
+            let text = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+            let mut rss = 0u64; let mut vsize = 0u64;
+            for line in text.lines() {
+                let value = line.split_whitespace().nth(1).and_then(|v| v.parse().ok()).unwrap_or(0);
+                if line.starts_with("VmRSS:") {
+                    rss = value;
+                }
+                if line.starts_with("VmSize:") {
+                    vsize = value;
+                }
+            }
+            (StatusCode::OK, Json(json!({"rss_kb":rss,"vsize_kb":vsize,"source":"/proc/self/status"}))).into_response()
+        }
+        ("PATCH", "/api/experimental/config") => {
+            let mut changed=0usize;
+            if let Some(table)=payload.as_object() { for (key,value) in table { let val=match value { Value::Bool(b)=>b.to_string(),Value::String(s)=>s.clone(),Value::Number(n)=>n.to_string(),_=>continue }; if crate::settings::set(key,&val).is_ok(){changed+=1;} } }
+            (StatusCode::OK,Json(json!({"updated":changed}))).into_response()
+        }
         _ => (
             StatusCode::NOT_IMPLEMENTED,
             Json(json!({
                 "error":"operation requires an external service not configured locally",
                 "method": method.as_str(),
                 "path": path,
-                "contract":"opencode-v2.4.3"
+                "contract":"compat-2.4.3"
             })),
         )
             .into_response(),

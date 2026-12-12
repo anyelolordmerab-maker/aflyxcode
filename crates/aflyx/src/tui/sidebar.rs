@@ -1,4 +1,4 @@
-//! Barra lateral de sesión, estructura de OpenCode v2.4.3:
+//! Barra lateral de sesión:
 //! título con shimmer, contenido scrolleable (slots) y footer de estado.
 //!
 //! Muestra lo que no cabe en el chat: proveedor/modelo, permisos, métricas,
@@ -17,7 +17,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// Ancho de la barra lateral (SESSION_SIDEBAR_WIDTH en OpenCode).
+/// Ancho de la barra lateral.
 pub const SESSION_SIDEBAR_WIDTH: u16 = 34;
 
 #[derive(Debug, Clone, Default)]
@@ -30,7 +30,7 @@ pub struct DaemonSnapshot {
     pub events: usize,
 }
 
-/// Parsea `/v1/status` de nuestro daemon (y admite el shape de OpenCode).
+/// Parsea `/v1/status` de nuestro daemon.
 pub fn parse_status(value: &serde_json::Value) -> (String, String) {
     let tokens = value
         .get("tokens")
@@ -317,7 +317,7 @@ mod tests {
     }
 
     #[test]
-    fn ancho_constante_es_el_de_opencode() {
+    fn ancho_constante_esperado() {
         assert_eq!(SESSION_SIDEBAR_WIDTH, 34);
         // Referencia documental: reference/tui/src/routes/session/sidebar.tsx
     }
@@ -333,7 +333,9 @@ mod tests {
     #[test]
     fn monitor_sin_token_reporta_estado() {
         let rx = spawn_monitor();
-        let snapshot = rx.recv().expect("primer snapshot");
+        let snapshot = rx
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("primer snapshot");
         assert!(!snapshot.status.is_empty());
         assert!(snapshot.latency_ms < 60_000);
     }

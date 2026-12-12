@@ -96,7 +96,7 @@ pub struct EventQuery {
     pub kind: Option<String>,
 }
 
-/// `Last-Event-ID` de OpenCode: reanuda desde el último cursor entregado.
+/// `Last-Event-ID`: reanuda desde el último cursor entregado.
 fn last_event_id(headers: &HeaderMap) -> i64 {
     headers
         .get("last-event-id")
@@ -1769,6 +1769,7 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
         .route("/v1/tasks/{id}/complete", post(complete_task))
         .layer(axum::extract::DefaultBodyLimit::max(2 * 1024 * 1024))
         .with_state(state.clone());
+    let app = crate::ext_compat::register(app);
     let app = crate::api_contract::register(app).with_state(state.clone());
     let local_state = state.clone();
     let local_tick = cfg.automation.tick_seconds.max(2);

@@ -1,6 +1,6 @@
 //! Subagentes con máquina de estados y mensajería bidireccional.
 //!
-//! Estructura tomada de DSH (proveedores registrados con runtime/modelo/esfuerzo)
+//! Estructura de agentes (proveedores registrados con runtime/modelo/esfuerzo)
 //! y ZCode (running/parked/completed/failed/killed/lost + SendMessage/TaskStop).
 //! Implementado en Rust puro, sin Node ni procesos externos obligatorios.
 
@@ -358,7 +358,7 @@ impl AgentPool {
             .collect()
     }
 
-    /// Árbol visual (patrón `/agents` de Hermes y ZCode).
+    /// Árbol visual de agentes.
     pub fn tree(&self) -> Vec<String> {
         let mut lines = vec!["└─ agentes".to_string()];
         let items = self.list();

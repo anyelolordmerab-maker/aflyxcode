@@ -1,4 +1,4 @@
-// Generado desde contracts/opencode-2.4.3.json. No editar a mano.
+// Generado desde contracts/compat-2.4.3.json. No editar a mano.
 pub const OPERATIONS: [(&str, &str, &str); 195] = [
     ("GET", "/api/info", "server.info"),
     ("POST", "/api/pair", "server.pair"),

@@ -1,9 +1,9 @@
 //! Code Mode en Rust puro: un intérprete sandboxed donde el modelo escribe un
 //! programa que llama herramientas con bindings tipados.
 //!
-//! Estructura inspirada en el Code Mode de OpenCode (`execute` + catálogo de
-//! tools + permisos + presupuesto de salida) y en el PTC runtime de DSH,
-//! reimplementada sin dependencias externas ni runtime JS.
+//! Estructura basada en Code Mode (`execute` + catálogo de tools + permisos +
+//! presupuesto de salida), reimplementada sin dependencias externas ni
+//! runtime JS.
 //!
 //! Lenguaje soportado:
 //! ```text
@@ -22,7 +22,7 @@ use std::{
     process::Command,
 };
 
-/// Límites por ejecución (presupuesto explícito, como en OpenCode).
+/// Límites por ejecución con presupuesto explícito.
 pub const MAX_STEPS: usize = 10_000;
 pub const MAX_OUTPUT_BYTES: usize = 100_000;
 pub const MAX_TOOL_CALLS: usize = 50;

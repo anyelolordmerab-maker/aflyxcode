@@ -1,4 +1,4 @@
-//! Terminal integrada y persistente (PTY), patrón de OpenCode:
+//! Terminal integrada y persistente (PTY):
 //! toggle con leader+t, attach/detach, resize y cierre con leader+up.
 
 use anyhow::{bail, Context, Result};
@@ -165,6 +165,7 @@ mod tests {
     use std::time::Duration;
 
     #[test]
+    #[cfg(unix)]
     fn abre_shell_y_recibe_salida() -> Result<()> {
         let mut terminal = TerminalSession::new(12, 40)?;
         terminal.send(b"echo hola-pty\r\n")?;

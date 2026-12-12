@@ -1,4 +1,4 @@
-//! Checkpoints por shadow-git (patrón Hermes/Cline): instantáneas del workspace
+//! Checkpoints por shadow-git: instantáneas del workspace
 //! antes de herramientas que escriben o ejecutan, con rollback.
 
 use anyhow::{bail, Context, Result};

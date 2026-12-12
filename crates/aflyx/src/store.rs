@@ -56,7 +56,10 @@ impl Store {
     pub fn open(path: &Path) -> anyhow::Result<Self> {
         if let Some(p) = path.parent() {
             std::fs::create_dir_all(p)?;
-            restrict_permissions(p, 0o700)?;
+            // Best effort: on Linux CI the database may live directly in a shared
+            // directory such as /tmp, which is owned by root and cannot be chmod'ed.
+            // The database file itself is still restricted below.
+            let _ = restrict_permissions(p, 0o700);
         }
         let conn = Connection::open(path)?;
         restrict_permissions(path, 0o600)?;
@@ -505,6 +508,33 @@ impl Store {
             [id],
         )?;
         Ok(serde_json::json!({"id":id,"createdAt":0,"updatedAt":0}))
+    }
+
+    pub fn session_exists(&self, session: &str) -> bool {
+        self.conn
+            .lock()
+            .ok()
+            .and_then(|c| {
+                c.query_row("SELECT 1 FROM sessions WHERE id=?1", [session], |_| Ok(()))
+                    .ok()
+            })
+            .is_some()
+    }
+
+    pub fn append_message(&self, session: &str, role: &str, content: &str) -> anyhow::Result<()> {
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        c.execute(
+            "INSERT INTO messages(id,session_id,role,content,created_at) VALUES(?1,?2,?3,?4,unixepoch())",
+            rusqlite::params![uuid::Uuid::new_v4().to_string(), session, role, content],
+        )?;
+        c.execute(
+            "UPDATE sessions SET updated_at=unixepoch() WHERE id=?1",
+            [session],
+        )?;
+        Ok(())
     }
 
     pub fn fork_session(&self, source: &str, target: &str) -> anyhow::Result<usize> {
