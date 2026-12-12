@@ -86,6 +86,7 @@ pub fn plan(messages: &[Message], budget: &ContextBudget) -> ContextPlan {
                 Role::System => "system",
                 Role::User => "user",
                 Role::Assistant => "assistant",
+                Role::Tool => "tool",
             }
             .into(),
             estimated_tokens: *count,
@@ -118,6 +119,7 @@ mod tests {
         Message {
             role,
             content: "x".repeat(n),
+            ..Default::default()
         }
     }
     #[test]

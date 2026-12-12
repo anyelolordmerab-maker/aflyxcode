@@ -7,11 +7,53 @@ pub enum Role {
     System,
     User,
     Assistant,
+    Tool,
+}
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct ToolCall {
+    #[serde(default)]
+    pub id: String,
+    pub name: String,
+    /// Argumentos JSON tal como los envía el proveedor.
+    #[serde(default)]
+    pub arguments: String,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ToolSpec {
+    pub name: String,
+    pub description: String,
+    pub parameters: serde_json::Value,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Message {
     pub role: Role,
     pub content: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_call_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tool_calls: Vec<ToolCall>,
+}
+impl Default for Message {
+    fn default() -> Self {
+        Self {
+            role: Role::User,
+            content: String::new(),
+            tool_call_id: None,
+            name: None,
+            tool_calls: Vec::new(),
+        }
+    }
+}
+impl Message {
+    pub fn text(role: Role, content: impl Into<String>) -> Self {
+        Self {
+            role,
+            content: content.into(),
+            ..Self::default()
+        }
+    }
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ChatRequest {
@@ -24,6 +66,8 @@ pub struct ChatRequest {
     pub temperature: Option<f32>,
     #[serde(default)]
     pub max_cost_usd: Option<f64>,
+    #[serde(default)]
+    pub tools: Vec<ToolSpec>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Usage {
@@ -40,12 +84,15 @@ pub struct ChatResponse {
     pub content: String,
     pub usage: Usage,
     pub fallback_count: usize,
+    #[serde(default)]
+    pub tool_calls: Vec<ToolCall>,
 }
 #[derive(Clone, Debug)]
 pub struct ProviderReply {
     pub content: String,
     pub input_tokens: u64,
     pub output_tokens: u64,
+    pub tool_calls: Vec<ToolCall>,
 }
 impl ChatRequest {
     pub fn session(&self) -> String {

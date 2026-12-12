@@ -1,7 +1,7 @@
 use crate::{
     config::ProviderConfig,
     error::AflyxError,
-    models::{Message, ProviderReply, Role},
+    models::{Message, ProviderReply, Role, ToolCall, ToolSpec},
 };
 use futures::StreamExt;
 use reqwest::{header, Client};
@@ -46,19 +46,34 @@ impl ProviderClient {
             + output as f64 * self.cfg.output_usd_per_million)
             / 1_000_000.0
     }
+    #[allow(dead_code)] // fachada sin herramientas, usada por tests y consumidores externos.
     pub async fn complete(
         &self,
         messages: &[Message],
         max_output: u32,
         temperature: Option<f32>,
     ) -> Result<ProviderReply, AflyxError> {
+        self.complete_with_tools(messages, max_output, temperature, &[])
+            .await
+    }
+
+    pub async fn complete_with_tools(
+        &self,
+        messages: &[Message],
+        max_output: u32,
+        temperature: Option<f32>,
+        tools: &[ToolSpec],
+    ) -> Result<ProviderReply, AflyxError> {
         match self.cfg.kind.as_str() {
             "openai_compatible" => {
-                self.openai_compatible(messages, max_output, temperature)
+                self.openai_compatible(messages, max_output, temperature, tools)
                     .await
             }
-            "anthropic" => self.anthropic(messages, max_output, temperature).await,
-            "gemini" => self.gemini(messages, max_output, temperature).await,
+            "anthropic" => {
+                self.anthropic(messages, max_output, temperature, tools)
+                    .await
+            }
+            "gemini" => self.gemini(messages, max_output, temperature, tools).await,
             other => Err(AflyxError::Provider {
                 provider: self.cfg.name.clone(),
                 message: format!("unsupported provider kind {other}"),
@@ -154,7 +169,7 @@ impl ProviderClient {
             .iter()
             .map(|m| {
                 json!({
-                    "role": match m.role { Role::System => "system", Role::User => "user", Role::Assistant => "assistant" },
+                    "role": match m.role { Role::System => "system", Role::User => "user", Role::Assistant => "assistant", Role::Tool => "tool" },
                     "content": m.content
                 })
             })
@@ -241,9 +256,52 @@ impl ProviderClient {
         messages: &[Message],
         max: u32,
         temperature: Option<f32>,
+        tools: &[ToolSpec],
     ) -> Result<ProviderReply, AflyxError> {
-        let msgs: Vec<Value> = messages.iter().map(|m| json!({"role": match m.role { Role::System => "system", Role::User => "user", Role::Assistant => "assistant" }, "content": m.content})).collect();
+        let msgs: Vec<Value> = messages
+            .iter()
+            .map(|m| {
+                let role = match m.role {
+                    Role::System => "system",
+                    Role::User => "user",
+                    Role::Assistant => "assistant",
+                    Role::Tool => "tool",
+                };
+                let mut msg = json!({"role": role, "content": m.content});
+                if !m.tool_calls.is_empty() {
+                    msg["tool_calls"] = json!(m
+                        .tool_calls
+                        .iter()
+                        .map(|c| json!({
+                            "id": c.id,
+                            "type": "function",
+                            "function": {"name": c.name, "arguments": c.arguments}
+                        }))
+                        .collect::<Vec<_>>());
+                }
+                if let Some(id) = &m.tool_call_id {
+                    msg["tool_call_id"] = json!(id);
+                }
+                if let Some(name) = &m.name {
+                    msg["name"] = json!(name);
+                }
+                msg
+            })
+            .collect();
         let mut body = json!({"model": self.cfg.model, "messages": msgs, "max_tokens": max});
+        if !tools.is_empty() {
+            body["tools"] = json!(tools
+                .iter()
+                .map(|t| json!({
+                    "type": "function",
+                    "function": {
+                        "name": t.name,
+                        "description": t.description,
+                        "parameters": t.parameters
+                    }
+                }))
+                .collect::<Vec<_>>());
+        }
         if let Some(t) = temperature {
             body["temperature"] = json!(t);
         }
@@ -260,17 +318,39 @@ impl ProviderClient {
             .unwrap_or_default()
             .to_owned();
         let usage = &v["usage"];
+        let tool_calls = v
+            .pointer("/choices/0/message/tool_calls")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .map(|c| ToolCall {
+                id: c["id"].as_str().unwrap_or_default().to_owned(),
+                name: c
+                    .pointer("/function/name")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned(),
+                arguments: c
+                    .pointer("/function/arguments")
+                    .and_then(Value::as_str)
+                    .unwrap_or("{}")
+                    .to_owned(),
+            })
+            .collect();
         Ok(ProviderReply {
             content,
             input_tokens: usage["prompt_tokens"].as_u64().unwrap_or(0),
             output_tokens: usage["completion_tokens"].as_u64().unwrap_or(0),
+            tool_calls,
         })
     }
+
     async fn anthropic(
         &self,
         messages: &[Message],
         max: u32,
         temperature: Option<f32>,
+        tools: &[ToolSpec],
     ) -> Result<ProviderReply, AflyxError> {
         let system = messages
             .iter()
@@ -278,8 +358,63 @@ impl ProviderClient {
             .map(|m| m.content.as_str())
             .collect::<Vec<_>>()
             .join("\n\n");
-        let msgs: Vec<Value> = messages.iter().filter(|m| !matches!(m.role, Role::System)).map(|m| json!({"role": if matches!(m.role, Role::Assistant) {"assistant"} else {"user"}, "content": m.content})).collect();
+        let mut msgs: Vec<Value> = Vec::new();
+        for m in messages.iter().filter(|m| !matches!(m.role, Role::System)) {
+            match m.role {
+                Role::Tool => {
+                    let block = json!({
+                        "type": "tool_result",
+                        "tool_use_id": m.tool_call_id.clone().unwrap_or_default(),
+                        "content": m.content
+                    });
+                    let merge = msgs.last_mut().is_some_and(|last| {
+                        last["role"] == "user"
+                            && last["content"].is_array()
+                            && last["content"][0]["type"] == "tool_result"
+                    });
+                    if merge {
+                        msgs.last_mut().unwrap()["content"]
+                            .as_array_mut()
+                            .unwrap()
+                            .push(block);
+                    } else {
+                        msgs.push(json!({"role": "user", "content": [block]}));
+                    }
+                }
+                Role::Assistant => {
+                    let mut blocks = Vec::new();
+                    if !m.content.is_empty() {
+                        blocks.push(json!({"type": "text", "text": m.content}));
+                    }
+                    for c in &m.tool_calls {
+                        let input: Value =
+                            serde_json::from_str(&c.arguments).unwrap_or_else(|_| json!({}));
+                        blocks.push(json!({
+                            "type": "tool_use",
+                            "id": c.id,
+                            "name": c.name,
+                            "input": input
+                        }));
+                    }
+                    msgs.push(json!({"role": "assistant", "content": blocks}));
+                }
+                _ => msgs.push(json!({
+                    "role": "user",
+                    "content": [{"type": "text", "text": m.content}]
+                })),
+            }
+        }
         let mut body = json!({"model": self.cfg.model, "max_tokens": max, "messages": msgs});
+        if !tools.is_empty() {
+            body["tools"] = json!(tools
+                .iter()
+                .map(|t| json!({
+                    "name": t.name,
+                    "description": t.description,
+                    "input_schema": t.parameters
+                }))
+                .collect::<Vec<_>>());
+        }
         if !system.is_empty() {
             body["system"] = json!(system);
         }
@@ -302,6 +437,17 @@ impl ProviderClient {
             .filter_map(|x| x["text"].as_str())
             .collect::<Vec<_>>()
             .join("");
+        let tool_calls = v["content"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|b| b["type"] == "tool_use")
+            .map(|b| ToolCall {
+                id: b["id"].as_str().unwrap_or_default().to_owned(),
+                name: b["name"].as_str().unwrap_or_default().to_owned(),
+                arguments: b["input"].to_string(),
+            })
+            .collect();
         Ok(ProviderReply {
             content,
             input_tokens: v
@@ -312,13 +458,16 @@ impl ProviderClient {
                 .pointer("/usage/output_tokens")
                 .and_then(Value::as_u64)
                 .unwrap_or(0),
+            tool_calls,
         })
     }
+
     async fn gemini(
         &self,
         messages: &[Message],
         max: u32,
         temperature: Option<f32>,
+        tools: &[ToolSpec],
     ) -> Result<ProviderReply, AflyxError> {
         let system = messages
             .iter()
@@ -326,8 +475,45 @@ impl ProviderClient {
             .map(|m| m.content.as_str())
             .collect::<Vec<_>>()
             .join("\n\n");
-        let contents: Vec<Value> = messages.iter().filter(|m| !matches!(m.role, Role::System)).map(|m| json!({"role": if matches!(m.role, Role::Assistant) {"model"} else {"user"}, "parts": [{"text": m.content}]})).collect();
+        let contents: Vec<Value> = messages
+            .iter()
+            .filter(|m| !matches!(m.role, Role::System))
+            .map(|m| match m.role {
+                Role::Assistant => {
+                    let mut parts = Vec::new();
+                    if !m.content.is_empty() {
+                        parts.push(json!({"text": m.content}));
+                    }
+                    for c in &m.tool_calls {
+                        let args: Value =
+                            serde_json::from_str(&c.arguments).unwrap_or_else(|_| json!({}));
+                        parts.push(json!({"functionCall": {"name": c.name, "args": args}}));
+                    }
+                    json!({"role": "model", "parts": parts})
+                }
+                Role::Tool => json!({
+                    "role": "user",
+                    "parts": [{"functionResponse": {
+                        "name": m.name.clone().unwrap_or_else(|| "tool".into()),
+                        "response": {"result": m.content}
+                    }}]
+                }),
+                _ => json!({"role": "user", "parts": [{"text": m.content}]}),
+            })
+            .collect();
         let mut body = json!({"contents": contents, "generationConfig": {"maxOutputTokens": max}});
+        if !tools.is_empty() {
+            body["tools"] = json!([{
+                "functionDeclarations": tools
+                    .iter()
+                    .map(|t| json!({
+                        "name": t.name,
+                        "description": t.description,
+                        "parameters": t.parameters
+                    }))
+                    .collect::<Vec<_>>()
+            }]);
+        }
         if !system.is_empty() {
             body["systemInstruction"] = json!({"parts": [{"text": system}]});
         }
@@ -355,6 +541,19 @@ impl ProviderClient {
             .filter_map(|x| x["text"].as_str())
             .collect::<Vec<_>>()
             .join("");
+        let tool_calls = v
+            .pointer("/candidates/0/content/parts")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|part| part.get("functionCall"))
+            .enumerate()
+            .map(|(index, call)| ToolCall {
+                id: format!("gemini-call-{index}"),
+                name: call["name"].as_str().unwrap_or_default().to_owned(),
+                arguments: call["args"].to_string(),
+            })
+            .collect();
         Ok(ProviderReply {
             content,
             input_tokens: v
@@ -365,6 +564,7 @@ impl ProviderClient {
                 .pointer("/usageMetadata/candidatesTokenCount")
                 .and_then(Value::as_u64)
                 .unwrap_or(0),
+            tool_calls,
         })
     }
 }

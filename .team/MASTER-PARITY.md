@@ -236,16 +236,36 @@
 | L29 | Credenciales locales | `auth.json` 0600, directorio 0700, escritura atómica, rechazo de symlink; prioridad petición > entorno > fichero; importación explícita | `ext_sesiones...` | Igual o mejor que los almacenes locales de referencia | HECHO |
 | L30 | Proxy cloud | Cualquier operación cloud se reenvía a `AFLYX_CLOUD_BASE` con `AFLYX_CLOUD_TOKEN`; 400 accionable si falta configuración | `ext_oauth_remoto_tts_revision_y_cloud` (proxy a base configurada) | Sin éxito falso y con credencial del despliegue | HECHO |
 
+## M. Experiencia tipo IDE y ecosistema global
+
+> Objetivo: compatibilidad con el ecosistema de cualquier proveedor y la experiencia de trabajo esperada de VS Code. No se marca HECHO sin prueba ejecutada.
+
+| # | Capacidad | Origen real | Nuestro equivalente | Estado | Prio |
+|---|---|---|---|---|---|
+| M1 | Árbol de proyectos y explorador de archivos | VS Code, OpenCode TUI | — | FALTA | P1 |
+| M2 | Búsqueda global y reemplazo en UI | VS Code, OpenCode | herramienta `grep`, sin panel | PARCIAL | P1 |
+| M3 | Panel Git: estado, ramas, diffs, stage/commit | VS Code, OpenCode | `tools/diffview.rs`, worktrees, `/api/ext/changes` | PARCIAL | P1 |
+| M4 | Panel de problemas y diagnósticos LSP | VS Code | `lsp.rs` sin panel | PARCIAL | P1 |
+| M5 | Editor con tabs, breadcrumbs y minimapa | VS Code | tabs en TUI | PARCIAL | P2 |
+| M6 | Terminal integrada | VS Code, OpenCode | `tui/terminal.rs` (PTY real) | HECHO | P1 |
+| M7 | Marketplace de extensiones | VS Code | `plugins` + extensiones de producto | PARCIAL | P2 |
+| M8 | Skills compatibles (Agent Skills: SKILL.md) | Anthropic, OpenCode, Hermes | `extensions.rs` descubre y parsea skills | PARCIAL | P0 |
+| M9 | Plugins multi-formato (MCP, JS, Claude Code, Hermes) | Anthropic, OpenCode, Hermes | solo plugins propios/MCP | FALTA | P1 |
+| M10 | Proveedores globales: OpenAI, Anthropic, Gemini, Grok, DeepSeek, Qwen, etc. | todos | 3 protocolos nativos + presets OpenAI-compatible | PARCIAL | P0 |
+| M11 | Agentes e instrucciones compatibles (AGENTS.md, CLAUDE.md, .cursorrules) | todos | importación de instrucciones propia | PARCIAL | P1 |
+| M12 | Comandos y hooks compatibles (Claude Code, OpenCode, Hermes) | Anthropic, OpenCode, Hermes | hooks propios | PARCIAL | P1 |
+| M13 | MCP global (stdio, HTTP, SSE, OAuth) | todos | `mcp.rs`, `mcp_client.rs` | HECHO | P1 |
+
 ## Resumen cuantitativo
 
 | Estado | Nº |
 |---|---:|
-| HECHO | 74 |
-| PARCIAL | 46 |
-| FALTA | 50 |
-| **Total capacidades inventariadas** | **170** |
+| HECHO | 76 |
+| PARCIAL | 55 |
+| FALTA | 52 |
+| **Total capacidades inventariadas** | **183** |
 
-> Inventario verificado con el código instalado: 87 capacidades funcionales (A–H), 13 animaciones (I), 27 diálogos (J), 13 modos (K) y 30 extensiones propias (L).
+> Inventario verificado con el código instalado: 87 capacidades funcionales (A–H), 13 animaciones (I), 27 diálogos (J), 13 modos (K), 30 extensiones propias (L) y 13 objetivos de IDE/ecosistema global (M).
 
 ## Orden de ejecución (por olas, cada ola con tests y compuertas)
 

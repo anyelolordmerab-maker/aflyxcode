@@ -972,6 +972,7 @@ impl Store {
                 crate::models::Role::System => "system",
                 crate::models::Role::User => "user",
                 crate::models::Role::Assistant => "assistant",
+                crate::models::Role::Tool => "tool",
             };
             tx.execute("INSERT INTO messages(id,session_id,role,content,created_at) VALUES(?1,?2,?3,?4,unixepoch())", params![Uuid::new_v4().to_string(), session, role, m.content])?;
         }
@@ -1991,10 +1992,12 @@ mod permissions_tests {
                 cost_is_estimate: true,
             },
             fallback_count: 0,
+            tool_calls: Vec::new(),
         };
         let messages = vec![crate::models::Message {
             role: crate::models::Role::User,
             content: "hola".into(),
+            ..Default::default()
         }];
         store
             .save_chat("s1", &messages, &response)

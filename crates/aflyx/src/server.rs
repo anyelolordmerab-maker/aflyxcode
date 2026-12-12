@@ -631,6 +631,7 @@ async fn chat_stream(
                                         cost_is_estimate: true,
                                     },
                                     fallback_count: 0,
+                                    tool_calls: Vec::new(),
                                 };
                                 let store_local = (*save_store).clone();
                                 if let Err(error) =
@@ -693,8 +694,19 @@ async fn chat(
         }
     };
     let session = req.session();
-    match s.router.complete(req.clone()).await {
-        Ok(reply) => {
+    let auto = matches!(
+        std::env::var("AFLYX_AUTO_APPROVE_TOOLS").as_deref(),
+        Ok("1" | "true" | "yes")
+    );
+    let tools_ctx = crate::agent_tools::ToolContext::new(s.workspace_root.clone())
+        .with_permissions(
+            s.cfg.tools.allow_write || auto,
+            s.cfg.tools.allow_shell || auto,
+        )
+        .with_session(session.clone());
+    match crate::agent_loop::run(&s.router, req.clone(), &tools_ctx, s.cfg.tools.max_steps).await {
+        Ok(outcome) => {
+            let reply = outcome.response;
             if let Err(e) = s.store.save_chat(&session, &req.messages, &reply) {
                 tracing::error!(error=%e,"chat persistence failed");
                 return (
@@ -703,9 +715,22 @@ async fn chat(
                 )
                     .into_response();
             };
+            for message in outcome.messages.iter().skip(req.messages.len()) {
+                if matches!(message.role, crate::models::Role::Tool) {
+                    let _ = s.store.append_message(
+                        &session,
+                        "tool",
+                        &format!(
+                            "{}: {}",
+                            message.name.clone().unwrap_or_default(),
+                            message.content
+                        ),
+                    );
+                }
+            }
             (
                 StatusCode::OK,
-                Json(json!({"session_id":session,"response":reply})),
+                Json(json!({"session_id":session,"response":reply,"steps":outcome.steps})),
             )
                 .into_response()
         }

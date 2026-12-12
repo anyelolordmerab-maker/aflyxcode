@@ -18,6 +18,31 @@ pub struct Config {
     pub providers: Vec<ProviderConfig>,
     #[serde(default)]
     pub mcp_servers: Vec<McpServerConfig>,
+    #[serde(default)]
+    pub tools: ToolsConfig,
+}
+#[derive(Clone, Debug, Deserialize)]
+pub struct ToolsConfig {
+    /// Permite write/edit/patch sin aprobación interactiva.
+    #[serde(default)]
+    pub allow_write: bool,
+    /// Permite shell/background sin aprobación interactiva.
+    #[serde(default)]
+    pub allow_shell: bool,
+    #[serde(default = "default_max_steps")]
+    pub max_steps: usize,
+}
+impl Default for ToolsConfig {
+    fn default() -> Self {
+        Self {
+            allow_write: false,
+            allow_shell: false,
+            max_steps: default_max_steps(),
+        }
+    }
+}
+fn default_max_steps() -> usize {
+    16
 }
 #[derive(Clone, Debug, Deserialize)]
 pub struct ServerConfig {

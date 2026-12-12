@@ -1,5 +1,7 @@
 mod acp;
 mod acp_server;
+mod agent_loop;
+mod agent_tools;
 mod api_contract;
 mod api_contract_generated;
 mod automation;

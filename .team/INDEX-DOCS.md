@@ -1,16 +1,20 @@
 # Índice de documentos de inteligencia competitiva y producto
 
-> 31 documentos en `.team/` · 5 en la raíz · Fecha 2026-12-09.
+> Índice vivo · Fecha 2026-12-12 · La cifra autoritativa de capacidades está en `MASTER-PARITY.md`.
 
 ## 1. Fuente de verdad del estado
 
 | Documento | Para qué sirve |
 |---|---|
-| `.team/MASTER-PARITY.md` | **Matriz maestra**: 140 capacidades de 11 competidores, estado (HECHO/PARCIAL/FALTA), módulo destino y prioridad. Incluye 27 diálogos, 13 animaciones y 13 modos. |
+| `.team/MASTER-PARITY.md` | **Matriz maestra**: 183 capacidades (A–M) de 11 competidores, estado (HECHO/PARCIAL/FALTA), módulo destino y prioridad. Incluye 27 diálogos, 13 animaciones, 13 modos, 30 extensiones propias y 13 objetivos de IDE/ecosistema global. |
 | `.team/SEQUENTIAL-PLAN.md` | **Ruta secuencial**: OpenCode → DSH → Hermes → resto → explotar debilidades. |
 | `.team/EXECUTION-PROTOCOL.md` | **Protocolo de ejecución por capacidad**, con compuertas y aprobación del usuario. |
 | `.team/constitution.md` | Principios innegociables (BYOK, nombres nativos, fail-closed, Rust, SDD). |
 | `.team/honest-gap-assessment.md` | Evaluación honesta y severidad de gaps (P0/P1/P2). |
+| `.team/GAP-ANALYSIS.md` | Brechas agrupadas por prioridad y plan de olas. |
+| `.team/INTERACTIVE-PHASES-PLAN.md` | Fases interactivas de la TUI, atajos rival vs AflyxCode y tests. |
+| `.team/COMPETITOR-MATRIX.md` | Dossier elemento a elemento de cada competidor con fuente exacta. |
+| `.opencode/skills/aflyxcode-parity/SKILL.md` | Skill del proyecto que gobierna el protocolo de paridad y ejecución. |
 
 ## 2. Investigación real de los rivales
 
@@ -51,6 +55,7 @@
 
 ## Cómo usar este índice
 
+0. Para el protocolo completo: `.opencode/skills/aflyxcode-parity/SKILL.md`.
 1. Para decidir **qué falta**: `MASTER-PARITY.md`.
 2. Para decidir **en qué orden**: `SEQUENTIAL-PLAN.md`.
 3. Para ejecutar **una capacidad**: `EXECUTION-PROTOCOL.md`.

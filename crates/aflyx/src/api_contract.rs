@@ -159,6 +159,7 @@ async fn complete_from_payload(
                     .and_then(Value::as_str)
                     .unwrap_or("")
                     .to_string(),
+                ..Default::default()
             })
         })
         .collect::<std::result::Result<Vec<_>, String>>()?;
@@ -170,6 +171,7 @@ async fn complete_from_payload(
     let request = crate::models::ChatRequest {
         session_id: Some(session.clone()),
         messages: messages.clone(),
+        tools: Vec::new(),
         max_output_tokens: payload
             .get("max_tokens")
             .and_then(Value::as_u64)
@@ -177,11 +179,25 @@ async fn complete_from_payload(
         temperature: None,
         max_cost_usd: None,
     };
-    let response = state
-        .router
-        .complete(request)
-        .await
-        .map_err(|error| error.to_string())?;
+    let auto = matches!(
+        std::env::var("AFLYX_AUTO_APPROVE_TOOLS").as_deref(),
+        Ok("1" | "true" | "yes")
+    );
+    let tools_ctx = crate::agent_tools::ToolContext::new(state.workspace_root.clone())
+        .with_permissions(
+            state.cfg.tools.allow_write || auto,
+            state.cfg.tools.allow_shell || auto,
+        )
+        .with_session(session.clone());
+    let response = crate::agent_loop::run(
+        &state.router,
+        request,
+        &tools_ctx,
+        state.cfg.tools.max_steps,
+    )
+    .await
+    .map_err(|error| error.to_string())?
+    .response;
     state
         .store
         .save_chat(&session, &messages, &response)
@@ -699,8 +715,9 @@ async fn dispatch(State(state): State<AppState>, request: Request) -> Response {
                 content: content.to_string(),
                 usage: crate::models::Usage { input_tokens: 0, output_tokens: content.len() as u64, cost_usd: 0.0, cost_is_estimate: true },
                 fallback_count: 0,
+                tool_calls: Vec::new(),
             };
-            let messages = vec![crate::models::Message { role: crate::models::Role::User, content: content.to_string() }];
+            let messages = vec![crate::models::Message::text(crate::models::Role::User, content)];
             match state.store.save_chat(session, &messages, &response) {
                 Ok(()) => (StatusCode::OK, Json(json!({"stored":true,"session":session}))).into_response(),
                 Err(error) => (StatusCode::BAD_REQUEST, Json(json!({"error":error.to_string()}))).into_response(),

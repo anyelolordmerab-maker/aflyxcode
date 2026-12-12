@@ -109,7 +109,10 @@ impl ModelRouter {
                 });
                 break;
             }
-            match p.complete(&req.messages, max, req.temperature).await {
+            match p
+                .complete_with_tools(&req.messages, max, req.temperature, &req.tools)
+                .await
+            {
                 Ok(reply) => {
                     let estimated = reply.input_tokens == 0 || reply.output_tokens == 0;
                     let input_for_cost = if reply.input_tokens == 0 {
@@ -150,6 +153,7 @@ impl ModelRouter {
                             cost_is_estimate: estimated,
                         },
                         fallback_count: fallback,
+                        tool_calls: reply.tool_calls,
                     });
                 }
                 Err(
