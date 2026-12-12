@@ -287,7 +287,7 @@ async fn dispatch(State(state): State<AppState>, request: Request) -> Response {
             StatusCode::OK,
             Json(json!({"waited":false,"note":"sin tareas en_background"})),
         ).into_response(),
-        ("POST", "/api/session/{sessionID}/revert/stage") | ("DELETE", "/api/session/{sessionID}/revert") | _ if method == Method::POST && path.starts_with("/api/session/") && path.ends_with("/revert/commit") => {
+        _ if (method == Method::POST || method == Method::DELETE) && path.starts_with("/api/session/") && path.contains("/revert") => {
             let session = segment(2).unwrap_or("");
             let output = std::process::Command::new("git")
                 .args(["status","--porcelain"])
