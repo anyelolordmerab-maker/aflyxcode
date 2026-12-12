@@ -1,4 +1,5 @@
 mod acp;
+mod acp_server;
 mod api_contract;
 mod api_contract_generated;
 mod automation;
@@ -51,6 +52,8 @@ enum Command {
     Serve,
     Doctor,
     Mcp,
+    /// Run the ACP v1 stdio server for IDE clients.
+    Acp,
     /// Initialize an external ACP agent using the official stable v1 SDK.
     AcpProbe {
         #[arg(required = true, trailing_var_arg = true)]
@@ -91,6 +94,7 @@ async fn main() -> anyhow::Result<()> {
             let root = cfg.workspace.root.clone();
             mcp::serve_stdio(root, cfg.storage.database.clone(), cfg.automation.clone()).await?;
         }
+        Command::Acp => acp_server::serve(cfg.workspace.root.clone())?,
         Command::AcpProbe { command } => acp::probe(command).await?,
     }
     Ok(())
