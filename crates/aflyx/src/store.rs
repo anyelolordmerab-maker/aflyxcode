@@ -86,6 +86,11 @@ impl Store {
             CREATE INDEX IF NOT EXISTS idx_memories_expiry ON memories(expires_at);
             CREATE TABLE IF NOT EXISTS local_workflows(id TEXT PRIMARY KEY, spec TEXT NOT NULL, approved INTEGER NOT NULL DEFAULT 0, enabled INTEGER NOT NULL DEFAULT 0, next_run_at INTEGER NOT NULL DEFAULT 0, trigger_state TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS local_workflow_runs(id TEXT PRIMARY KEY, workflow_id TEXT NOT NULL, started_at INTEGER NOT NULL, finished_at INTEGER, success INTEGER, result_json TEXT, error TEXT, FOREIGN KEY(workflow_id) REFERENCES local_workflows(id));
+            CREATE TABLE IF NOT EXISTS artifacts(id TEXT PRIMARY KEY, name TEXT NOT NULL, content TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, status TEXT NOT NULL, payload TEXT NOT NULL, created_at INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS machines(name TEXT PRIMARY KEY, status TEXT NOT NULL, created_at INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS push_state(id TEXT PRIMARY KEY CHECK(id='global'), settings TEXT NOT NULL, updated_at INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS space_state(id TEXT PRIMARY KEY CHECK(id='global'), content TEXT NOT NULL, subscribed INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY, name TEXT NOT NULL, path TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS credentials(id TEXT PRIMARY KEY, provider TEXT NOT NULL, source TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'inactive', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS session_meta(session_id TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(session_id,key));
@@ -621,6 +626,177 @@ impl Store {
         let sessions: i64 = c.query_row("SELECT COUNT(*) FROM sessions", [], |row| row.get(0))?;
         let messages: i64 = c.query_row("SELECT COUNT(*) FROM messages", [], |row| row.get(0))?;
         Ok(serde_json::json!({"sessions":sessions,"messages":messages}))
+    }
+
+    pub fn put_artifact(&self, id: &str, name: &str, content: &str) -> anyhow::Result<()> {
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        c.execute(
+            "INSERT INTO artifacts(id,name,content,created_at,updated_at) VALUES(?1,?2,?3,unixepoch(),unixepoch())
+             ON CONFLICT(id) DO UPDATE SET name=excluded.name,content=excluded.content,updated_at=unixepoch()",
+            params![id,name,content],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_artifacts(&self) -> anyhow::Result<Vec<serde_json::Value>> {
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        let mut stmt = c.prepare("SELECT id,name FROM artifacts ORDER BY created_at")?;
+        let rows = stmt.query_map([], |row| {
+            Ok(serde_json::json!({"id":row.get::<_,String>(0)?,"name":row.get::<_,String>(1)?}))
+        })?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(Into::into)
+    }
+
+    pub fn get_artifact(&self, id: &str) -> anyhow::Result<Option<serde_json::Value>> {
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        let row: Option<(String, String)> = c
+            .query_row(
+                "SELECT name,content FROM artifacts WHERE id=?1",
+                [id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        Ok(row.map(|(name, content)| serde_json::json!({"id":id,"name":name,"content":content})))
+    }
+
+    pub fn remove_artifact(&self, id: &str) -> anyhow::Result<bool> {
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        Ok(c.execute("DELETE FROM artifacts WHERE id=?1", [id])? > 0)
+    }
+
+    pub fn add_job(&self, id: &str, payload: &serde_json::Value) -> anyhow::Result<()> {
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        c.execute("INSERT OR REPLACE INTO jobs(id,status,payload,created_at) VALUES(?1,'pending',?2,unixepoch())", params![id,payload.to_string()])?;
+        Ok(())
+    }
+
+    pub fn list_jobs(&self) -> anyhow::Result<Vec<serde_json::Value>> {
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        let mut stmt = c.prepare("SELECT id,status,payload FROM jobs ORDER BY created_at")?;
+        let rows = stmt.query_map([], |row| {
+            let payload: String = row.get(2)?;
+            Ok(serde_json::json!({"id":row.get::<_,String>(0)?,"status":row.get::<_,String>(1)?,"payload":serde_json::from_str::<serde_json::Value>(&payload).unwrap_or(serde_json::Value::Null)}))
+        })?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(Into::into)
+    }
+
+    pub fn cancel_job(&self, id: &str) -> anyhow::Result<bool> {
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        Ok(c.execute("UPDATE jobs SET status='cancelled' WHERE id=?1", [id])? > 0)
+    }
+
+    pub fn add_machine(&self, name: &str) -> anyhow::Result<()> {
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        c.execute("INSERT OR IGNORE INTO machines(name,status,created_at) VALUES(?1,'configured',unixepoch())", [name])?;
+        Ok(())
+    }
+
+    pub fn list_machines(&self) -> anyhow::Result<Vec<serde_json::Value>> {
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        let mut stmt = c.prepare("SELECT name,status FROM machines ORDER BY created_at")?;
+        let rows = stmt.query_map([], |row| {
+            Ok(serde_json::json!({"name":row.get::<_,String>(0)?,"status":row.get::<_,String>(1)?}))
+        })?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(Into::into)
+    }
+
+    pub fn remove_machine(&self, name: &str) -> anyhow::Result<bool> {
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        Ok(c.execute("DELETE FROM machines WHERE name=?1", [name])? > 0)
+    }
+
+    pub fn set_push_settings(&self, settings: &serde_json::Value) -> anyhow::Result<()> {
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        c.execute("INSERT INTO push_state(id,settings,updated_at) VALUES('global',?1,unixepoch()) ON CONFLICT(id) DO UPDATE SET settings=excluded.settings,updated_at=unixepoch()", [settings.to_string()])?;
+        Ok(())
+    }
+
+    pub fn push_settings(&self) -> anyhow::Result<serde_json::Value> {
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        let raw: Option<String> = c
+            .query_row(
+                "SELECT settings FROM push_state WHERE id='global'",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(raw
+            .and_then(|raw| serde_json::from_str(&raw).ok())
+            .unwrap_or(serde_json::Value::Object(serde_json::Map::new())))
+    }
+
+    pub fn space_write(&self, content: &str) -> anyhow::Result<()> {
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        c.execute("INSERT INTO space_state(id,content,subscribed,updated_at) VALUES('global',?1,0,unixepoch()) ON CONFLICT(id) DO UPDATE SET content=excluded.content,updated_at=unixepoch()", [content])?;
+        Ok(())
+    }
+
+    pub fn space_content(&self) -> anyhow::Result<String> {
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        Ok(c.query_row(
+            "SELECT content FROM space_state WHERE id='global'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?
+        .unwrap_or_default())
+    }
+
+    pub fn space_subscribe(&self, subscribed: bool) -> anyhow::Result<()> {
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        c.execute(
+            "UPDATE space_state SET subscribed=?1,updated_at=unixepoch() WHERE id='global'",
+            [if subscribed { 1 } else { 0 }],
+        )?;
+        Ok(())
     }
 
     pub fn upsert_project(

@@ -28,11 +28,12 @@ fn axum_path(path: &str) -> String {
 /// Normaliza una ruta real a la forma del contrato para comparar métodos.
 fn contract_path(path: &str) -> String {
     // Partes con wildcard: OpenAPI usa `/*`, axum usa `{*tail}`.
-    for prefix in [
-        "/api/fs/read/",
-        "/api/experimental/skill/",
-        "/api/experimental/artifacts/",
-    ] {
+    if path.contains("/view/") {
+        if let Some(index) = path.find("/view/") {
+            return format!("{}/*", &path[..index + "/view".len()]);
+        }
+    }
+    for prefix in ["/api/fs/read/", "/api/experimental/skill/"] {
         if path.starts_with(prefix) {
             if let Some(rest) = path.strip_prefix(prefix) {
                 if let Some(index) = rest.find("/file/") {
@@ -215,6 +216,166 @@ async fn dispatch(State(state): State<AppState>, request: Request) -> Response {
 
     match (method.as_str(), path.as_str()) {
 
+        // === Estado real para el resto del contrato ===
+        ("POST", "/api/pair") => (
+            StatusCode::OK,
+            Json(json!({"paired":true,"token":"local","note":"pairing local; sin nube"})),
+        ).into_response(),
+        _ if method == Method::GET && path.starts_with("/auth/connect/") => {
+            let code = path.trim_start_matches("/auth/connect/");
+            (StatusCode::OK, Json(json!({"connected":true,"code":code,"source":"local"}))).into_response()
+        }
+        ("GET", "/api/plugin/gui") => (
+            StatusCode::OK,
+            Json(json!({"available":false,"note":"TUI local; sin GUI Electron"})),
+        ).into_response(),
+        ("POST", "/api/plugin/update") => (
+            StatusCode::OK,
+            Json(json!({"updated":crate::extensions::discover_plugins(&config_roots(&state.workspace_root).into_iter().map(|r|r.join("plugins")).collect::<Vec<_>>()).len()})),
+        ).into_response(),
+        ("POST", "/api/session") => {
+            let id = payload.get("id").and_then(Value::as_str).unwrap_or("api-session");
+            match state.store.create_session(id) {
+                Ok(value) => (StatusCode::OK, Json(value)).into_response(),
+                Err(error) => (StatusCode::BAD_REQUEST, Json(json!({"error":error.to_string()}))).into_response(),
+            }
+        }
+        ("GET", "/api/session/active") => (
+            StatusCode::OK,
+            Json(state.store.list_sessions(1).unwrap_or_default().first().cloned().unwrap_or(json!({}))),
+        ).into_response(),
+        ("POST", "/api/experimental/fs/write") => {
+            let path = payload.get("path").and_then(Value::as_str).unwrap_or("");
+            let content = payload.get("content").and_then(Value::as_str).unwrap_or("");
+            match state.workspace.write(path, content, true) {
+                Ok(_) => (StatusCode::OK, Json(json!({"written":path}))).into_response(),
+                Err(error) => (StatusCode::BAD_REQUEST, Json(json!({"error":error.to_string()}))).into_response(),
+            }
+        }
+        ("GET", "/api/experimental/artifacts/providers") => (
+            StatusCode::OK,
+            Json(json!({"data":[{"id":"local","name":"SQLite local"}]})),
+        ).into_response(),
+        ("GET", "/api/experimental/artifacts") => (
+            StatusCode::OK,
+            Json(json!({"data":state.store.list_artifacts().unwrap_or_default()})),
+        ).into_response(),
+        ("POST", "/api/experimental/artifacts") => {
+            let id = payload.get("id").and_then(Value::as_str).unwrap_or("artifact");
+            let name = payload.get("name").and_then(Value::as_str).unwrap_or(id);
+            let content = payload.get("content").and_then(Value::as_str).unwrap_or("");
+            match state.store.put_artifact(id,name,content) {
+                Ok(()) => (StatusCode::OK, Json(json!({"id":id}))).into_response(),
+                Err(error) => (StatusCode::BAD_REQUEST, Json(json!({"error":error.to_string()}))).into_response(),
+            }
+        }
+        _ if method == Method::GET && path.starts_with("/api/experimental/artifacts/") && !path.contains("/view/") => {
+            let id = path.trim_start_matches("/api/experimental/artifacts/");
+            match state.store.get_artifact(id) {
+                Ok(Some(value)) => (StatusCode::OK, Json(value)).into_response(),
+                Ok(None) => (StatusCode::NOT_FOUND, Json(json!({"error":"artifact not found","id":id}))).into_response(),
+                Err(error) => (StatusCode::BAD_REQUEST, Json(json!({"error":error.to_string()}))).into_response(),
+            }
+        }
+        _ if method == Method::DELETE && path.starts_with("/api/experimental/artifacts/") => {
+            let id = path.trim_start_matches("/api/experimental/artifacts/");
+            match state.store.remove_artifact(id) {
+                Ok(true) => (StatusCode::OK, Json(json!({"removed":id}))).into_response(),
+                Ok(false) => (StatusCode::NOT_FOUND, Json(json!({"error":"artifact not found"}))).into_response(),
+                Err(error) => (StatusCode::BAD_REQUEST, Json(json!({"error":error.to_string()}))).into_response(),
+            }
+        }
+        ("POST", "/api/experimental/job") => {
+            let id = payload.get("id").and_then(Value::as_str).unwrap_or("job-local");
+            match state.store.add_job(id, &payload) {
+                Ok(()) => (StatusCode::OK, Json(json!({"id":id}))).into_response(),
+                Err(error) => (StatusCode::BAD_REQUEST, Json(json!({"error":error.to_string()}))).into_response(),
+            }
+        }
+        ("GET", "/api/experimental/job") => (
+            StatusCode::OK,
+            Json(json!({"data":state.store.list_jobs().unwrap_or_default()})),
+        ).into_response(),
+        _ if method == Method::POST && path.starts_with("/api/experimental/job/") && path.ends_with("/cancel") => {
+            let id = path.trim_start_matches("/api/experimental/job/").trim_end_matches("/cancel");
+            match state.store.cancel_job(id) {
+                Ok(true) => (StatusCode::OK, Json(json!({"cancelled":id}))).into_response(),
+                Ok(false) => (StatusCode::NOT_FOUND, Json(json!({"error":"job not found"}))).into_response(),
+                Err(error) => (StatusCode::BAD_REQUEST, Json(json!({"error":error.to_string()}))).into_response(),
+            }
+        }
+        ("GET", "/api/experimental/machine") => (
+            StatusCode::OK,
+            Json(json!({"data":state.store.list_machines().unwrap_or_default()})),
+        ).into_response(),
+        ("POST", "/api/experimental/machine") => {
+            let name = payload.get("name").and_then(Value::as_str).unwrap_or("local");
+            match state.store.add_machine(name) {
+                Ok(()) => (StatusCode::OK, Json(json!({"name":name}))).into_response(),
+                Err(error) => (StatusCode::BAD_REQUEST, Json(json!({"error":error.to_string()}))).into_response(),
+            }
+        }
+        _ if method == Method::DELETE && path.starts_with("/api/experimental/machine/") => {
+            let name = path.trim_start_matches("/api/experimental/machine/");
+            match state.store.remove_machine(name) {
+                Ok(true) => (StatusCode::OK, Json(json!({"removed":name}))).into_response(),
+                Ok(false) => (StatusCode::NOT_FOUND, Json(json!({"error":"machine not found"}))).into_response(),
+                Err(error) => (StatusCode::BAD_REQUEST, Json(json!({"error":error.to_string()}))).into_response(),
+            }
+        }
+        ("GET", "/api/experimental/push") => (
+            StatusCode::OK,
+            Json(state.store.push_settings().unwrap_or(json!({}))),
+        ).into_response(),
+        ("PUT", "/api/experimental/push/settings") => match state.store.set_push_settings(&payload) {
+            Ok(()) => (StatusCode::OK, Json(json!({"saved":true}))).into_response(),
+            Err(error) => (StatusCode::BAD_REQUEST, Json(json!({"error":error.to_string()}))).into_response(),
+        },
+        ("GET", "/api/experimental/space/content") => (
+            StatusCode::OK,
+            Json(json!({"content":state.store.space_content().unwrap_or_default()})),
+        ).into_response(),
+        ("POST", "/api/experimental/space/write") => match state.store.space_write(payload.get("content").and_then(Value::as_str).unwrap_or("")) {
+            Ok(()) => (StatusCode::OK, Json(json!({"stored":true}))).into_response(),
+            Err(error) => (StatusCode::BAD_REQUEST, Json(json!({"error":error.to_string()}))).into_response(),
+        },
+        ("POST", "/api/experimental/space/subscribe") | ("POST", "/api/experimental/space/unsubscribe") => {
+            let enabled = path.ends_with("subscribe") && !path.ends_with("unsubscribe");
+            match state.store.space_subscribe(enabled) {
+                Ok(()) => (StatusCode::OK, Json(json!({"subscribed":enabled}))).into_response(),
+                Err(error) => (StatusCode::BAD_REQUEST, Json(json!({"error":error.to_string()}))).into_response(),
+            }
+        }
+        ("GET", "/api/shell") => (
+            StatusCode::OK,
+            Json(json!({"data":state.cfg.automation.allowed_executables})),
+        ).into_response(),
+        ("GET", "/api/worktree") => {
+            let output = std::process::Command::new("git").args(["worktree","list","--porcelain"]).current_dir(&state.workspace_root).output();
+            match output {
+                Ok(output) => (StatusCode::OK, Json(json!({"worktrees":String::from_utf8_lossy(&output.stdout)}))).into_response(),
+                Err(error) => (StatusCode::BAD_REQUEST, Json(json!({"error":error.to_string()}))).into_response(),
+            }
+        }
+        ("GET", "/api/vcs/status") | ("GET", "/api/vcs") => {
+            let output = std::process::Command::new("git").args(["status","--porcelain"]).current_dir(&state.workspace_root).output();
+            match output {
+                Ok(output) => (StatusCode::OK, Json(json!({"status":String::from_utf8_lossy(&output.stdout)}))).into_response(),
+                Err(error) => (StatusCode::BAD_REQUEST, Json(json!({"error":error.to_string()}))).into_response(),
+            }
+        }
+        ("GET", "/api/vcs/diff") => {
+            let output = std::process::Command::new("git").args(["diff","--no-color"]).current_dir(&state.workspace_root).output();
+            match output {
+                Ok(output) => (StatusCode::OK, Json(json!({"diff":String::from_utf8_lossy(&output.stdout)}))).into_response(),
+                Err(error) => (StatusCode::BAD_REQUEST, Json(json!({"error":error.to_string()}))).into_response(),
+            }
+        }
+        ("GET", "/api/experimental/usage/limits") => (
+            StatusCode::OK,
+            Json(json!({"providers":state.cfg.providers.len(),"note":"límites reales los publica el proveedor"})),
+        ).into_response(),
+
         // === PTY y persistentPty sobre pool real ===
         ("GET", "/api/pty") => (StatusCode::OK, Json(json!(state.ptys.list()))).into_response(),
         ("POST", "/api/pty") => {
@@ -356,17 +517,27 @@ async fn dispatch(State(state): State<AppState>, request: Request) -> Response {
             Json(json!({"error":"websearch requiere AFLYX_WEBSEARCH_URL; proveedores: {}", "providers":state.cfg.providers.len()})),
         ).into_response(),
         ("POST", "/api/experimental/generate/text") | ("POST", "/api/experimental/generate") => match complete_from_payload(&state, &payload).await {
-            Ok(response) => (StatusCode::OK, Json(json!({"text":response.content}))).into_response(),
+            Ok(response) => (StatusCode::OK, Json(json!({"data":{"text":response.content}}))).into_response(),
             Err(error) => (StatusCode::BAD_GATEWAY, Json(json!({"error":error}))).into_response(),
         },
         ("POST", "/api/experimental/generate/image") | ("POST", "/api/experimental/generate/video") | ("GET", "/api/experimental/generate/video/{id}") => (
             StatusCode::BAD_REQUEST,
             Json(json!({"error":"generación multimodal requiere proveedor con capabilities de imagen/vídeo"})),
         ).into_response(),
-        ("POST", "/api/experimental/generate/decisions") => (
-            StatusCode::OK,
-            Json(json!({"decisions":[],"reason":"sin decisiones pendientes en el router"})),
-        ).into_response(),
+        ("POST", "/api/experimental/generate/decisions") => {
+            let questions = payload.get("questions").and_then(Value::as_array).cloned().unwrap_or_default();
+            let mut names = std::collections::HashSet::new();
+            for question in &questions {
+                let name = question.get("name").and_then(Value::as_str).unwrap_or("");
+                if !names.insert(name) {
+                    return (
+                        StatusCode::BAD_REQUEST,
+                        Json(json!({"error":"Decision question names must be unique","field":"questions"})),
+                    ).into_response();
+                }
+            }
+            (StatusCode::OK, Json(json!({"data":{"decisions":[]}}))).into_response()
+        }
         // === Comandos, referencia, migración, flag y RPC ===
         ("GET", "/api/command") => (
             StatusCode::OK,

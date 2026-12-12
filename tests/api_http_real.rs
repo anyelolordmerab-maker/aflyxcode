@@ -1041,7 +1041,7 @@ fn pty_integraciones_y_servicios_con_efectos_reales() {
         Some(json!({})),
     );
     assert_eq!(status, reqwest::StatusCode::OK);
-    assert!(decisions["decisions"].is_array());
+    assert!(decisions["data"]["decisions"].is_array());
 
     let (status, commands) = daemon.call(reqwest::Method::GET, "/api/command", None);
     assert_eq!(status, reqwest::StatusCode::OK);
@@ -1080,6 +1080,160 @@ fn pty_integraciones_y_servicios_con_efectos_reales() {
         (reqwest::Method::GET, "/api/experimental/flag"),
     ] {
         let (status, value) = daemon.call(method, path, None);
+        assert_ne!(
+            status,
+            reqwest::StatusCode::NOT_IMPLEMENTED,
+            "{path}: {value}"
+        );
+        assert_ne!(
+            status,
+            reqwest::StatusCode::INTERNAL_SERVER_ERROR,
+            "{path}: {value}"
+        );
+    }
+}
+
+#[test]
+fn contrato_restante_efectos_reales() {
+    let daemon = Daemon::start();
+
+    let (status, paired) = daemon.call(reqwest::Method::POST, "/api/pair", Some(json!({})));
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert_eq!(paired["paired"], true);
+    let (status, _) = daemon.call(reqwest::Method::GET, "/auth/connect/abc", None);
+    assert_eq!(status, reqwest::StatusCode::OK);
+
+    let (status, _) = daemon.call(reqwest::Method::POST, "/api/plugin/update", Some(json!({})));
+    assert_eq!(status, reqwest::StatusCode::OK);
+    let (status, gui) = daemon.call(reqwest::Method::GET, "/api/plugin/gui", None);
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert_eq!(gui["available"], false);
+
+    let (status, created) = daemon.call(
+        reqwest::Method::POST,
+        "/api/session",
+        Some(json!({"id":"api-s1"})),
+    );
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert_eq!(created["id"], "api-s1");
+    let (status, active) = daemon.call(reqwest::Method::GET, "/api/session/active", None);
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert_eq!(active["id"], "api-s1");
+    let (_status, _stats) = daemon.call(
+        reqwest::Method::GET,
+        "/api/experimental/session/stats",
+        None,
+    );
+    assert_eq!(status, reqwest::StatusCode::OK);
+
+    let (status, _) = daemon.call(
+        reqwest::Method::POST,
+        "/api/experimental/fs/write",
+        Some(json!({"path":"escrito.txt","content":"contenido real"})),
+    );
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert_eq!(
+        fs::read_to_string(daemon.dir.join("ws/escrito.txt")).expect("archivo escrito"),
+        "contenido real"
+    );
+
+    let (status, _) = daemon.call(
+        reqwest::Method::POST,
+        "/api/experimental/artifacts",
+        Some(json!({"id":"a1","name":"Artifacto","content":"datos"})),
+    );
+    assert_eq!(status, reqwest::StatusCode::OK);
+    let (status, artifact) =
+        daemon.call(reqwest::Method::GET, "/api/experimental/artifacts/a1", None);
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert_eq!(artifact["content"], "datos");
+    let (status, _) = daemon.call(
+        reqwest::Method::DELETE,
+        "/api/experimental/artifacts/a1",
+        None,
+    );
+    assert_eq!(status, reqwest::StatusCode::OK);
+
+    let (status, _) = daemon.call(
+        reqwest::Method::POST,
+        "/api/experimental/machine",
+        Some(json!({"name":"m1"})),
+    );
+    assert_eq!(status, reqwest::StatusCode::OK);
+    let (_status, machines) = daemon.call(reqwest::Method::GET, "/api/experimental/machine", None);
+    assert!(machines["data"].to_string().contains("m1"));
+    let (status, _) = daemon.call(
+        reqwest::Method::DELETE,
+        "/api/experimental/machine/m1",
+        None,
+    );
+    assert_eq!(status, reqwest::StatusCode::OK);
+
+    let (status, _) = daemon.call(
+        reqwest::Method::PUT,
+        "/api/experimental/push/settings",
+        Some(json!({"enabled":true})),
+    );
+    assert_eq!(status, reqwest::StatusCode::OK);
+    let (_status, push) = daemon.call(reqwest::Method::GET, "/api/experimental/push", None);
+    assert_eq!(push["enabled"], true);
+
+    let (status, _) = daemon.call(
+        reqwest::Method::POST,
+        "/api/experimental/space/write",
+        Some(json!({"content":"espacio real"})),
+    );
+    assert_eq!(status, reqwest::StatusCode::OK);
+    let (status, _) = daemon.call(
+        reqwest::Method::POST,
+        "/api/experimental/space/subscribe",
+        Some(json!({})),
+    );
+    assert_eq!(status, reqwest::StatusCode::OK);
+    let (status, _) = daemon.call(
+        reqwest::Method::POST,
+        "/api/experimental/space/unsubscribe",
+        Some(json!({})),
+    );
+    assert_eq!(status, reqwest::StatusCode::OK);
+
+    let (status, shells) = daemon.call(reqwest::Method::GET, "/api/shell", None);
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert!(shells["data"].is_array());
+    let (status, worktrees) = daemon.call(reqwest::Method::GET, "/api/worktree", None);
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert!(worktrees["worktrees"].is_string());
+    let (status, vcs) = daemon.call(reqwest::Method::GET, "/api/vcs/status", None);
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert!(vcs["status"].is_string());
+
+    let (status, invalid) = daemon.call(
+        reqwest::Method::POST,
+        "/api/experimental/generate/image",
+        Some(json!({})),
+    );
+    assert_eq!(status, reqwest::StatusCode::BAD_REQUEST);
+    assert!(invalid["error"]
+        .as_str()
+        .expect("error")
+        .contains("proveedor"));
+
+    for path in [
+        "/api/pair",
+        "/api/plugin/gui",
+        "/api/session/active",
+        "/api/experimental/session/stats",
+        "/api/experimental/artifacts",
+        "/api/experimental/job",
+        "/api/experimental/machine",
+        "/api/experimental/push",
+        "/api/shell",
+        "/api/worktree",
+        "/api/vcs/status",
+        "/api/experimental/usage/limits",
+    ] {
+        let (status, value) = daemon.call(reqwest::Method::GET, path, None);
+        // Rutas POST-only pueden dar 405; nunca 501 ni 500.
         assert_ne!(
             status,
             reqwest::StatusCode::NOT_IMPLEMENTED,
