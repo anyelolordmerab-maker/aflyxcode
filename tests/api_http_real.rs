@@ -20,7 +20,9 @@ struct Daemon {
 
 impl Daemon {
     fn start() -> Self {
-        let dir = std::env::temp_dir().join(format!("aflyx-http-{}", std::process::id()));
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let unique = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let dir = std::env::temp_dir().join(format!("aflyx-http-{}-{unique}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("crear dir");
         let db = dir.join("state.sqlite");
@@ -211,4 +213,63 @@ fn sesion_http_comportamiento_real_y_persistente() {
     // Método no permitido por el contrato.
     let (status, _) = daemon.call(reqwest::Method::DELETE, "/api/info", None);
     assert_eq!(status, reqwest::StatusCode::METHOD_NOT_ALLOWED);
+}
+
+#[test]
+fn workflows_cron_import_export_http_real() {
+    let daemon = Daemon::start();
+    let yaml = r#"version: 1
+workflows:
+  - name: http-cron
+    trigger:
+      type: cron
+      expression: "0 9 * * 1-5"
+      timezone: America/New_York
+    actions:
+      - kind: delay
+        milliseconds: 10
+    max_runtime_seconds: 60
+    enabled: true
+"#;
+
+    let (status, imported) = daemon.call(
+        reqwest::Method::POST,
+        "/v1/local/workflows/import",
+        Some(json!({"yaml": yaml})),
+    );
+    assert_eq!(
+        status,
+        reqwest::StatusCode::OK,
+        "respuesta import: {imported}"
+    );
+    assert_eq!(imported["imported"].as_array().expect("array").len(), 1);
+
+    let (status, exported) = daemon.call(reqwest::Method::GET, "/v1/local/workflows/export", None);
+    assert_eq!(status, reqwest::StatusCode::OK);
+    let text = exported["yaml"].as_str().expect("yaml");
+    for needle in [
+        "http-cron",
+        "0 9 * * 1-5",
+        "America/New_York",
+        "enabled: true",
+    ] {
+        assert!(
+            text.contains(needle),
+            "falta `{needle}` en el YAML exportado:\n{text}"
+        );
+    }
+
+    let (status, workflows) = daemon.call(reqwest::Method::GET, "/v1/local/workflows", None);
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert!(workflows.to_string().contains("http-cron"));
+
+    let bad = r#"version: 9
+workflows: []
+"#;
+    let (status, _) = daemon.call(
+        reqwest::Method::POST,
+        "/v1/local/workflows/import",
+        Some(json!({"yaml": bad})),
+    );
+    assert_eq!(status, reqwest::StatusCode::BAD_REQUEST);
 }

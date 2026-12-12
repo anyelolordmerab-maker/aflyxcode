@@ -8,7 +8,6 @@ use crate::{
     workspace::Workspace,
 };
 use axum::{
-    body::Bytes,
     extract::State,
     http::{HeaderMap, StatusCode},
     response::Response,
@@ -269,12 +268,16 @@ async fn workflows_export(State(s): State<AppState>, headers: HeaderMap) -> impl
 async fn workflows_import(
     State(s): State<AppState>,
     headers: HeaderMap,
-    body: Bytes,
+    Json(body): Json<serde_json::Value>,
 ) -> impl IntoResponse {
     if let Err(response) = tools_authorized(&headers, &s) {
         return response;
     }
-    let yaml = String::from_utf8_lossy(&body).to_string();
+    let yaml = body
+        .get("yaml")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("")
+        .to_string();
     let policy = crate::local_automation::RuntimePolicy {
         workspace_root: s.workspace_root.clone(),
         allowed_executables: s.cfg.automation.allowed_executables.clone(),
@@ -1696,8 +1699,6 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
             "/v1/local/workflows/validate",
             post(local_workflow_validate),
         )
-        .route("/v1/local/workflows/export", get(workflows_export))
-        .route("/v1/local/workflows/import", post(workflows_import))
         .route("/v1/local/workflows/export", get(workflows_export))
         .route("/v1/local/workflows/import", post(workflows_import))
         .route("/v1/local/workflows/{id}/runs", get(local_workflow_runs))

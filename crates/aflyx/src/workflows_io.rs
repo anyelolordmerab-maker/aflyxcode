@@ -32,14 +32,16 @@ pub fn import(
     policy: &crate::local_automation::RuntimePolicy,
     yaml: &str,
 ) -> Result<Vec<String>> {
-    let bundle: WorkflowBundle =
-        serde_yaml::from_str(yaml).context("YAML de workflows inválido")?;
+    let bundle: WorkflowBundle = serde_yaml::from_str(yaml)
+        .map_err(|error| anyhow::anyhow!("YAML de workflows inválido: {error}"))?;
     if bundle.version != 1 {
         bail!("versión de bundle no soportada: {}", bundle.version);
     }
     let mut ids = Vec::new();
     for workflow in bundle.workflows {
-        workflow.validate(policy)?;
+        workflow
+            .validate(policy)
+            .map_err(|error| anyhow::anyhow!("workflow '{}' inválido: {error}", workflow.name))?;
         ids.push(store.create_local_workflow(&workflow)?);
     }
     Ok(ids)
@@ -98,5 +100,26 @@ mod tests {
         let _ = std::fs::remove_file(
             std::env::temp_dir().join(format!("aflyx-yaml-{}.sqlite", std::process::id())),
         );
+    }
+
+    #[test]
+    fn error_real_del_yaml_http() {
+        let yaml = r#"version: 1
+workflows:
+  - name: http-cron
+    trigger:
+      type: cron
+      expression: "0 9 * * 1-5"
+      timezone: America/New_York
+    actions:
+      - kind: delay
+        milliseconds: 10
+    max_runtime_seconds: 60
+    enabled: true
+"#;
+        match serde_yaml::from_str::<WorkflowBundle>(yaml) {
+            Ok(bundle) => assert_eq!(bundle.workflows.len(), 1),
+            Err(error) => panic!("SERDE_YAML_ERROR: {error}"),
+        }
     }
 }
