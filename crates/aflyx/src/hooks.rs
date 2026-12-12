@@ -212,7 +212,7 @@ mod tests {
             r#"[{"phase":"session_start","command":"echo","args":["ok"]}]"#,
         )
         .expect("write");
-        let hooks = load(&[dir.clone()]).expect("load");
+        let hooks = load(std::slice::from_ref(&dir)).expect("load");
         assert_eq!(hooks.len(), 1);
         assert_eq!(hooks[0].phase, HookPhase::SessionStart);
         let _ = std::fs::remove_dir_all(&dir);
