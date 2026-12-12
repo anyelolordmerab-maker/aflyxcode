@@ -273,3 +273,228 @@ workflows: []
     );
     assert_eq!(status, reqwest::StatusCode::BAD_REQUEST);
 }
+
+#[test]
+fn herramientas_lsp_y_sse_con_comportamiento_real() {
+    let daemon = Daemon::start();
+
+    let (status, capabilities) = daemon.call(reqwest::Method::GET, "/v1/tools/capabilities", None);
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert_eq!(capabilities["runtime"], "rust");
+    assert_eq!(
+        capabilities["templates"].as_array().expect("array").len(),
+        5
+    );
+
+    let (status, code) = daemon.call(
+        reqwest::Method::POST,
+        "/v1/tools/code",
+        Some(json!({"script":"let x = 2 + 2; print(x);"})),
+    );
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert_eq!(code["output"], "4\n");
+    assert!(code["steps"].as_u64().expect("steps") > 0);
+    assert!(code["tool_calls"].as_u64().expect("tool_calls") > 0);
+
+    let (status, denied) = daemon.call(
+        reqwest::Method::POST,
+        "/v1/tools/code",
+        Some(json!({"script":"run_shell(\"echo x\");","allow_shell":true})),
+    );
+    assert_eq!(
+        status,
+        reqwest::StatusCode::OK,
+        "sin tools:admin, allow_shell se ignora: {denied}"
+    );
+
+    fs::write(
+        daemon.dir.join("ws/main.rs"),
+        "fn suma(a: i32) -> i32 { a }\nfn main() { let x = suma(2); }\n",
+    )
+    .expect("escribir rust");
+
+    let (status, root) = daemon.call(reqwest::Method::GET, "/api/fs/read/main.rs", None);
+    assert_eq!(status, reqwest::StatusCode::OK, "fs real: {root}");
+    let (status, lsp) = daemon.call(
+        reqwest::Method::POST,
+        "/v1/lsp/query",
+        Some(json!({"file":"main.rs","line":1,"character":22})),
+    );
+    assert_eq!(status, reqwest::StatusCode::OK, "lsp: {lsp}");
+    assert_eq!(lsp["server"], "local-index");
+    assert!(lsp["hover"].as_str().expect("hover").contains("suma"));
+    assert_eq!(lsp["references"].as_array().expect("array").len(), 2);
+
+    let (status, _) = daemon.call(
+        reqwest::Method::POST,
+        "/api/session",
+        Some(json!({"id":"s-lsp"})),
+    );
+    assert_eq!(status, reqwest::StatusCode::OK);
+    let response = reqwest::blocking::Client::new()
+        .get(format!("{}/v1/events/stream", daemon.base))
+        .bearer_auth(&daemon.token)
+        .header("last-event-id", "0")
+        .send()
+        .expect("sse");
+    assert!(response.status().is_success());
+    use std::io::BufRead;
+    use std::io::Read;
+    let mut reader = std::io::BufReader::new(response);
+    let mut sse = String::new();
+    for _ in 0..20 {
+        let mut line = String::new();
+        reader.read_line(&mut line).expect("leer línea sse");
+        if line.is_empty() {
+            break;
+        }
+        sse.push_str(&line);
+        if line.starts_with("data:") {
+            break;
+        }
+    }
+    assert!(
+        sse.contains("event:ready") || sse.contains("data:"),
+        "sse real: {sse}"
+    );
+    assert!(
+        sse.contains("cursor") || sse.contains("id:"),
+        "sse con cursor: {sse}"
+    );
+}
+
+#[test]
+fn acp_stdio_proceso_real() {
+    use std::io::{BufRead, BufReader, Write};
+
+    let dir = std::env::temp_dir().join(format!("aflyx-acp-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("crear dir");
+    let config = dir.join("aflyx.toml");
+    fs::write(
+        &config,
+        format!(
+            "[server]\nbind = \"127.0.0.1:0\"\napi_token_env = \"AFLYX_API_TOKEN\"\n\
+             [storage]\ndatabase = \"{}\"\n\
+             [workspace]\nroot = \"{}\"\n\
+             [automation]\nmax_runtime_seconds = 300\n\
+             [budgets]\ndaily_usd = 1.0\nper_task_usd = 0.1\n",
+            dir.join("state.sqlite").display(),
+            dir.display()
+        ),
+    )
+    .expect("config");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_aflyxd"))
+        .args(["--config", config.to_string_lossy().as_ref(), "acp"])
+        .env(
+            "AFLYX_API_TOKEN",
+            "test-token-123456789012345678901234567890",
+        )
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn acp");
+    let mut stdin = child.stdin.take().expect("stdin");
+    let mut reader = BufReader::new(child.stdout.take().expect("stdout"));
+
+    fn line(reader: &mut BufReader<std::process::ChildStdout>) -> String {
+        let mut text = String::new();
+        reader.read_line(&mut text).expect("leer línea");
+        if text.is_empty() {
+            panic!("ACP cerró stdout sin respuesta");
+        }
+        text
+    }
+
+    writeln!(stdin, "{{ esta no es JSON }}").expect("escribir");
+    let bad: Value = serde_json::from_str(&line(&mut reader)).expect("json error");
+    assert_eq!(bad["error"]["code"], -32700);
+
+    writeln!(
+        stdin,
+        r#"{{"jsonrpc":"2.0","id":1,"method":"initialize","params":{{"protocolVersion":"v2"}}}}"#
+    )
+    .expect("escribir");
+    let bad: Value = serde_json::from_str(&line(&mut reader)).expect("json error");
+    assert_eq!(bad["error"]["code"], -32602);
+
+    writeln!(
+        stdin,
+        r#"{{"jsonrpc":"2.0","id":2,"method":"session/new","params":{{"cwd":"{}"}}}}"#,
+        dir.display()
+    )
+    .expect("escribir");
+    let early: Value = serde_json::from_str(&line(&mut reader)).expect("json error");
+    assert_eq!(early["error"]["code"], -32000);
+
+    writeln!(
+        stdin,
+        r#"{{"jsonrpc":"2.0","id":3,"method":"initialize","params":{{"protocolVersion":"v1"}}}}"#
+    )
+    .expect("escribir");
+    let init: Value = serde_json::from_str(&line(&mut reader)).expect("json init");
+    assert_eq!(init["id"], 3);
+    assert_eq!(init["result"]["protocolVersion"], "v1");
+    assert_eq!(init["result"]["agentInfo"]["name"], "AflyxCode");
+
+    writeln!(
+        stdin,
+        r#"{{"jsonrpc":"2.0","id":4,"method":"session/new","params":{{"cwd":"{}"}}}}"#,
+        dir.display()
+    )
+    .expect("escribir");
+    let new: Value = serde_json::from_str(&line(&mut reader)).expect("json new");
+    let session = new["result"]["sessionId"]
+        .as_str()
+        .expect("sessionId")
+        .to_string();
+
+    writeln!(stdin, r#"{{"jsonrpc":"2.0","id":5,"method":"session/prompt","params":{{"sessionId":"{session}","prompt":[{{"type":"text","text":"hola"}}]}}}}"#).expect("escribir");
+    let prompt: Value = serde_json::from_str(&line(&mut reader)).expect("json prompt");
+    assert_eq!(prompt["id"], 5);
+    assert_eq!(prompt["result"]["stopReason"], "end_turn");
+    assert_eq!(prompt["result"]["prompt"], "hola");
+
+    writeln!(
+        stdin,
+        r#"{{"jsonrpc":"2.0","method":"session/cancel","params":{{"sessionId":"{session}"}}}}"#
+    )
+    .expect("escribir");
+    writeln!(stdin, r#"{{"jsonrpc":"2.0","id":6,"method":"session/prompt","params":{{"sessionId":"{session}","prompt":[{{"type":"text","text":"cancela"}}]}}}}"#).expect("escribir");
+    let cancelled: Value = serde_json::from_str(&line(&mut reader)).expect("json cancel");
+    assert_eq!(cancelled["id"], 6);
+    assert_eq!(cancelled["result"]["stopReason"], "cancelled");
+
+    writeln!(
+        stdin,
+        r#"{{"jsonrpc":"2.0","id":7,"method":"session/list","params":{{}}}}"#
+    )
+    .expect("escribir");
+    let list: Value = serde_json::from_str(&line(&mut reader)).expect("json list");
+    assert!(list["result"]["sessions"].to_string().contains(&session));
+
+    writeln!(
+        stdin,
+        r#"{{"jsonrpc":"2.0","id":8,"method":"no/existe","params":{{}}}}"#
+    )
+    .expect("escribir");
+    let unknown: Value = serde_json::from_str(&line(&mut reader)).expect("json unknown");
+    assert_eq!(unknown["error"]["code"], -32601);
+
+    writeln!(
+        stdin,
+        r#"{{"jsonrpc":"2.0","id":9,"method":"shutdown","params":{{}}}}"#
+    )
+    .expect("escribir");
+    let shutdown: Value = serde_json::from_str(&line(&mut reader)).expect("json shutdown");
+    assert_eq!(shutdown["id"], 9);
+    writeln!(
+        stdin,
+        r#"{{"jsonrpc":"2.0","method":"exit","params":{{}}}}"#
+    )
+    .expect("escribir");
+    drop(stdin);
+    let _ = child.wait();
+    let _ = fs::remove_dir_all(&dir);
+}

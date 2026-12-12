@@ -92,14 +92,14 @@ mod tests {
     #[test]
     fn rechaza_version_desconocida() {
         let yaml = "version: 9\nworkflows: []\n";
-        let store = crate::store::Store::open(
-            &std::env::temp_dir().join(format!("aflyx-yaml-{}.sqlite", std::process::id())),
-        )
-        .expect("store");
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let unique = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let path =
+            std::env::temp_dir().join(format!("aflyx-yaml-{}-{unique}.sqlite", std::process::id()));
+        let store = crate::store::Store::open(&path).expect("store");
         assert!(import(&store, &policy(), yaml).is_err());
-        let _ = std::fs::remove_file(
-            std::env::temp_dir().join(format!("aflyx-yaml-{}.sqlite", std::process::id())),
-        );
+        drop(store);
+        let _ = std::fs::remove_file(path);
     }
 
     #[test]
