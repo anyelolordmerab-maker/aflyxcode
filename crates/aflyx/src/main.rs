@@ -7,6 +7,7 @@ mod context_engine;
 mod cron;
 mod error;
 mod extensions;
+mod hooks;
 mod local_automation;
 mod mcp;
 mod mcp_client;
