@@ -1,10 +1,10 @@
 use crate::client::ApiClient;
 use anyhow::Context;
-use clap::{Parser, Subcommand};
+use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
 use reqwest::Method;
 use serde_json::Value;
 use std::{
-    io::{self, Write},
+    io::{self, IsTerminal, Write},
     path::PathBuf,
 };
 use tokio::io::AsyncBufReadExt;
@@ -45,6 +45,24 @@ pub enum SettingsAction {
         #[arg(long)]
         json: bool,
     },
+}
+
+#[derive(Subcommand)]
+pub enum AuthAction {
+    /// List stored credentials, masked.
+    List,
+    /// Store an API key for a provider.
+    Set { provider: String, key: String },
+    /// Remove all credentials for a provider.
+    Remove { provider: String },
+}
+
+#[derive(Clone, Copy, Debug, ValueEnum)]
+pub enum Shell {
+    Bash,
+    Zsh,
+    Fish,
+    Powershell,
 }
 
 pub fn run_settings(action: &SettingsAction) -> anyhow::Result<()> {
@@ -259,7 +277,7 @@ pub struct Args {
     )]
     server: String,
     #[command(subcommand)]
-    command: Command,
+    command: Option<Command>,
 }
 #[derive(Subcommand)]
 enum Command {
@@ -381,7 +399,24 @@ enum Command {
         tool: String,
         file: PathBuf,
     },
-    /// Start a command-driven terminal console (no shell execution).
+    /// Manage stored provider credentials (never prints the secret).
+    Auth {
+        #[command(subcommand)]
+        action: AuthAction,
+    },
+    /// List the local model catalog (same data as `settings models`).
+    Models {
+        #[arg(long)]
+        provider: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Print shell completions.
+    Completions {
+        #[arg(value_enum)]
+        shell: Shell,
+    },
+    /// Start the interactive TUI (chat, sessions and terminals).
     Tui,
     /// Run a sandboxed Code Mode script (Rust interpreter, no JS runtime).
     Code {
@@ -408,8 +443,16 @@ fn print_json(value: &Value) -> anyhow::Result<()> {
 
 pub async fn run() -> anyhow::Result<()> {
     let args = Args::parse();
+    let Some(command) = args.command else {
+        if io::stdin().is_terminal() && io::stdout().is_terminal() {
+            return crate::tui::run();
+        }
+        Args::command().print_help()?;
+        println!();
+        return Ok(());
+    };
     // These commands are local: they need neither the daemon nor AFLYX_API_TOKEN.
-    match &args.command {
+    match &command {
         Command::New { name, template } => {
             return crate::tools::templates::NewCmd::run(name, template);
         }
@@ -453,6 +496,14 @@ pub async fn run() -> anyhow::Result<()> {
         Command::Agent { action } => return run_agent(action),
         Command::Plugins { action } => return run_plugins(action),
         Command::Skills { action } => return run_skills(action),
+        Command::Auth { action } => return run_auth(action),
+        Command::Models { provider, json } => {
+            return crate::settings_catalog::render_models(provider.as_deref(), *json);
+        }
+        Command::Completions { shell } => {
+            print!("{}", completion_script(*shell));
+            return Ok(());
+        }
         Command::Tui => return crate::tui::run(),
         Command::Code {
             script,
@@ -486,7 +537,7 @@ pub async fn run() -> anyhow::Result<()> {
         _ => {}
     }
     let client = ApiClient::from_env(Some(&args.server))?;
-    match args.command {
+    match command {
         Command::New { name, template } => crate::tools::templates::NewCmd::run(&name, &template)?,
         Command::Port {
             path,
@@ -516,6 +567,11 @@ pub async fn run() -> anyhow::Result<()> {
         Command::Agent { action } => run_agent(&action)?,
         Command::Plugins { action } => run_plugins(&action)?,
         Command::Skills { action } => run_skills(&action)?,
+        Command::Auth { action } => run_auth(&action)?,
+        Command::Models { provider, json } => {
+            crate::settings_catalog::render_models(provider.as_deref(), json)?
+        }
+        Command::Completions { shell } => print!("{}", completion_script(shell)),
         Command::Tui => crate::tui::run()?,
         Command::Code {
             script,
@@ -834,6 +890,169 @@ async fn terminal_console(client: ApiClient) -> anyhow::Result<()> {
         }
     }
     Ok(())
+}
+
+fn run_auth(action: &AuthAction) -> anyhow::Result<()> {
+    match action {
+        AuthAction::List => print_json(&crate::credentials::list_masked())?,
+        AuthAction::Set { provider, key } => {
+            crate::credentials::set_api_key(provider, key)?;
+            println!("credencial guardada para {provider}");
+            println!("archivo: {}", crate::credentials::path().display());
+        }
+        AuthAction::Remove { provider } => {
+            if crate::credentials::clear_provider(provider)? {
+                println!("credenciales de {provider} eliminadas");
+            } else {
+                println!("no había credenciales de {provider}");
+            }
+        }
+    }
+    Ok(())
+}
+
+fn subcommands(cmd: &clap::Command) -> Vec<(String, String)> {
+    cmd.get_subcommands()
+        .filter(|sub| !sub.is_hide_set())
+        .map(|sub| {
+            (
+                sub.get_name().to_string(),
+                sub.get_about().map(ToString::to_string).unwrap_or_default(),
+            )
+        })
+        .collect()
+}
+
+fn completion_script(shell: Shell) -> String {
+    let mut command = Args::command();
+    command.build();
+    let top = subcommands(&command);
+    let top_names = top
+        .iter()
+        .map(|(name, _)| name.as_str())
+        .collect::<Vec<_>>()
+        .join(" ");
+    match shell {
+        Shell::Bash => {
+            let mut cases = String::new();
+            for (name, _) in &top {
+                if let Some(sub) = command.find_subcommand(name) {
+                    let children = subcommands(sub);
+                    if !children.is_empty() {
+                        cases.push_str(&format!(
+                            "    {name}) COMPREPLY=( $(compgen -W \"{} --help\" -- \"$cur\") ) ;;\n",
+                            children
+                                .iter()
+                                .map(|(child, _)| child.as_str())
+                                .collect::<Vec<_>>()
+                                .join(" ")
+                        ));
+                    }
+                }
+            }
+            format!(
+                r#"_aflyx() {{
+    local cur cmd
+    COMPREPLY=()
+    cur="${{COMP_WORDS[COMP_CWORD]}}"
+    cmd="${{COMP_WORDS[1]}}"
+    case "$cmd" in
+{cases}    *) COMPREPLY=( $(compgen -W "{top_names} --server --help --version" -- "$cur") ) ;;
+    esac
+}}
+complete -F _aflyx aflyx
+"#
+            )
+        }
+        Shell::Zsh => {
+            let mut commands = String::new();
+            for (name, about) in &top {
+                commands.push_str(&format!(
+                    "    '{name}:{}'\n",
+                    about.replace('\'', "").replace('\n', " ")
+                ));
+            }
+            let mut cases = String::new();
+            for (name, _) in &top {
+                if let Some(sub) = command.find_subcommand(name) {
+                    let children = subcommands(sub);
+                    if !children.is_empty() {
+                        cases.push_str(&format!(
+                            "        {name}) _values '{name}' {} ;;\n",
+                            children
+                                .iter()
+                                .map(|(child, _)| child.as_str())
+                                .collect::<Vec<_>>()
+                                .join(" ")
+                        ));
+                    }
+                }
+            }
+            format!(
+                r#"#compdef aflyx
+_aflyx() {{
+    local -a commands
+    commands=(
+{commands}    )
+    _arguments -C \
+        '--server[server URL]:url:' \
+        '1:command:->command' \
+        '*::arg:->args'
+    case $state in
+        command) _describe 'command' commands ;;
+        args)
+            case $words[1] in
+{cases}            esac
+            ;;
+    esac
+}}
+_aflyx "$@"
+"#
+            )
+        }
+        Shell::Fish => {
+            let mut out = String::from("complete -c aflyx -f\n");
+            for (name, about) in &top {
+                out.push_str(&format!(
+                    "complete -c aflyx -n '__fish_use_subcommand' -a {name} -d '{}'\n",
+                    about.replace('\'', "")
+                ));
+            }
+            for (name, _) in &top {
+                if let Some(sub) = command.find_subcommand(name) {
+                    let children = subcommands(sub);
+                    if !children.is_empty() {
+                        out.push_str(&format!(
+                            "complete -c aflyx -n '__fish_seen_subcommand_from {name}' -a '{}'\n",
+                            children
+                                .iter()
+                                .map(|(child, _)| child.as_str())
+                                .collect::<Vec<_>>()
+                                .join(" ")
+                        ));
+                    }
+                }
+            }
+            out
+        }
+        Shell::Powershell => {
+            let quoted = top
+                .iter()
+                .map(|(name, _)| format!("'{name}'"))
+                .collect::<Vec<_>>()
+                .join(",");
+            format!(
+                r#"Register-ArgumentCompleter -Native -CommandName aflyx -ScriptBlock {{
+    param($wordToComplete, $commandAst, $cursorPosition)
+    $commands = @({quoted})
+    $commands | Where-Object {{ $_ -like "$wordToComplete*" }} | ForEach-Object {{
+        [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_)
+    }}
+}}
+"#
+            )
+        }
+    }
 }
 
 #[cfg(test)]

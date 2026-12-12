@@ -114,6 +114,7 @@ fn tighten(_path: &Path, _mode: u32) -> anyhow::Result<()> {
 }
 
 /// Clave interna: `provider:github`, `connector:linear`, `im:telegram`.
+#[allow(dead_code)] // usada por el daemon; el binario CLI no expone secretos.
 pub fn get_record(key: &str) -> Option<Value> {
     read_store()
         .get("records")
@@ -121,6 +122,7 @@ pub fn get_record(key: &str) -> Option<Value> {
         .cloned()
 }
 
+#[allow(dead_code)] // usada por el daemon; el binario CLI no expone secretos.
 pub fn secret(key: &str) -> Option<String> {
     let record = get_record(key)?;
     if record.get("revoked").and_then(Value::as_bool) == Some(true) {
@@ -136,6 +138,7 @@ pub fn secret(key: &str) -> Option<String> {
 /// Resuelve un secreto con la prioridad de la competencia:
 /// variable de entorno > fichero local. El llamador puede anteponer un valor
 /// explícito de la petición si lo desea.
+#[allow(dead_code)] // usada por el daemon; el binario CLI no expone secretos.
 pub fn resolve(key: &str, env_names: &[&str]) -> Option<String> {
     for name in env_names {
         if let Ok(value) = std::env::var(name) {
@@ -227,6 +230,7 @@ pub fn clear_provider(provider: &str) -> anyhow::Result<bool> {
 /// Formatos: `provider-map` (JSON provider→{type,key}), `credential-map`
 /// (JSON con `OPENAI_API_KEY` o `tokens.access_token`) y `records-yaml`
 /// (YAML con `records.*.payload.{access_token,api_key,token,key}`).
+#[allow(dead_code)] // usada por el daemon; el binario CLI no expone secretos.
 pub fn import_sources(sources: &Value) -> Value {
     let mut imported = Vec::new();
     let mut skipped = Vec::new();
@@ -384,6 +388,7 @@ fn unix_now() -> i64 {
     chrono::Utc::now().timestamp()
 }
 
+#[allow(dead_code)] // usada por el daemon; el binario CLI no expone secretos.
 fn sanitize(value: &str) -> String {
     value
         .chars()

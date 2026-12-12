@@ -170,7 +170,7 @@ pub fn render_models(provider: Option<&str>, json: bool) -> Result<()> {
                 p.id, m.id, m.context_window, m.max_output, m.price
             );
             if m.requires_native_client {
-                println!("  nota: modelo gratuito; requiere el cliente OpenCode (otros clientes: pago/Go).");
+                println!("  nota: modelo gratuito; requiere un cliente con soporte nativo (otros clientes: pago/Go).");
             }
         }
     }

@@ -2,6 +2,7 @@ mod agent_pool;
 mod checkpoints;
 mod cli;
 mod client;
+mod credentials;
 mod cron;
 mod hooks;
 mod lsp;

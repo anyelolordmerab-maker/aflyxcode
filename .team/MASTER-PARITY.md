@@ -240,12 +240,12 @@
 
 | Estado | Nº |
 |---|---:|
-| HECHO | 56 |
-| PARCIAL | 34 |
+| HECHO | 74 |
+| PARCIAL | 46 |
 | FALTA | 50 |
-| **Total capacidades inventariadas** | **140** |
+| **Total capacidades inventariadas** | **170** |
 
-> Inventario verificado con el código instalado: 27 diálogos, 13 animaciones, 13 modos, 84 capacidades funcionales.
+> Inventario verificado con el código instalado: 87 capacidades funcionales (A–H), 13 animaciones (I), 27 diálogos (J), 13 modos (K) y 30 extensiones propias (L).
 
 ## Orden de ejecución (por olas, cada ola con tests y compuertas)
 
