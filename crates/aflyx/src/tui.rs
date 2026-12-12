@@ -51,7 +51,7 @@ const PALETTE: [&str; 12] = [
     "quit",
 ];
 
-const COMMANDS: [(&str, &str); 51] = [
+const COMMANDS: [(&str, &str); 52] = [
     ("/help", "ayuda y atajos"),
     ("/settings", "panel de ajustes"),
     ("/models", "catálogo de modelos del proveedor"),
@@ -84,6 +84,7 @@ const COMMANDS: [(&str, &str); 51] = [
     ("/timeline", "trayectoria real desde /v1/events"),
     ("/metrics", "RAM, disco, plugins y MCP en vivo"),
     ("/diff", "diff real del repositorio"),
+    ("/lsp", "hover/definition/references/diagnostics"),
     ("/port", "traducir un repo a Rust con gate"),
     ("/reverse", "analizar binario o archivo"),
     ("/new", "generar proyecto desde plantilla"),
@@ -931,6 +932,39 @@ impl App {
                 if let Err(error) = self.pool.park(id) {
                     self.push(format!("park: {error:#}"));
                 }
+            }
+            return;
+        }
+        if let Some(args) = command.strip_prefix("/lsp ") {
+            let parts: Vec<&str> = args.split_whitespace().collect();
+            let (file, line, character) = match parts.as_slice() {
+                [file] => (*file, 0u32, 0u32),
+                [file, line] => (*file, line.parse::<u32>().unwrap_or(0), 0),
+                [file, line, character] => (
+                    *file,
+                    line.parse::<u32>().unwrap_or(0),
+                    character.parse::<u32>().unwrap_or(0),
+                ),
+                _ => {
+                    self.push("usa /lsp <archivo> [linea] [columna]");
+                    return;
+                }
+            };
+            match crate::lsp::query(
+                &std::env::current_dir().unwrap_or_default(),
+                file,
+                line,
+                character,
+            ) {
+                Ok(result) => match serde_json::to_string_pretty(&result) {
+                    Ok(text) => {
+                        for line in text.lines().take(80) {
+                            self.push(line);
+                        }
+                    }
+                    Err(error) => self.push(format!("lsp: {error}")),
+                },
+                Err(error) => self.push(format!("lsp: {error:#}")),
             }
             return;
         }

@@ -295,6 +295,50 @@ async fn workflows_import(
     }
 }
 
+async fn lsp_query(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    if !authorized(&headers, &s.token) {
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({"error":"unauthorized"})),
+        )
+            .into_response();
+    }
+    let Some(file) = body.get("file").and_then(serde_json::Value::as_str) else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error":"file required"})),
+        )
+            .into_response();
+    };
+    let line = body
+        .get("line")
+        .and_then(serde_json::Value::as_u64)
+        .unwrap_or(0) as u32;
+    let character = body
+        .get("character")
+        .and_then(serde_json::Value::as_u64)
+        .unwrap_or(0) as u32;
+    match crate::lsp::query(&s.workspace_root, file, line, character) {
+        Ok(result) => match serde_json::to_value(result) {
+            Ok(value) => (StatusCode::OK, Json(value)).into_response(),
+            Err(error) => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({"error":error.to_string()})),
+            )
+                .into_response(),
+        },
+        Err(error) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error":error.to_string()})),
+        )
+            .into_response(),
+    }
+}
+
 /// Herramientas de desarrollo expuestas como API (mismo motor que CLI/TUI).
 async fn tools_capabilities(State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
     if let Err(response) = tools_authorized(&headers, &s) {
@@ -1684,6 +1728,7 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
         .route("/v1/tools/reverse", post(tools_reverse))
         .route("/v1/tools/port", post(tools_port))
         .route("/v1/tools/capabilities", get(tools_capabilities))
+        .route("/v1/lsp/query", post(lsp_query))
         .route("/v1/chat/stream", post(chat_stream))
         .route("/v1/context/plan", post(context_plan))
         .route("/v1/memory", post(memory_create))

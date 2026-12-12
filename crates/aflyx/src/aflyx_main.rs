@@ -4,6 +4,7 @@ mod cli;
 mod client;
 mod cron;
 mod hooks;
+mod lsp;
 mod settings;
 mod settings_catalog;
 mod tools;

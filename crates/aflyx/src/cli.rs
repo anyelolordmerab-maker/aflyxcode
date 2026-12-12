@@ -308,6 +308,16 @@ enum Command {
         #[command(subcommand)]
         action: CheckpointAction,
     },
+    /// LSP query (hover/definition/references/diagnostics).
+    Lsp {
+        /// Relative file path.
+        #[arg(long)]
+        file: String,
+        #[arg(long, default_value_t = 0)]
+        line: u32,
+        #[arg(long, default_value_t = 0)]
+        character: u32,
+    },
     /// Subagent management (spawn/SendMessage/TaskStop).
     Agent {
         #[command(subcommand)]
@@ -431,6 +441,15 @@ pub async fn run() -> anyhow::Result<()> {
         }
         Command::Settings { action } => return run_settings(action),
         Command::Checkpoint { action } => return run_checkpoint(action),
+        Command::Lsp {
+            file,
+            line,
+            character,
+        } => {
+            let result = crate::lsp::query(&std::env::current_dir()?, file, *line, *character)?;
+            println!("{}", serde_json::to_string_pretty(&result)?);
+            return Ok(());
+        }
         Command::Agent { action } => return run_agent(action),
         Command::Plugins { action } => return run_plugins(action),
         Command::Skills { action } => return run_skills(action),
@@ -486,6 +505,14 @@ pub async fn run() -> anyhow::Result<()> {
         } => crate::tools::diffview::DiffCmd::run(commit.as_deref(), hunk, side_by_side)?,
         Command::Settings { action } => run_settings(&action)?,
         Command::Checkpoint { action } => run_checkpoint(&action)?,
+        Command::Lsp {
+            file,
+            line,
+            character,
+        } => {
+            let result = crate::lsp::query(&std::env::current_dir()?, &file, line, character)?;
+            println!("{}", serde_json::to_string_pretty(&result)?);
+        }
         Command::Agent { action } => run_agent(&action)?,
         Command::Plugins { action } => run_plugins(&action)?,
         Command::Skills { action } => run_skills(&action)?,

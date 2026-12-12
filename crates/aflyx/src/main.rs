@@ -9,6 +9,7 @@ mod error;
 mod extensions;
 mod hooks;
 mod local_automation;
+mod lsp;
 mod mcp;
 mod mcp_client;
 mod memory;
