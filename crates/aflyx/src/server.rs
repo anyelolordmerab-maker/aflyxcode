@@ -257,15 +257,7 @@ async fn workflows_export(State(s): State<AppState>, headers: HeaderMap) -> impl
         return response;
     }
     match crate::workflows_io::export(&s.store) {
-        Ok(yaml) => (
-            StatusCode::OK,
-            [(
-                axum::http::header::CONTENT_TYPE,
-                axum::http::HeaderValue::from_static("application/yaml"),
-            )],
-            yaml,
-        )
-            .into_response(),
+        Ok(yaml) => (StatusCode::OK, Json(json!({"yaml":yaml}))).into_response(),
         Err(error) => (
             StatusCode::BAD_REQUEST,
             Json(json!({"error":error.to_string()})),
@@ -1704,6 +1696,10 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
             "/v1/local/workflows/validate",
             post(local_workflow_validate),
         )
+        .route("/v1/local/workflows/export", get(workflows_export))
+        .route("/v1/local/workflows/import", post(workflows_import))
+        .route("/v1/local/workflows/export", get(workflows_export))
+        .route("/v1/local/workflows/import", post(workflows_import))
         .route("/v1/local/workflows/{id}/runs", get(local_workflow_runs))
         .route(
             "/v1/local/workflows/{id}/approve",

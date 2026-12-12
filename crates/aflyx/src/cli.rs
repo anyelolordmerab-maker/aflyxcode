@@ -333,6 +333,15 @@ enum Command {
     WorkflowValidate {
         file: PathBuf,
     },
+    /// Export workflows as YAML.
+    WorkflowsExport {
+        #[arg(long)]
+        file: Option<PathBuf>,
+    },
+    /// Import workflows from YAML.
+    WorkflowsImport {
+        file: PathBuf,
+    },
     Approve {
         id: String,
     },
@@ -513,6 +522,31 @@ pub async fn run() -> anyhow::Result<()> {
         Command::Capabilities => print_json(&client.get("/v1/capabilities").await?)?,
         Command::Policy => print_json(&client.get("/v1/security/policy").await?)?,
         Command::Workflows => print_json(&client.get("/v1/local/workflows").await?)?,
+        Command::WorkflowsExport { file } => {
+            let value = client.get("/v1/local/workflows/export").await?;
+            let text = value
+                .get("yaml")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_string)
+                .unwrap_or_else(|| value.to_string());
+            match file {
+                Some(file) => {
+                    std::fs::write(file, text)?;
+                    println!("workflows exportados");
+                }
+                None => println!("{text}"),
+            }
+        }
+        Command::WorkflowsImport { file } => {
+            let yaml = std::fs::read_to_string(file)?;
+            let value = client
+                .post(
+                    "/v1/local/workflows/import",
+                    Some(serde_json::json!({"yaml":yaml})),
+                )
+                .await?;
+            print_json(&value)?;
+        }
         Command::WorkflowCreate { file } => {
             let body = read_json_file(&file)?;
             print_json(&client.post("/v1/local/workflows", Some(body)).await?)?;
