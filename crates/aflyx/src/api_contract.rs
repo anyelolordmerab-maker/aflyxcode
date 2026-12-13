@@ -170,6 +170,8 @@ async fn complete_from_payload(
         .to_string();
     let request = crate::models::ChatRequest {
         session_id: Some(session.clone()),
+        provider: None,
+        model: None,
         messages: messages.clone(),
         tools: Vec::new(),
         max_output_tokens: payload

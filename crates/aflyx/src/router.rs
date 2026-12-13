@@ -76,7 +76,17 @@ impl ModelRouter {
             .saturating_add(1);
         let mut last = None;
         let mut fallback = 0;
-        for p in &self.providers {
+        for provider in &self.providers {
+            if let Some(name) = &req.provider {
+                if provider.name() != name {
+                    continue;
+                }
+            }
+            let selected = match &req.model {
+                Some(model) => std::borrow::Cow::Owned(provider.with_model(model)),
+                None => std::borrow::Cow::Borrowed(provider),
+            };
+            let p = selected.as_ref();
             if !p.is_free() && (self.daily_budget <= 0.0 || remaining <= 0.0 || per_request <= 0.0)
             {
                 last = Some(AflyxError::BudgetExceeded {

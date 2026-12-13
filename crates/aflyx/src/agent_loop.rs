@@ -86,6 +86,157 @@ pub async fn run(
     })
 }
 
+/// Modelo participante en un Mixture of Agents (Igual que Hermes MoA:
+/// `[[models]]` con `model` y `weight`).
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct MoaModel {
+    pub provider: String,
+    pub model: String,
+    #[serde(default = "default_moa_weight")]
+    pub weight: f32,
+}
+
+fn default_moa_weight() -> f32 {
+    1.0
+}
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct MoaPreset {
+    #[serde(default = "default_moa_models")]
+    pub models: Vec<MoaModel>,
+    #[serde(default = "default_moa_aggregator")]
+    pub aggregator: MoaModel,
+    #[serde(default = "default_moa_max_calls")]
+    pub max_reference_calls: usize,
+}
+
+fn default_moa_models() -> Vec<MoaModel> {
+    vec![
+        MoaModel {
+            provider: "mock".into(),
+            model: "reference-a".into(),
+            weight: 1.0,
+        },
+        MoaModel {
+            provider: "mock".into(),
+            model: "reference-b".into(),
+            weight: 1.0,
+        },
+    ]
+}
+
+fn default_moa_aggregator() -> MoaModel {
+    MoaModel {
+        provider: "mock".into(),
+        model: "aggregator".into(),
+        weight: 1.0,
+    }
+}
+
+fn default_moa_max_calls() -> usize {
+    5
+}
+
+impl Default for MoaPreset {
+    fn default() -> Self {
+        Self {
+            models: default_moa_models(),
+            aggregator: default_moa_aggregator(),
+            max_reference_calls: default_moa_max_calls(),
+        }
+    }
+}
+
+/// Ejecuta el Mixture of Agents real: cada referencia usa su propio proveedor
+/// y modelo (sin tocar la configuración global), con herramientas desactivadas
+/// por diseño, y el agregador sintetiza las contribuciones con sus pesos.
+/// Si falla una referencia, se registra degradación y continúa; si falla el
+/// agregador o no queda ninguna referencia, el error es explícito.
+pub async fn run_moa(
+    router: &ModelRouter,
+    req: ChatRequest,
+    ctx: &ToolContext,
+    preset: &MoaPreset,
+    max_steps: usize,
+) -> Result<LoopResult, AflyxError> {
+    if preset.models.is_empty() || preset.max_reference_calls == 0 {
+        return Err(AflyxError::Provider {
+            provider: "moa".into(),
+            message: "Mixture of Agents necesita al menos un modelo de referencia".into(),
+            retryable: false,
+        });
+    }
+    let objective = req
+        .messages
+        .iter()
+        .rev()
+        .find(|message| matches!(message.role, Role::User))
+        .map(|message| message.content.clone())
+        .unwrap_or_default();
+    let mut contributions = Vec::new();
+    let mut degraded = Vec::new();
+    for model in preset.models.iter().take(preset.max_reference_calls) {
+        let mut reference_req = req.clone();
+        reference_req.provider = Some(model.provider.clone());
+        reference_req.model = Some(model.model.clone());
+        reference_req.tools = Vec::new(); // El prompt de Hermes desactiva herramientas en referencias.
+        reference_req.messages = vec![
+            Message::text(
+                Role::System,
+                "Eres un analista especializado. Responde de forma precisa y breve.".to_string(),
+            ),
+            Message::text(Role::User, objective.clone()),
+        ];
+        match run(router, reference_req, ctx, max_steps).await {
+            Ok(result) => contributions.push(format!(
+                "[{}|peso {}] {}",
+                model.model, model.weight, result.response.content
+            )),
+            Err(error) => degraded.push(format!("{}: {error}", model.model)),
+        }
+    }
+    if contributions.is_empty() {
+        return Err(AflyxError::Provider {
+            provider: "moa".into(),
+            message: format!(
+                "todas las referencias fallaron; degradación: {}",
+                degraded.join("; ")
+            ),
+            retryable: false,
+        });
+    }
+    let failures = if degraded.is_empty() {
+        "ninguno".to_string()
+    } else {
+        degraded.join("; ")
+    };
+    let contributions_text = contributions.join("\n\n");
+    let mut aggregate_req = req.clone();
+    aggregate_req.provider = Some(preset.aggregator.provider.clone());
+    aggregate_req.model = Some(preset.aggregator.model.clone());
+    aggregate_req.tools = Vec::new();
+    aggregate_req.messages = vec![
+        Message::text(
+            Role::System,
+            "Eres el agregador. Sintetiza las contribuciones de los analistas en una sola respuesta final.",
+        ),
+        Message::text(
+            Role::User,
+            format!(
+                "OBJETIVO:\n{objective}\n\nCONTRIBUCIONES:\n{}\n\nFALLOS: {}",
+                contributions_text,
+                failures
+            ),
+        ),
+    ];
+    let aggregate_result = run(router, aggregate_req, ctx, max_steps).await?;
+    Ok(LoopResult {
+        response: aggregate_result.response,
+        messages: req.messages,
+        steps: aggregate_result.steps + preset.models.len().min(preset.max_reference_calls),
+    })
+}
+
 /// Arena: varios agentes proponen respuestas en paralelo y un juez puntúa
 /// cada una. Gana la de mayor puntuación; en empate gana la primera (orden
 /// determinista). Las respuestas rechazadas quedan registradas en el resultado.
@@ -265,6 +416,8 @@ Responde SOLO con JSON: {\"done\": true|false, \"reason\": \"...\"}.";
         let verifier = router
             .complete(ChatRequest {
                 session_id: req.session_id.clone(),
+                provider: None,
+                model: None,
                 messages: vec![
                     Message::text(Role::System, VERIFIER),
                     Message::text(
@@ -414,6 +567,8 @@ enabled = true
         let tools = ToolContext::new(dir.path().to_path_buf());
         let request = ChatRequest {
             session_id: Some("s1".into()),
+            provider: None,
+            model: None,
             messages: vec![Message::text(Role::User, "resuelve")],
             max_output_tokens: Some(64),
             temperature: None,
@@ -444,6 +599,112 @@ enabled = true
         assert_eq!(
             score_for("{\"scores\":[{\"name\":\"A\",\"score\":30}]}", "A"),
             Some(30)
+        );
+    }
+
+    async fn moak_chat(State(state): State<ScriptState>, Json(body): Json<Value>) -> Json<Value> {
+        state.calls.lock().unwrap().push(body.clone());
+        let model = body["model"].as_str().unwrap_or("");
+        let content = match model {
+            "reference-a" => "respuesta-a",
+            "reference-b" => "respuesta-b",
+            "aggregator" => "agregado",
+            _ => "modelo desconocido",
+        };
+        Json(json!({
+            "choices": [{"message": {"content": content}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 1, "completion_tokens": 1}
+        }))
+    }
+
+    #[tokio::test]
+    async fn moa_uso_modelos_distintos_y_agregador() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let state = ScriptState {
+            calls: calls.clone(),
+            script: Arc::new(Mutex::new(std::collections::VecDeque::new())),
+        };
+        let app = Router::new()
+            .route("/v1/chat/completions", post(moak_chat))
+            .with_state(state);
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let dir = tempfile::tempdir().unwrap();
+        let key = "AFLYX_MOA_KEY";
+        std::env::set_var(key, "test-key");
+        let config_path = dir.path().join("aflyx.toml");
+        std::fs::write(
+            &config_path,
+            format!(
+                r#"
+[server]
+bind = "127.0.0.1:0"
+[storage]
+database = "test.db"
+[automation]
+[budgets]
+daily_usd = 100.0
+[[providers]]
+name = "mock"
+kind = "openai_compatible"
+base_url = "http://{addr}/v1"
+api_key_env = "{key}"
+model = "reference-a"
+pricing_mode = "free"
+enabled = true
+"#
+            ),
+        )
+        .unwrap();
+        let cfg = Config::load(&config_path).unwrap();
+        let store = crate::store::Store::open(Path::new(&dir.path().join("test.db"))).unwrap();
+        let router = ModelRouter::new(&cfg, store).unwrap();
+        let tools = ToolContext::new(dir.path().to_path_buf());
+        let request = ChatRequest {
+            session_id: Some("s1".into()),
+            provider: None,
+            model: None,
+            messages: vec![Message::text(Role::User, " resumes")],
+            max_output_tokens: Some(64),
+            temperature: None,
+            max_cost_usd: None,
+            tools: Vec::new(),
+        };
+        let preset = MoaPreset {
+            models: vec![
+                MoaModel {
+                    provider: "mock".into(),
+                    model: "reference-a".into(),
+                    weight: 1.0,
+                },
+                MoaModel {
+                    provider: "mock".into(),
+                    model: "reference-b".into(),
+                    weight: 1.0,
+                },
+            ],
+            aggregator: MoaModel {
+                provider: "mock".into(),
+                model: "aggregator".into(),
+                weight: 1.0,
+            },
+            max_reference_calls: 5,
+        };
+        let result = run_moa(&router, request, &tools, &preset, 2).await.unwrap();
+        std::env::remove_var(key);
+        assert_eq!(result.response.content, "agregado");
+        let calls = calls.lock().unwrap();
+        assert_eq!(calls.len(), 3);
+        let models: Vec<&str> = calls
+            .iter()
+            .map(|body| body["model"].as_str().unwrap())
+            .collect();
+        assert_eq!(models, vec!["reference-a", "reference-b", "aggregator"]);
+        let aggregate_prompt = calls[2]["messages"].to_string();
+        assert!(
+            aggregate_prompt.contains("respuesta-a") && aggregate_prompt.contains("respuesta-b"),
+            "{aggregate_prompt}"
         );
     }
 
@@ -497,6 +758,8 @@ enabled = true
         let tools = ToolContext::new(dir.path().to_path_buf());
         let request = ChatRequest {
             session_id: Some("s1".into()),
+            provider: None,
+            model: None,
             messages: vec![Message::text(Role::User, "haz un plan")],
             max_output_tokens: Some(64),
             temperature: None,
@@ -576,6 +839,8 @@ enabled = true
         let tools = ToolContext::new(dir.path().to_path_buf());
         let request = ChatRequest {
             session_id: Some("s1".into()),
+            provider: None,
+            model: None,
             messages: vec![Message::text(Role::User, "completa el objetivo")],
             max_output_tokens: Some(64),
             temperature: None,
@@ -641,6 +906,8 @@ enabled = true
         let tools = ToolContext::new(dir.path().to_path_buf()).with_permissions(true, false);
         let request = ChatRequest {
             session_id: Some("s1".into()),
+            provider: None,
+            model: None,
             messages: vec![Message::text(Role::User, "escribe hola")],
             max_output_tokens: Some(64),
             temperature: None,

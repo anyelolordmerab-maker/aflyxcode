@@ -112,9 +112,9 @@
 | G3 | `region_supported` y bloqueo de upgrade/compra | legal | `settings_catalog.rs` | HECHO | P1 |
 | G4 | Detección 429/cuota agotada → ruta de upgrade | OpenCode, Qwen | `client.rs` | HECHO | P1 |
 | G5 | Multi-proveedor OpenAI/Anthropic/Gemini/Ollama | OpenCode, Qwen | `providers.rs` | HECHO | P1 |
-| G6 | Mixture of Agents (varios modelos por turno) | Hermes | `router.rs` | FALTA | P2 |
-| G7 | Licencias firmadas verificables offline | modelo propio | `license.rs` | PARCIAL: firma HMAC-SHA256 real y verificación offline; no es asimétrica Ed25519 como `core/src/machine/identity.ts` del rival | P1 |
-| G8 | Cobro QvaPay: links, `/v2/charge`, webhooks | modelo propio | `billing/qvapay.rs` | PARCIAL: cobro genérico `/charges` verificado contra mock; falta el contrato exacto de QvaPay v2/charge (web 403, sin verificar) | P1 |
+| G6 | Mixture of Agents (varios modelos por turno) | Hermes | `router.rs` | HECHO: `agent_loop::run_moa` con proveedor/modelo por referencia, agregador y pesos; tests `moa_uso_modelos_distintos_y_agregador` + E2E `/api/ext/agents/moa` | P2 |
+| G7 | Licencias firmadas verificables offline | modelo propio | `license.rs` | HECHO: licencias Ed25519 de 64 bytes con clave pública configurada; tests `licencia_ed25519...` y E2E firma/manipulación | P1 |
+| G8 | Cobro QvaPay: links, `/v2/charge`, webhooks | modelo propio | `billing/qvapay.rs` | HECHO: contrato QvaPay exacto `/v2/create_invoice`, `/v2/charge`, `/v2/balance` y webhook HMAC; tests `qvapay_exacto...` + E2E | P1 |
 | G9 | Marketplace con comisión y trust levels | Kimi, Cline | `marketplace.rs` | HECHO: `monetization::commission`/`trust_tier` + endpoints y E2E con mock | P1 |
 
 ## H. Distribución, portabilidad y seguridad
@@ -261,9 +261,9 @@
 
 | Estado | Nº |
 |---|---:|
-| HECHO | 109 |
-| PARCIAL | 44 |
-| FALTA | 31 |
+| HECHO | 112 |
+| PARCIAL | 42 |
+| FALTA | 30 |
 | **Total capacidades inventariadas** | **184** |
 
 > Inventario verificado con el código instalado: 87 capacidades funcionales (A–H), 13 animaciones (I), 27 diálogos (J), 13 modos (K), 30 extensiones propias (L) y 14 objetivos de IDE/ecosistema global (M).

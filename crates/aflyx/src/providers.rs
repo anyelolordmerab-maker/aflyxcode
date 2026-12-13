@@ -251,6 +251,16 @@ impl ProviderClient {
         Ok(rx)
     }
 
+    pub fn with_model(&self, model: &str) -> Self {
+        let mut cfg = self.cfg.clone();
+        cfg.model = model.to_string();
+        Self {
+            cfg,
+            api_key: self.api_key.clone(),
+            client: self.client.clone(),
+        }
+    }
+
     async fn openai_compatible(
         &self,
         messages: &[Message],

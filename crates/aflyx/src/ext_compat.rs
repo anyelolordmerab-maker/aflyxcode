@@ -883,8 +883,8 @@ async fn dispatch(State(state): State<AppState>, request: Request) -> Response {
             }
         }
         (Method::POST, ["licenses", "sign"]) => {
-            let key = match crate::monetization::license_key() {
-                Ok(key) => key,
+            let seed = match crate::monetization::license_seed() {
+                Ok(seed) => seed,
                 Err(why) => return error(StatusCode::BAD_REQUEST, &why.to_string()),
             };
             let license: crate::monetization::License =
@@ -892,14 +892,14 @@ async fn dispatch(State(state): State<AppState>, request: Request) -> Response {
                     Ok(license) => license,
                     Err(why) => return error(StatusCode::BAD_REQUEST, &why.to_string()),
                 };
-            match license.sign(&key) {
+            match license.sign(&seed) {
                 Ok(signed) => data(serde_json::to_value(signed).unwrap_or_default()),
                 Err(why) => error(StatusCode::BAD_REQUEST, &why.to_string()),
             }
         }
         (Method::POST, ["licenses", "verify"]) => {
-            let key = match crate::monetization::license_key() {
-                Ok(key) => key,
+            let public = match crate::monetization::license_public() {
+                Ok(public) => public,
                 Err(why) => return error(StatusCode::BAD_REQUEST, &why.to_string()),
             };
             let license: crate::monetization::License =
@@ -907,13 +907,107 @@ async fn dispatch(State(state): State<AppState>, request: Request) -> Response {
                     Ok(license) => license,
                     Err(why) => return error(StatusCode::BAD_REQUEST, &why.to_string()),
                 };
-            match license.is_valid(&key, crate::ext_compat::unix_now()) {
+            match license.is_valid(&public, crate::ext_compat::unix_now()) {
                 Ok(valid) => data(json!({
                     "valid": valid,
                     "tier": license.tier,
                     "holder": license.holder,
                     "features": license.features
                 })),
+                Err(why) => error(StatusCode::BAD_REQUEST, &why.to_string()),
+            }
+        }
+        (Method::POST, ["billing", "invoice"]) => {
+            let base = match std::env::var("AFLYX_QVAPAY_BASE") {
+                Ok(base) => base,
+                Err(_) => {
+                    return error(StatusCode::BAD_REQUEST, "AFLYX_QVAPAY_BASE no configurada")
+                }
+            };
+            let app = std::env::var("AFLYX_QVAPAY_APP_ID").unwrap_or_default();
+            let secret = std::env::var("AFLYX_QVAPAY_APP_SECRET").unwrap_or_default();
+            let amount = payload.get("amount").and_then(Value::as_f64).unwrap_or(0.0);
+            let callback = payload
+                .get("callbackUrl")
+                .and_then(Value::as_str)
+                .unwrap_or("https://localhost/callback");
+            let remote = payload
+                .get("remoteId")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            match crate::monetization::create_invoice(
+                &base,
+                &app,
+                &secret,
+                amount,
+                payload
+                    .get("description")
+                    .and_then(Value::as_str)
+                    .unwrap_or("AflyxCode"),
+                callback,
+                remote,
+            )
+            .await
+            {
+                Ok(value) => data(value),
+                Err(why) => error(StatusCode::BAD_REQUEST, &why.to_string()),
+            }
+        }
+        (Method::POST, ["billing", "qvapay", "charge"]) => {
+            let base = match std::env::var("AFLYX_QVAPAY_BASE") {
+                Ok(base) => base,
+                Err(_) => {
+                    return error(StatusCode::BAD_REQUEST, "AFLYX_QVAPAY_BASE no configurada")
+                }
+            };
+            let app = std::env::var("AFLYX_QVAPAY_APP_ID").unwrap_or_default();
+            let secret = std::env::var("AFLYX_QVAPAY_APP_SECRET").unwrap_or_default();
+            let str_field = |key: &str| {
+                payload
+                    .get(key)
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string()
+            };
+            match crate::monetization::qvapay_charge(
+                &base,
+                &app,
+                &secret,
+                &str_field("authSecret"),
+                payload.get("amount").and_then(Value::as_f64).unwrap_or(0.0),
+                &str_field("currency"),
+                &str_field("remoteId"),
+                &str_field("orderId"),
+                &str_field("description"),
+                &str_field("callbackUrl"),
+                &str_field("idempotencyKey"),
+            )
+            .await
+            {
+                Ok(value) => data(value),
+                Err(why) => error(StatusCode::BAD_REQUEST, &why.to_string()),
+            }
+        }
+        (Method::GET, ["billing", "balance"]) => {
+            let base = match std::env::var("AFLYX_QVAPAY_BASE") {
+                Ok(base) => base,
+                Err(_) => {
+                    return error(StatusCode::BAD_REQUEST, "AFLYX_QVAPAY_BASE no configurada")
+                }
+            };
+            let app = std::env::var("AFLYX_QVAPAY_APP_ID").unwrap_or_default();
+            let secret = std::env::var("AFLYX_QVAPAY_APP_SECRET").unwrap_or_default();
+            match crate::monetization::balance(&base, &app, &secret).await {
+                Ok(value) => data(value),
+                Err(why) => error(StatusCode::BAD_REQUEST, &why.to_string()),
+            }
+        }
+        (Method::POST, ["billing", "callback"]) => {
+            let secret = std::env::var("AFLYX_QVAPAY_WEBHOOK_SECRET").unwrap_or_default();
+            let data_b64 = payload.get("data").and_then(Value::as_str).unwrap_or("");
+            let token = payload.get("token").and_then(Value::as_str).unwrap_or("");
+            match crate::monetization::verify_callback(data_b64, token, &secret) {
+                Ok(value) => data(json!({"verified":true,"data":value})),
                 Err(why) => error(StatusCode::BAD_REQUEST, &why.to_string()),
             }
         }
@@ -1311,6 +1405,8 @@ async fn dispatch(State(state): State<AppState>, request: Request) -> Response {
                 .collect();
             let request = crate::models::ChatRequest {
                 session_id: Some(format!("openai-{}", unix_now())),
+                provider: None,
+                model: None,
                 messages: parsed,
                 max_output_tokens: payload
                     .get("max_tokens")
@@ -1365,6 +1461,54 @@ async fn dispatch(State(state): State<AppState>, request: Request) -> Response {
                 Err(why) => error(StatusCode::BAD_REQUEST, &why.to_string()),
             }
         }
+        (Method::POST, ["agents", "moa"]) => {
+            let text = payload.get("text").and_then(Value::as_str).unwrap_or("");
+            if text.is_empty() {
+                return error(StatusCode::BAD_REQUEST, "text required");
+            }
+            let preset: crate::agent_loop::MoaPreset = match serde_json::from_value(payload.clone())
+            {
+                Ok(preset) => preset,
+                Err(why) => return error(StatusCode::BAD_REQUEST, &why.to_string()),
+            };
+            if preset.models.is_empty() || preset.max_reference_calls == 0 {
+                return error(
+                    StatusCode::BAD_REQUEST,
+                    "models y maxReferenceCalls > 0 son obligatorios",
+                );
+            }
+            let tools_ctx = crate::agent_tools::ToolContext::new(state.workspace_root.clone());
+            let request = crate::models::ChatRequest {
+                session_id: Some("moa".into()),
+                provider: None,
+                model: None,
+                messages: vec![crate::models::Message::text(
+                    crate::models::Role::User,
+                    text,
+                )],
+                max_output_tokens: None,
+                temperature: None,
+                max_cost_usd: None,
+                tools: Vec::new(),
+            };
+            match crate::agent_loop::run_moa(
+                &state.router,
+                request,
+                &tools_ctx,
+                &preset,
+                state.cfg.tools.max_steps,
+            )
+            .await
+            {
+                Ok(result) => data(json!({
+                    "content": result.response.content,
+                    "steps": result.steps,
+                    "models": preset.models.iter().map(|m| json!({"provider":m.provider,"model":m.model,"weight":m.weight})).collect::<Vec<_>>(),
+                    "aggregator": preset.aggregator.model
+                })),
+                Err(why) => error(StatusCode::BAD_REQUEST, &why.to_string()),
+            }
+        }
         (Method::POST, ["agents", "team"]) => {
             let text = payload.get("text").and_then(Value::as_str).unwrap_or("");
             let specialists: Vec<String> = payload
@@ -1390,6 +1534,8 @@ async fn dispatch(State(state): State<AppState>, request: Request) -> Response {
                 .with_allowed_domains(state.cfg.tools.allowed_domains.clone());
             let request = crate::models::ChatRequest {
                 session_id: Some("team".into()),
+                provider: None,
+                model: None,
                 messages: vec![crate::models::Message::text(
                     crate::models::Role::User,
                     text,
@@ -1440,6 +1586,8 @@ async fn dispatch(State(state): State<AppState>, request: Request) -> Response {
             let tools_ctx = crate::agent_tools::ToolContext::new(state.workspace_root.clone());
             let request = crate::models::ChatRequest {
                 session_id: Some("arena".into()),
+                provider: None,
+                model: None,
                 messages: vec![crate::models::Message::text(
                     crate::models::Role::User,
                     text,
@@ -1480,6 +1628,8 @@ async fn dispatch(State(state): State<AppState>, request: Request) -> Response {
                 .with_permissions(state.cfg.tools.allow_write, state.cfg.tools.allow_shell);
             let request = crate::models::ChatRequest {
                 session_id: Some("goal".into()),
+                provider: None,
+                model: None,
                 messages: vec![crate::models::Message::text(
                     crate::models::Role::User,
                     text,

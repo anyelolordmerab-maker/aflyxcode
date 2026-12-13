@@ -100,6 +100,26 @@ Cada fila del dossier (`.team/COMPETITOR-MATRIX.md`) lleva:
    solo con resultados reales.
 7. **Commit/push** y confirmar CI. Un bloque no está cerrado hasta que CI pasa.
 
+## 5b. Cómo prueban los competidores (orden obligatorio de tests)
+
+Fuentes verificadas: `cli/package.json`, `app/package.json`, `core/package.json`, `tui/package.json` y `app/e2e/` de OpenCode 2.4.3; `pyproject.toml` (`pytest`, `pytest-asyncio`) y `tests/` de Hermes Agent.
+
+| Nivel | OpenCode 2.4.3 | Hermes | AflyxCode (equivalente) |
+|---|---|---|---|
+| Unitario de estado | `bun test --only-failures --isolate` sobre máquinas (composer, model picker, session queue) | `pytest` sobre adaptadores y módulos | tests unitarios de reglas puras: parser, hash, firma, comisión, allowlist |
+| Componentes | `playwright test --config playwright.components.config.ts` (diálogos, sidebar, terminal, timeline) | tests ACP de eventos/permisos | tests de estado de TUI con teclas → estado y snapshots de texto del frame |
+| E2E regresión | `playwright test`, decenas de specs en `app/e2e/regression/` | `tests/acp/test_*_e2e.py`, MCP y permisos | `tests/ext_real.rs`, `tests/api_http_real.rs`, `tests/cli_real.rs` contra daemon real |
+| Estabilidad | `test:stability` con `oracle.test.ts` y `fixture.test.ts` | pruebas de aislamiento de permisos | propiedades aleatorias (repo map, dominios) y repetición anti-flake |
+| Tipos/estático | `bun check` / `tsc -b` | `ty`, `ruff` | `cargo clippy --all-targets -- -D warnings` |
+| Contrato | Tipos generados y server tests | esquema ACP | 195 operaciones por HTTP + esquemas de tools contra contrato |
+
+Cada elemento del mapa debe tener al menos **tres pruebas distintas**:
+1. **Felicidad**: entrada real → efecto real verificable (archivo, SQLite, HTTP, git, PTY o subprocess).
+2. **Fallo**: error accionable y específico, sin `501`/`5xx` de relleno ni éxito falso.
+3. **Seguridad/regresión**: manipulación (firma, path traversal, state CSRF, permisos, límites) y caso límite; si el rival tiene suite de estabilidad, añadir propiedad o repetición.
+
+Antes de marcar HECHO: una sola verificación del bloque (`cargo test --all-targets --offline` + clippy), revisar `git diff`, actualizar mapa con evidencia y confirmar CI. Nunca marcar por “compila”.
+
 ## 6. Tipos de prueba exigidos
 
 - **Contrato HTTP**: todas las operaciones contra el daemon real, sin 501/405/5xx, con

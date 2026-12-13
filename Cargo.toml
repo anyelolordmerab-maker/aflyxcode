@@ -39,6 +39,7 @@ rand = "0.8"
 url = "2.5"
 sha1 = "0.10"
 hmac = "0.12"
+ed25519-dalek = { version = "2", features = ["std", "rand_core"] }
 sha2 = "0.10"
 hex = "0.4"
 thiserror = "2.0"

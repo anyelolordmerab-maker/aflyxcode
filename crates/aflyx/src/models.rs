@@ -59,6 +59,12 @@ impl Message {
 pub struct ChatRequest {
     #[serde(default)]
     pub session_id: Option<String>,
+    /// Selección explícita de proveedor para este turno (Mixture of Agents).
+    #[serde(default)]
+    pub provider: Option<String>,
+    /// Modelo concreto dentro del proveedor, sin mutar la configuración global.
+    #[serde(default)]
+    pub model: Option<String>,
     pub messages: Vec<Message>,
     #[serde(default)]
     pub max_output_tokens: Option<u32>,

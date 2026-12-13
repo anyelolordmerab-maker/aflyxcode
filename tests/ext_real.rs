@@ -79,7 +79,11 @@ impl Daemon {
         )
         .expect("json servers");
         let config = dir.join("aflyx.toml");
-        let provider_block = std::env::var("AFLYX_TEST_PROVIDER_BASE")
+        let provider_from_env = extra_env
+            .iter()
+            .find(|(key, _)| *key == "AFLYX_TEST_PROVIDER_BASE")
+            .map(|(_, value)| value.clone());
+        let provider_block = provider_from_env
             .map(|base| format!("\n[[providers]]\nname = \"mock\"\nkind = \"openai_compatible\"\nbase_url = \"{base}/v1\"\napi_key_env = \"AFLYX_TEST_PROVIDER_KEY\"\nmodel = \"mock\"\npricing_mode = \"free\"\nenabled = true\n"))
             .unwrap_or_default();
         fs::write(
@@ -277,10 +281,30 @@ fn mock_response(request: &str) -> String {
         (200, r#"{"ok":true}"#.to_string())
     } else if first.starts_with("GET /releases/latest?channel=") {
         (200, r#"{"tag_name":"v9.9.9"}"#.to_string())
-    } else if first.starts_with("POST /v1/chat/completions") {
+    } else if first.starts_with("POST /v2/create_invoice") {
         (
             200,
-            r#"{"choices":[{"message":{"role":"assistant","content":"respuesta mock"}}],"usage":{"prompt_tokens":1,"completion_tokens":1}}"#.to_string(),
+            r#"{"id":"inv-1","url":"https://pagar.test/inv-1","status":"pending"}"#.to_string(),
+        )
+    } else if first.starts_with("POST /v2/charge") {
+        (200, r#"{"id":"ch-qvapay","status":"paid"}"#.to_string())
+    } else if first.starts_with("POST /v2/balance") {
+        (200, r#"{"available":100.0,"currency":"usd"}"#.to_string())
+    } else if first.starts_with("POST /v1/chat/completions") {
+        let content = if request.contains("\"model\":\"reference-a\"") {
+            "respuesta-a"
+        } else if request.contains("\"model\":\"reference-b\"") {
+            "respuesta-b"
+        } else if request.contains("\"model\":\"aggregator\"") {
+            "agregado"
+        } else {
+            "respuesta mock"
+        };
+        (
+            200,
+            format!(
+                r#"{{"choices":[{{"message":{{"role":"assistant","content":"{content}"}}}}],"usage":{{"prompt_tokens":1,"completion_tokens":1}}}}"#
+            ),
         )
     } else if first.starts_with("POST /audio/transcriptions") {
         (200, r#"{"text":"hola desde asr"}"#.to_string())
@@ -988,10 +1012,10 @@ fn ext_worktree_restore_cambios_grep_y_borrado() {
 #[test]
 fn ext_cierre_bloque_c_modos_y_oauth_mcp() {
     let mock = Mock::start();
-    std::env::set_var("AFLYX_TEST_PROVIDER_BASE", &mock.base);
-    std::env::set_var("AFLYX_TEST_PROVIDER_KEY", "test-key");
-    let daemon = Daemon::start(&[]);
-    std::env::remove_var("AFLYX_TEST_PROVIDER_BASE");
+    let daemon = Daemon::start(&[
+        ("AFLYX_TEST_PROVIDER_BASE", mock.base.clone()),
+        ("AFLYX_TEST_PROVIDER_KEY", "test-key".into()),
+    ]);
 
     let (status, body) = daemon.call(
         reqwest::Method::POST,
@@ -1135,13 +1159,12 @@ fn ext_auto_skill_con_propuesta_y_confirmacion() {
 #[test]
 fn ext_bloques_defh_con_efectos_reales() {
     let mock = Mock::start();
-    std::env::set_var("AFLYX_TEST_PROVIDER_BASE", &mock.base);
     let daemon = Daemon::start(&[
+        ("AFLYX_TEST_PROVIDER_BASE", mock.base.clone()),
         ("AFLYX_WEBHOOK_SECRET", "clave-webhook".into()),
         ("AFLYX_CHANNEL_BASE", mock.base.clone()),
         ("AFLYX_TEST_PROVIDER_KEY", "test-key".into()),
     ]);
-    std::env::remove_var("AFLYX_TEST_PROVIDER_BASE");
     daemon.call(
         reqwest::Method::POST,
         "/api/session",
@@ -1265,10 +1288,19 @@ fn ext_bloques_defh_con_efectos_reales() {
 #[test]
 fn ext_bloque_g_facturacion_licencias_y_marketplace() {
     let mock = Mock::start();
-    let license_key = "clave-de-prueba-larga-123456";
+    use ed25519_dalek::SigningKey;
+    let mut rng = rand::rngs::OsRng;
+    let signing = SigningKey::generate(&mut rng);
+    let license_seed = hex::encode(signing.to_bytes());
+    let license_public = hex::encode(signing.verifying_key().to_bytes());
     let daemon = Daemon::start(&[
         ("AFLYX_BILLING_BASE", mock.base.clone()),
-        ("AFLYX_LICENSE_KEY", license_key.into()),
+        ("AFLYX_QVAPAY_BASE", mock.base.clone()),
+        ("AFLYX_QVAPAY_APP_ID", "app-1".into()),
+        ("AFLYX_QVAPAY_APP_SECRET", "sec-1".into()),
+        ("AFLYX_QVAPAY_WEBHOOK_SECRET", "webhook-secret".into()),
+        ("AFLYX_LICENSE_KEY", license_seed.clone()),
+        ("AFLYX_LICENSE_PUBLIC_KEY", license_public.clone()),
     ]);
     let (status, charge) = daemon.call(
         reqwest::Method::POST,
@@ -1332,4 +1364,88 @@ fn ext_bloque_g_facturacion_licencias_y_marketplace() {
     let text = mock.requests().join("\n");
     assert!(text.contains("POST /charges"));
     assert!(text.contains("GET /charges/ch-1"));
+}
+
+#[test]
+fn ext_moa_y_qvapay_exacto_con_servidor_real() {
+    let mock = Mock::start();
+    let daemon = Daemon::start(&[
+        ("AFLYX_TEST_PROVIDER_BASE", mock.base.clone()),
+        ("AFLYX_TEST_PROVIDER_KEY", "test-key".into()),
+        ("AFLYX_QVAPAY_BASE", mock.base.clone()),
+        ("AFLYX_QVAPAY_APP_ID", "app-1".into()),
+        ("AFLYX_QVAPAY_APP_SECRET", "sec-1".into()),
+        ("AFLYX_QVAPAY_WEBHOOK_SECRET", "webhook-secret".into()),
+    ]);
+
+    let preset = json!({
+        "text": "resume el proyecto",
+        "models": [
+            {"provider":"mock","model":"reference-a","weight":1.0},
+            {"provider":"mock","model":"reference-b","weight":1.0}
+        ],
+        "aggregator": {"provider":"mock","model":"aggregator","weight":1.0},
+        "max_reference_calls": 5
+    });
+    let (status, moa) = daemon.call(reqwest::Method::POST, "/api/ext/agents/moa", Some(preset));
+    assert_eq!(status, 200, "{moa}");
+    assert_eq!(moa["data"]["content"], "agregado");
+    assert_eq!(moa["data"]["models"].as_array().unwrap().len(), 2);
+    assert_eq!(moa["data"]["aggregator"], "aggregator");
+
+    let (status, inv) = daemon.call(
+        reqwest::Method::POST,
+        "/api/ext/billing/invoice",
+        Some(json!({
+            "amount":12.5,
+            "description":"plan pro",
+            "callbackUrl":"https://callback.test/hook",
+            "remoteId":"user-1"
+        })),
+    );
+    assert_eq!(status, 200, "{inv}");
+    assert_eq!(inv["data"]["url"], "https://pagar.test/inv-1");
+
+    let (status, charge) = daemon.call(
+        reqwest::Method::POST,
+        "/api/ext/billing/qvapay/charge",
+        Some(json!({
+            "authSecret":"auth-1","amount":12.5,"currency":"usd",
+            "remoteId":"user-1","orderId":"order-1","description":"plan",
+            "callbackUrl":"https://callback.test/hook","idempotencyKey":"idem-1"
+        })),
+    );
+    assert_eq!(status, 200, "{charge}");
+    assert_eq!(charge["data"]["id"], "ch-qvapay");
+    let (status, balance) = daemon.call(reqwest::Method::GET, "/api/ext/billing/balance", None);
+    assert_eq!(status, 200, "{balance}");
+    assert_eq!(balance["data"]["available"], 100.0);
+
+    let raw = br#"{"id":"tx-1","status":"paid"}"#;
+    use hmac::Mac;
+    let mut mac =
+        <hmac::Hmac<sha2::Sha256> as hmac::digest::KeyInit>::new_from_slice(b"webhook-secret")
+            .unwrap();
+    mac.update(raw);
+    let token = hex::encode(mac.finalize().into_bytes());
+    use base64::Engine;
+    let data_b64 = base64::engine::general_purpose::STANDARD.encode(raw);
+    let (status, callback) = daemon.call(
+        reqwest::Method::POST,
+        "/api/ext/billing/callback",
+        Some(json!({"data":data_b64,"token":token})),
+    );
+    assert_eq!(status, 200, "{callback}");
+    assert_eq!(callback["data"]["data"]["status"], "paid");
+    let (status, bad) = daemon.call(
+        reqwest::Method::POST,
+        "/api/ext/billing/callback",
+        Some(json!({"data":data_b64,"token":"malvado"})),
+    );
+    assert_eq!(status, 400, "{bad}");
+
+    let text = mock.requests().join("\n");
+    assert!(text.contains("POST /v2/create_invoice"));
+    assert!(text.contains("POST /v2/charge"));
+    assert!(text.contains("POST /v2/balance"));
 }

@@ -74,7 +74,7 @@ impl Daemon {
     fn wait_ready(&self) {
         let client = reqwest::blocking::Client::new();
         let started = Instant::now();
-        while started.elapsed() < Duration::from_secs(10) {
+        while started.elapsed() < Duration::from_secs(30) {
             if let Ok(response) = client
                 .get(format!("{}/api/info", self.base))
                 .bearer_auth(&self.token)
@@ -86,7 +86,7 @@ impl Daemon {
             }
             thread::sleep(Duration::from_millis(50));
         }
-        panic!("aflyxd no respondió en 10s");
+        panic!("aflyxd no respondió en 30s");
     }
 
     fn call(

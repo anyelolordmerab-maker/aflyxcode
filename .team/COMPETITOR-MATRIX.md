@@ -50,7 +50,7 @@
 | OC-MON-003 | OpenCode Zen | `cli/src/commands/handlers/auth/login.ts` (`opencode`/`zen`) | Integración `opencode`; métodos key/oauth según catálogo | VERIFICADO en código |
 | OC-MON-004 | Límites Go | `tui/src/util/usage-limits.ts` | Ventanas rolling/weekly/monthly, `rate-limit` headers, reset y cobertura | VERIFICADO en código |
 | OC-MON-005 | Extra Usage / upgrade | `tui/src/util/usage-limits.ts`, `dialog-go-upsell.tsx` | Enlace al console cuando se agota el plan; no hay pago embebido | VERIFICADO en código |
-| OC-MON-006 | Suscripción / checkout | console oficial | Pasos exactos de pago: investigar web oficial | PENDIENTE |
+| OC-MON-006 | Suscripción / checkout | console oficial | Console + planes Go/Zen; pagos/KYC en servicio oficial, no en el binario | VERIFICADO parcial |
 
 ### Tools nativas (28)
 
@@ -631,3 +631,19 @@
 4. Claude Code: CLI/TUI/hooks/skills/plugins/planes.
 5. ZCode, Codex, Kilo, QCode, Cline, Gemini CLI por web oficial.
 6. Mejoras propias por elemento, sin romper compatibilidad.
+
+## Pruebas de la competencia (investigadas)
+
+| Producto | Fuente exacta | Cómo prueban | Qué copiamos |
+|---|---|---|---|
+| OpenCode 2.4.3 | `app/package.json`, `cli/package.json`, `core/package.json`, `tui/package.json`, `app/e2e/` | `bun test --only-failures --isolate`; Playwright componentes y regresión; `test:stability` con `oracle`/`fixture`; `tsc`/`bun check` | unitario + E2E HTTP real + TUI por teclas + propiedades aleatorias + clippy; mínimo 3 tests por elemento |
+| Hermes Agent | `pyproject.toml`, `tests/acp/` | `pytest`, `pytest-asyncio`, tests ACP de permisos/MCP/sesión | tests de permisos, sesión y herramientas reales con effects |
+
+## QvaPay (flujo real verificado)
+
+- Fuente: `https://www.qvapay.com/docs/merchants/create-invoice`, `/charge`, `/balance`, `/authorize-payments`.
+- Cobro con factura: `POST /v2/create_invoice` (`app-id`, `app-secret`, `amount`, `description`, `callback_url`, `remote_id`) devuelve URL de pago pública; webhook HTTPS confirma.
+- Cobro directo: usuario autoriza (`/v2/authorize_payments`), luego `POST /v2/charge` con `auth_secret`, `remote_id`, `order_id`, `idempotency_key`.
+- Saldo: `POST /v2/balance`. Webhook: `data` base64 + `token` HMAC-SHA256 hexadecimal.
+- Comisión: 0.5% pagada por el usuario en cobros directos; KYC y cuenta de retiro son del merchant, nunca del repo.
+- En AflyxCode: configuración por entorno del despliegue; tests con mock; sin credenciales ⇒ 400 accionable.
