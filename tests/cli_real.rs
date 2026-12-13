@@ -44,7 +44,7 @@ fn auth_guarda_enmascara_y_elimina_sin_mostrar_el_secreto() {
         "el secreto no debe imprimirse: {saved}"
     );
 
-    let list = cli.ok(&["auth", "list"]);
+    let list = cli.ok(&["auth", "list", "--format", "json"]);
     assert!(list.contains("provider:demo"), "{list}");
     assert!(
         !list.contains(key),

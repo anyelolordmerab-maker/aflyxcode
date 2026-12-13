@@ -72,7 +72,7 @@ fn interfaz_cli_cubre_las_banderas_reales_del_rival() {
             "falta subcomando {subcommand} en la ayuda de aflyx"
         );
     }
-    let rival_run = output(&competitor, &["run", "--help"]);
+    let _rival_run = output(&competitor, &["run", "--help"]);
     let our_run = output(ours, &["run", "--help"]);
     for flag in [
         "--continue",

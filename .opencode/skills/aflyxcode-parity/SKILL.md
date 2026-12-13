@@ -171,3 +171,10 @@ Antes de marcar HECHO: una sola verificación del bloque (`cargo test --all-targ
 - Qué está HECHO / PARCIAL / FALTA, con números reales.
 - Tests ejecutados y su resultado.
 - Qué sigue, qué decisiones necesito del usuario y qué opciones hay.
+
+## 9. Orden de cierre obligatorio (sin saltos)
+
+1. **Diferencial CLI**: ejecutar `opencode-243 --help` y `<subcomando> --help`; comparar subcomandos/flags con `aflyx --help`. Todo lo que falte se implementa ANTES de marcar K.
+2. **Comportamiento exacto**: para cada subcomando leer el handler real (`cli/src/commands/handlers/*.ts`) y reproducir: mensajes, errores, persistencia, salida JSON/texto, flags y alias. Nunca “poner el nombre”.
+3. **Tests cambiantes**: help diferencial + effects reales + mutantes (flag ausente, modo inválido, archivo malo) + semilla impresa al fallar.
+4. **Mapa**: actualizar K1–K13 con evidencia de los tests ejecutados. Solo entonces pasar a I/J/M.

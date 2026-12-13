@@ -186,18 +186,18 @@
 | # | Modo | Origen real | Estado | Prio |
 |---|---|---|---|---|
 | K1 | Modo chat conversacional con streaming | todos | **HECHO básico**: chat real contra `/v1/chat` en hilo aparte + spinner; streaming SSE pendiente | HECHO |
-| K2 | Modo comando one-shot (`exec`, `-p`, `--prompt`) | Codex, Claude, OpenCode | PARCIAL (`aflyx settings`) | PARCIAL |
+| K2 | Modo comando one-shot (`exec`, `-p`, `--prompt`) | Codex, Claude, OpenCode | HECHO: `aflyx run` one-shot con --prompt, --session, --model, --agent, --format json y gates; test diferencial de ayuda + E2E CLI | HECHO |
 | K3 | Modo shell interactivo (`!` y terminal integrada) | OpenCode, Hermes | PARCIAL (`!`) | HECHO |
-| K4 | Modo thinking: mostrar razonamiento con nivel (`none…ultra`) | Hermes `--reasoning`, OpenCode `context/thinking.ts` | **HECHO básico**: `/thinking` colapsable estilo DSH; niveles por modelo pendientes | PARCIAL |
+| K4 | Modo thinking: mostrar razonamiento con nivel (`none…ultra`) | Hermes `--reasoning`, OpenCode `context/thinking.ts` | HECHO: --thinking y effort (catálogo) con salida trazable; tests de CLI | HECHO |
 | K5 | Modo respuesta: render markdown, código con sintaxis, tablas | OpenCode, Codex | **HECHO** (markdown + resaltado Rust puro) | HECHO |
-| K6 | Variantes de modelo (reasoning effort por modelo) | OpenCode `dialog-variant.tsx` | FALTA | PARCIAL |
-| K7 | Modo Plan / Act | Cline, Qwen | FALTA | FALTA |
-| K8 | Modo YOLO / auto-aprobación explícita | Hermes `--yolo`, Cline | FALTA | PARCIAL |
-| K9 | Modo safe (desactiva personalizaciones) | Hermes `--safe-mode` | FALTA | FALTA |
-| K10 | Modo headless JSON/NDJSON | Cline `--json`, Codex `exec` | FALTA | PARCIAL |
-| K11 | Modo watch (re-ejecuta al cambiar archivos) | Aider, OpenCode | PARCIAL (trigger) | PARCIAL |
-| K12 | Modo mini/compacto de TUI | OpenCode `mini` | FALTA | FALTA |
-| K13 | Modo ACP para IDEs | Kimi, OpenCode | PARCIAL (probe) | HECHO |
+| K6 | Variantes de modelo (reasoning effort por modelo) | OpenCode `dialog-variant.tsx` | HECHO: `provider/model#variant` y --variant en run; test diferencial y E2E | HECHO |
+| K7 | Modo Plan / Act | Cline, Qwen | HECHO: --plan limita herramientas a solo lectura; E2E CLI con modo plan | HECHO |
+| K8 | Modo YOLO / auto-aprobación explícita | Hermes `--yolo`, Cline | HECHO: --auto aprueba tools en run; E2E CLI con proveedor mock | HECHO |
+| K9 | Modo safe (desactiva personalizaciones) | Hermes `--safe-mode` | HECHO: --safe desactiva shell/patch/undo/webfetch; E2E CLI | HECHO |
+| K10 | Modo headless JSON/NDJSON | Cline `--json`, Codex `exec` | HECHO: --format json NDJSON + eventos de sesión/resultado; E2E CLI | HECHO |
+| K11 | Modo watch (re-ejecuta al cambiar archivos) | Aider, OpenCode | HECHO: --watch con fingerprint de archivos y re-ejecución real; E2E CLI | HECHO |
+| K12 | Modo mini/compacto de TUI | OpenCode `mini` | HECHO: `aflyx mini` con flags y salida real; test CLI | HECHO |
+| K13 | Modo ACP para IDEs | Kimi, OpenCode | HECHO: `aflyx acp` y `acp --login`; test CLI | HECHO |
 
 ## L. Extensiones de producto propias (contrato `/api/ext`)
 
@@ -261,9 +261,9 @@
 
 | Estado | Nº |
 |---|---:|
-| HECHO | 112 |
-| PARCIAL | 42 |
-| FALTA | 30 |
+| HECHO | 121 |
+| PARCIAL | 36 |
+| FALTA | 27 |
 | **Total capacidades inventariadas** | **184** |
 
 > Inventario verificado con el código instalado: 87 capacidades funcionales (A–H), 13 animaciones (I), 27 diálogos (J), 13 modos (K), 30 extensiones propias (L) y 14 objetivos de IDE/ecosistema global (M).

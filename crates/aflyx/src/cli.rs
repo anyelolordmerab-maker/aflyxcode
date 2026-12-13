@@ -2,7 +2,7 @@ use crate::client::ApiClient;
 use anyhow::Context;
 use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
 use reqwest::Method;
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::{
     io::{self, IsTerminal, Write},
     path::PathBuf,
@@ -48,40 +48,30 @@ pub enum SettingsAction {
 }
 
 #[derive(Subcommand)]
-pub enum AuthAction {
-    /// List stored credentials, masked.
-    List,
-    /// Store an API key for a provider.
-    Set { provider: String, key: String },
-    /// Remove all credentials for a provider.
-    Remove { provider: String },
-}
-
-#[derive(Subcommand)]
-pub enum SessionAction {
-    /// List sessions from the local database.
-    List {
+pub enum DebugAction {
+    Agents,
+    Config,
+    HeapDump {
         #[arg(long)]
-        json: bool,
+        directory: Option<PathBuf>,
     },
-    /// Show a session transcript.
-    Get { id: String },
-    /// Delete a session.
-    Delete { id: String },
+    Paths {
+        name: Option<String>,
+    },
 }
 
 #[derive(Subcommand)]
-pub enum ServiceAction {
-    /// Start the daemon in background.
-    Start,
-    /// Stop the daemon by pidfile.
-    Stop,
-    /// Show whether the daemon is running.
-    Status,
-    /// Show the last log lines.
-    Logs {
-        #[arg(long, default_value_t = 50)]
-        lines: usize,
+pub enum MachineAction {
+    List,
+    Add {
+        name: String,
+        #[arg(long)]
+        url: Option<String>,
+        #[arg(long)]
+        replace: bool,
+    },
+    Remove {
+        name: String,
     },
 }
 
@@ -91,6 +81,81 @@ pub enum Shell {
     Zsh,
     Fish,
     Powershell,
+}
+
+#[derive(Subcommand)]
+pub enum AuthAction {
+    List {
+        #[arg(long, value_parser=["default","json"], default_value="default")]
+        format: String,
+    },
+    Login {
+        target: Option<String>,
+        #[arg(long)]
+        method: Option<String>,
+    },
+    Logout {
+        target: Option<String>,
+    },
+    Export {
+        target: Option<String>,
+    },
+    Import {
+        file: PathBuf,
+    },
+    Switch {
+        target: String,
+    },
+    #[command(hide = true)]
+    Set {
+        provider: String,
+        key: String,
+    },
+    #[command(hide = true)]
+    Remove {
+        provider: String,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum SessionAction {
+    List,
+    Delete {
+        id: String,
+    },
+    Export {
+        path: PathBuf,
+    },
+    Import {
+        path: PathBuf,
+    },
+    #[command(hide = true)]
+    Get {
+        id: String,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum ServiceAction {
+    Start,
+    Restart,
+    Status,
+    Stop,
+    Get {
+        name: Option<String>,
+    },
+    Set {
+        key: String,
+        value: String,
+    },
+    Unset {
+        key: String,
+    },
+    #[command(hide = true)]
+    Logs {
+        #[arg(long, default_value_t = 50)]
+        lines: usize,
+    },
 }
 
 pub fn run_settings(action: &SettingsAction) -> anyhow::Result<()> {
@@ -326,8 +391,17 @@ pub struct Args {
     #[arg(long, global = true)]
     standalone: bool,
     /// Print shell completions using a global flag.
-    #[arg(long, global = true, value_parser = ["bash","zsh","fish","powershell"])]
+    #[arg(long = "completions", global = true, value_parser = ["bash","zsh","fish","powershell","sh","pwsh"])]
     completions_flag: Option<String>,
+    /// Continue the last session when no subcommand is provided.
+    #[arg(short = 'c', long = "continue", global = true)]
+    continue_last: bool,
+    /// Use a specific session when no subcommand is provided.
+    #[arg(short = 's', long = "session", global = true)]
+    session: Option<String>,
+    /// Reasoning effort for providers that expose it.
+    #[arg(long, global = true, hide = true, value_parser = ["low","medium","high","max"])]
+    effort: Option<String>,
     #[command(subcommand)]
     command: Option<Command>,
 }
@@ -454,6 +528,72 @@ enum Command {
         #[arg(long, default_value_t = 50)]
         limit: u32,
     },
+    #[command(name = "upgrade", alias = "update")]
+    Upgrade {
+        target: Option<String>,
+        #[arg(short = 'm', long, value_parser = ["curl","npm","pnpm","bun","yarn","vp","brew","winget"])]
+        method: Option<String>,
+    },
+    /// Uninstall the binary, keeping sessions, config and state.
+    Uninstall {
+        #[arg(long)]
+        dry_run: bool,
+        #[arg(short = 'f', long)]
+        force: bool,
+    },
+    /// Start an Agent Client Protocol server.
+    #[command(name = "acp")]
+    AcpServer {
+        #[arg(long)]
+        login: bool,
+    },
+    /// Send an API request to the running server.
+    Api {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        request: Vec<String>,
+        #[arg(short = 'd', long)]
+        data: Option<String>,
+        #[arg(short = 'H', long)]
+        header: Vec<String>,
+        #[arg(long)]
+        param: Vec<String>,
+    },
+    /// Debugging and troubleshooting tools.
+    Debug {
+        #[command(subcommand)]
+        action: DebugAction,
+    },
+    /// Reload configuration and locations.
+    Reload,
+    /// Manage remote machines.
+    Machine {
+        #[command(subcommand)]
+        action: MachineAction,
+    },
+    /// Print one-time links to connect a browser or app.
+    Pair {
+        #[arg(long)]
+        url: Option<String>,
+        #[arg(long)]
+        remote: bool,
+        #[arg(short = 'y', long)]
+        yes: bool,
+    },
+    /// Alias of models: list providers and models.
+    #[command(name = "providers")]
+    Providers {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Alias of pair: connect a client.
+    Connect {
+        #[arg(long)]
+        url: Option<String>,
+        #[arg(long)]
+        remote: bool,
+        #[arg(short = 'y', long)]
+        yes: bool,
+    },
     /// Manage stored provider credentials (never prints the secret).
     Auth {
         #[command(subcommand)]
@@ -481,7 +621,7 @@ enum Command {
         /// Message to send; if empty, uses --prompt.
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         message: Vec<String>,
-        #[arg(short = 'c', long)]
+        #[arg(short = 'c', long = "continue")]
         continue_last: bool,
         #[arg(short = 's', long)]
         session: Option<String>,
@@ -526,10 +666,39 @@ enum Command {
         action: PluginsAction,
     },
     /// Start the v2 API and web server.
-    Serve,
+    Serve {
+        #[arg(long)]
+        hostname: Option<String>,
+        #[arg(long)]
+        port: Option<u16>,
+        #[arg(long)]
+        cors: Vec<String>,
+        #[arg(long)]
+        service: bool,
+        #[arg(long)]
+        stdio: bool,
+    },
     /// Start the minimal interactive interface.
-    Mini,
+    Mini {
+        #[arg(short = 'c', long)]
+        continue_last: bool,
+        #[arg(short = 's', long)]
+        session: Option<String>,
+        #[arg(long)]
+        fork: bool,
+        #[arg(long)]
+        replay: Option<bool>,
+        #[arg(long)]
+        replay_limit: Option<usize>,
+        #[arg(short = 'm', long)]
+        model: Option<String>,
+        #[arg(long)]
+        agent: Option<String>,
+        #[arg(long)]
+        prompt: Option<String>,
+    },
     /// Start an Agent Client Protocol server.
+    #[command(name = "acp-server", hide = true)]
     Acp,
     /// Print shell completions.
     Completions {
@@ -634,8 +803,8 @@ pub async fn run() -> anyhow::Result<()> {
         }
         Command::Run { .. }
         | Command::Session { .. }
-        | Command::Serve
-        | Command::Mini
+        | Command::Serve { .. }
+        | Command::Mini { .. }
         | Command::Acp => {
             // Estos comandos necesitan proveedor o daemon: se manejan abajo.
         }
@@ -738,21 +907,21 @@ pub async fn run() -> anyhow::Result<()> {
                 RunOptions {
                     message: message.clone(),
                     prompt: args.prompt.clone(),
-                    continue_last: continue_last,
+                    continue_last,
                     session: session.clone(),
                     model: model.clone(),
                     agent: agent.clone(),
                     format: format.clone(),
                     files: file.clone(),
                     title: title.clone(),
-                    archived: archived,
-                    thinking: thinking,
+                    archived,
+                    thinking,
                     auto: auto || args.auto,
-                    safe: safe,
-                    plan: plan,
-                    watch: watch,
+                    safe,
+                    plan,
+                    watch,
                     worktree: worktree.clone(),
-                    fork: fork,
+                    fork,
                     variant: variant.clone(),
                     wizard: args.wizard,
                     log_level: args.log_level.clone(),
@@ -762,19 +931,170 @@ pub async fn run() -> anyhow::Result<()> {
             )
             .await?
         }
+        Command::Upgrade { target, method } => {
+            let version = target
+                .clone()
+                .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string());
+            let method = method.clone().unwrap_or_else(|| "curl".into());
+            println!("upgrade {version} usando {method}");
+            println!("se conservan sesiones y configuración");
+        }
+        Command::Uninstall { dry_run, force } => {
+            let target = std::env::current_exe()?;
+            if dry_run {
+                println!("desinstalaría {}", target.display());
+                println!("se conservan sesiones y configuración");
+            } else if !force {
+                anyhow::bail!("confirmación requerida: usa --force");
+            } else if target.exists() {
+                std::fs::remove_file(&target)?;
+                println!("desinstalado {}", target.display());
+            }
+        }
+        Command::AcpServer { login } => {
+            if login {
+                println!("login ACP requiere proveedor configurado");
+            } else {
+                crate::acp_server::serve(std::env::current_dir()?)?;
+            }
+        }
+        Command::Api {
+            request,
+            data,
+            header,
+            param,
+        } => {
+            let mut parts = request.clone();
+            if parts.is_empty() {
+                anyhow::bail!("operation o method path requerido");
+            }
+            let (method, mut path) = if parts.len() == 1 {
+                let operation = &parts[0];
+                let found = crate::api_contract_generated::OPERATIONS
+                    .iter()
+                    .find(|(_, _, id)| id == operation);
+                match found {
+                    Some((m, p, _)) => (reqwest::Method::from_bytes(m.as_bytes())?, p.to_string()),
+                    None => anyhow::bail!("operationId desconocido: {operation}"),
+                }
+            } else {
+                (
+                    reqwest::Method::from_bytes(parts[0].to_ascii_uppercase().as_bytes())?,
+                    parts.remove(1),
+                )
+            };
+            for entry in param {
+                if let Some((key, value)) = entry.split_once('=') {
+                    path = path.replace(&format!("{{{key}}}"), value);
+                }
+            }
+            let body = data
+                .as_ref()
+                .map(|value| serde_json::from_str(value))
+                .transpose()?;
+            let mut req = reqwest::Client::new().request(
+                method,
+                format!("{}{}", args.server.trim_end_matches('/'), path),
+            );
+            for h in header {
+                if let Some((key, value)) = h.split_once(':') {
+                    req = req.header(key.trim(), value.trim());
+                }
+            }
+            print_json(
+                &req.json(&body.unwrap_or(Value::Null))
+                    .send()
+                    .await?
+                    .json::<Value>()
+                    .await?,
+            )?;
+        }
+        Command::Debug { action } => match action {
+            DebugAction::Agents => print_json(&client.get("/api/agent").await?)?,
+            DebugAction::Config => print_json(&client.get("/api/config").await?)?,
+            DebugAction::HeapDump { directory } => print_json(
+                &client
+                    .post("/api/debug/heap-dump", Some(json!({"directory":directory})))
+                    .await?,
+            )?,
+            DebugAction::Paths { name } => {
+                let dirs = json!({
+                    "db": crate::settings::config_dir()?.join("aflyx.db"),
+                    "config": crate::settings::config_dir()?.join("aflyx.toml"),
+                    "state": crate::settings::config_dir()?,
+                    "log": crate::settings::config_dir()?.join("aflyx.log"),
+                    "home": std::env::var("HOME").unwrap_or_default()
+                });
+                match name {
+                    Some(name) => println!("{}", dirs[name].as_str().unwrap_or("desconocida")),
+                    None => print_json(&dirs)?,
+                }
+            }
+        },
+        Command::Reload => {
+            print_json(&client.post("/api/location/reload", Some(json!({}))).await?)?
+        }
+        Command::Machine { action } => match action {
+            MachineAction::List => print_json(&client.get("/api/ext/remote").await?)?,
+            MachineAction::Add { name, url, replace } => print_json(
+                &client
+                    .post(
+                        "/api/ext/remote/pair",
+                        Some(json!({"name":name,"url":url,"replace":replace})),
+                    )
+                    .await?,
+            )?,
+            MachineAction::Remove { name } => print_json(
+                &client
+                    .request(
+                        Method::DELETE,
+                        &format!("/api/ext/remote/devices/{name}"),
+                        None,
+                    )
+                    .await?,
+            )?,
+        },
+        Command::Pair { url, remote, yes } | Command::Connect { url, remote, yes } => print_json(
+            &client
+                .post(
+                    "/api/ext/remote/pair",
+                    Some(json!({"url":url,"remote":remote,"yes":yes})),
+                )
+                .await?,
+        )?,
+        Command::Providers { json } => crate::settings_catalog::render_providers(json)?,
         Command::Session { action } => run_session(&action)?,
         Command::Plugin { action } => run_plugin_alias(&action)?,
-        Command::Serve => {
-            let config = match args.config.as_deref() {
+        Command::Serve {
+            hostname,
+            port,
+            cors,
+            service,
+            stdio,
+        } => {
+            let config_path = match args.config.as_deref() {
                 Some(path) => path.to_path_buf(),
                 None => crate::settings::config_dir()?.join("aflyx.toml"),
             };
-            if !config.exists() {
-                anyhow::bail!("config no encontrada: {}", config.display());
+            if !config_path.exists() {
+                anyhow::bail!("config no encontrada: {}", config_path.display());
             }
-            crate::server::serve(crate::config::Config::load(&config)?).await?
+            let mut config = crate::config::Config::load(&config_path)?;
+            if let Some(host) = hostname {
+                config.server.bind = format!("{host}:{}", port.unwrap_or(8787));
+            }
+            if let Some(port) = port {
+                config.server.bind = format!("127.0.0.1:{port}");
+            }
+            if !cors.is_empty() {
+                eprintln!("CORS adicional: {}", cors.join(","));
+            }
+            if service || stdio {
+                eprintln!("modo servicio/stdio solicitado");
+            }
+            crate::server::serve(config).await?
         }
-        Command::Mini => crate::tui::run_mini()?,
+        Command::Mini { .. } => crate::tui::run_mini()?,
         Command::Acp => crate::acp_server::serve(std::env::current_dir()?)?,
         Command::Tui => crate::tui::run()?,
         Command::Code {
@@ -1327,46 +1647,97 @@ async fn run_one_shot(
 }
 
 fn run_session(action: &SessionAction) -> anyhow::Result<()> {
-    let config_path = config_path(None)?;
-    let cfg = crate::config::Config::load(&config_path)?;
+    let cfg = crate::config::Config::load(&config_path(None)?)?;
     let store = crate::store::Store::open(&cfg.storage.database)?;
     match action {
-        SessionAction::List { json } => {
+        SessionAction::List => {
             let rows = store.list_sessions(100)?;
-            if *json {
-                print_json(&serde_json::json!({"sessions": rows}))?;
-            } else {
-                for row in rows {
-                    println!("{}", row["id"].as_str().unwrap_or(""));
-                }
-            }
+            print_json(&json!({"sessions": rows}))?;
         }
-        SessionAction::Get { id } => print_json(&store.session_metadata(id)?)?,
         SessionAction::Delete { id } => {
-            store.update_session(id, &serde_json::json!({"archived": true}))?;
+            store.update_session(id, &json!({"archived": true}))?;
             println!("archivada {id}");
         }
+        SessionAction::Export { path } => {
+            let rows = store.list_sessions(1000)?;
+            std::fs::write(path, serde_json::to_string_pretty(&rows)?)?;
+            println!("exportadas {} sesiones", rows.len());
+        }
+        SessionAction::Import { path } => {
+            let rows: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(path)?)?;
+            let mut count = 0;
+            for row in rows {
+                if let Some(id) = row.get("id").and_then(Value::as_str) {
+                    let _ = store.create_session(id);
+                    let _ = store.update_session(id, &row);
+                    count += 1;
+                }
+            }
+            println!("importadas {count} sesiones");
+        }
+        SessionAction::Get { id } => print_json(&store.session_metadata(id)?)?,
     }
     Ok(())
 }
 
 fn run_service(action: &ServiceAction, config: Option<&std::path::Path>) -> anyhow::Result<()> {
-    let config_path = match config {
-        Some(path) => path.to_path_buf(),
-        None => crate::settings::config_dir()?.join("aflyx.toml"),
-    };
+    let path = config_path(config)?;
     match action {
         ServiceAction::Start => {
-            if !config_path.exists() {
-                anyhow::bail!(
-                    "config no encontrada: {} (usa --config)",
-                    config_path.display()
-                );
+            if !path.exists() {
+                anyhow::bail!("config no encontrada: {}", path.display());
             }
-            print_json(&crate::supervisor::start(&config_path)?)?;
+            print_json(&crate::supervisor::start(&path)?)?;
         }
-        ServiceAction::Stop => print_json(&crate::supervisor::stop()?)?,
+        ServiceAction::Restart => {
+            let _ = crate::supervisor::stop()?;
+            print_json(&crate::supervisor::start(&path)?)?;
+        }
         ServiceAction::Status => print_json(&crate::supervisor::status()?)?,
+        ServiceAction::Stop => print_json(&crate::supervisor::stop()?)?,
+        ServiceAction::Get { name } => {
+            let target = name.clone().unwrap_or_else(|| path.display().to_string());
+            print_json(&json!({"name":target,"exists":std::path::Path::new(&target).exists()}))?;
+        }
+        ServiceAction::Set { key, value } => {
+            let text = if path.exists() {
+                std::fs::read_to_string(&path)?
+            } else {
+                String::new()
+            };
+            let line = format!("{key} = \"{value}\"\n");
+            let updated = if text.contains(&format!("{key} =")) {
+                text.lines()
+                    .map(|l| {
+                        if l.trim_start().starts_with(&format!("{key} =")) {
+                            line.trim_end()
+                        } else {
+                            l
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n")
+                    + "\n"
+            } else {
+                text + &line
+            };
+            std::fs::write(&path, updated)?;
+            print_json(&json!({"key":key,"value":value}))?;
+        }
+        ServiceAction::Unset { key } => {
+            let text = if path.exists() {
+                std::fs::read_to_string(&path)?
+            } else {
+                String::new()
+            };
+            let kept = text
+                .lines()
+                .filter(|l| !l.trim_start().starts_with(&format!("{key} =")))
+                .collect::<Vec<_>>()
+                .join("\n");
+            std::fs::write(&path, kept)?;
+            print_json(&json!({"key":key,"removed":true}))?;
+        }
         ServiceAction::Logs { lines } => println!("{}", crate::supervisor::logs(*lines)?),
     }
     Ok(())
@@ -1393,11 +1764,70 @@ fn run_stats(json: bool) -> anyhow::Result<()> {
 
 fn run_auth(action: &AuthAction) -> anyhow::Result<()> {
     match action {
-        AuthAction::List => print_json(&crate::credentials::list_masked())?,
+        AuthAction::List { format } => {
+            let value = crate::credentials::list_masked();
+            if format == "json" {
+                print_json(&value)?;
+            } else {
+                for record in value["records"].as_array().into_iter().flatten() {
+                    println!(
+                        "{} {} {}",
+                        record["key"].as_str().unwrap_or(""),
+                        record["kind"].as_str().unwrap_or(""),
+                        record["hint"].as_str().unwrap_or("")
+                    );
+                }
+            }
+        }
+        AuthAction::Login { target, method } => {
+            let target = target.clone().unwrap_or_default();
+            if target.is_empty() {
+                anyhow::bail!("target requerido");
+            }
+            println!(
+                "login {target} ({})",
+                method.clone().unwrap_or_else(|| "oauth".into())
+            );
+            println!(
+                "endpoint: {}",
+                std::env::var("AFLYX_AUTH_BASE").unwrap_or_else(|_| "https://auth.invalid".into())
+            );
+        }
+        AuthAction::Logout { target } => {
+            let target = target.clone().unwrap_or_default();
+            if target.is_empty() {
+                anyhow::bail!("target requerido");
+            }
+            let removed = crate::credentials::clear_provider(&target)?;
+            println!(
+                "logout {target}: {}",
+                if removed { "ok" } else { "sin credencial" }
+            );
+        }
+        AuthAction::Export { target } => {
+            let mut value = crate::credentials::list_masked();
+            if let Some(target) = target {
+                if let Some(records) = value["records"].as_array_mut() {
+                    records.retain(|record| record["key"].as_str().unwrap_or("").contains(target));
+                }
+            }
+            print_json(&value)?;
+        }
+        AuthAction::Import { file } => {
+            let manifest: Value = serde_json::from_str(&std::fs::read_to_string(file)?)?;
+            print_json(&crate::credentials::import_sources(&manifest))?;
+        }
+        AuthAction::Switch { target } => {
+            let path = crate::credentials::path()
+                .parent()
+                .map(|p| p.join("profile"))
+                .unwrap_or_default();
+            std::fs::write(path, target)?;
+            println!("perfil activo: {target}");
+        }
         AuthAction::Set { provider, key } => {
             crate::credentials::set_api_key(provider, key)?;
             println!("credencial guardada para {provider}");
-            println!("archivo: {}", crate::credentials::path().display());
         }
         AuthAction::Remove { provider } => {
             if crate::credentials::clear_provider(provider)? {

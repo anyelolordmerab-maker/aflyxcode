@@ -2290,6 +2290,18 @@ fn centered_rect(percent_x: u16, percent_y: u16, area: Rect) -> Rect {
     }
 }
 
+pub fn run_mini() -> anyhow::Result<()> {
+    let config = crate::settings::config_dir()?.join("aflyx.toml");
+    if config.exists() {
+        let cfg = crate::config::Config::load(&config)?;
+        println!("aflyx mini · {}", cfg.workspace.root.display());
+    } else {
+        println!("aflyx mini · sin configuración");
+    }
+    println!("escribe /help para ver los comandos disponibles en la TUI completa");
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2466,16 +2478,4 @@ mod tests {
         let _ = std::fs::remove_file(&png);
         Ok(())
     }
-}
-
-pub fn run_mini() -> anyhow::Result<()> {
-    let config = crate::settings::config_dir()?.join("aflyx.toml");
-    if config.exists() {
-        let cfg = crate::config::Config::load(&config)?;
-        println!("aflyx mini · {}", cfg.workspace.root.display());
-    } else {
-        println!("aflyx mini · sin configuración");
-    }
-    println!("escribe /help para ver los comandos disponibles en la TUI completa");
-    Ok(())
 }
