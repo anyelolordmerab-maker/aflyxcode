@@ -255,6 +255,7 @@
 | M11 | Agentes e instrucciones compatibles (AGENTS.md, CLAUDE.md, .cursorrules) | todos | importación de instrucciones propia | PARCIAL | P1 |
 | M12 | Comandos y hooks compatibles (Claude Code, OpenCode, Hermes) | Anthropic, OpenCode, Hermes | hooks propios | PARCIAL | P1 |
 | M13 | MCP global (stdio, HTTP, SSE, OAuth) | todos | `mcp.rs`, `mcp_client.rs` | HECHO | P1 |
+| M14 | Skill Capability Layer: la skill registra tools/comandos/hooks/workflows propios | Anthropic, OpenCode, Hermes, Claude Code | plan en `.team/spec/skill-capability-layer.md` | FALTA | P0 |
 
 ## Resumen cuantitativo
 
@@ -262,10 +263,10 @@
 |---|---:|
 | HECHO | 82 |
 | PARCIAL | 52 |
-| FALTA | 49 |
-| **Total capacidades inventariadas** | **183** |
+| FALTA | 50 |
+| **Total capacidades inventariadas** | **184** |
 
-> Inventario verificado con el código instalado: 87 capacidades funcionales (A–H), 13 animaciones (I), 27 diálogos (J), 13 modos (K), 30 extensiones propias (L) y 13 objetivos de IDE/ecosistema global (M).
+> Inventario verificado con el código instalado: 87 capacidades funcionales (A–H), 13 animaciones (I), 27 diálogos (J), 13 modos (K), 30 extensiones propias (L) y 14 objetivos de IDE/ecosistema global (M).
 
 ## Orden de ejecución (por olas, cada ola con tests y compuertas)
 
