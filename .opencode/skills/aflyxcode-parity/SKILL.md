@@ -42,7 +42,10 @@ Prioridad de la base: **OpenCode 2.4.3 es la referencia primaria**; después DSH
 Claude Code, Codex, Kilo, ZCode, QCode, Cline, Gemini CLI y el resto.
 
 - Código de referencia: `~/opencode-rs-termux-clone/reference/` (CLI, TUI, servidor, core,
-  app).
+  app). Es el código TS congelado de OpenCode **v2.4.3** (evidencia: `SOURCE-MANIFEST.json`
+  con `opencode_tag: v2.4.3`, commit `4e517ca`; `reference/cli/package.json` versión
+  `2.4.3`). El directorio `rust/` del mismo repo es el rewrite Rust del clon: **no** es
+  la referencia de comportamiento.
 - Binario real: `~/opencode-243-isolated/bin/opencode-243`.
 - DSH: `/data/data/com.termux/files/usr/bin/dsh` (0.2.2-rc.5 instalado; las notas del
   proyecto hablan de 0.3.0-rc.1, verificar versión antes de citar).

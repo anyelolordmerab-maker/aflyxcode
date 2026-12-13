@@ -107,7 +107,7 @@ fn route_matches(template: &str, path: &str) -> bool {
     index == path_parts.len()
 }
 
-fn config_roots(root: &std::path::Path) -> Vec<std::path::PathBuf> {
+pub(crate) fn config_roots(root: &std::path::Path) -> Vec<std::path::PathBuf> {
     let mut roots = vec![root.to_path_buf(), root.join(".aflyx")];
     if let Ok(dir) = std::env::var("AFLYX_CONFIG_DIR") {
         roots.push(std::path::PathBuf::from(dir));
@@ -188,7 +188,9 @@ async fn complete_from_payload(
             state.cfg.tools.allow_write || auto,
             state.cfg.tools.allow_shell || auto,
         )
-        .with_session(session.clone());
+        .with_session(session.clone())
+        .with_allowed_domains(state.cfg.tools.allowed_domains.clone())
+        .with_auto_commit(state.cfg.tools.auto_commit);
     let response = crate::agent_loop::run(
         &state.router,
         request,

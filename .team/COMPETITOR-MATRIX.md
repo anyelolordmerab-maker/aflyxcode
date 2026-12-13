@@ -2,6 +2,7 @@
 
 > Documento vivo. Cada fila se completa solo con evidencia verificada. Estados: `VERIFICADO`, `PROBABLE`, `PENDIENTE`.
 > La skill que gobierna este dossier es `.opencode/skills/aflyxcode-parity/SKILL.md`.
+> `reference/` es OpenCode v2.4.3 congelado (`SOURCE-MANIFEST.json`, `cli/package.json` 2.4.3); `rust/` es el rewrite del clon, no la referencia.
 > Última actualización: 2026-12-12.
 
 ## Resumen de fuentes locales

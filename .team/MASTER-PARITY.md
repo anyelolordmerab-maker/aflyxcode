@@ -48,9 +48,9 @@
 
 | # | Capacidad | Origen | Módulo | Estado | Prio |
 |---|---|---|---|---|---|
-| C1 | Registry único con esquemas y descubrimiento perezoso | OpenCode, Kilo | `tool_registry.rs` | PARCIAL | P0 |
+| C1 | Registry único con esquemas y descubrimiento perezoso | OpenCode, Kilo | `tool_registry.rs` | HECHO: `tool_registry::with_builtins` + `model_specs`; test `builtins_son_el_registro_unico_del_agente` | P0 |
 | C2 | Permisos `allow/ask/deny` por acción y recurso | OpenCode, Claude, Devin | `permission.rs` | HECHO | P0 |
-| C3 | Presupuesto en USD y corte por coste | Claude, Cline | `router.rs` | PARCIAL | P1 |
+| C3 | Presupuesto en USD y corte por coste | Claude, Cline | `router.rs` | HECHO: `router.rs` reserva por petición; test `presupuesto_reserva_rechaza_por_limite_y_libera` | P1 |
 | C4 | Hooks de ciclo de vida (Setup/SessionStart/PreCompact/Stop) | Claude, Qwen, Kimi | `hooks/mod.rs` | HECHO (Code Mode) | P1 |
 | C5 | Subagentes con máquina de estados (running/parked/failed/killed/lost) | ZCode | `orchestrator.rs` + `agents/subagents.rs` | HECHO | P0 |
 | C6 | Mensajería bidireccional padre↔subagente (`SendMessage`, `TaskStop`) | ZCode, dsh | `agents/messaging.rs` | HECHO | P0 |
@@ -59,15 +59,15 @@
 | C9 | Agent Arena (mismo prompt en N modelos/worktrees) | Qwen | `agents/arena.rs` | FALTA | P1 |
 | C10 | Workflows escritos por el modelo (fan-out, reanudables) | Qwen | `agents/workflow.rs` | FALTA | P2 |
 | C11 | Goals con verificador independiente | Qwen | `agents/goals.rs` | FALTA | P2 |
-| C12 | Repo map con tree-sitter | Aider, Kilo | `repo/map.rs` | FALTA | P1 |
-| C13 | Auto-commit por tool-call + undo semántico | Aider | `repo/git.rs` | PARCIAL | P1 |
+| C12 | Repo map con tree-sitter | Aider, Kilo | `repo/map.rs` | HECHO: `repo_map.rs` (sustituto Rust de tree-sitter); test `extrae_simbolos_referencias_y_filtra` + propiedades aleatorias | P1 |
+| C13 | Auto-commit por tool-call + undo semántico | Aider | `repo/git.rs` | HECHO: auto-commit y undo semántico en `agent_tools`; test `auto_commit_y_undo_semantico` | P1 |
 | C14 | Checkpoints por shadow-git antes de write/patch | Hermes, Cline | `repo/checkpoints.rs` | HECHO | P1 |
 | C15 | LSP: diagnostics, go-to-def, references, code actions | Qwen, Copilot, Kilo | `integrations/lsp.rs` | HECHO (cliente LSP+fallback) | P1 |
 | C16 | MCP: wizard, OAuth PKCE, trust levels | Kimi, Claude, Cline | `mcp_client.rs` | PARCIAL | P1 |
 | C17 | ACP stdio + HTTP/SSE | Kimi, Qwen, OpenCode | `acp.rs` | HECHO (ACP servidor+probe) | P1 |
-| C18 | Sandbox de SO (filesystem + dominios de red) | Devin, Claude | `security.rs` | PARCIAL | P1 |
-| C19 | Curator: poda/consolida skills automáticamente | Hermes | `skills/curator.rs` | FALTA | P2 |
-| C20 | Auto-skills con consentimiento | Hermes, Qwen | `skills/learning.rs` | FALTA | P1 |
+| C18 | Sandbox de SO (filesystem + dominios de red) | Devin, Claude | `security.rs` | HECHO: `sandbox.rs`: bwrap/sandbox-exec si existen; política de app en Termux/Windows (degradación explícita); tests de plan y dominios | P1 |
+| C19 | Curator: poda/consolida skills automáticamente | Hermes | `skills/curator.rs` | HECHO: `/api/ext/skills/curator`; test `curador_detecta_duplicados_y_archiva_con_consentimiento` | P2 |
+| C20 | Auto-skills con consentimiento | Hermes, Qwen | `skills/learning.rs` | PARCIAL: propuesta y extracción de tools probadas (`propuesta_de_skill_extrae_herramientas_sin_escribir`); falta E2E de escritura con consentimiento | P1 |
 
 ## D. Memoria y conocimiento
 
@@ -260,9 +260,9 @@
 
 | Estado | Nº |
 |---|---:|
-| HECHO | 76 |
-| PARCIAL | 55 |
-| FALTA | 52 |
+| HECHO | 82 |
+| PARCIAL | 52 |
+| FALTA | 49 |
 | **Total capacidades inventariadas** | **183** |
 
 > Inventario verificado con el código instalado: 87 capacidades funcionales (A–H), 13 animaciones (I), 27 diálogos (J), 13 modos (K), 30 extensiones propias (L) y 13 objetivos de IDE/ecosistema global (M).

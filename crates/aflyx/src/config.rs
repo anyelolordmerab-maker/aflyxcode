@@ -31,6 +31,12 @@ pub struct ToolsConfig {
     pub allow_shell: bool,
     #[serde(default = "default_max_steps")]
     pub max_steps: usize,
+    /// Dominios permitidos para webfetch (vacío = sin restricción).
+    #[serde(default)]
+    pub allowed_domains: Vec<String>,
+    /// Auto-commit por tool-call de escritura (undo semántico disponible).
+    #[serde(default)]
+    pub auto_commit: bool,
 }
 impl Default for ToolsConfig {
     fn default() -> Self {
@@ -38,6 +44,8 @@ impl Default for ToolsConfig {
             allow_write: false,
             allow_shell: false,
             max_steps: default_max_steps(),
+            allowed_domains: Vec::new(),
+            auto_commit: false,
         }
     }
 }

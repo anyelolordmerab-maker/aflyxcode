@@ -1808,6 +1808,17 @@ mod event_journal_tests {
         assert!(second[0]["cursor"].as_i64().unwrap() > cursor);
         assert_eq!(second[0]["kind"], "test.two");
     }
+
+    #[test]
+    fn presupuesto_reserva_rechaza_por_limite_y_libera() {
+        let d = tempfile::tempdir().unwrap();
+        let store = Store::open(&d.path().join("budget.sqlite3")).unwrap();
+        assert!(store.reserve_budget("uno", 3.0, 5.0).unwrap());
+        assert!(!store.reserve_budget("dos", 3.0, 5.0).unwrap());
+        store.release_budget("uno").unwrap();
+        assert!(store.reserve_budget("dos", 3.0, 5.0).unwrap());
+        assert!(!store.reserve_budget("tres", 3.0, 5.0).unwrap());
+    }
 }
 
 #[cfg(test)]

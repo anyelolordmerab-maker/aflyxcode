@@ -703,7 +703,9 @@ async fn chat(
             s.cfg.tools.allow_write || auto,
             s.cfg.tools.allow_shell || auto,
         )
-        .with_session(session.clone());
+        .with_session(session.clone())
+        .with_allowed_domains(s.cfg.tools.allowed_domains.clone())
+        .with_auto_commit(s.cfg.tools.auto_commit);
     match crate::agent_loop::run(&s.router, req.clone(), &tools_ctx, s.cfg.tools.max_steps).await {
         Ok(outcome) => {
             let reply = outcome.response;

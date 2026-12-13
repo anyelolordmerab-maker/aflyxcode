@@ -44,6 +44,43 @@ impl ToolRegistry {
             denied: HashSet::new(),
         }
     }
+    /// Registro único de las tools nativas del agente.
+    pub fn with_builtins(max_schema_bytes: usize) -> Self {
+        let mut registry = Self::new(max_schema_bytes);
+        for spec in crate::agent_tools::specs() {
+            let side_effect = match spec.name.as_str() {
+                "write" | "edit" | "shell" | "patch" => "write",
+                _ => "read",
+            };
+            let _ = registry.register(ToolDescriptor {
+                server: "aflyx".into(),
+                name: spec.name,
+                description: spec.description,
+                schema_json: spec.parameters.to_string(),
+                project_ids: Vec::new(),
+                enabled: true,
+                side_effect: side_effect.into(),
+            });
+        }
+        registry
+    }
+
+    /// Esquemas listos para enviar al modelo (solo tools habilitadas y dentro del límite).
+    pub fn model_specs(&self) -> Vec<crate::models::ToolSpec> {
+        self.tools
+            .values()
+            .filter(|tool| tool.enabled && tool.schema_json.len() <= self.max_schema_bytes)
+            .filter_map(|tool| {
+                let parameters: serde_json::Value = serde_json::from_str(&tool.schema_json).ok()?;
+                Some(crate::models::ToolSpec {
+                    name: tool.name.clone(),
+                    description: tool.description.clone(),
+                    parameters,
+                })
+            })
+            .collect()
+    }
+
     pub fn register(&mut self, tool: ToolDescriptor) -> anyhow::Result<()> {
         if tool.server.trim().is_empty() || tool.name.trim().is_empty() {
             anyhow::bail!("tool server and name are required")

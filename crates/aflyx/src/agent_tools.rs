@@ -28,6 +28,9 @@ pub struct ToolContext {
     pub session_id: Option<String>,
     pub skills: Vec<crate::extensions::SkillEntry>,
     pub todos: Arc<Mutex<Vec<Value>>>,
+    pub auto_commit: bool,
+    pub last_commit: Arc<Mutex<Option<String>>>,
+    pub allowed_domains: Vec<String>,
 }
 
 impl ToolContext {
@@ -39,6 +42,9 @@ impl ToolContext {
             session_id: None,
             skills: Vec::new(),
             todos: Arc::new(Mutex::new(Vec::new())),
+            auto_commit: false,
+            last_commit: Arc::new(Mutex::new(None)),
+            allowed_domains: Vec::new(),
         }
     }
 
@@ -50,6 +56,16 @@ impl ToolContext {
 
     pub fn with_session(mut self, session: impl Into<String>) -> Self {
         self.session_id = Some(session.into());
+        self
+    }
+
+    pub fn with_auto_commit(mut self, enabled: bool) -> Self {
+        self.auto_commit = enabled;
+        self
+    }
+
+    pub fn with_allowed_domains(mut self, domains: Vec<String>) -> Self {
+        self.allowed_domains = domains;
         self
     }
 }
@@ -198,17 +214,83 @@ fn spec(name: &str, description: &str, parameters: Value) -> ToolSpec {
 pub async fn execute(ctx: &ToolContext, name: &str, args: &Value) -> anyhow::Result<Value> {
     match name {
         "read" => read(ctx, args),
-        "write" => write(ctx, args),
-        "edit" => edit(ctx, args),
+        "write" => commit_after(ctx, "write", write(ctx, args)?),
+        "edit" => commit_after(ctx, "edit", edit(ctx, args)?),
         "shell" => shell(ctx, args),
         "glob" => glob(ctx, args),
         "grep" => grep(ctx, args),
         "todo" => todo(ctx, args),
-        "webfetch" => webfetch(args).await,
-        "patch" => patch(ctx, args),
+        "webfetch" => webfetch(ctx, args).await,
+        "patch" => commit_after(ctx, "patch", patch(ctx, args)?),
+        "repo_map" => repo_map(ctx, args),
+        "undo" => undo(ctx),
         "skill" => skill(ctx, args),
         other => anyhow::bail!("herramienta desconocida: {other}"),
     }
+}
+
+fn git(ctx: &ToolContext, args: &[&str]) -> anyhow::Result<std::process::Output> {
+    let output = std::process::Command::new("git")
+        .args(args)
+        .current_dir(&ctx.root)
+        .output()?;
+    if !output.status.success() {
+        anyhow::bail!(
+            "git {} falló: {}",
+            args.join(" "),
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+    }
+    Ok(output)
+}
+
+fn commit_after(ctx: &ToolContext, tool: &str, value: Value) -> anyhow::Result<Value> {
+    if !ctx.auto_commit {
+        return Ok(value);
+    }
+    git(ctx, &["add", "-A"])?;
+    let status = std::process::Command::new("git")
+        .args(["diff", "--cached", "--quiet"])
+        .current_dir(&ctx.root)
+        .status()?;
+    if status.success() {
+        return Ok(value);
+    }
+    let path = value
+        .get("path")
+        .and_then(Value::as_str)
+        .unwrap_or("workspace");
+    git(
+        ctx,
+        &["commit", "-q", "-m", &format!("aflyx: {tool} {path}")],
+    )?;
+    let head = git(ctx, &["rev-parse", "HEAD"])?;
+    let hash = String::from_utf8_lossy(&head.stdout).trim().to_string();
+    *ctx.last_commit.lock().unwrap() = Some(hash.clone());
+    Ok(json!({"result": value, "commit": hash}))
+}
+
+fn repo_map(ctx: &ToolContext, args: &Value) -> anyhow::Result<Value> {
+    let query = args.get("query").and_then(Value::as_str);
+    let budget = args.get("budget").and_then(Value::as_u64).unwrap_or(4000) as usize;
+    Ok(serde_json::to_value(crate::repo_map::build(
+        &ctx.root, query, budget,
+    ))?)
+}
+
+fn undo(ctx: &ToolContext) -> anyhow::Result<Value> {
+    if !ctx.allow_write {
+        anyhow::bail!("undo no permitido (requiere aprobación)");
+    }
+    let hash = ctx
+        .last_commit
+        .lock()
+        .unwrap()
+        .clone()
+        .ok_or_else(|| anyhow::anyhow!("no hay cambio auto-commiteado que revertir"))?;
+    git(ctx, &["revert", "--no-edit", &hash])?;
+    *ctx.last_commit.lock().unwrap() = None;
+    Ok(json!({"reverted": hash}))
 }
 
 fn string(args: &Value, key: &str) -> anyhow::Result<String> {
@@ -360,16 +442,12 @@ fn shell(ctx: &ToolContext, args: &Value) -> anyhow::Result<Value> {
         .get("background")
         .and_then(Value::as_bool)
         .unwrap_or(false);
-    let mut cmd = if cfg!(windows) {
-        let mut cmd = std::process::Command::new("cmd");
-        cmd.args(["/C", &command]);
-        cmd
-    } else {
-        let mut cmd = std::process::Command::new("sh");
-        cmd.args(["-c", &command]);
-        cmd
-    };
-    cmd.current_dir(&ctx.root)
+    let deny_network = !ctx.allowed_domains.is_empty();
+    let plan = crate::sandbox::shell_plan(&ctx.root, &command, deny_network);
+    let mut cmd = std::process::Command::new(&plan.program);
+    cmd.args(&plan.args)
+        .current_dir(&ctx.root)
+        .env("AFLYX_SANDBOX", plan.backend)
         .stdin(std::process::Stdio::null());
     if background {
         let log_dir = shell_dir()?;
@@ -583,10 +661,15 @@ fn todo(ctx: &ToolContext, args: &Value) -> anyhow::Result<Value> {
     Ok(json!({"todos": items}))
 }
 
-async fn webfetch(args: &Value) -> anyhow::Result<Value> {
+async fn webfetch(ctx: &ToolContext, args: &Value) -> anyhow::Result<Value> {
     let url = string(args, "url")?;
     if !(url.starts_with("http://") || url.starts_with("https://")) {
         anyhow::bail!("solo se admiten URLs http(s): {url}");
+    }
+    if let Some(host) = crate::sandbox::host_of(&url) {
+        if !crate::sandbox::host_allowed(&host, &ctx.allowed_domains) {
+            anyhow::bail!("dominio no permitido: {host}");
+        }
     }
     let timeout = args
         .get("timeout")
@@ -776,6 +859,51 @@ mod tests {
             .await
             .unwrap_err();
         assert!(err.to_string().contains("no permitido"));
+    }
+
+    #[tokio::test]
+    async fn auto_commit_y_undo_semantico() {
+        let ctx = ctx("commit")
+            .with_permissions(true, false)
+            .with_auto_commit(true);
+        let git = |args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .args(args)
+                .current_dir(&ctx.root)
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+        };
+        git(&["init", "-q"]);
+        git(&["config", "user.email", "test@example.com"]);
+        git(&["config", "user.name", "Test"]);
+        fs::write(ctx.root.join("base.txt"), "base\n").unwrap();
+        git(&["add", "-A"]);
+        git(&["commit", "-q", "-m", "inicial"]);
+
+        let result = execute(
+            &ctx,
+            "write",
+            &json!({"path":"nuevo.txt","content":"hola\n"}),
+        )
+        .await
+        .unwrap();
+        assert!(result["commit"].as_str().unwrap().len() >= 7);
+        assert_eq!(
+            fs::read_to_string(ctx.root.join("nuevo.txt")).unwrap(),
+            "hola\n"
+        );
+
+        let undone = execute(&ctx, "undo", &json!({})).await.unwrap();
+        assert_eq!(undone["reverted"], result["commit"]);
+        assert!(
+            !ctx.root.join("nuevo.txt").exists(),
+            "undo debe revertir el archivo"
+        );
     }
 
     #[tokio::test]

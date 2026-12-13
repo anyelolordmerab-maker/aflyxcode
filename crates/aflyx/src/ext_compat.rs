@@ -1031,6 +1031,31 @@ async fn dispatch(State(state): State<AppState>, request: Request) -> Response {
             }
         }
 
+        (Method::GET, ["skills", "curator"]) => data(curate_roots(&skill_roots(&state), false)),
+        (Method::POST, ["skills", "curator"]) => {
+            let apply = payload
+                .get("apply")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            data(curate_roots(&skill_roots(&state), apply))
+        }
+        (Method::POST, ["skills", "learn"]) => {
+            let session = payload
+                .get("sessionID")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            if session.is_empty() {
+                return error(StatusCode::BAD_REQUEST, "sessionID required");
+            }
+            let confirm = payload
+                .get("confirm")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            match learn_skill(&state, session, confirm) {
+                Ok(value) => data(value),
+                Err(why) => error(StatusCode::BAD_REQUEST, &why.to_string()),
+            }
+        }
         _ => error(StatusCode::NOT_FOUND, "unknown extension operation"),
     }
 }
@@ -2478,6 +2503,190 @@ fn wildcard_match(pattern: &str, value: &str) -> bool {
     )
 }
 
+fn skill_roots(state: &AppState) -> Vec<PathBuf> {
+    crate::api_contract::config_roots(&state.workspace_root)
+        .into_iter()
+        .map(|root| root.join("skills"))
+        .filter(|root| root.is_dir())
+        .collect()
+}
+
+fn dir_fingerprint(dir: &Path) -> anyhow::Result<(String, u64)> {
+    let mut hasher = Sha256::new();
+    let mut modified = 0u64;
+    for file in crate::tools::codemode::glob_files(dir, "*")? {
+        let path = dir.join(&file);
+        hasher.update(file.as_bytes());
+        hasher.update(std::fs::read(&path)?);
+        if let Ok(meta) = std::fs::metadata(&path) {
+            if let Ok(mtime) = meta.modified() {
+                let secs = mtime
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_secs())
+                    .unwrap_or(0);
+                modified = modified.max(secs);
+            }
+        }
+    }
+    Ok((hex::encode(hasher.finalize()), modified))
+}
+
+fn scan_skill_dirs(roots: &[PathBuf]) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for root in roots {
+        let Ok(entries) = std::fs::read_dir(root) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() && path.join("SKILL.md").is_file() {
+                out.push(path);
+            }
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+fn curate_roots(roots: &[PathBuf], apply: bool) -> Value {
+    let skills = scan_skill_dirs(roots);
+    let now = unix_now() as u64;
+    let mut entries = Vec::new();
+    let mut by_hash: std::collections::BTreeMap<String, Vec<String>> = Default::default();
+    let mut by_name: std::collections::BTreeMap<String, Vec<String>> = Default::default();
+    for skill in &skills {
+        let name = skill
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("skill")
+            .to_string();
+        let root = skill.display().to_string();
+        let (hash, modified) = dir_fingerprint(skill).unwrap_or_default();
+        by_hash.entry(hash.clone()).or_default().push(root.clone());
+        by_name.entry(name.clone()).or_default().push(root.clone());
+        entries.push(json!({
+            "name": name,
+            "root": root,
+            "hash": hash,
+            "modified": modified,
+            "stale": modified > 0 && now.saturating_sub(modified) > 90 * 24 * 3600
+        }));
+    }
+    let duplicates: Vec<_> = by_hash.values().filter(|v| v.len() > 1).cloned().collect();
+    let duplicate_names: Vec<_> = by_name.values().filter(|v| v.len() > 1).cloned().collect();
+    let stale: Vec<_> = entries
+        .iter()
+        .filter(|e| e["stale"] == true)
+        .map(|e| e["root"].clone())
+        .collect();
+    let mut archived = Vec::new();
+    if apply {
+        let stamp = now;
+        for root in duplicates.iter().flatten() {
+            // conserva el primero de cada grupo
+            if duplicates.iter().any(|group| group.first() == Some(root)) {
+                continue;
+            }
+            archived.push(archive_skill(Path::new(root), stamp));
+        }
+        for root in &stale {
+            if let Some(root) = root.as_str() {
+                archived.push(archive_skill(Path::new(root), stamp));
+            }
+        }
+        archived.retain(|v| !v.is_null());
+    }
+    json!({
+        "total": entries.len(),
+        "skills": entries,
+        "duplicates": duplicates,
+        "duplicateNames": duplicate_names,
+        "stale": stale,
+        "archived": archived,
+        "applied": apply
+    })
+}
+
+fn archive_skill(root: &Path, stamp: u64) -> Value {
+    let Some(name) = root.file_name().and_then(|n| n.to_str()) else {
+        return Value::Null;
+    };
+    let base = root.parent().unwrap_or_else(|| Path::new("."));
+    let target = base.join(".archive").join(stamp.to_string()).join(name);
+    if let Some(parent) = target.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    match std::fs::rename(root, &target) {
+        Ok(()) => json!({"from": root.display().to_string(), "to": target.display().to_string()}),
+        Err(_) => Value::Null,
+    }
+}
+
+fn learn_skill(state: &AppState, session: &str, confirm: bool) -> anyhow::Result<Value> {
+    let messages = state.store.list_messages(session, 200)?;
+    let mut text = String::new();
+    for message in &messages {
+        if let Some(content) = message.get("content").and_then(Value::as_str) {
+            text.push_str(content);
+            text.push('\n');
+        }
+    }
+    let mut proposal = proposal_from_text(session, &text);
+    if confirm {
+        let file = PathBuf::from(proposal["path"].as_str().unwrap_or_default());
+        if let Some(dir) = file.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        std::fs::write(&file, proposal["instructions"].as_str().unwrap_or_default())?;
+        proposal["written"] = json!(true);
+    }
+    Ok(proposal)
+}
+
+fn proposal_from_text(session: &str, text: &str) -> Value {
+    let known = [
+        "read", "write", "edit", "shell", "glob", "grep", "patch", "webfetch", "repo_map", "todo",
+    ];
+    let mut tools: Vec<(String, usize)> = known
+        .iter()
+        .map(|tool| (tool.to_string(), text.matches(&format!("{tool}:")).count()))
+        .filter(|(_, count)| *count > 0)
+        .collect();
+    tools.sort_by_key(|a| std::cmp::Reverse(a.1));
+    let safe: String = session
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let name = format!("learned-{safe}");
+    let tool_list = tools
+        .iter()
+        .map(|(tool, count)| format!("- `{tool}` ({count} usos)"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let instructions = format!(
+        "# {name}\n\n## Cuándo usar\nPatrón aprendido de la sesión `{session}`.\n\n## Herramientas observadas\n{tool_list}\n\n## Pasos\n1. Leer el contexto relevante antes de actuar.\n2. Ejecutar la herramienta adecuada y verificar el resultado.\n3. Cerrar con una comprobación real.\n"
+    );
+    let dir = crate::credentials::path()
+        .parent()
+        .map(|parent| parent.join("skills").join(&name))
+        .unwrap_or_else(|| PathBuf::from(".aflyx-skills").join(&name));
+    json!({
+        "name": name,
+        "description": format!("Patrón aprendido de {session}"),
+        "tools": tools,
+        "instructions": instructions,
+        "path": dir.join("SKILL.md").display().to_string(),
+        "written": false
+    })
+}
+
 fn pct_decode(value: &str) -> String {
     let mut out = Vec::with_capacity(value.len());
     let mut iter = value.bytes().peekable();
@@ -2697,6 +2906,40 @@ mod tests {
         assert!(wildcard_match("*.rs", "main.rs"));
         assert!(!wildcard_match("*.rs", "main.ts"));
         assert!(wildcard_match("src/*/mod.rs", "src/api/mod.rs"));
+    }
+
+    #[test]
+    fn curador_detecta_duplicados_y_archiva_con_consentimiento() {
+        let base = std::env::temp_dir().join(format!("aflyx-curator-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let mut roots = Vec::new();
+        for name in ["uno", "dos"] {
+            let root = base.join(name);
+            let dir = root.join("demo");
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(
+                dir.join("SKILL.md"),
+                "---\nname: demo\ndescription: x\n---\n\nHaz algo.\n",
+            )
+            .unwrap();
+            roots.push(root);
+        }
+        let report = curate_roots(&roots, false);
+        assert_eq!(report["duplicates"].as_array().unwrap().len(), 1);
+        assert_eq!(report["archived"].as_array().unwrap().len(), 0);
+        let applied = curate_roots(&roots, true);
+        assert_eq!(applied["archived"].as_array().unwrap().len(), 1);
+        assert_eq!(crate::extensions::discover_skills(&roots).len(), 1);
+    }
+
+    #[test]
+    fn propuesta_de_skill_extrae_herramientas_sin_escribir() {
+        let proposal = proposal_from_text("s-1", "shell: ls\nread: a\nshell: pwd\n");
+        assert_eq!(proposal["name"], "learned-s-1");
+        assert_eq!(proposal["tools"][0][0], "shell");
+        assert_eq!(proposal["tools"][0][1], 2);
+        assert_eq!(proposal["written"], false);
+        assert!(proposal["instructions"].as_str().unwrap().contains("shell"));
     }
 
     #[test]

@@ -23,7 +23,10 @@ pub async fn run(
     max_steps: usize,
 ) -> Result<LoopResult, AflyxError> {
     if req.tools.is_empty() {
-        req.tools = agent_tools::specs();
+        req.tools = crate::tool_registry::ToolRegistry::with_builtins(
+            crate::tool_registry::DEFAULT_MAX_SCHEMA_BYTES,
+        )
+        .model_specs();
     }
     let mut input_tokens = 0u64;
     let mut output_tokens = 0u64;
