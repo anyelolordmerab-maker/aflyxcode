@@ -139,6 +139,7 @@ const SETTING_KEYS: [&str; 4] = [
 enum ChatEvent {
     Token(String),
     Thinking(String),
+    Tool(String, String, String),
     Done(#[allow(dead_code)] String),
     Error(String),
 }
@@ -545,6 +546,10 @@ impl App {
                         while let Some(position) = buffer.find('\n') {
                             let line: String = buffer.drain(..=position).collect();
                             let line = line.trim();
+                            if let Some(kind) = line.strip_prefix("event:") {
+                                event_kind = kind.trim().to_string();
+                                continue;
+                            }
                             let Some(payload) = line.strip_prefix("data:") else {
                                 continue;
                             };
@@ -553,7 +558,14 @@ impl App {
                                     Ok(value) => value,
                                     Err(_) => continue,
                                 };
-                            if let Some(text) = value.get("text").and_then(|v| v.as_str()) {
+                            if value.get("name").and_then(|v| v.as_str()).is_some() {
+                                let name = value["name"].as_str().unwrap_or("tool").to_string();
+                                let phase =
+                                    value["phase"].as_str().unwrap_or("running").to_string();
+                                let detail = value["detail"].as_str().unwrap_or("").to_string();
+                                let _ = stream_tx.send(ChatEvent::Tool(name, phase, detail));
+                                event_kind = "delta".to_string();
+                            } else if let Some(text) = value.get("text").and_then(|v| v.as_str()) {
                                 let event = if event_kind == "thinking" {
                                     ChatEvent::Thinking(text.to_string())
                                 } else {
@@ -623,9 +635,20 @@ impl App {
             match event {
                 ChatEvent::Thinking(text) => {
                     self.chat.last_reasoning.push_str(&text);
-                    if !self.chat.show_thinking {
-                        self.push(format!("reasoning: {text}"));
+                    if self.chat.show_thinking {
+                        match self.chat.messages.last_mut() {
+                            Some((role, content)) if role == "reasoning" => content.push_str(&text),
+                            _ => self.chat.messages.push(("reasoning".into(), text)),
+                        }
                     }
+                }
+                ChatEvent::Tool(name, phase, detail) => {
+                    let text = format!("{name} · {phase} · {detail}");
+                    match self.chat.messages.last_mut() {
+                        Some((role, content)) if role == "tool" => *content = text,
+                        _ => self.chat.messages.push(("tool".into(), text.clone())),
+                    }
+                    self.scroll = self.chat.messages.len().saturating_sub(1);
                 }
                 ChatEvent::Token(text) => {
                     if let Some((_, content)) = self.chat.messages.last_mut() {
@@ -1712,7 +1735,18 @@ impl App {
                 self.phases.rewind();
                 self.rewind();
             }
-            "/thinking" => match self.phases.cycle_variant() {
+            "/thinking" => {
+                self.chat.show_thinking = !self.chat.show_thinking;
+                self.push(format!(
+                    "bloques de razonamiento {}",
+                    if self.chat.show_thinking {
+                        "visibles"
+                    } else {
+                        "ocultos"
+                    }
+                ));
+            }
+            "/variant-cycle" => match self.phases.cycle_variant() {
                 Some(variant) => self.push(format!("variante activa: {variant}")),
                 None => self.push("no hay variantes configuradas".to_string()),
             },
@@ -2807,16 +2841,19 @@ fn chat_view(app: &App, width: usize) -> Vec<Line<'static>> {
             "user" => ("tú".to_string(), accent),
             "assistant" => (model_label, good),
             "error" => ("error".to_string(), bad),
+            "tool" => ("tool".to_string(), accent),
+            "reasoning" => ("Thinking".to_string(), Color::Gray),
             _ => ("·".to_string(), Color::Gray),
         };
         lines.push(Line::from(Span::styled(
             format!("▌ {label}"),
             Style::new().fg(color).add_modifier(Modifier::BOLD),
         )));
-        let style = if role == "error" {
-            Style::new().fg(bad)
-        } else {
-            Style::new()
+        let style = match role.as_str() {
+            "error" => Style::new().fg(bad),
+            "reasoning" => Style::new().fg(Color::Gray).add_modifier(Modifier::ITALIC),
+            "tool" => Style::new().fg(Color::Gray),
+            _ => Style::new(),
         };
         if role == "assistant" {
             let palette = render::Palette {

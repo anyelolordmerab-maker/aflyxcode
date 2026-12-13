@@ -94,3 +94,7 @@
 - Supervisor local, dashboard WS y `service`: propios; mantener paridad de comandos sin depender de systemd/launchctl.
 - Sandbox por SO con degradación explícita (Termux primero).
 
+
+## 5. Plataformas (decisión 2026-12-13)
+
+Solo Linux (+Termux por su pipeline) por ahora: son los más parecidos y fáciles. macOS y Windows quedan **aplazados, no fuera**; se reactivan al cerrar el resto de bloques. Los workflows ya no compilan para ellos.

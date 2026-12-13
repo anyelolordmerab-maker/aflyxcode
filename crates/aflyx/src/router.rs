@@ -31,6 +31,27 @@ impl ModelRouter {
             daily_budget: cfg.budgets.daily_usd,
         })
     }
+    /// Etiqueta (proveedor, modelo) que usaría `complete` para esta petición, sin ejecutarla.
+    pub fn primary_label(&self, req: &ChatRequest) -> (String, String) {
+        for provider in self.providers.iter().rev() {
+            if let Some(name) = &req.provider {
+                if provider.name() != name {
+                    continue;
+                }
+            }
+            let model = req
+                .model
+                .clone()
+                .unwrap_or_else(|| provider.model().to_string());
+            return (provider.name().to_string(), model);
+        }
+        (String::new(), String::new())
+    }
+
+    pub fn has_providers(&self) -> bool {
+        !self.providers.is_empty()
+    }
+
     /// Streaming con el mismo proveedor y límite de presupuesto que `complete`.
     pub async fn stream(
         &self,

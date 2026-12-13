@@ -122,18 +122,6 @@ jobs:
             runs-on: ubuntu-latest
             target: aarch64-unknown-linux-gnu
             file_pattern: 'ELF 64-bit.*aarch64'
-          - platform: macos-x86_64
-            runs-on: macos-15-intel
-            target: x86_64-apple-darwin
-            file_pattern: 'Mach-O 64-bit executable x86_64'
-          - platform: macos-aarch64
-            runs-on: macos-15
-            target: aarch64-apple-darwin
-            file_pattern: 'Mach-O 64-bit executable arm64'
-          - platform: windows-x86_64
-            runs-on: windows-latest
-            target: x86_64-pc-windows-msvc
-            file_pattern: 'MZ'
     env:
       CARGO_TERM_COLOR: never
     steps:

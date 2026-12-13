@@ -16,11 +16,32 @@ pub struct LoopResult {
     pub steps: usize,
 }
 
+#[derive(Clone, Debug)]
+pub enum Progress {
+    Text(String),
+    Thinking(String),
+    Tool {
+        name: String,
+        phase: &'static str,
+        detail: String,
+    },
+}
+
 pub async fn run(
+    router: &ModelRouter,
+    req: ChatRequest,
+    ctx: &ToolContext,
+    max_steps: usize,
+) -> Result<LoopResult, AflyxError> {
+    run_with_progress(router, req, ctx, max_steps, &|_| {}).await
+}
+
+pub async fn run_with_progress(
     router: &ModelRouter,
     mut req: ChatRequest,
     ctx: &ToolContext,
     max_steps: usize,
+    sink: &(dyn Fn(Progress) + Send + Sync),
 ) -> Result<LoopResult, AflyxError> {
     if req.tools.is_empty() {
         req.tools = crate::tool_registry::ToolRegistry::with_builtins(
@@ -37,6 +58,7 @@ pub async fn run(
         output_tokens += response.usage.output_tokens;
         cost += response.usage.cost_usd;
         if response.tool_calls.is_empty() {
+            sink(Progress::Text(response.content.clone()));
             let response = ChatResponse {
                 usage: Usage {
                     input_tokens,
@@ -65,7 +87,30 @@ pub async fn run(
                     json!({"_argument_error": format!("argumentos JSON inválidos: {error}")})
                 }
             };
+            let detail: String = call.arguments.chars().take(120).collect();
+            sink(Progress::Tool {
+                name: call.name.clone(),
+                phase: "running",
+                detail,
+            });
             let result = agent_tools::execute(ctx, &call.name, &args).await;
+            match &result {
+                Ok(value) => {
+                    let text: String = value.to_string().chars().take(200).collect();
+                    sink(Progress::Tool {
+                        name: call.name.clone(),
+                        phase: "done",
+                        detail: text,
+                    });
+                }
+                Err(error) => {
+                    sink(Progress::Tool {
+                        name: call.name.clone(),
+                        phase: "error",
+                        detail: error.to_string().chars().take(200).collect(),
+                    });
+                }
+            }
             let content = match result {
                 Ok(value) => value.to_string(),
                 Err(error) => json!({"error": error.to_string()}).to_string(),

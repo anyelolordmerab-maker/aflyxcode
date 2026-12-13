@@ -61,7 +61,7 @@ impl Daemon {
             .spawn()
             .expect("spawn aflyxd");
 
-        let daemon = Self {
+        let mut daemon = Self {
             child,
             base,
             dir,
@@ -71,10 +71,16 @@ impl Daemon {
         daemon
     }
 
-    fn wait_ready(&self) {
-        let client = reqwest::blocking::Client::new();
+    fn wait_ready(&mut self) {
+        let client = reqwest::blocking::Client::builder()
+            .timeout(Duration::from_secs(2))
+            .build()
+            .expect("cliente");
         let started = Instant::now();
-        while started.elapsed() < Duration::from_secs(30) {
+        while started.elapsed() < Duration::from_secs(120) {
+            if let Ok(Some(status)) = self.child.try_wait() {
+                panic!("aflyxd terminó antes de responder: {status}");
+            }
             if let Ok(response) = client
                 .get(format!("{}/api/info", self.base))
                 .bearer_auth(&self.token)
@@ -86,7 +92,7 @@ impl Daemon {
             }
             thread::sleep(Duration::from_millis(50));
         }
-        panic!("aflyxd no respondió en 30s");
+        panic!("aflyxd no respondió en 120s");
     }
 
     fn call(

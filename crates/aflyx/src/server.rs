@@ -559,106 +559,131 @@ async fn chat_stream(
     };
     let session = req.session();
     let messages = req.messages.clone();
-    match s.router.stream(req.clone()).await {
-        Err(error) => {
-            drop(permit);
-            let code = match &error {
-                crate::error::AflyxError::BudgetExceeded { .. } => StatusCode::PAYMENT_REQUIRED,
-                crate::error::AflyxError::Provider { .. } => StatusCode::BAD_GATEWAY,
-                _ => StatusCode::INTERNAL_SERVER_ERROR,
-            };
-            (code, Json(json!({"error":error.to_string()}))).into_response()
-        }
-        Ok((provider, model, rx)) => {
-            let save_store = std::sync::Arc::new(s.store.clone());
-            let stream = stream::unfold(
-                (
-                    save_store,
-                    rx,
-                    permit,
-                    session,
-                    messages,
-                    provider,
-                    model,
-                    String::new(),
-                ),
-                move |(
-                    save_store,
-                    mut rx,
-                    permit,
-                    session,
-                    messages,
-                    provider,
-                    model,
-                    mut text,
-                )| async move {
-                    let chunk = rx.recv().await;
-                    let event = match chunk {
-                        Some(Ok(delta)) => {
-                            if let Some(reasoning) = delta.strip_prefix("thinking:") {
-                                Event::default()
-                                    .event("thinking")
-                                    .json_data(json!({"text": reasoning}))
-                                    .unwrap_or_else(|_| {
-                                        Event::default().event("thinking").data("{}")
-                                    })
-                            } else {
-                                text.push_str(&delta);
-                                Event::default()
-                                    .event("delta")
-                                    .json_data(json!({"text": delta}))
-                                    .unwrap_or_else(|_| Event::default().event("delta").data("{}"))
-                            }
-                        }
-                        Some(Err(error)) => Event::default().event("error").data(error.to_string()),
-                        None => {
-                            if !text.is_empty() {
-                                let response = crate::models::ChatResponse {
-                                    id: format!(
-                                        "stream-{}",
-                                        std::time::SystemTime::now()
-                                            .duration_since(std::time::UNIX_EPOCH)
-                                            .unwrap_or_default()
-                                            .as_nanos()
-                                    ),
-                                    provider: provider.clone(),
-                                    model: model.clone(),
-                                    content: text.clone(),
-                                    usage: crate::models::Usage {
-                                        input_tokens: 0,
-                                        output_tokens: 0,
-                                        cost_usd: 0.0,
-                                        cost_is_estimate: true,
-                                    },
-                                    fallback_count: 0,
-                                    tool_calls: Vec::new(),
-                                };
-                                let store_local = (*save_store).clone();
-                                if let Err(error) =
-                                    store_local.save_chat(&session, &messages, &response)
-                                {
-                                    tracing::error!(error=%error, "stream chat persistence failed");
-                                }
-                            }
-                            Event::default()
-                                .event("done")
-                                .json_data(json!({"session_id": session.clone()}))
-                                .unwrap_or_else(|_| Event::default().event("done").data("{}"))
-                        }
-                    };
-                    Some((
-                        Ok::<_, std::convert::Infallible>(event),
-                        (
-                            save_store, rx, permit, session, messages, provider, model, text,
-                        ),
-                    ))
-                },
-            );
-            Sse::new(stream)
-                .keep_alive(KeepAlive::new().interval(Duration::from_secs(15)))
-                .into_response()
-        }
+    if !s.router.has_providers() {
+        drop(permit);
+        return (
+            StatusCode::BAD_GATEWAY,
+            Json(json!({"error": "no enabled provider has credentials configured"})),
+        )
+            .into_response();
     }
+    let (provider, model) = s.router.primary_label(&req);
+    let (tx, rx) =
+        tokio::sync::mpsc::unbounded_channel::<Result<String, crate::error::AflyxError>>();
+    let auto = matches!(
+        std::env::var("AFLYX_AUTO_APPROVE_TOOLS").as_deref(),
+        Ok("1" | "true" | "yes")
+    );
+    let tools_ctx = crate::agent_tools::ToolContext::new(s.workspace_root.clone())
+        .with_permissions(
+            s.cfg.tools.allow_write || auto,
+            s.cfg.tools.allow_shell || auto,
+        )
+        .with_session(session.clone())
+        .with_allowed_domains(s.cfg.tools.allowed_domains.clone())
+        .with_auto_commit(s.cfg.tools.auto_commit);
+    let task_router = s.router.clone();
+    let max_steps = s.cfg.tools.max_steps;
+    tokio::spawn(async move {
+        let sink_tx = tx.clone();
+        let sink = move |progress: crate::agent_loop::Progress| {
+            let message = match progress {
+                crate::agent_loop::Progress::Text(text) => Ok(text),
+                crate::agent_loop::Progress::Thinking(text) => Ok(format!("thinking:{text}")),
+                crate::agent_loop::Progress::Tool {
+                    name,
+                    phase,
+                    detail,
+                } => Ok(format!(
+                    "tool:{}",
+                    json!({"name": name, "phase": phase, "detail": detail})
+                )),
+            };
+            let _ = sink_tx.send(message);
+        };
+        if let Err(error) =
+            crate::agent_loop::run_with_progress(&task_router, req, &tools_ctx, max_steps, &sink)
+                .await
+        {
+            let _ = tx.send(Err(error));
+        }
+    });
+    let save_store = std::sync::Arc::new(s.store.clone());
+    let stream = stream::unfold(
+        (
+            save_store,
+            rx,
+            permit,
+            session,
+            messages,
+            provider,
+            model,
+            String::new(),
+        ),
+        move |(save_store, mut rx, permit, session, messages, provider, model, mut text)| async move {
+            let chunk = rx.recv().await;
+            let event = match chunk {
+                Some(Ok(delta)) => {
+                    if let Some(reasoning) = delta.strip_prefix("thinking:") {
+                        Event::default()
+                            .event("thinking")
+                            .json_data(json!({"text": reasoning}))
+                            .unwrap_or_else(|_| Event::default().event("thinking").data("{}"))
+                    } else if let Some(tool) = delta.strip_prefix("tool:") {
+                        Event::default().event("tool").data(tool)
+                    } else {
+                        text.push_str(&delta);
+                        Event::default()
+                            .event("delta")
+                            .json_data(json!({"text": delta}))
+                            .unwrap_or_else(|_| Event::default().event("delta").data("{}"))
+                    }
+                }
+                Some(Err(error)) => Event::default().event("error").data(error.to_string()),
+                None => {
+                    if !text.is_empty() {
+                        let response = crate::models::ChatResponse {
+                            id: format!(
+                                "stream-{}",
+                                std::time::SystemTime::now()
+                                    .duration_since(std::time::UNIX_EPOCH)
+                                    .unwrap_or_default()
+                                    .as_nanos()
+                            ),
+                            provider: provider.clone(),
+                            model: model.clone(),
+                            content: text.clone(),
+                            usage: crate::models::Usage {
+                                input_tokens: 0,
+                                output_tokens: 0,
+                                cost_usd: 0.0,
+                                cost_is_estimate: true,
+                            },
+                            fallback_count: 0,
+                            tool_calls: Vec::new(),
+                        };
+                        let store_local = (*save_store).clone();
+                        if let Err(error) = store_local.save_chat(&session, &messages, &response) {
+                            tracing::error!(error=%error, "stream chat persistence failed");
+                        }
+                    }
+                    Event::default()
+                        .event("done")
+                        .json_data(json!({"session_id": session.clone()}))
+                        .unwrap_or_else(|_| Event::default().event("done").data("{}"))
+                }
+            };
+            Some((
+                Ok::<_, std::convert::Infallible>(event),
+                (
+                    save_store, rx, permit, session, messages, provider, model, text,
+                ),
+            ))
+        },
+    );
+    Sse::new(stream)
+        .keep_alive(KeepAlive::new().interval(Duration::from_secs(15)))
+        .into_response()
 }
 
 async fn chat(
