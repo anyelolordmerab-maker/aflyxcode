@@ -342,6 +342,14 @@ enum ListKind {
     Tree,
     Debug,
     Status,
+    Errors,
+    Experiments,
+    Highlights,
+    Integrations,
+    Pairing,
+    ShellOut,
+    Speed,
+    Variants,
 }
 
 impl ListKind {
@@ -356,6 +364,14 @@ impl ListKind {
             ListKind::Tree => "Árbol del proyecto",
             ListKind::Debug => "Debug / diagnóstico",
             ListKind::Status => "Estado",
+            ListKind::Errors => "Detalles de error",
+            ListKind::Experiments => "Experimentos activos",
+            ListKind::Highlights => "Tema / resaltado (Enter aplica)",
+            ListKind::Integrations => "Integraciones",
+            ListKind::Pairing => "Emparejar dispositivo (Enter empareja)",
+            ListKind::ShellOut => "Salida de shell",
+            ListKind::Speed => "Velocidad y métricas",
+            ListKind::Variants => "Variante de modelo (Enter selecciona)",
         }
     }
 }
@@ -399,6 +415,8 @@ struct App {
     health_rx: Option<std::sync::mpsc::Receiver<sidebar::DaemonSnapshot>>,
     phases: crate::session_phases::SessionPhases,
     popup_dismissed: bool,
+    steer_draft: String,
+    steer_mode: bool,
 }
 
 impl App {
@@ -508,6 +526,8 @@ impl App {
             health_rx: Some(sidebar::spawn_monitor()),
             phases: crate::session_phases::SessionPhases::new(),
             popup_dismissed: false,
+            steer_draft: String::new(),
+            steer_mode: false,
         })
     }
 
@@ -1193,6 +1213,128 @@ impl App {
                     ),
                 ]
             }
+            ListKind::Errors => {
+                let mut out = vec![format!(
+                    "daemon: {} ({} ms)",
+                    self.health.status, self.health.latency_ms
+                )];
+                let errors: Vec<String> = self
+                    .chat
+                    .messages
+                    .iter()
+                    .filter(|(role, _)| role == "error")
+                    .map(|(_, content)| content.clone())
+                    .collect();
+                if errors.is_empty() {
+                    out.push("sin errores en esta sesión".to_string());
+                } else {
+                    out.extend(errors);
+                }
+                out
+            }
+            ListKind::Experiments => {
+                let mut out: Vec<String> = std::env::vars()
+                    .filter(|(key, _)| key.starts_with("AFLYX_EXPERIMENT_"))
+                    .map(|(key, value)| format!("{key}={value}"))
+                    .collect();
+                out.sort();
+                if out.is_empty() {
+                    vec!["sin experimentos activos (define AFLYX_EXPERIMENT_*)".to_string()]
+                } else {
+                    out
+                }
+            }
+            ListKind::Highlights => {
+                let mut out = vec!["AaBbCc 0123456789".to_string()];
+                match crate::settings::list_themes() {
+                    Ok(themes) => {
+                        for theme in themes {
+                            out.push(format!(
+                                "{}{theme}",
+                                if theme == self.theme { "● " } else { "  " }
+                            ));
+                        }
+                    }
+                    Err(error) => out.push(format!("temas: {error}")),
+                }
+                out
+            }
+            ListKind::Integrations => {
+                let mut out: Vec<String> = crate::settings_catalog::all()
+                    .iter()
+                    .map(|p| format!("{} ({})", p.id, p.name))
+                    .collect();
+                let channel_base = std::env::var("AFLYX_CHANNEL_BASE").unwrap_or_default();
+                for channel in ["telegram", "slack", "discord", "github"] {
+                    out.push(format!(
+                        "{channel}: {}",
+                        if channel_base.is_empty() {
+                            "sin base configurada"
+                        } else {
+                            "base configurada"
+                        }
+                    ));
+                }
+                out
+            }
+            ListKind::Pairing => vec![
+                format!(
+                    "servidor {}",
+                    std::env::var("AFLYX_SERVER")
+                        .unwrap_or_else(|_| "http://127.0.0.1:8787".into())
+                ),
+                "el enlace de un solo uso se genera al emparejar".to_string(),
+                "revoca dispositivos con /machine remove en la CLI".to_string(),
+            ],
+            ListKind::ShellOut => {
+                if let Some(index) = self.terminal_index {
+                    if let Some(session) = self.terminals.get(index) {
+                        let visible = session.visible(50);
+                        if !visible.is_empty() {
+                            return visible;
+                        }
+                    }
+                }
+                self.lines
+                    .iter()
+                    .rev()
+                    .take(20)
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .rev()
+                    .collect()
+            }
+            ListKind::Speed => {
+                let m = collect_metrics();
+                vec![
+                    format!("latencia daemon {} ms", self.health.latency_ms),
+                    format!("tokens {} · coste {}", m.tokens, m.cost),
+                    format!("eventos {}", self.health.events),
+                    format!("automatizaciones {}", m.automations),
+                ]
+            }
+            ListKind::Variants => {
+                if self.phases.variants.is_empty() {
+                    vec!["sin variantes configuradas".to_string()]
+                } else {
+                    self.phases
+                        .variants
+                        .iter()
+                        .enumerate()
+                        .map(|(i, v)| {
+                            format!(
+                                "{}{v}",
+                                if i == self.phases.variant_index {
+                                    "● "
+                                } else {
+                                    "  "
+                                }
+                            )
+                        })
+                        .collect()
+                }
+            }
         }
     }
 
@@ -1292,7 +1434,37 @@ impl App {
                         self.input = format!("@{item} ");
                         self.overlay = Overlay::None;
                     }
-                    ListKind::Plugins | ListKind::Mcp | ListKind::Debug | ListKind::Status => {
+                    ListKind::Highlights => {
+                        let name = item.trim().trim_start_matches('●').trim();
+                        if crate::settings::set_theme(name).is_ok() {
+                            self.theme = name.to_string();
+                            self.push(format!("tema: {name}"));
+                        } else {
+                            self.push(anim::theme_error_toast(name));
+                        }
+                        self.overlay = Overlay::None;
+                    }
+                    ListKind::Variants => {
+                        let name = item.trim().trim_start_matches('●').trim();
+                        if let Some(index) = self.phases.variants.iter().position(|v| v == name) {
+                            self.phases.variant_index = index;
+                            self.push(format!("variante activa: {name}"));
+                        }
+                        self.overlay = Overlay::None;
+                    }
+                    ListKind::Pairing => {
+                        self.overlay = Overlay::None;
+                        self.start_pair();
+                    }
+                    ListKind::Plugins
+                    | ListKind::Mcp
+                    | ListKind::Debug
+                    | ListKind::Status
+                    | ListKind::Errors
+                    | ListKind::Experiments
+                    | ListKind::Integrations
+                    | ListKind::ShellOut
+                    | ListKind::Speed => {
                         self.push(item);
                         self.overlay = Overlay::None;
                     }
@@ -1653,6 +1825,68 @@ impl App {
         });
     }
 
+    fn start_pair(&mut self) {
+        self.push("emparejando con el daemon…".to_string());
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.rx = Some(rx);
+        self.chat.pending = true;
+        self.chat.messages.push(("assistant".into(), String::new()));
+        let server = env::var("AFLYX_SERVER").unwrap_or_else(|_| "http://127.0.0.1:8787".into());
+        let token = env::var("AFLYX_API_TOKEN").unwrap_or_default();
+        std::thread::spawn(move || {
+            let runtime = match tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+            {
+                Ok(r) => r,
+                Err(e) => {
+                    let _ = tx.send(ChatEvent::Error(e.to_string()));
+                    return;
+                }
+            };
+            runtime.block_on(async move {
+                let client = match reqwest::Client::builder()
+                    .timeout(std::time::Duration::from_secs(15))
+                    .build()
+                {
+                    Ok(c) => c,
+                    Err(e) => {
+                        let _ = tx.send(ChatEvent::Error(e.to_string()));
+                        return;
+                    }
+                };
+                match client
+                    .post(format!(
+                        "{}/api/ext/remote/pair",
+                        server.trim_end_matches('/')
+                    ))
+                    .bearer_auth(&token)
+                    .json(&serde_json::json!({"name":"tui"}))
+                    .send()
+                    .await
+                {
+                    Ok(resp) => match resp.json::<serde_json::Value>().await {
+                        Ok(value) => {
+                            let content = value
+                                .pointer("/data/loginUrl")
+                                .and_then(|v| v.as_str())
+                                .map(|u| format!("emparejamiento: {u}"))
+                                .unwrap_or_else(|| "sin URL de emparejamiento".into());
+                            let _ = tx.send(ChatEvent::Token(content));
+                            let _ = tx.send(ChatEvent::Done(String::new()));
+                        }
+                        Err(e) => {
+                            let _ = tx.send(ChatEvent::Error(e.to_string()));
+                        }
+                    },
+                    Err(e) => {
+                        let _ = tx.send(ChatEvent::Error(e.to_string()));
+                    }
+                }
+            });
+        });
+    }
+
     fn execute(&mut self) {
         let command = self.input.trim().to_string();
         self.input.clear();
@@ -1875,6 +2109,9 @@ impl App {
                     self.start_team(slash_args.clone());
                 }
             }
+            "/connect" => {
+                self.open(Overlay::List(ListKind::Integrations));
+            }
             "/btw" => {
                 self.notes.push(slash_args.clone());
                 self.push("nota añadida a la sesión lateral".to_string());
@@ -1962,67 +2199,9 @@ impl App {
             },
             "/sessions-list" => self.open(Overlay::List(ListKind::Sessions)),
             "/pair" => {
-                self.push("emparejando con el daemon…".to_string());
-                let (tx, rx) = std::sync::mpsc::channel();
-                self.rx = Some(rx);
-                self.chat.pending = true;
-                self.chat.messages.push(("assistant".into(), String::new()));
-                let server =
-                    env::var("AFLYX_SERVER").unwrap_or_else(|_| "http://127.0.0.1:8787".into());
-                let token = env::var("AFLYX_API_TOKEN").unwrap_or_default();
-                std::thread::spawn(move || {
-                    let runtime = match tokio::runtime::Builder::new_current_thread()
-                        .enable_all()
-                        .build()
-                    {
-                        Ok(r) => r,
-                        Err(e) => {
-                            let _ = tx.send(ChatEvent::Error(e.to_string()));
-                            return;
-                        }
-                    };
-                    runtime.block_on(async move {
-                        let client = match reqwest::Client::builder()
-                            .timeout(std::time::Duration::from_secs(15))
-                            .build()
-                        {
-                            Ok(c) => c,
-                            Err(e) => {
-                                let _ = tx.send(ChatEvent::Error(e.to_string()));
-                                return;
-                            }
-                        };
-                        match client
-                            .post(format!(
-                                "{}/api/ext/remote/pair",
-                                server.trim_end_matches('/')
-                            ))
-                            .bearer_auth(&token)
-                            .json(&serde_json::json!({"name":"tui"}))
-                            .send()
-                            .await
-                        {
-                            Ok(resp) => match resp.json::<serde_json::Value>().await {
-                                Ok(value) => {
-                                    let content = value
-                                        .pointer("/data/loginUrl")
-                                        .and_then(|v| v.as_str())
-                                        .map(|u| format!("emparejamiento: {u}"))
-                                        .unwrap_or_else(|| "sin URL de emparejamiento".into());
-                                    let _ = tx.send(ChatEvent::Token(content));
-                                    let _ = tx.send(ChatEvent::Done(String::new()));
-                                }
-                                Err(e) => {
-                                    let _ = tx.send(ChatEvent::Error(e.to_string()));
-                                }
-                            },
-                            Err(e) => {
-                                let _ = tx.send(ChatEvent::Error(e.to_string()));
-                            }
-                        }
-                    });
-                });
+                self.open(Overlay::List(ListKind::Pairing));
             }
+
             "/upgrade" => {
                 let current = env!("CARGO_PKG_VERSION");
                 let base = env::var("AFLYX_UPDATER_BASE").unwrap_or_else(|_| {
@@ -2202,6 +2381,7 @@ impl App {
                 }
             }
             "/metrics" => {
+                self.open(Overlay::List(ListKind::Speed));
                 let m = collect_metrics();
                 self.push(format!(
                     "ram {} · disco {} · tokens {} · coste {}",
@@ -2363,7 +2543,9 @@ impl App {
                 Ok(()) => self.push(format!("sesión guardada: {}", self.session_path.display())),
                 Err(error) => self.push(format!("save-session: {error}")),
             },
-            "/doctor" => self.run_doctor(),
+            "/variant-dialog" => self.open(Overlay::List(ListKind::Variants)),
+            "/experiments" => self.open(Overlay::List(ListKind::Experiments)),
+            "/doctor" => self.open(Overlay::List(ListKind::Errors)),
             "/goal" => {
                 if args.is_empty() {
                     match &self.phases.goal {
@@ -2391,18 +2573,7 @@ impl App {
             "/learn" => self.learn_skill(false),
             "/theme" => {
                 if args.is_empty() {
-                    match crate::settings::list_themes() {
-                        Ok(themes) => {
-                            for theme in themes {
-                                self.push(format!(
-                                    "tema {}{}",
-                                    if theme == self.theme { " (actual)" } else { "" },
-                                    theme
-                                ));
-                            }
-                        }
-                        Err(error) => self.push(format!("temas: {error}")),
-                    }
+                    self.open(Overlay::List(ListKind::Highlights));
                 } else if crate::settings::set_theme(args).is_ok() {
                     self.theme = args.to_string();
                     self.push(format!("tema: {args}"));
@@ -2427,11 +2598,16 @@ impl App {
                 self.run_shell(&command);
             } else {
                 if let Some(reason) = self.phases.pending_approval.clone() {
-                    self.phases.reject_with_steer(&format!(
-                        "rechazado: {reason}; escribe una alternativa"
-                    ));
+                    let steer = if self.steer_draft.trim().is_empty() {
+                        format!("rechazado: {reason}; escribe una alternativa")
+                    } else {
+                        self.steer_draft.clone()
+                    };
+                    self.phases.reject_with_steer(&steer);
                     self.input = self.phases.queued_prompt.clone().unwrap_or_default();
                 }
+                self.steer_draft.clear();
+                self.steer_mode = false;
                 self.push(format!(
                     "permiso rechazado: {command}; escribe una directriz alternativa"
                 ));
@@ -2753,7 +2929,14 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                                 app.overlay_index = app.overlay_index.saturating_add(1)
                             }
                             KeyCode::Enter => app.run_palette(),
-                            KeyCode::Esc => app.overlay = Overlay::None,
+                            KeyCode::Esc => {
+                                if app.overlay == Overlay::Permission && app.steer_mode {
+                                    app.steer_mode = false;
+                                    app.steer_draft.clear();
+                                } else {
+                                    app.overlay = Overlay::None;
+                                }
+                            }
                             _ => {}
                         }
                     } else {
@@ -2763,12 +2946,32 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                                 let len = app.overlay_items().len().saturating_sub(1);
                                 app.overlay_index = app.overlay_index.saturating_add(1).min(len);
                             }
-                            KeyCode::Enter => app.select_overlay_item(),
-                            KeyCode::Char('a') if app.overlay == Overlay::Permission => {
+                            KeyCode::Enter => {
+                                if app.overlay == Overlay::Permission && app.steer_mode {
+                                    app.resolve_permission(false);
+                                } else {
+                                    app.select_overlay_item();
+                                }
+                            }
+                            KeyCode::Char('a')
+                                if app.overlay == Overlay::Permission && !app.steer_mode =>
+                            {
                                 app.resolve_permission(true)
                             }
-                            KeyCode::Char('r' | 'd') if app.overlay == Overlay::Permission => {
-                                app.resolve_permission(false)
+                            KeyCode::Char('r' | 'd')
+                                if app.overlay == Overlay::Permission && !app.steer_mode =>
+                            {
+                                app.steer_mode = true;
+                            }
+                            KeyCode::Char(ch)
+                                if app.overlay == Overlay::Permission && app.steer_mode =>
+                            {
+                                app.steer_draft.push(ch);
+                            }
+                            KeyCode::Backspace
+                                if app.overlay == Overlay::Permission && app.steer_mode =>
+                            {
+                                app.steer_draft.pop();
                             }
                             KeyCode::Esc => app.overlay = Overlay::None,
                             _ => {}
@@ -3430,6 +3633,49 @@ pub fn run_mini() -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn todos_los_dialogos_lista_tienen_items() {
+        let app = App::new().unwrap();
+        for kind in [
+            ListKind::Agents,
+            ListKind::Sessions,
+            ListKind::Skills,
+            ListKind::Plugins,
+            ListKind::Mcp,
+            ListKind::Files,
+            ListKind::Tree,
+            ListKind::Debug,
+            ListKind::Status,
+            ListKind::Errors,
+            ListKind::Experiments,
+            ListKind::Highlights,
+            ListKind::Integrations,
+            ListKind::Pairing,
+            ListKind::ShellOut,
+            ListKind::Speed,
+            ListKind::Variants,
+        ] {
+            assert!(!app.list_dialog_items(kind).is_empty(), "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn steer_de_permiso_usa_el_borrador_del_usuario() {
+        let mut app = App::new().unwrap();
+        app.pending_shell = Some("rm -rf /tmp/x".to_string());
+        app.phases.ask_approval("rm -rf /tmp/x");
+        app.steer_mode = true;
+        app.steer_draft = "usa un directorio temporal".to_string();
+        app.resolve_permission(false);
+        assert_eq!(
+            app.phases.queued_prompt.as_deref(),
+            Some("usa un directorio temporal")
+        );
+        assert_eq!(app.input, "usa un directorio temporal");
+        assert!(app.steer_draft.is_empty());
+        assert!(app.pending_shell.is_none());
+    }
 
     #[test]
     fn arbol_de_proyecto_lista_raiz_y_entradas() {

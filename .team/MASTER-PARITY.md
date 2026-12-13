@@ -16,7 +16,7 @@
 | A6 | Exportar sesión (`<leader>x`) | OpenCode | `session/export.rs` | PARCIAL | P2 |
 | A7 | Stash/restore del prompt (`ctrl+s`, `leader+s/p`) | Claude, OpenCode | `tui.rs` + `session_phases` | HECHO | P1 |
 | A8 | Edición multilínea + editor externo (`ctrl+g`, `<leader>e`) | Hermes, OpenCode | `tui.rs` (`session_phases::open_external_editor`) | HECHO | P1 |
-| A9 | Aprobación con steer ("rechazo y te digo qué hacer") | Hermes | `session/permission.rs` | FALTA | P1 |
+| A9 | Aprobación con steer ("rechazo y te digo qué hacer") | Hermes | `session/permission.rs` | FALTA | HECHO: borrador de steer en el overlay de permiso (escribir + Enter) cableado a `reject_with_steer`; tests `steer_de_permiso_usa_el_borrador_del_usuario` y `aprobacion_con_steer_es_explicita` |
 | A10 | Reintentos y fallback entre proveedores (`fallback`, `moa`) | Hermes | `router.rs` | PARCIAL (router prioridad) | P1 |
 
 ## B. TUI y ergonomía
@@ -157,27 +157,27 @@
 | J2 | Agente | `dialog-agent.tsx` | `/agents` + `Overlay::Agent` | PARCIAL: diálogo `List(Agents)` abre con /agents y al seleccionar inserta `@agente`; mecanismo probado en `dialogo_status_lista_y_seleccion_cierra` |
 | J3 | Configuración | `dialog-config.tsx` | `Overlay::Settings` | HECHO |
 | J4 | Debug | `dialog-debug.tsx` | `/doctor` | PARCIAL: `/debug` abre diálogo `List(Debug)` con rutas, daemon y métricas |
-| J5 | Detalles de error | `dialog-error-details.tsx` | — | FALTA |
-| J6 | Experimentos | `dialog-experiments.tsx` | — | FALTA |
+| J5 | Detalles de error | `dialog-error-details.tsx` | — | HECHO: diálogo `List(Errors)` con /doctor (errores de la sesión + salud del daemon) |
+| J6 | Experimentos | `dialog-experiments.tsx` | — | HECHO: diálogo `List(Experiments)` desde AFLYX_EXPERIMENT_*; test `todos_los_dialogos_lista_tienen_items` |
 | J7 | Upsell Go | `dialog-go-upsell.tsx` | `/cost` + catálogo | PARCIAL |
-| J8 | Highlights | `dialog-highlights.tsx` | — | FALTA |
+| J8 | Highlights | `dialog-highlights.tsx` | — | HECHO: diálogo `List(Highlights)` de temas con selección que aplica el tema |
 | J9 | Previsualización de imagen | `dialog-image-preview.tsx` | — | HECHO |
-| J10 | Integración | `dialog-integration.tsx` | — | FALTA |
+| J10 | Integración | `dialog-integration.tsx` | — | HECHO: diálogo `List(Integrations)` con /connect (proveedores del catálogo + canales) |
 | J11 | MCP | `dialog-mcp.tsx` | `/mcp-config` (texto) | PARCIAL: `/mcp-config` abre diálogo `List(Mcp)` con las líneas MCP de la config |
 | J12 | Modelo gratuito | `dialog-model-free.tsx` | catálogo Zen | PARCIAL |
 | J13 | Modelo | `dialog-model.tsx` | `Overlay::Model` | HECHO |
 | J14 | Abrir | `dialog-open.tsx` | `@ruta` | HECHO: diálogo `List(Files)` con /code y popup `@`; test `dialogo_archivos_no_panica_en_workspace_vacio_o_con_archivos` |
-| J15 | Pairing | `dialog-pair.tsx` | — | FALTA |
+| J15 | Pairing | `dialog-pair.tsx` | — | HECHO: diálogo `List(Pairing)`; seleccionar empareja contra el daemon (`start_pair`) |
 | J16 | Lista de sesiones | `dialog-session-list.tsx` | `/session.list` (texto) | HECHO: diálogo `List(Sessions)` (leader+l y /sessions) que abre la sesión elegida |
 | J17 | Renombrar sesión | `dialog-session-rename.tsx` | — | HECHO: `/rename <título>` renombra en la TUI y persiste en el store |
-| J18 | Salida de shell | `dialog-shell-output.tsx` | `!comando` | FALTA |
+| J18 | Salida de shell | `dialog-shell-output.tsx` | `!comando` | HECHO: diálogo `List(ShellOut)` con la salida visible de la terminal activa |
 | J19 | Skill | `dialog-skill.tsx` | — | HECHO: diálogo `List(Skills)` que inserta `@skill` al seleccionar |
-| J20 | Velocidad | `dialog-speed.tsx` | — | FALTA |
+| J20 | Velocidad | `dialog-speed.tsx` | — | HECHO: diálogo `List(Speed)` con /metrics (latencia, tokens, coste, eventos) |
 | J21 | Stash de prompt | `dialog-stash.tsx` | — | PARCIAL |
 | J22 | Status | `dialog-status.tsx` | barra de estado | HECHO: diálogo `List(Status)`; test `dialogo_status_lista_y_seleccion_cierra` |
 | J23 | Lista de temas | `dialog-theme-list.tsx` | `/theme` | HECHO |
 | J24 | Actualización | `dialog-update.tsx` | `scripts/upgrade-termux.sh` | PARCIAL |
-| J25 | Variante de modelo | `dialog-variant.tsx` | — | FALTA |
+| J25 | Variante de modelo | `dialog-variant.tsx` | — | HECHO: diálogo `List(Variants)` con /variant; seleccionar fija la variante |
 | J26 | Cambios de archivo del workspace | `dialog-workspace-file-changes.tsx` | `Tab::Diff` | PARCIAL |
 | J27 | Workspaces / worktree | `dialog-workspaces.tsx`, `dialog-worktree-name.tsx` | `Ctrl+O` listar | PARCIAL |
 
@@ -261,9 +261,9 @@
 
 | Estado | Nº |
 |---|---:|
-| HECHO | 141 |
-| PARCIAL | 30 |
-| FALTA | 13 |
+| HECHO | 150 |
+| PARCIAL | 25 |
+| FALTA | 9 |
 | **Total capacidades inventariadas** | **184** |
 
 > Inventario verificado con el código instalado: 87 capacidades funcionales (A–H), 13 animaciones (I), 27 diálogos (J), 13 modos (K), 30 extensiones propias (L) y 14 objetivos de IDE/ecosistema global (M).

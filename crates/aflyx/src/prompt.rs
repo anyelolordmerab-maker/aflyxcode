@@ -354,6 +354,8 @@ pub fn canonical_command(name: &str) -> Option<&'static str> {
             "/sessions-list"
         }
         "/effort" | "/variants" => "/variant-cycle",
+        "/variant" => "/variant-dialog",
+        "/experiments" => "/experiments",
         other if KNOWN_COMMANDS.contains(&other) => KNOWN_COMMANDS
             .iter()
             .copied()
