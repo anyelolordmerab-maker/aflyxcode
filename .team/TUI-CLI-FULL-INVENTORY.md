@@ -1093,3 +1093,42 @@ Los nombres de componentes/funciones están ofuscados en el bundle (identificado
 - `session.compaction.*` → `/compact` con estado en `SessionPhases`.
 - `session.revert.*` → `/undo`/`/rewind`/`/redo` con checkpoints.
 - `OPENCODE_*` → nuestras `AFLYX_*` por entorno del despliegue (mismos conceptos, sin nombres del rival en el producto).
+
+## 9. Terceros en CLI/TUI (literales del binario, conteos de ocurrencias)
+
+Método: conteo de subcadenas en el binario completo. Confianza alta si el término aparece en el chunk JS de la TUI/CLI (región ≈127–191 MB) y el conteo es alto; baja si solo aparece en diccionarios de empaquetado.
+
+| Pieza rival | Ocurrencias | Para qué | Equivalente AflyxCode (Rust) |
+|---|---:|---|---|
+| `@opentui` + `solid-js` | 1529 / 10 (+`solid` 91) | Framework de TUI y reactividad | ratatui + crossterm (propio) |
+| `@ai-sdk/*` | 12280 | SDKs de proveedores IA | reqwest + protocolos propios (OpenAI/Anthropic/Gemini/tool calls) |
+| `effect` | 3575 | Runtime funcional (servicios, errores, streams) | tokio + tipos propios |
+| `iroh` | 9735 | P2P/QUIC entre máquinas | crate `iroh` (Rust) cuando toque; hoy TCP/HTTP local |
+| `bun` + `node:` | 16090 / 912 | Runtime JS embebido | nativo Rust (sin runtime JS) |
+| `tree-sitter` / `web-tree-sitter` | 294 / 6 | Parsing y resaltado | repo map nativo Rust (símbolos/referencias) |
+| `photon` | 182 | Imagen (decodificar/escalar) | crate `image` + ratatui-image |
+| `fuzzysort` | 3 (débil) | Búsqueda difusa de archivos | `prompt::fuzzy_score` propio |
+| `minimatch`/`micromatch` | 63 / 1 | Glob | `glob_files` propio |
+| `marked` | 60 | Markdown→HTML | render propio (strip/markdown básico) |
+| `zod` | 811 | Validación de esquemas | serde + validación propia |
+| `hono` | 78 | Servidor HTTP del rival | axum |
+| `drizzle` + `sqlite` | 55 / 242 | ORM + SQLite | rusqlite directo |
+| `websocket`/`ws`/`undici`/`eventsource` | 432 / 5824 / 29 / 2 | Transporte en vivo | SSE + WS crudo propio (dashboard) |
+| `clipboard` + `osc52` | 1490 / 12 | Copiar al portapapeles | herramientas del sistema (termux-clipboard-set et al.) |
+| `modelcontextprotocol` | 70 | MCP | `rmcp` |
+| `oauth`/`pkce`/`jose` | 395 / 2 / 12 | Auth de proveedores/MCP | flujo propio PKCE S256 (`mcp_auth`) sin crate JWT |
+| `ghostty`/`xterm` | 19 / 28 (débil) | Terminal embebida alterna | `portable-pty` (PTY real) |
+| `sentry`/`telemetry`/`analytics` | 11 / 113 / 5 (débil) | Telemetría del rival | **no incluimos telemetría** (decisión de producto) |
+| `paddle`/`stripe`/`billing` | 9 / 5 / 11 (débil) | Cobro del rival | QvaPay propio (ver spec de monetización, aparcado) |
+
+### Proveedores externos más citados en el binario (hosts, top)
+
+`openrouter.ai`, `ai-gateway.vercel.sh`, `api.llmgateway.io`, `nano-gpt.com`, `api.kilo.ai`, `github.com`, `opencode.ai`, `api.venice.ai`, `api.edenai.run`, `router.huggingface.co`, `inference.do-ai.run`, `api-gateway.merge.dev`, `api.cloudflare.com`, `dashscope.aliyuncs.com`, `router.requesty.ai`, `api.concentrate.ai`, `api.novita.ai`, `aihubmix.com`, `api.ofox.ai`, `api.aimlapi.com`, `api.poe.com`, `api.openai.com`, `api.302.ai`, `api.fireworks.ai`, `generativelanguage.googleapis.com`, `zenmux.ai`.
+
+Nuestro catálogo (`settings_catalog::all()`) debe cubrir al menos los protocolos (OpenAI-compatible sirve para la mayoría de gateways) y añadir presets por host cuando se pidan; `api_key_env` por proveedor, nunca secretos embebidos.
+
+### 9.1 Lo propio que debe cuidarse (no copiar)
+
+- Sin telemetría ni analytics: decisión de producto; el rival los menciona débilmente y no los emulamos.
+- Sin runtime JS: todo Rust nativo; los plugins JS de terceros no se ejecutan (MCP y skills declarativas sí).
+- Termux primero: PTY, rutas y sandbox con degradación explícita en Android.
