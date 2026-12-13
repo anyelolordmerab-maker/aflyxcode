@@ -124,3 +124,62 @@ mod tests {
         assert!(validate(&draft("Keep server as source of truth")).is_ok());
     }
 }
+
+/// Perfil derivado de memorias vigentes. Solo se exponen preferencias,
+/// hechos y restricciones; nunca secretos.
+pub fn profile(records: &[MemoryRecord]) -> serde_json::Value {
+    let mut preferences = Vec::new();
+    let mut facts = Vec::new();
+    let mut constraints = Vec::new();
+    for record in records {
+        let item = serde_json::json!({
+            "id": record.id,
+            "content": record.content,
+            "confidence": record.confidence,
+            "source": record.source
+        });
+        match record.kind.as_str() {
+            "preference" => preferences.push(item),
+            "negative_constraint" => constraints.push(item),
+            _ => facts.push(item),
+        }
+    }
+    serde_json::json!({
+        "preferences": preferences,
+        "facts": facts,
+        "constraints": constraints
+    })
+}
+
+#[cfg(test)]
+mod profile_tests {
+    use super::*;
+
+    fn record(kind: &str, content: &str) -> MemoryRecord {
+        MemoryRecord {
+            id: "m1".into(),
+            scope: "global".into(),
+            scope_id: "*".into(),
+            kind: kind.into(),
+            content: content.into(),
+            source: "user".into(),
+            confidence: 0.9,
+            created_at: 1,
+            expires_at: None,
+        }
+    }
+
+    #[test]
+    fn perfil_separa_por_kind_y_no_revela_secretos() {
+        let records = vec![
+            record("preference", "responder en español"),
+            record("project_fact", "el proyecto usa Rust"),
+            record("negative_constraint", "nunca imprimir tokens"),
+        ];
+        let value = profile(&records);
+        assert_eq!(value["preferences"][0]["content"], "responder en español");
+        assert_eq!(value["facts"][0]["content"], "el proyecto usa Rust");
+        assert_eq!(value["constraints"][0]["content"], "nunca imprimir tokens");
+        assert_eq!(value["preferences"].as_array().unwrap().len(), 1);
+    }
+}

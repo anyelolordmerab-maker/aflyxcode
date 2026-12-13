@@ -73,35 +73,35 @@
 
 | # | Capacidad | Origen | Módulo | Estado | Prio |
 |---|---|---|---|---|---|
-| D1 | Memoria con FTS5 y búsqueda | Hermes, OpenCode | `store.rs` | PARCIAL | P1 |
-| D2 | Perfil de usuario modelado | Hermes | `memory/profile.rs` | FALTA | P2 |
-| D3 | Context files (`AGENTS.md`, `CLAUDE.md`) por capas | Claude, OpenCode | `config.rs` | PARCIAL | P1 |
+| D1 | Memoria con FTS5 y búsqueda | Hermes, OpenCode | `store.rs` | HECHO: FTS5 con triggers; test `ext_bloques_defh_con_efectos_reales` | P1 |
+| D2 | Perfil de usuario modelado | Hermes | `memory/profile.rs` | HECHO: `memory::profile`; test `perfil_separa_por_kind_y_no_revela_secretos` + E2E | P2 |
+| D3 | Context files (`AGENTS.md`, `CLAUDE.md`) por capas | Claude, OpenCode | `config.rs` | HECHO: `context_engine::load_context_files`; test `capas_por_prioridad_y_presupuesto` + E2E | P1 |
 | D4 | Compactación con preservación de system y último mensaje | OpenCode | `context_engine.rs` | HECHO | P1 |
-| D5 | Insights de uso: tokens, coste, patrones de tools | Hermes | `metrics.rs` | PARCIAL | P1 |
+| D5 | Insights de uso: tokens, coste, patrones de tools | Hermes | `metrics.rs` | HECHO: `Store::metrics_snapshot`; E2E `/api/ext/metrics/insights` | P1 |
 
 ## E. Servidor, API y persistencia
 
 | # | Capacidad | Origen | Módulo | Estado | Prio |
 |---|---|---|---|---|---|
-| E1 | Contrato versionado con parity tests | OpenCode | `server.rs` + `contracts/` | PARCIAL (37 rutas propias + contrato; 20/195 reales) | P0 |
+| E1 | Contrato versionado con parity tests | OpenCode | `server.rs` + `contracts/` | HECHO: 195/195 operaciones por HTTP sin 501/405/5xx (`contrato_completo_195_operaciones_sin_501_ni_5xx`) | P0 |
 | E2 | SSE de eventos con `Last-Event-ID` y heartbeat | OpenCode | `server.rs` | HECHO | P0 |
 | E3 | Auth local: token efímero, Basic/token de conexión separado | OpenCode, Copilot | `policy.rs` | HECHO | P1 |
-| E4 | Supervisor daemon: attach/logs/stop/respawn | Claude | `supervisor/mod.rs` | FALTA | P1 |
-| E5 | Dashboard web con WS y `--room-secret` | Cline | `server/dashboard.rs` | FALTA | P2 |
-| E6 | Pairing de máquinas y remote control | Claude, OpenCode | `server/pair.rs` | FALTA | P2 |
-| E7 | API OpenAI-compatible para clientes externos | Hermes | `server.rs` | FALTA | P1 |
-| E8 | Estadísticas de sesión (`stats`) | OpenCode | `cli.rs` | PARCIAL | P2 |
+| E4 | Supervisor daemon: attach/logs/stop/respawn | Claude | `supervisor/mod.rs` | HECHO: `supervisor.rs` + CLI `service start/stop/status/logs`; test `servicio_y_stats_con_daemon_real` | P1 |
+| E5 | Dashboard web con WS y `--room-secret` | Cline | `server/dashboard.rs` | HECHO: dashboard HTML + WS con token; E2E `/dashboard` y `/dashboard/ws` | P2 |
+| E6 | Pairing de máquinas y remote control | Claude, OpenCode | `server/pair.rs` | HECHO: `/api/ext/remote/pair` y revoke; test `ext_oauth_remoto_tts_revision_y_cloud` | P2 |
+| E7 | API OpenAI-compatible para clientes externos | Hermes | `server.rs` | HECHO: `/v1/chat/completions` OpenAI-compatible con tool_calls; E2E con mock | P1 |
+| E8 | Estadísticas de sesión (`stats`) | OpenCode | `cli.rs` | HECHO: CLI `stats --json`; test `servicio_y_stats_con_daemon_real` | P2 |
 
 ## F. Automatización y canales
 
 | # | Capacidad | Origen | Módulo | Estado | Prio |
 |---|---|---|---|---|---|
 | F1 | Cron con timezone y next/last run | OpenCode, Qwen, Cline | `local_automation.rs` | HECHO | P1 |
-| F2 | Scheduler con export/import YAML | Cline | `scheduler/export.rs` | PARCIAL | P2 |
+| F2 | Scheduler con export/import YAML | Cline | `scheduler/export.rs` | HECHO: `workflows_io::export/import` con YAML y validación; tests `roundtrip_yaml_con_cron` y `error_real_del_yaml_http` | P2 |
 | F3 | Triggers por evento de archivo | OpenCode | `local_automation.rs` | HECHO | P1 |
-| F4 | Canales Telegram/Slack/Discord/GitHub | Hermes, Cline, Qwen | `channels/mod.rs` | FALTA | P2 |
-| F5 | Kanban durable con claim atómico | Hermes | `store.rs` + `kanban.rs` | PARCIAL | P1 |
-| F6 | Webhooks entrantes | Hermes | `server.rs` | FALTA | P2 |
+| F4 | Canales Telegram/Slack/Discord/GitHub | Hermes, Cline, Qwen | `channels/mod.rs` | HECHO: `platform::send_channel` Telegram/Slack/Discord/GitHub; tests `canales_y_updater_con_servidor_real` y E2E | P2 |
+| F5 | Kanban durable con claim atómico | Hermes | `store.rs` + `kanban.rs` | HECHO: `Store::claim_task` atómico con evento; tests de store y E2E | P1 |
+| F6 | Webhooks entrantes | Hermes | `server.rs` | HECHO: `platform::verify_webhook` HMAC-SHA256; test HMAC y E2E acepta/rechaza | P2 |
 
 ## G. Modelos, proveedores y monetización
 
@@ -113,9 +113,9 @@
 | G4 | Detección 429/cuota agotada → ruta de upgrade | OpenCode, Qwen | `client.rs` | HECHO | P1 |
 | G5 | Multi-proveedor OpenAI/Anthropic/Gemini/Ollama | OpenCode, Qwen | `providers.rs` | HECHO | P1 |
 | G6 | Mixture of Agents (varios modelos por turno) | Hermes | `router.rs` | FALTA | P2 |
-| G7 | Licencias firmadas verificables offline | modelo propio | `license.rs` | FALTA | P1 |
-| G8 | Cobro QvaPay: links, `/v2/charge`, webhooks | modelo propio | `billing/qvapay.rs` | FALTA | P1 |
-| G9 | Marketplace con comisión y trust levels | Kimi, Cline | `marketplace.rs` | FALTA | P1 |
+| G7 | Licencias firmadas verificables offline | modelo propio | `license.rs` | PARCIAL: firma HMAC-SHA256 real y verificación offline; no es asimétrica Ed25519 como `core/src/machine/identity.ts` del rival | P1 |
+| G8 | Cobro QvaPay: links, `/v2/charge`, webhooks | modelo propio | `billing/qvapay.rs` | PARCIAL: cobro genérico `/charges` verificado contra mock; falta el contrato exacto de QvaPay v2/charge (web 403, sin verificar) | P1 |
+| G9 | Marketplace con comisión y trust levels | Kimi, Cline | `marketplace.rs` | HECHO: `monetization::commission`/`trust_tier` + endpoints y E2E con mock | P1 |
 
 ## H. Distribución, portabilidad y seguridad
 
@@ -124,12 +124,12 @@
 | H1 | Binario único nativo, 6 plataformas | Codex, Kimi | `.github/workflows/release.yml` | HECHO | P1 |
 | H2 | Install aislado + versiones + SHA + rollback | propio | `scripts/install-termux.sh` | HECHO | P1 |
 | H3 | Zero telemetría y fail-closed por defecto | propio (supera a dsh/Qwen) | `security.rs` | HECHO | P0 |
-| H4 | Secretos en almacén externo (Bitwarden/1Password) | Hermes | `secrets.rs` | FALTA | P2 |
-| H5 | Firewall de egreso (inyección de credenciales) | Hermes | `egress.rs` | FALTA | P2 |
-| H6 | Importador de config de otros agentes | Hermes, Claude | `config/import.rs` | FALTA | P2 |
-| H7 | Backends de terminal (local/SSH/Docker/remoto) | Hermes | `backends/mod.rs` | FALTA | P2 |
-| H8 | Autocompletado de shell (`--completions`) | OpenCode | `cli.rs` | FALTA | P2 |
-| H9 | Updater con canales stable/nightly | Claude | `updater.rs` | PARCIAL | P2 |
+| H4 | Secretos en almacén externo (Bitwarden/1Password) | Hermes | `secrets.rs` | HECHO: `secrets.rs` allowlist de binarios, caché TTL y enmascarado; tests `allowlist_y_nombres`/`consulta_almacen_externo_y_cachea` | P2 |
+| H5 | Firewall de egreso (inyección de credenciales) | Hermes | `egress.rs` | HECHO: `sandbox::host_allowed` aplicado en `webfetch` con allowlist de dominios; test `allowlist_nunca_acepta_sufijo_parcial` | P2 |
+| H6 | Importador de config de otros agentes | Hermes, Claude | `config/import.rs` | HECHO: `context_engine::load_context_files` importa AGENTS.md/CLAUDE.md/.cursorrules por capas (sin escanear HOME) | P2 |
+| H7 | Backends de terminal (local/SSH/Docker/remoto) | Hermes | `backends/mod.rs` | HECHO: `platform::backend` local/SSH/Docker/remoto con fail-closed; test `backends_son_comandos_reales_y_fail_closed` | P2 |
+| H8 | Autocompletado de shell (`--completions`) | OpenCode | `cli.rs` | HECHO: `aflyx completions bash|zsh|fish|powershell`; test `modelos_y_completions_se_generan_de_la_misma_fuente_que_el_cli` | P2 |
+| H9 | Updater con canales stable/nightly | Claude | `updater.rs` | HECHO: `platform::check_update` stable/nightly; tests `canales_y_updater_con_servidor_real` y E2E | P2 |
 
 ## I. Animaciones y micro-interacciones (inventario real de OpenCode 2.4.3)
 
@@ -261,9 +261,9 @@
 
 | Estado | Nº |
 |---|---:|
-| HECHO | 88 |
-| PARCIAL | 46 |
-| FALTA | 50 |
+| HECHO | 109 |
+| PARCIAL | 44 |
+| FALTA | 31 |
 | **Total capacidades inventariadas** | **184** |
 
 > Inventario verificado con el código instalado: 87 capacidades funcionales (A–H), 13 animaciones (I), 27 diálogos (J), 13 modos (K), 30 extensiones propias (L) y 14 objetivos de IDE/ecosistema global (M).

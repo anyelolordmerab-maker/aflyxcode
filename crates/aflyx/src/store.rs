@@ -87,6 +87,10 @@ impl Store {
             CREATE TABLE IF NOT EXISTS memories(id TEXT PRIMARY KEY, scope TEXT NOT NULL, scope_id TEXT NOT NULL, kind TEXT NOT NULL, content TEXT NOT NULL, source TEXT NOT NULL, confidence REAL NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER, superseded_by TEXT, forgotten_at INTEGER);
             CREATE INDEX IF NOT EXISTS idx_memories_scope ON memories(scope,scope_id,created_at DESC);
             CREATE INDEX IF NOT EXISTS idx_memories_expiry ON memories(expires_at);
+            CREATE VIRTUAL TABLE IF NOT EXISTS memories_fts USING fts5(content,scope,scope_id,content='memories',content_rowid='rowid');
+            CREATE TRIGGER IF NOT EXISTS memories_fts_insert AFTER INSERT ON memories BEGIN INSERT INTO memories_fts(rowid,content,scope,scope_id) VALUES(new.rowid,new.content,new.scope,new.scope_id); END;
+            CREATE TRIGGER IF NOT EXISTS memories_fts_delete AFTER DELETE ON memories BEGIN INSERT INTO memories_fts(memories_fts,rowid,content,scope,scope_id) VALUES('delete',old.rowid,old.content,old.scope,old.scope_id); END;
+            CREATE TRIGGER IF NOT EXISTS memories_fts_update AFTER UPDATE ON memories BEGIN INSERT INTO memories_fts(memories_fts,rowid,content,scope,scope_id) VALUES('delete',old.rowid,old.content,old.scope,old.scope_id); INSERT INTO memories_fts(rowid,content,scope,scope_id) VALUES(new.rowid,new.content,new.scope,new.scope_id); END;
             CREATE TABLE IF NOT EXISTS local_workflows(id TEXT PRIMARY KEY, spec TEXT NOT NULL, approved INTEGER NOT NULL DEFAULT 0, enabled INTEGER NOT NULL DEFAULT 0, next_run_at INTEGER NOT NULL DEFAULT 0, trigger_state TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS local_workflow_runs(id TEXT PRIMARY KEY, workflow_id TEXT NOT NULL, started_at INTEGER NOT NULL, finished_at INTEGER, success INTEGER, result_json TEXT, error TEXT, FOREIGN KEY(workflow_id) REFERENCES local_workflows(id));
             CREATE TABLE IF NOT EXISTS artifacts(id TEXT PRIMARY KEY, name TEXT NOT NULL, content TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
@@ -1057,34 +1061,74 @@ impl Store {
             .lock()
             .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
         let raw = query.trim();
-        // Escape LIKE wildcards so user text matches literally (ESCAPE '\').
-        let escaped = raw
-            .chars()
-            .take(120)
-            .collect::<String>()
-            .replace('\\', "\\\\")
-            .replace('%', "\\%")
-            .replace('_', "\\_");
-        let pattern = format!("%{escaped}%");
-        let mut q=c.prepare("SELECT id,scope,scope_id,kind,content,source,confidence,created_at,expires_at FROM memories WHERE scope=?1 AND scope_id=?2 AND forgotten_at IS NULL AND (expires_at IS NULL OR expires_at>unixepoch()) AND (?3='' OR content LIKE ?4 ESCAPE '\\') ORDER BY confidence DESC,created_at DESC LIMIT ?5")?;
-        let rows = q.query_map(
-            params![scope, scope_id, raw, pattern, limit.clamp(1, 100)],
-            |r| {
-                Ok(crate::memory::MemoryRecord {
-                    id: r.get(0)?,
-                    scope: r.get(1)?,
-                    scope_id: r.get(2)?,
-                    kind: r.get(3)?,
-                    content: r.get(4)?,
-                    source: r.get(5)?,
-                    confidence: r.get(6)?,
-                    created_at: r.get(7)?,
-                    expires_at: r.get(8)?,
-                })
-            },
-        )?;
-        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+        let cap = limit.clamp(1, 100);
+        let fts_query = if raw.is_empty() {
+            String::new()
+        } else {
+            format!("\"{}\"", raw)
+        };
+        let sql = if fts_query.is_empty() {
+            "SELECT id,scope,scope_id,kind,content,source,confidence,created_at,expires_at FROM memories WHERE scope=?1 AND scope_id=?2 AND forgotten_at IS NULL AND (expires_at IS NULL OR expires_at>unixepoch()) ORDER BY confidence DESC,created_at DESC LIMIT ?3"
+        } else {
+            "SELECT m.id,m.scope,m.scope_id,m.kind,m.content,m.source,m.confidence,m.created_at,m.expires_at FROM memories_fts f JOIN memories m ON m.rowid=f.rowid WHERE memories_fts MATCH ?1 AND m.scope=?2 AND m.scope_id=?3 AND m.forgotten_at IS NULL AND (m.expires_at IS NULL OR m.expires_at>unixepoch()) ORDER BY m.confidence DESC,m.created_at DESC LIMIT ?4"
+        };
+        let mut q = c.prepare(sql)?;
+        if fts_query.is_empty() {
+            let rows = q.query_map(params![scope, scope_id, cap], Self::memory_row)?;
+            Ok(rows.collect::<Result<Vec<_>, _>>()?)
+        } else {
+            let rows = q.query_map(params![fts_query, scope, scope_id, cap], Self::memory_row)?;
+            Ok(rows.collect::<Result<Vec<_>, _>>()?)
+        }
     }
+    fn memory_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<crate::memory::MemoryRecord> {
+        Ok(crate::memory::MemoryRecord {
+            id: r.get(0)?,
+            scope: r.get(1)?,
+            scope_id: r.get(2)?,
+            kind: r.get(3)?,
+            content: r.get(4)?,
+            source: r.get(5)?,
+            confidence: r.get(6)?,
+            created_at: r.get(7)?,
+            expires_at: r.get(8)?,
+        })
+    }
+
+    pub fn metrics_snapshot(&self) -> anyhow::Result<serde_json::Value> {
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        let sessions: i64 = c.query_row("SELECT COUNT(*) FROM sessions", [], |r| r.get(0))?;
+        let messages: i64 = c.query_row("SELECT COUNT(*) FROM messages", [], |r| r.get(0))?;
+        let events: i64 = c.query_row("SELECT COUNT(*) FROM events", [], |r| r.get(0))?;
+        let memories: i64 = c.query_row(
+            "SELECT COUNT(*) FROM memories WHERE forgotten_at IS NULL",
+            [],
+            |r| r.get(0),
+        )?;
+        let mut tools: Vec<(String, i64)> = Vec::new();
+        if let Ok(mut stmt) = c.prepare(
+            "SELECT kind,COUNT(*) FROM events GROUP BY kind ORDER BY COUNT(*) DESC LIMIT 20",
+        ) {
+            if let Ok(rows) =
+                stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))
+            {
+                for row in rows.flatten() {
+                    tools.push(row);
+                }
+            }
+        }
+        Ok(serde_json::json!({
+            "sessions": sessions,
+            "messages": messages,
+            "events": events,
+            "memories": memories,
+            "eventKinds": tools.into_iter().map(|(kind,count)| serde_json::json!({"kind":kind,"count":count})).collect::<Vec<_>>()
+        }))
+    }
+
     pub fn forget_memory(&self, id: &str) -> anyhow::Result<bool> {
         let c = self
             .conn

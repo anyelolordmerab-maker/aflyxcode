@@ -187,3 +187,75 @@ mod tests {
         assert!(p.items.iter().all(|i| i.disposition == "retain"));
     }
 }
+
+/// Archivos de contexto por capas con procedencia y presupuesto.
+/// Orden de menor a mayor prioridad; una capa posterior gana en conflicto.
+pub fn load_context_files(root: &std::path::Path, budget: usize) -> serde_json::Value {
+    let files = [
+        ("AGENTS.md", 0),
+        ("CLAUDE.md", 1),
+        (".cursorrules", 2),
+        (".aflyx/context.md", 3),
+    ];
+    let mut layers = Vec::new();
+    let mut used = 0usize;
+    for (name, priority) in files {
+        let path = root.join(name);
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let remaining = budget.saturating_sub(used);
+        if remaining == 0 {
+            break;
+        }
+        let truncated = text.len() > remaining;
+        let mut content = text;
+        if truncated {
+            content.truncate(remaining);
+        }
+        used += content.len();
+        layers.push(serde_json::json!({
+            "name": name,
+            "priority": priority,
+            "content": content,
+            "truncated": truncated
+        }));
+    }
+    let mut merged = String::new();
+    for layer in &layers {
+        merged.push_str(&format!("\n# {}\n{}\n", layer["name"], layer["content"]));
+    }
+    serde_json::json!({
+        "layers": layers,
+        "merged": merged,
+        "bytes": used,
+        "budget": budget
+    })
+}
+
+#[cfg(test)]
+mod context_files_tests {
+    use super::*;
+
+    #[test]
+    fn capas_por_prioridad_y_presupuesto() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("AGENTS.md"), "base").unwrap();
+        std::fs::write(dir.path().join("CLAUDE.md"), "extra").unwrap();
+        std::fs::write(dir.path().join(".cursorrules"), "regla").unwrap();
+        std::fs::create_dir_all(dir.path().join(".aflyx")).unwrap();
+        std::fs::write(dir.path().join(".aflyx/context.md"), "propio").unwrap();
+        let value = load_context_files(dir.path(), 10_000);
+        assert_eq!(value["layers"].as_array().unwrap().len(), 4);
+        assert_eq!(value["layers"][0]["priority"], 0);
+        assert_eq!(value["layers"][3]["name"], ".aflyx/context.md");
+        assert!(value["merged"].as_str().unwrap().contains("propio"));
+        let small = load_context_files(dir.path(), 8);
+        assert!(small["layers"].as_array().unwrap().len() < 4);
+        assert!(small["layers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|layer| layer["truncated"] == true));
+    }
+}

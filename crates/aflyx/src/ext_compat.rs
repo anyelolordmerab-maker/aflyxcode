@@ -36,6 +36,12 @@ pub(crate) fn register(router: Router<AppState>) -> Router<AppState> {
     router
         .route("/api/ext", any(dispatch))
         .route("/api/ext/{*tail}", any(dispatch))
+        .route("/v1/chat/completions", any(dispatch))
+        .route("/dashboard", axum::routing::get(crate::dashboard::page))
+        .route(
+            "/dashboard/ws",
+            axum::routing::get(crate::dashboard::ws_info),
+        )
 }
 
 async fn dispatch(State(state): State<AppState>, request: Request) -> Response {
@@ -45,6 +51,12 @@ async fn dispatch(State(state): State<AppState>, request: Request) -> Response {
     let method = request.method().clone();
     let path = request.uri().path().to_string();
     let query = request.uri().query().unwrap_or("").to_string();
+    let signature_header = request
+        .headers()
+        .get("x-hub-signature-256")
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("")
+        .to_string();
     let body = if matches!(
         method,
         Method::POST | Method::PUT | Method::PATCH | Method::DELETE
@@ -810,6 +822,204 @@ async fn dispatch(State(state): State<AppState>, request: Request) -> Response {
                 Err(why) => error(StatusCode::BAD_REQUEST, &why.to_string()),
             }
         }
+        (Method::POST, ["webhooks", name]) => {
+            let source = pct(name);
+            let secret = std::env::var("AFLYX_WEBHOOK_SECRET")
+                .unwrap_or_else(|_| state.token.clone().unwrap_or_default());
+            let signature = if signature_header.is_empty() {
+                query_param(&query, "signature").unwrap_or_default()
+            } else {
+                signature_header.clone()
+            };
+            let body = serde_json::to_vec(&payload).unwrap_or_default();
+            match crate::platform::verify_webhook(&secret, &body, &signature) {
+                Ok(()) => {
+                    let event =
+                        json!({"source":source,"event":"webhook.received","payload":payload});
+                    match state.store.event("webhook.received", &event.to_string()) {
+                        Ok(()) => data(json!({"accepted":true,"source":source})),
+                        Err(why) => error(StatusCode::BAD_REQUEST, &why.to_string()),
+                    }
+                }
+                Err(why) => error(StatusCode::UNAUTHORIZED, &why.to_string()),
+            }
+        }
+        (Method::POST, ["channels", name, "send"]) => {
+            let channel = pct(name);
+            let text = payload.get("text").and_then(Value::as_str).unwrap_or("");
+            let base =
+                std::env::var("AFLYX_CHANNEL_BASE").unwrap_or_else(|_| "http://127.0.0.1:0".into());
+            let token = payload
+                .get("token")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+                .unwrap_or_else(|| state.token.clone().unwrap_or_default());
+            match crate::platform::send_channel(&base, &channel, text, &token).await {
+                Ok(value) => data(value),
+                Err(why) => error(StatusCode::BAD_REQUEST, &why.to_string()),
+            }
+        }
+        (Method::GET, ["backends", name]) => {
+            let name = pct(name);
+            let command = query_param(&query, "command").unwrap_or_else(|| "true".into());
+            match crate::platform::backend(
+                &name,
+                &state.workspace_root.display().to_string(),
+                &command,
+            ) {
+                Ok(plan) => data(json!({"kind":name,"program":plan.program,"args":plan.args})),
+                Err(why) => error(StatusCode::BAD_REQUEST, &why.to_string()),
+            }
+        }
+        (Method::GET, ["updater", "check"]) => {
+            let base = query_param(&query, "base").unwrap_or_default();
+            let channel = query_param(&query, "channel").unwrap_or_else(|| "stable".into());
+            if base.is_empty() {
+                return error(StatusCode::BAD_REQUEST, "base requerida");
+            }
+            match crate::platform::check_update(&base, &channel, "0.11.0").await {
+                Ok(value) => data(value),
+                Err(why) => error(StatusCode::BAD_REQUEST, &why.to_string()),
+            }
+        }
+        (Method::POST, ["licenses", "sign"]) => {
+            let key = match crate::monetization::license_key() {
+                Ok(key) => key,
+                Err(why) => return error(StatusCode::BAD_REQUEST, &why.to_string()),
+            };
+            let license: crate::monetization::License =
+                match serde_json::from_value(payload.clone()) {
+                    Ok(license) => license,
+                    Err(why) => return error(StatusCode::BAD_REQUEST, &why.to_string()),
+                };
+            match license.sign(&key) {
+                Ok(signed) => data(serde_json::to_value(signed).unwrap_or_default()),
+                Err(why) => error(StatusCode::BAD_REQUEST, &why.to_string()),
+            }
+        }
+        (Method::POST, ["licenses", "verify"]) => {
+            let key = match crate::monetization::license_key() {
+                Ok(key) => key,
+                Err(why) => return error(StatusCode::BAD_REQUEST, &why.to_string()),
+            };
+            let license: crate::monetization::License =
+                match serde_json::from_value(payload.clone()) {
+                    Ok(license) => license,
+                    Err(why) => return error(StatusCode::BAD_REQUEST, &why.to_string()),
+                };
+            match license.is_valid(&key, crate::ext_compat::unix_now()) {
+                Ok(valid) => data(json!({
+                    "valid": valid,
+                    "tier": license.tier,
+                    "holder": license.holder,
+                    "features": license.features
+                })),
+                Err(why) => error(StatusCode::BAD_REQUEST, &why.to_string()),
+            }
+        }
+        (Method::POST, ["billing", "charge"]) => {
+            let base = std::env::var("AFLYX_BILLING_BASE")
+                .map_err(|_| ())
+                .unwrap_or_default();
+            if base.is_empty() {
+                return error(StatusCode::BAD_REQUEST, "AFLYX_BILLING_BASE no configurada");
+            }
+            let amount = payload
+                .get("amountCents")
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
+            let currency = payload
+                .get("currency")
+                .and_then(Value::as_str)
+                .unwrap_or("usd");
+            match crate::monetization::create_charge(&base, amount, currency).await {
+                Ok(value) => data(value),
+                Err(why) => error(StatusCode::BAD_REQUEST, &why.to_string()),
+            }
+        }
+        (Method::GET, ["billing", "charge", id]) => {
+            let base = std::env::var("AFLYX_BILLING_BASE")
+                .map_err(|_| ())
+                .unwrap_or_default();
+            if base.is_empty() {
+                return error(StatusCode::BAD_REQUEST, "AFLYX_BILLING_BASE no configurada");
+            }
+            match crate::monetization::charge_status(&base, &pct(id)).await {
+                Ok(value) => data(value),
+                Err(why) => error(StatusCode::BAD_REQUEST, &why.to_string()),
+            }
+        }
+        (Method::POST, ["marketplace", "commission"]) => {
+            let gross = payload
+                .get("grossCents")
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
+            let rate = payload
+                .get("rateBps")
+                .and_then(Value::as_u64)
+                .unwrap_or(1500) as u16;
+            match crate::monetization::commission(gross, rate) {
+                Ok(value) => data(value),
+                Err(why) => error(StatusCode::BAD_REQUEST, &why.to_string()),
+            }
+        }
+        (Method::GET, ["marketplace", "trust"]) => {
+            let downloads = query_param(&query, "downloads")
+                .and_then(|value| value.parse::<u64>().ok())
+                .unwrap_or(0);
+            let signed = matches!(query_param(&query, "signed").as_deref(), Some("1" | "true"));
+            data(json!({"tier": crate::monetization::trust_tier(downloads, signed)}))
+        }
+        (Method::POST, ["secrets", "fetch"]) => {
+            let provider = payload
+                .get("provider")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let name = payload.get("name").and_then(Value::as_str).unwrap_or("");
+            let args: Vec<String> = payload
+                .get("args")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect();
+            let ttl = payload
+                .get("ttlSeconds")
+                .and_then(Value::as_u64)
+                .unwrap_or(60);
+            match crate::secrets::fetch(provider, name, &args, std::time::Duration::from_secs(ttl))
+            {
+                Ok(value) => data(json!({
+                    "provider": provider,
+                    "name": name,
+                    "value": value,
+                    "masked": crate::credentials::mask(&value)
+                })),
+                Err(why) => error(StatusCode::BAD_REQUEST, &why.to_string()),
+            }
+        }
+        (Method::GET, ["memory", "profile"]) => {
+            let scope = query_param(&query, "scope").unwrap_or_else(|| "global".into());
+            let scope_id = query_param(&query, "scopeId").unwrap_or_else(|| "*".into());
+            match state.store.search_memories(&scope, &scope_id, "", 100) {
+                Ok(records) => data(crate::memory::profile(&records)),
+                Err(why) => error(StatusCode::BAD_REQUEST, &why.to_string()),
+            }
+        }
+        (Method::GET, ["context", "files"]) => {
+            let budget = query_param(&query, "budget")
+                .and_then(|value| value.parse::<usize>().ok())
+                .unwrap_or(4000);
+            data(crate::context_engine::load_context_files(
+                &state.workspace_root,
+                budget,
+            ))
+        }
+        (Method::GET, ["metrics", "insights"]) => match state.store.metrics_snapshot() {
+            Ok(value) => data(value),
+            Err(why) => error(StatusCode::BAD_REQUEST, &why.to_string()),
+        },
         (Method::GET, ["mcp", "trust", "check"]) => {
             let server = query_param(&query, "server").unwrap_or_default();
             let hash = query_param(&query, "hash").unwrap_or_default();
@@ -1026,6 +1236,134 @@ async fn dispatch(State(state): State<AppState>, request: Request) -> Response {
             data(
                 json!({"agents": agents, "note": "concurrencia por proveedor; ampliable en config"}),
             )
+        }
+        (Method::POST, ["v1", "chat", "completions"]) => {
+            let model = payload
+                .get("model")
+                .and_then(Value::as_str)
+                .unwrap_or("default")
+                .to_string();
+            let messages = payload
+                .get("messages")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            let mut parsed = Vec::new();
+            for item in &messages {
+                let role = match item.get("role").and_then(Value::as_str).unwrap_or("user") {
+                    "system" => crate::models::Role::System,
+                    "assistant" => crate::models::Role::Assistant,
+                    "tool" => crate::models::Role::Tool,
+                    _ => crate::models::Role::User,
+                };
+                let content = match item.get("content") {
+                    Some(Value::String(text)) => text.clone(),
+                    Some(Value::Array(parts)) => parts
+                        .iter()
+                        .filter_map(|part| part.get("text").and_then(Value::as_str))
+                        .collect::<Vec<_>>()
+                        .join(""),
+                    _ => String::new(),
+                };
+                let mut message = crate::models::Message::text(role, content);
+                message.tool_call_id = item
+                    .get("tool_call_id")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
+                message.name = item.get("name").and_then(Value::as_str).map(str::to_owned);
+                message.tool_calls = item
+                    .get("tool_calls")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|call| {
+                        Some(crate::models::ToolCall {
+                            id: call.get("id")?.as_str()?.to_string(),
+                            name: call.get("function")?.get("name")?.as_str()?.to_string(),
+                            arguments: call
+                                .get("function")
+                                .and_then(|f| f.get("arguments"))
+                                .and_then(Value::as_str)
+                                .unwrap_or("{}")
+                                .to_string(),
+                        })
+                    })
+                    .collect();
+                parsed.push(message);
+            }
+            let tools = payload
+                .get("tools")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|tool| {
+                    let function = tool.get("function")?;
+                    Some(crate::models::ToolSpec {
+                        name: function.get("name")?.as_str()?.to_string(),
+                        description: function
+                            .get("description")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_string(),
+                        parameters: function.get("parameters").cloned().unwrap_or(json!({})),
+                    })
+                })
+                .collect();
+            let request = crate::models::ChatRequest {
+                session_id: Some(format!("openai-{}", unix_now())),
+                messages: parsed,
+                max_output_tokens: payload
+                    .get("max_tokens")
+                    .and_then(Value::as_u64)
+                    .map(|value| value as u32),
+                temperature: payload
+                    .get("temperature")
+                    .and_then(Value::as_f64)
+                    .map(|value| value as f32),
+                max_cost_usd: None,
+                tools,
+            };
+            let tools_ctx = crate::agent_tools::ToolContext::new(state.workspace_root.clone());
+            match crate::agent_loop::run(
+                &state.router,
+                request,
+                &tools_ctx,
+                state.cfg.tools.max_steps,
+            )
+            .await
+            {
+                Ok(outcome) => {
+                    let reply = outcome.response;
+                    raw_json(
+                        StatusCode::OK,
+                        json!({
+                            "id": format!("chatcmpl-{}", unix_now()),
+                            "object": "chat.completion",
+                            "created": unix_now(),
+                            "model": model,
+                            "choices": [{
+                                "index": 0,
+                                "message": {
+                                    "role": "assistant",
+                                    "content": reply.content,
+                                    "tool_calls": reply.tool_calls.iter().map(|call| json!({
+                                        "id": call.id,
+                                        "type": "function",
+                                        "function": {"name": call.name, "arguments": call.arguments}
+                                    })).collect::<Vec<_>>()
+                                },
+                                "finish_reason": if reply.tool_calls.is_empty() { "stop" } else { "tool_calls" }
+                            }],
+                            "usage": {
+                                "prompt_tokens": reply.usage.input_tokens,
+                                "completion_tokens": reply.usage.output_tokens,
+                                "total_tokens": reply.usage.input_tokens + reply.usage.output_tokens
+                            }
+                        }),
+                    )
+                }
+                Err(why) => error(StatusCode::BAD_REQUEST, &why.to_string()),
+            }
         }
         (Method::POST, ["agents", "team"]) => {
             let text = payload.get("text").and_then(Value::as_str).unwrap_or("");
@@ -2543,6 +2881,10 @@ fn set_api_key(_state: &AppState, payload: &Value) -> Response {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+fn raw_json(status: StatusCode, value: Value) -> Response {
+    (status, Json(value)).into_response()
+}
 
 fn data(value: Value) -> Response {
     (StatusCode::OK, Json(json!({"data": value}))).into_response()

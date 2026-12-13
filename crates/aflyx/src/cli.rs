@@ -57,6 +57,21 @@ pub enum AuthAction {
     Remove { provider: String },
 }
 
+#[derive(Subcommand)]
+pub enum ServiceAction {
+    /// Start the daemon in background.
+    Start,
+    /// Stop the daemon by pidfile.
+    Stop,
+    /// Show whether the daemon is running.
+    Status,
+    /// Show the last log lines.
+    Logs {
+        #[arg(long, default_value_t = 50)]
+        lines: usize,
+    },
+}
+
 #[derive(Clone, Copy, Debug, ValueEnum)]
 pub enum Shell {
     Bash,
@@ -276,6 +291,9 @@ pub struct Args {
         default_value = "http://127.0.0.1:8787"
     )]
     server: String,
+    /// Ruta al archivo de configuración del daemon.
+    #[arg(long, global = true)]
+    config: Option<PathBuf>,
     #[command(subcommand)]
     command: Option<Command>,
 }
@@ -411,6 +429,16 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Manage the local daemon process.
+    Service {
+        #[command(subcommand)]
+        action: ServiceAction,
+    },
+    /// Print usage and cost statistics from the local database.
+    Stats {
+        #[arg(long)]
+        json: bool,
+    },
     /// Print shell completions.
     Completions {
         #[arg(value_enum)]
@@ -500,6 +528,8 @@ pub async fn run() -> anyhow::Result<()> {
         Command::Models { provider, json } => {
             return crate::settings_catalog::render_models(provider.as_deref(), *json);
         }
+        Command::Service { action } => return run_service(action, args.config.as_deref()),
+        Command::Stats { json } => return run_stats(*json),
         Command::Completions { shell } => {
             print!("{}", completion_script(*shell));
             return Ok(());
@@ -571,6 +601,8 @@ pub async fn run() -> anyhow::Result<()> {
         Command::Models { provider, json } => {
             crate::settings_catalog::render_models(provider.as_deref(), json)?
         }
+        Command::Service { action } => run_service(&action, args.config.as_deref())?,
+        Command::Stats { json } => run_stats(json)?,
         Command::Completions { shell } => print!("{}", completion_script(shell)),
         Command::Tui => crate::tui::run()?,
         Command::Code {
@@ -888,6 +920,47 @@ async fn terminal_console(client: ApiClient) -> anyhow::Result<()> {
             Ok(v) => print_json(&v)?,
             Err(e) => println!("error: {e:#}"),
         }
+    }
+    Ok(())
+}
+
+fn run_service(action: &ServiceAction, config: Option<&std::path::Path>) -> anyhow::Result<()> {
+    let config_path = match config {
+        Some(path) => path.to_path_buf(),
+        None => crate::settings::config_dir()?.join("aflyx.toml"),
+    };
+    match action {
+        ServiceAction::Start => {
+            if !config_path.exists() {
+                anyhow::bail!(
+                    "config no encontrada: {} (usa --config)",
+                    config_path.display()
+                );
+            }
+            print_json(&crate::supervisor::start(&config_path)?)?;
+        }
+        ServiceAction::Stop => print_json(&crate::supervisor::stop()?)?,
+        ServiceAction::Status => print_json(&crate::supervisor::status()?)?,
+        ServiceAction::Logs { lines } => println!("{}", crate::supervisor::logs(*lines)?),
+    }
+    Ok(())
+}
+
+fn run_stats(json: bool) -> anyhow::Result<()> {
+    let config_path = crate::settings::config_dir()?.join("aflyx.toml");
+    if !config_path.exists() {
+        anyhow::bail!("config no encontrada: {}", config_path.display());
+    }
+    let config = crate::config::Config::load(&config_path)?;
+    let store = crate::store::Store::open(&config.storage.database)?;
+    let snapshot = store.metrics_snapshot()?;
+    if json {
+        print_json(&snapshot)?;
+    } else {
+        println!("sesiones: {}", snapshot["sessions"]);
+        println!("mensajes: {}", snapshot["messages"]);
+        println!("eventos:  {}", snapshot["events"]);
+        println!("memorias: {}", snapshot["memories"]);
     }
     Ok(())
 }

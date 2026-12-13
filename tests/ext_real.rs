@@ -269,7 +269,15 @@ fn content_length(header: &str) -> usize {
 
 fn mock_response(request: &str) -> String {
     let first = request.lines().next().unwrap_or("");
-    let (status, body) = if first.starts_with("POST /v1/chat/completions") {
+    let (status, body) = if first.starts_with("POST /charges") {
+        (200, r#"{"id":"ch-1","status":"pending"}"#.to_string())
+    } else if first.starts_with("GET /charges/ch-1") {
+        (200, r#"{"id":"ch-1","status":"paid"}"#.to_string())
+    } else if first.starts_with("POST /bot") && first.contains("/sendMessage") {
+        (200, r#"{"ok":true}"#.to_string())
+    } else if first.starts_with("GET /releases/latest?channel=") {
+        (200, r#"{"tag_name":"v9.9.9"}"#.to_string())
+    } else if first.starts_with("POST /v1/chat/completions") {
         (
             200,
             r#"{"choices":[{"message":{"role":"assistant","content":"respuesta mock"}}],"usage":{"prompt_tokens":1,"completion_tokens":1}}"#.to_string(),
@@ -1122,4 +1130,206 @@ fn ext_auto_skill_con_propuesta_y_confirmacion() {
     let content = fs::read_to_string(path).expect("SKILL.md escrita");
     assert!(content.contains("shell"));
     assert!(content.contains("Herramientas observadas"));
+}
+
+#[test]
+fn ext_bloques_defh_con_efectos_reales() {
+    let mock = Mock::start();
+    std::env::set_var("AFLYX_TEST_PROVIDER_BASE", &mock.base);
+    let daemon = Daemon::start(&[
+        ("AFLYX_WEBHOOK_SECRET", "clave-webhook".into()),
+        ("AFLYX_CHANNEL_BASE", mock.base.clone()),
+        ("AFLYX_TEST_PROVIDER_KEY", "test-key".into()),
+    ]);
+    std::env::remove_var("AFLYX_TEST_PROVIDER_BASE");
+    daemon.call(
+        reqwest::Method::POST,
+        "/api/session",
+        Some(json!({"id":"s-defh"})),
+    );
+    daemon.call(
+        reqwest::Method::POST,
+        "/api/session/s-defh/message",
+        Some(json!({"role":"user","content":"hola"})),
+    );
+    fs::write(daemon.dir.join("ws/AGENTS.md"), "base\n").unwrap();
+    fs::create_dir_all(daemon.dir.join("ws/.aflyx")).unwrap();
+    fs::write(daemon.dir.join("ws/.aflyx/context.md"), "propio\n").unwrap();
+
+    let (status, saved) = daemon.call(
+        reqwest::Method::POST,
+        "/v1/memory",
+        Some(json!({
+            "scope":"user","scope_id":"*","kind":"preference",
+            "content":"preferir respuestas cortas","source":"user","confidence":0.9,
+            "user_consented":true
+        })),
+    );
+    assert_eq!(status, 201, "{saved}");
+    let (status, found) = daemon.call(
+        reqwest::Method::POST,
+        "/v1/memory/search",
+        Some(json!({"scope":"user","scope_id":"*","query":"respuestas"})),
+    );
+    assert_eq!(status, 200, "{found}");
+    assert!(found.to_string().contains("preferir respuestas cortas"));
+    let (status, profile) = daemon.call(
+        reqwest::Method::GET,
+        "/api/ext/memory/profile?scope=user&scopeId=*",
+        None,
+    );
+    assert_eq!(status, 200, "{profile}");
+    assert!(!profile["data"]["preferences"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+
+    let (status, context) = daemon.call(
+        reqwest::Method::GET,
+        "/api/ext/context/files?budget=1000",
+        None,
+    );
+    assert_eq!(status, 200, "{context}");
+    assert_eq!(context["data"]["layers"].as_array().unwrap().len(), 2);
+    let (status, metrics) = daemon.call(reqwest::Method::GET, "/api/ext/metrics/insights", None);
+    assert_eq!(status, 200, "{metrics}");
+    assert!(metrics["data"]["messages"].as_u64().unwrap() >= 1);
+
+    let (status, _page) = daemon.call(reqwest::Method::GET, "/dashboard", None);
+    assert_eq!(status, 200);
+    let (status, info) = daemon.call(
+        reqwest::Method::GET,
+        &format!("/dashboard/ws?token={}", daemon.token),
+        None,
+    );
+    assert_eq!(status, 200, "{info}");
+    assert!(info["url"].as_str().unwrap().starts_with("ws://"));
+    let (status, chat) = daemon.call(
+        reqwest::Method::POST,
+        "/v1/chat/completions",
+        Some(json!({
+            "model":"mock",
+            "messages":[{"role":"user","content":"hola"}]
+        })),
+    );
+    assert_eq!(status, 200, "{chat}");
+    assert_eq!(chat["object"], "chat.completion");
+    assert_eq!(chat["choices"][0]["message"]["content"], "respuesta mock");
+    assert_eq!(chat["choices"][0]["finish_reason"], "stop");
+
+    let body = json!({"event":"webhook"});
+    use hmac::Mac;
+    let mut mac =
+        <hmac::Hmac<sha2::Sha256> as hmac::digest::KeyInit>::new_from_slice(b"clave-webhook")
+            .unwrap();
+    mac.update(&serde_json::to_vec(&body).unwrap());
+    let signature = format!("sha256={}", hex::encode(mac.finalize().into_bytes()));
+    let url = format!("/api/ext/webhooks/github?signature={signature}");
+    let (status, accepted) = daemon.call(reqwest::Method::POST, &url, Some(body));
+    assert_eq!(status, 200, "{accepted}");
+    assert_eq!(accepted["data"]["accepted"], true);
+    let (status, rejected) = daemon.call(
+        reqwest::Method::POST,
+        "/api/ext/webhooks/github?signature=sha256=00",
+        Some(json!({"event":"malvado"})),
+    );
+    assert_eq!(status, 401, "{rejected}");
+
+    let (status, sent) = daemon.call(
+        reqwest::Method::POST,
+        "/api/ext/channels/telegram/send",
+        Some(json!({"text":"hola canal","token":"tok"})),
+    );
+    assert_eq!(status, 200, "{sent}");
+    assert_eq!(sent["data"]["ok"], true);
+    let (status, backend) = daemon.call(
+        reqwest::Method::GET,
+        "/api/ext/backends/docker?command=echo%20hola",
+        None,
+    );
+    assert_eq!(status, 200, "{backend}");
+    assert_eq!(backend["data"]["program"], "docker");
+    let (status, update) = daemon.call(
+        reqwest::Method::GET,
+        &format!("/api/ext/updater/check?base={}&channel=stable", mock.base),
+        None,
+    );
+    assert_eq!(status, 200, "{update}");
+    assert_eq!(update["data"]["latest"], "v9.9.9");
+
+    let text = mock.requests().join("\n");
+    assert!(text.contains("POST /bottok/sendMessage"));
+    assert!(text.contains("GET /releases/latest?channel=stable"));
+}
+
+#[test]
+fn ext_bloque_g_facturacion_licencias_y_marketplace() {
+    let mock = Mock::start();
+    let license_key = "clave-de-prueba-larga-123456";
+    let daemon = Daemon::start(&[
+        ("AFLYX_BILLING_BASE", mock.base.clone()),
+        ("AFLYX_LICENSE_KEY", license_key.into()),
+    ]);
+    let (status, charge) = daemon.call(
+        reqwest::Method::POST,
+        "/api/ext/billing/charge",
+        Some(json!({"amountCents":500,"currency":"usd"})),
+    );
+    assert_eq!(status, 200, "{charge}");
+    assert_eq!(charge["data"]["id"], "ch-1");
+    let (status, paid) = daemon.call(reqwest::Method::GET, "/api/ext/billing/charge/ch-1", None);
+    assert_eq!(status, 200, "{paid}");
+    assert_eq!(paid["data"]["status"], "paid");
+    let (status, bad) = daemon.call(
+        reqwest::Method::POST,
+        "/api/ext/billing/charge",
+        Some(json!({"amountCents":0,"currency":"usd"})),
+    );
+    assert_eq!(status, 400, "{bad}");
+
+    let draft = json!({
+        "holder":"demo","tier":"pro","expires_at":9_999_999_999i64,
+        "features":["skills"],"signature":""
+    });
+    let (status, signed) =
+        daemon.call(reqwest::Method::POST, "/api/ext/licenses/sign", Some(draft));
+    assert_eq!(status, 200, "{signed}");
+    let license = signed["data"].clone();
+    let (status, verified) = daemon.call(
+        reqwest::Method::POST,
+        "/api/ext/licenses/verify",
+        Some(serde_json::to_value(&license).unwrap()),
+    );
+    assert_eq!(status, 200, "{verified}");
+    assert_eq!(verified["data"]["valid"], true);
+    let tampered = json!({
+        "holder":"demo","tier":"enterprise","expires_at":9_999_999_999i64,
+        "features":["skills"],"signature":license["signature"].clone()
+    });
+    let (status, rejected) = daemon.call(
+        reqwest::Method::POST,
+        "/api/ext/licenses/verify",
+        Some(serde_json::to_value(tampered).unwrap()),
+    );
+    assert_eq!(status, 200, "{rejected}");
+    assert_eq!(rejected["data"]["valid"], false);
+
+    let (status, fee) = daemon.call(
+        reqwest::Method::POST,
+        "/api/ext/marketplace/commission",
+        Some(json!({"grossCents":1000,"rateBps":1500})),
+    );
+    assert_eq!(status, 200, "{fee}");
+    assert_eq!(fee["data"]["commission_cents"], 150);
+    let (status, trust) = daemon.call(
+        reqwest::Method::GET,
+        "/api/ext/marketplace/trust?downloads=1200&signed=1",
+        None,
+    );
+    assert_eq!(status, 200, "{trust}");
+    assert_eq!(trust["data"]["tier"], "verified");
+
+    let text = mock.requests().join("\n");
+    assert!(text.contains("POST /charges"));
+    assert!(text.contains("GET /charges/ch-1"));
 }

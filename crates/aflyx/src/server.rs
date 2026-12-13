@@ -1739,6 +1739,15 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
         mcp: std::sync::Arc::new(crate::mcp_client::McpManager::new(Arc::new(cfg.clone()))),
         ptys: crate::pty_pool::PtyPool::default(),
     };
+    let ws_port = cfg
+        .server
+        .bind
+        .rsplit(':')
+        .next()
+        .and_then(|port| port.parse::<u16>().ok())
+        .unwrap_or(8787)
+        + 1;
+    crate::dashboard::spawn(std::sync::Arc::new(state.clone()), ws_port);
     let app = Router::new()
         .route("/health", get(health))
         .route("/v1/capabilities", get(capabilities))

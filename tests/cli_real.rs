@@ -94,3 +94,70 @@ fn sin_argumentos_en_tubo_muestra_ayuda_y_la_tui_se_describe_como_interactiva() 
     let tui = cli.ok(&["tui", "--help"]);
     assert!(tui.to_lowercase().contains("interactive tui"), "{tui}");
 }
+
+#[test]
+fn servicio_y_stats_con_daemon_real() {
+    let cli = Cli::new();
+    let config = cli.dir.path().join("aflyx.toml");
+    let db = cli.dir.path().join("db.sqlite3");
+    fs::write(
+        &config,
+        format!(
+            "[server]\nbind = \"127.0.0.1:18831\"\napi_token_env = \"AFLYX_API_TOKEN\"\n[storage]\ndatabase = \"{}\"\n[automation]\n[budgets]\ndaily_usd = 10.0\n",
+            db.display()
+        ),
+    )
+    .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_aflyx"))
+        .args(["--config", config.to_str().unwrap(), "service", "start"])
+        .env("AFLYX_CONFIG_DIR", cli.dir.path())
+        .env(
+            "AFLYX_API_TOKEN",
+            "token-muy-largo-para-el-servicio-local-123456789",
+        )
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "service start falló: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let started: serde_json::Value =
+        serde_json::from_slice(&out.stdout).expect("JSON de service start");
+    assert_eq!(started["started"], true);
+    std::thread::sleep(std::time::Duration::from_millis(800));
+    let status = Command::new(env!("CARGO_BIN_EXE_aflyx"))
+        .args(["--config", config.to_str().unwrap(), "service", "status"])
+        .env("AFLYX_CONFIG_DIR", cli.dir.path())
+        .output()
+        .unwrap();
+    println!("SERVICE STATUS {}", String::from_utf8_lossy(&status.stdout));
+    println!(
+        "SERVICE LOGS {}",
+        fs::read_to_string(cli.dir.path().join("service.log")).unwrap_or_default()
+    );
+    let status: serde_json::Value = serde_json::from_slice(&status.stdout).unwrap();
+    assert_eq!(status["running"], true);
+
+    let stats = Command::new(env!("CARGO_BIN_EXE_aflyx"))
+        .args(["--config", config.to_str().unwrap(), "stats", "--json"])
+        .env("AFLYX_CONFIG_DIR", cli.dir.path())
+        .output()
+        .unwrap();
+    assert!(
+        stats.status.success(),
+        "{}",
+        String::from_utf8_lossy(&stats.stderr)
+    );
+    let stats: serde_json::Value = serde_json::from_slice(&stats.stdout).unwrap();
+    assert!(stats["sessions"].is_number());
+
+    let stopped = Command::new(env!("CARGO_BIN_EXE_aflyx"))
+        .args(["--config", config.to_str().unwrap(), "service", "stop"])
+        .env("AFLYX_CONFIG_DIR", cli.dir.path())
+        .output()
+        .unwrap();
+    let stopped: serde_json::Value = serde_json::from_slice(&stopped.stdout).unwrap();
+    assert_eq!(stopped["stopped"], true);
+}
