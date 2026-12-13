@@ -79,6 +79,9 @@ impl Daemon {
         )
         .expect("json servers");
         let config = dir.join("aflyx.toml");
+        let provider_block = std::env::var("AFLYX_TEST_PROVIDER_BASE")
+            .map(|base| format!("\n[[providers]]\nname = \"mock\"\nkind = \"openai_compatible\"\nbase_url = \"{base}/v1\"\napi_key_env = \"AFLYX_TEST_PROVIDER_KEY\"\nmodel = \"mock\"\npricing_mode = \"free\"\nenabled = true\n"))
+            .unwrap_or_default();
         fs::write(
             &config,
             format!(
@@ -86,9 +89,10 @@ impl Daemon {
                  [storage]\ndatabase = \"{}\"\n\
                  [workspace]\nroot = \"{}\"\n\
                  [automation]\nmax_concurrent = 1\napproval_required = false\n\
-                 [budgets]\ndaily_usd = 10.0\nper_task_usd = 1.0\n",
+                 [budgets]\ndaily_usd = 10.0\nper_task_usd = 1.0\n{}",
                 db.display(),
-                workspace.display()
+                workspace.display(),
+                provider_block
             ),
         )
         .expect("config");
@@ -265,7 +269,12 @@ fn content_length(header: &str) -> usize {
 
 fn mock_response(request: &str) -> String {
     let first = request.lines().next().unwrap_or("");
-    let (status, body) = if first.starts_with("POST /audio/transcriptions") {
+    let (status, body) = if first.starts_with("POST /v1/chat/completions") {
+        (
+            200,
+            r#"{"choices":[{"message":{"role":"assistant","content":"respuesta mock"}}],"usage":{"prompt_tokens":1,"completion_tokens":1}}"#.to_string(),
+        )
+    } else if first.starts_with("POST /audio/transcriptions") {
         (200, r#"{"text":"hola desde asr"}"#.to_string())
     } else if first.starts_with("POST /audio/speech") {
         (200, "AUDIOBYTES".to_string())
@@ -966,4 +975,151 @@ fn ext_worktree_restore_cambios_grep_y_borrado() {
     );
     assert_eq!(status, 200, "{body}");
     assert!(!body["data"]["matches"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn ext_cierre_bloque_c_modos_y_oauth_mcp() {
+    let mock = Mock::start();
+    std::env::set_var("AFLYX_TEST_PROVIDER_BASE", &mock.base);
+    std::env::set_var("AFLYX_TEST_PROVIDER_KEY", "test-key");
+    let daemon = Daemon::start(&[]);
+    std::env::remove_var("AFLYX_TEST_PROVIDER_BASE");
+
+    let (status, body) = daemon.call(
+        reqwest::Method::POST,
+        "/api/ext/agents/team",
+        Some(json!({
+            "text":"haz un plan",
+            "specialists":["storage","api"],
+            "synthesizer":"lead"
+        })),
+    );
+    assert_eq!(status, 200, "{body}");
+    assert!(body["data"]["content"]
+        .as_str()
+        .unwrap()
+        .contains("respuesta mock"));
+    assert_eq!(body["data"]["specialists"].as_array().unwrap().len(), 2);
+
+    let (status, body) = daemon.call(
+        reqwest::Method::POST,
+        "/api/ext/agents/arena",
+        Some(json!({
+            "text":"resuelve",
+            "contestants":["A","B"],
+            "judge":"juez"
+        })),
+    );
+    assert_eq!(status, 200, "{body}");
+    assert!(body["data"]["content"]
+        .as_str()
+        .unwrap()
+        .contains("respuesta mock"));
+
+    let (status, body) = daemon.call(
+        reqwest::Method::POST,
+        "/api/ext/goals",
+        Some(json!({"text":"completa objetivo","maxRounds":1})),
+    );
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["data"]["rounds"], 1);
+
+    let (status, body) = daemon.call(
+        reqwest::Method::POST,
+        "/api/ext/workflows/author",
+        Some(json!({"text":"```json\n{\"name\":\"saludo\",\"description\":\"Saluda\",\"trigger\":{\"type\":\"manual\"},\"max_runtime_seconds\":30,\"actions\":[{\"kind\":\"process\",\"program\":\"echo\",\"args\":[\"hola\"],\"cwd\":\".\"}]}\n```"})),
+    );
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["data"]["name"], "saludo");
+    let (status, body) = daemon.call(
+        reqwest::Method::POST,
+        "/api/ext/workflows/author",
+        Some(json!({"text":"{\"name\":\"malo\",\"description\":\"x\",\"trigger\":{\"type\":\"manual\"},\"max_runtime_seconds\":9999,\"actions\":[]}"})),
+    );
+    assert_eq!(status, 400, "workflow inválido debe rechazarse: {body}");
+
+    let oauth = mock.base.trim_start_matches("http://").to_string();
+    let (status, body) = daemon.call(
+        reqwest::Method::POST,
+        "/api/ext/mcp/oauth/start",
+        Some(json!({
+            "server":"remoto",
+            "authorizationEndpoint": format!("http://{oauth}/authorize"),
+            "tokenEndpoint": format!("http://{oauth}/token"),
+            "clientId":"cid",
+            "redirectUri":"http://127.0.0.1/callback",
+            "scope":"mcp.read"
+        })),
+    );
+    assert_eq!(status, 200, "{body}");
+    let url = body["data"]["authorizationUrl"].as_str().unwrap();
+    assert!(url.contains("code_challenge_method=S256"));
+    let state = body["data"]["state"].as_str().unwrap().to_string();
+    let (status, body) = daemon.call(
+        reqwest::Method::POST,
+        "/api/ext/mcp/oauth/complete",
+        Some(
+            json!({"server":"remoto","state":"estado-malvado","code":"abc","configHash":"hash-1"}),
+        ),
+    );
+    assert_eq!(status, 400, "state malvado debe rechazarse: {body}");
+    let (status, body) = daemon.call(
+        reqwest::Method::POST,
+        "/api/ext/mcp/oauth/complete",
+        Some(json!({"server":"remoto","state":state,"code":"abc","configHash":"hash-1"})),
+    );
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["data"]["trusted"], true);
+    let (status, body) = daemon.call(
+        reqwest::Method::GET,
+        "/api/ext/mcp/trust/check?server=remoto&hash=hash-1",
+        None,
+    );
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["data"]["trusted"], true);
+    let (status, body) = daemon.call(reqwest::Method::DELETE, "/api/ext/mcp/trust/remoto", None);
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["data"]["revoked"], true);
+    std::env::remove_var("AFLYX_TEST_PROVIDER_KEY");
+}
+
+#[test]
+fn ext_auto_skill_con_propuesta_y_confirmacion() {
+    let daemon = Daemon::start(&[]);
+    daemon.call(
+        reqwest::Method::POST,
+        "/api/session",
+        Some(json!({"id":"s-skill"})),
+    );
+    let (msg_status, msg_body) = daemon.call(
+        reqwest::Method::POST,
+        "/api/session/s-skill/message",
+        Some(json!({
+            "role":"user",
+            "content":"shell: listar archivos\nshell: ver logs\nread: abrir nota\n",
+            "text":"shell: listar archivos\nshell: ver logs\nread: abrir nota\n"
+        })),
+    );
+    println!("POSTMSG {msg_status} {msg_body}");
+    let (_, messages) = daemon.call(reqwest::Method::GET, "/api/session/s-skill/message", None);
+    println!("MENSAJES {messages}");
+    let (status, body) = daemon.call(
+        reqwest::Method::POST,
+        "/api/ext/skills/learn",
+        Some(json!({"sessionID":"s-skill","confirm":false})),
+    );
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["data"]["written"], false);
+    assert_eq!(body["data"]["tools"][0][0], "shell");
+    let (status, body) = daemon.call(
+        reqwest::Method::POST,
+        "/api/ext/skills/learn",
+        Some(json!({"sessionID":"s-skill","confirm":true})),
+    );
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["data"]["written"], true);
+    let path = body["data"]["path"].as_str().unwrap();
+    let content = fs::read_to_string(path).expect("SKILL.md escrita");
+    assert!(content.contains("shell"));
+    assert!(content.contains("Herramientas observadas"));
 }

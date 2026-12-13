@@ -16,6 +16,7 @@ mod hooks;
 mod local_automation;
 mod lsp;
 mod mcp;
+mod mcp_auth;
 mod mcp_client;
 mod memory;
 mod models;
@@ -32,6 +33,7 @@ mod settings_catalog;
 mod store;
 mod tool_registry;
 mod tools;
+mod workflow_authoring;
 mod workflows_io;
 mod workspace;
 

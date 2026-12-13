@@ -55,19 +55,19 @@
 | C5 | Subagentes con máquina de estados (running/parked/failed/killed/lost) | ZCode | `orchestrator.rs` + `agents/subagents.rs` | HECHO | P0 |
 | C6 | Mensajería bidireccional padre↔subagente (`SendMessage`, `TaskStop`) | ZCode, dsh | `agents/messaging.rs` | HECHO | P0 |
 | C7 | Notificaciones tipadas + reconciliación post-crash | ZCode | `agents/notifications.rs` | HECHO | P1 |
-| C8 | Agent teams / swarm con presupuesto | dsh, Qwen, Kimi | `agents/teams.rs` | FALTA | P1 |
-| C9 | Agent Arena (mismo prompt en N modelos/worktrees) | Qwen | `agents/arena.rs` | FALTA | P1 |
-| C10 | Workflows escritos por el modelo (fan-out, reanudables) | Qwen | `agents/workflow.rs` | FALTA | P2 |
-| C11 | Goals con verificador independiente | Qwen | `agents/goals.rs` | FALTA | P2 |
+| C8 | Agent teams / swarm con presupuesto | dsh, Qwen, Kimi | `agents/teams.rs` | HECHO: `agent_loop::run_team` + E2E `/api/ext/agents/team` | P1 |
+| C9 | Agent Arena (mismo prompt en N modelos/worktrees) | Qwen | `agents/arena.rs` | HECHO: `agent_loop::run_arena` + E2E `/api/ext/agents/arena` | P1 |
+| C10 | Workflows escritos por el modelo (fan-out, reanudables) | Qwen | `agents/workflow.rs` | HECHO: `workflow_authoring::author` valida antes de crear + E2E rechazo | P2 |
+| C11 | Goals con verificador independiente | Qwen | `agents/goals.rs` | HECHO: `agent_loop::run_goal` con verificador independiente + E2E | P2 |
 | C12 | Repo map con tree-sitter | Aider, Kilo | `repo/map.rs` | HECHO: `repo_map.rs` (sustituto Rust de tree-sitter); test `extrae_simbolos_referencias_y_filtra` + propiedades aleatorias | P1 |
 | C13 | Auto-commit por tool-call + undo semántico | Aider | `repo/git.rs` | HECHO: auto-commit y undo semántico en `agent_tools`; test `auto_commit_y_undo_semantico` | P1 |
 | C14 | Checkpoints por shadow-git antes de write/patch | Hermes, Cline | `repo/checkpoints.rs` | HECHO | P1 |
 | C15 | LSP: diagnostics, go-to-def, references, code actions | Qwen, Copilot, Kilo | `integrations/lsp.rs` | HECHO (cliente LSP+fallback) | P1 |
-| C16 | MCP: wizard, OAuth PKCE, trust levels | Kimi, Claude, Cline | `mcp_client.rs` | PARCIAL | P1 |
+| C16 | MCP: wizard, OAuth PKCE, trust levels | Kimi, Claude, Cline | `mcp_client.rs` | HECHO: `mcp_auth`: PKCE S256 (vector RFC 7636), state, trust por hash + E2E OAuth real contra mock | P1 |
 | C17 | ACP stdio + HTTP/SSE | Kimi, Qwen, OpenCode | `acp.rs` | HECHO (ACP servidor+probe) | P1 |
 | C18 | Sandbox de SO (filesystem + dominios de red) | Devin, Claude | `security.rs` | HECHO: `sandbox.rs`: bwrap/sandbox-exec si existen; política de app en Termux/Windows (degradación explícita); tests de plan y dominios | P1 |
 | C19 | Curator: poda/consolida skills automáticamente | Hermes | `skills/curator.rs` | HECHO: `/api/ext/skills/curator`; test `curador_detecta_duplicados_y_archiva_con_consentimiento` | P2 |
-| C20 | Auto-skills con consentimiento | Hermes, Qwen | `skills/learning.rs` | PARCIAL: propuesta y extracción de tools probadas (`propuesta_de_skill_extrae_herramientas_sin_escribir`); falta E2E de escritura con consentimiento | P1 |
+| C20 | Auto-skills con consentimiento | Hermes, Qwen | `skills/learning.rs` | HECHO: `skills/learn` con propuesta y consentimiento reales + E2E HTTP | P1 |
 
 ## D. Memoria y conocimiento
 
@@ -261,8 +261,8 @@
 
 | Estado | Nº |
 |---|---:|
-| HECHO | 82 |
-| PARCIAL | 52 |
+| HECHO | 88 |
+| PARCIAL | 46 |
 | FALTA | 50 |
 | **Total capacidades inventariadas** | **184** |
 

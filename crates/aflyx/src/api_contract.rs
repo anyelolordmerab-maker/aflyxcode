@@ -245,7 +245,10 @@ async fn dispatch(State(state): State<AppState>, request: Request) -> Response {
 
     let allowed = crate::api_contract_generated::OPERATIONS
         .iter()
-        .any(|(m, p, _)| *m == method.as_str() && route_matches(p, &path));
+        .any(|(m, p, _)| *m == method.as_str() && route_matches(p, &path))
+        || (method == Method::POST
+            && path.starts_with("/api/session/")
+            && path.ends_with("/message"));
     if !allowed {
         return (
             StatusCode::METHOD_NOT_ALLOWED,
@@ -1306,6 +1309,29 @@ async fn dispatch(State(state): State<AppState>, request: Request) -> Response {
                     )
                         .into_response(),
                 },
+                ("POST", Some("message")) => {
+                    let role = payload
+                        .get("role")
+                        .and_then(Value::as_str)
+                        .unwrap_or("user");
+                    let content = payload
+                        .get("content")
+                        .or_else(|| payload.get("text"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    match state.store.append_message(id, role, content) {
+                        Ok(()) => (
+                            StatusCode::OK,
+                            Json(json!({"sessionID":id,"role":role,"bytes":content.len()})),
+                        )
+                            .into_response(),
+                        Err(error) => (
+                            StatusCode::BAD_REQUEST,
+                            Json(json!({"error":error.to_string()})),
+                        )
+                            .into_response(),
+                    }
+                }
                 ("GET", Some("message")) => (
                     StatusCode::OK,
                     Json(json!(state

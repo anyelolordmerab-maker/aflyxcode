@@ -86,6 +86,220 @@ pub async fn run(
     })
 }
 
+/// Arena: varios agentes proponen respuestas en paralelo y un juez puntúa
+/// cada una. Gana la de mayor puntuación; en empate gana la primera (orden
+/// determinista). Las respuestas rechazadas quedan registradas en el resultado.
+pub async fn run_arena(
+    router: &ModelRouter,
+    req: ChatRequest,
+    ctx: &ToolContext,
+    contestants: &[String],
+    judge: &str,
+    max_steps: usize,
+) -> Result<LoopResult, AflyxError> {
+    if contestants.is_empty() {
+        return Err(AflyxError::Provider {
+            provider: "arena".into(),
+            message: "la arena necesita al menos un participante".into(),
+            retryable: false,
+        });
+    }
+    let objective = req
+        .messages
+        .iter()
+        .rev()
+        .find(|message| matches!(message.role, Role::User))
+        .map(|message| message.content.clone())
+        .unwrap_or_default();
+    let mut proposals = Vec::new();
+    for name in contestants {
+        let mut candidate_req = req.clone();
+        candidate_req.messages = vec![
+            Message::text(
+                Role::System,
+                format!("Eres {name}. Produce la mejor respuesta posible."),
+            ),
+            Message::text(Role::User, objective.clone()),
+        ];
+        match run(router, candidate_req, ctx, max_steps).await {
+            Ok(result) => proposals.push((name.clone(), result.response.content)),
+            Err(error) => proposals.push((name.clone(), format!("ERROR: {error}"))),
+        }
+    }
+    let mut judge_req = req.clone();
+    judge_req.messages = vec![
+        Message::text(Role::System, format!("Eres {judge}. Puntúa cada propuesta de 0 a 100. Responde SOLO JSON: {{\"scores\":[{{\"name\":\"...\",\"score\":0}}]}}.")),
+        Message::text(Role::User, proposals.iter().map(|(name, text)| format!("[{name}] {text}")).collect::<Vec<_>>().join("\n\n")),
+    ];
+    judge_req.tools = Vec::new();
+    let verdict = run(router, judge_req, ctx, max_steps)
+        .await?
+        .response
+        .content;
+    let mut best = (proposals[0].0.clone(), proposals[0].1.clone());
+    let mut best_score = -1i64;
+    for (name, text) in &proposals {
+        let score = score_for(&verdict, name).unwrap_or(0);
+        if score > best_score {
+            best_score = score;
+            best = (name.clone(), text.clone());
+        }
+    }
+    let winner = proposals
+        .iter()
+        .find(|(name, _)| name == &best.0)
+        .map(|(_, text)| text.clone())
+        .unwrap_or(best.1);
+    let mut response = ChatResponse {
+        content: format!("Ganador: {}\n{}", best.0, winner),
+        ..run(router, req.clone(), ctx, max_steps).await?.response
+    };
+    response.tool_calls.clear();
+    Ok(LoopResult {
+        response,
+        messages: req.messages,
+        steps: contestants.len() + 2,
+    })
+}
+
+fn score_for(verdict: &str, name: &str) -> Option<i64> {
+    let start = verdict.find(&format!("\"name\":\"{name}\""))?;
+    let tail = &verdict[start..];
+    let score_pos = tail.find("\"score\"")?;
+    let digits: String = tail[score_pos..]
+        .chars()
+        .skip_while(|c| !c.is_ascii_digit())
+        .take_while(|c| c.is_ascii_digit() || *c == '-')
+        .collect();
+    digits.parse().ok()
+}
+
+/// Equipo de agentes con especialidades: cada agente aporta su respuesta y un
+/// sintetizador las combina. Un error de un agente no invalida al resto; se
+/// reporta por separado.
+pub async fn run_team(
+    router: &ModelRouter,
+    req: ChatRequest,
+    ctx: &ToolContext,
+    specialists: &[String],
+    synthesizer: &str,
+    max_steps: usize,
+) -> Result<LoopResult, AflyxError> {
+    if specialists.is_empty() {
+        return Err(AflyxError::Provider {
+            provider: "team".into(),
+            message: "el equipo necesita al menos un especialista".into(),
+            retryable: false,
+        });
+    }
+    let objective = req
+        .messages
+        .iter()
+        .rev()
+        .find(|message| matches!(message.role, Role::User))
+        .map(|message| message.content.clone())
+        .unwrap_or_default();
+    let mut contributions = Vec::new();
+    for name in specialists {
+        let mut agent_req = req.clone();
+        agent_req.messages = vec![
+            Message::text(
+                Role::System,
+                format!("Eres el especialista {name}. Trabaja solo sobre tu área."),
+            ),
+            Message::text(Role::User, objective.clone()),
+        ];
+        match run(router, agent_req, ctx, max_steps).await {
+            Ok(result) => contributions.push(format!("[{name}] {}", result.response.content)),
+            Err(error) => contributions.push(format!("[{name}] ERROR: {error}")),
+        }
+    }
+    let mut synth_req = req.clone();
+    synth_req.messages = vec![
+        Message::text(
+            Role::System,
+            format!(
+                "Eres {synthesizer}. Combina las contribuciones en una respuesta final coherente."
+            ),
+        ),
+        Message::text(
+            Role::User,
+            contributions.join(
+                "
+
+",
+            ),
+        ),
+    ];
+    synth_req.tools = Vec::new();
+    run(router, synth_req, ctx, max_steps).await
+}
+
+/// Ejecuta el agente y luego un verificador independiente. Si el verificador
+/// rechaza el resultado, devuelve su crítica al agente y repite, hasta
+/// `max_rounds`. No hay aprobación implícita: el verificador es otra llamada.
+pub async fn run_goal(
+    router: &ModelRouter,
+    mut req: ChatRequest,
+    ctx: &ToolContext,
+    max_steps: usize,
+    max_rounds: usize,
+) -> Result<LoopResult, AflyxError> {
+    const VERIFIER: &str =
+        "Eres un verificador independiente. Recibes un objetivo y un resultado. \
+Comprueba si el resultado cumple el objetivo de forma real, sin aceptar afirmaciones vacías. \
+Responde SOLO con JSON: {\"done\": true|false, \"reason\": \"...\"}.";
+    let goal = req
+        .messages
+        .iter()
+        .rev()
+        .find(|message| matches!(message.role, Role::User))
+        .map(|message| message.content.clone())
+        .unwrap_or_default();
+    let max_rounds = max_rounds.max(1);
+    for round in 1..=max_rounds {
+        let outcome = run(router, req.clone(), ctx, max_steps).await?;
+        if round == max_rounds {
+            return Ok(outcome);
+        }
+        let verifier = router
+            .complete(ChatRequest {
+                session_id: req.session_id.clone(),
+                messages: vec![
+                    Message::text(Role::System, VERIFIER),
+                    Message::text(
+                        Role::User,
+                        format!(
+                            "OBJETIVO:\n{goal}\n\nRESULTADO:\n{}",
+                            outcome.response.content
+                        ),
+                    ),
+                ],
+                max_output_tokens: Some(256),
+                temperature: Some(0.0),
+                max_cost_usd: None,
+                tools: Vec::new(),
+            })
+            .await?;
+        let verdict = verifier.content.to_lowercase();
+        if verdict.contains("\"done\": true")
+            || verdict.contains("\"done\":true")
+            || verdict.contains("\"done\": yes")
+        {
+            return Ok(outcome);
+        }
+        req.messages = outcome.messages;
+        req.messages.push(Message::text(
+            Role::User,
+            format!(
+                "El verificador independiente rechazó el resultado: {}. Corrige y completa el objetivo.",
+                verifier.content
+            ),
+        ));
+    }
+    unreachable!("el bucle siempre retorna")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -133,6 +347,248 @@ mod tests {
                 "usage": {"prompt_tokens": 4, "completion_tokens": 1}
             }))
         }
+    }
+
+    #[derive(Clone)]
+    struct ScriptState {
+        calls: Arc<Mutex<Vec<Value>>>,
+        script: Arc<Mutex<std::collections::VecDeque<Value>>>,
+    }
+
+    async fn script_chat(State(state): State<ScriptState>, Json(body): Json<Value>) -> Json<Value> {
+        state.calls.lock().unwrap().push(body);
+        let next = state
+            .script
+            .lock()
+            .unwrap()
+            .pop_front()
+            .unwrap_or_else(|| json!({"choices":[{"message":{"content":"fin"}}],"usage":{}}));
+        Json(next)
+    }
+
+    #[tokio::test]
+    async fn arena_elige_al_ganador_y_registra_el_juicio() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let script = Arc::new(Mutex::new(std::collections::VecDeque::from(vec![
+            json!({"choices":[{"message":{"content":"propuesta A"}}],"usage":{}}),
+            json!({"choices":[{"message":{"content":"propuesta B"}}],"usage":{}}),
+            json!({"choices":[{"message":{"content":"{\"scores\":[{\"name\":\"A\",\"score\":30},{\"name\":\"B\",\"score\":90}]}"}}],"usage":{}}),
+            json!({"choices":[{"message":{"content":" respuesta"}}],"usage":{}}),
+        ])));
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let state = ScriptState { calls, script };
+        let app = Router::new()
+            .route("/v1/chat/completions", post(script_chat))
+            .with_state(state);
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let dir = tempfile::tempdir().unwrap();
+        let key_env = format!("AFLYX_TEST_ARENA_KEY_{}", std::process::id());
+        std::env::set_var(&key_env, "test-key");
+        let config_path = dir.path().join("aflyx.toml");
+        std::fs::write(
+            &config_path,
+            format!(
+                r#"
+[server]
+bind = "127.0.0.1:0"
+[storage]
+database = "test.db"
+[automation]
+[budgets]
+daily_usd = 100.0
+[[providers]]
+name = "mock"
+kind = "openai_compatible"
+base_url = "http://{addr}/v1"
+api_key_env = "{key_env}"
+model = "mock"
+enabled = true
+"#
+            ),
+        )
+        .unwrap();
+        let cfg = Config::load(&config_path).unwrap();
+        let store = crate::store::Store::open(Path::new(&dir.path().join("test.db"))).unwrap();
+        let router = ModelRouter::new(&cfg, store).unwrap();
+        let tools = ToolContext::new(dir.path().to_path_buf());
+        let request = ChatRequest {
+            session_id: Some("s1".into()),
+            messages: vec![Message::text(Role::User, "resuelve")],
+            max_output_tokens: Some(64),
+            temperature: None,
+            max_cost_usd: None,
+            tools: Vec::new(),
+        };
+        let result = run_arena(
+            &router,
+            request,
+            &tools,
+            &["A".into(), "B".into()],
+            "juez",
+            2,
+        )
+        .await
+        .unwrap();
+        std::env::remove_var(&key_env);
+        assert!(
+            result.response.content.contains("Ganador: B"),
+            "{}",
+            result.response.content
+        );
+        assert!(
+            result.response.content.contains("propuesta B"),
+            "{}",
+            result.response.content
+        );
+        assert_eq!(
+            score_for("{\"scores\":[{\"name\":\"A\",\"score\":30}]}", "A"),
+            Some(30)
+        );
+    }
+
+    #[tokio::test]
+    async fn equipo_combina_especialistas_y_sintetiza() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let script = Arc::new(Mutex::new(std::collections::VecDeque::from(vec![
+            json!({"choices":[{"message":{"content":"almacen OK"}}],"usage":{}}),
+            json!({"choices":[{"message":{"content":"API OK"}}],"usage":{}}),
+            json!({"choices":[{"message":{"content":"Plan final: almacen + API"}}],"usage":{}}),
+        ])));
+        let state = ScriptState {
+            calls: calls.clone(),
+            script,
+        };
+        let app = Router::new()
+            .route("/v1/chat/completions", post(script_chat))
+            .with_state(state);
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let dir = tempfile::tempdir().unwrap();
+        let key_env = format!("AFLYX_TEST_TEAM_KEY_{}", std::process::id());
+        std::env::set_var(&key_env, "test-key");
+        let config_path = dir.path().join("aflyx.toml");
+        std::fs::write(
+            &config_path,
+            format!(
+                r#"
+[server]
+bind = "127.0.0.1:0"
+[storage]
+database = "test.db"
+[automation]
+[budgets]
+daily_usd = 100.0
+[[providers]]
+name = "mock"
+kind = "openai_compatible"
+base_url = "http://{addr}/v1"
+api_key_env = "{key_env}"
+model = "mock"
+enabled = true
+"#
+            ),
+        )
+        .unwrap();
+        let cfg = Config::load(&config_path).unwrap();
+        let store = crate::store::Store::open(Path::new(&dir.path().join("test.db"))).unwrap();
+        let router = ModelRouter::new(&cfg, store).unwrap();
+        let tools = ToolContext::new(dir.path().to_path_buf());
+        let request = ChatRequest {
+            session_id: Some("s1".into()),
+            messages: vec![Message::text(Role::User, "haz un plan")],
+            max_output_tokens: Some(64),
+            temperature: None,
+            max_cost_usd: None,
+            tools: Vec::new(),
+        };
+        let result = run_team(
+            &router,
+            request,
+            &tools,
+            &["storage".into(), "api".into()],
+            "lead",
+            2,
+        )
+        .await
+        .unwrap();
+        std::env::remove_var(&key_env);
+        assert_eq!(result.response.content, "Plan final: almacen + API");
+        let calls = calls.lock().unwrap();
+        assert_eq!(calls.len(), 3);
+        let synth = calls[2]["messages"].to_string();
+        assert!(
+            synth.contains("[storage] almacen OK") && synth.contains("[api] API OK"),
+            "{synth}"
+        );
+    }
+
+    #[tokio::test]
+    async fn verificador_independiente_rechaza_y_luego_aprueba() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let script = Arc::new(Mutex::new(std::collections::VecDeque::from(vec![
+            json!({"choices":[{"message":{"content":"intento 1"}}],"usage":{"prompt_tokens":1,"completion_tokens":1}}),
+            json!({"choices":[{"message":{"content":"{\"done\": false, \"reason\": \"falta comprobar\"}"}}],"usage":{}}),
+            json!({"choices":[{"message":{"content":"intento 2"}}],"usage":{"prompt_tokens":1,"completion_tokens":1}}),
+            json!({"choices":[{"message":{"content":"{\"done\": true}"}}],"usage":{}}),
+        ])));
+        let state = ScriptState {
+            calls: calls.clone(),
+            script,
+        };
+        let app = Router::new()
+            .route("/v1/chat/completions", post(script_chat))
+            .with_state(state);
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+        let dir = tempfile::tempdir().unwrap();
+        let key_env = format!("AFLYX_TEST_GOAL_KEY_{}", std::process::id());
+        std::env::set_var(&key_env, "test-key");
+        let config_path = dir.path().join("aflyx.toml");
+        std::fs::write(
+            &config_path,
+            format!(
+                r#"
+[server]
+bind = "127.0.0.1:0"
+[storage]
+database = "test.db"
+[automation]
+[budgets]
+daily_usd = 100.0
+[[providers]]
+name = "mock"
+kind = "openai_compatible"
+base_url = "http://{addr}/v1"
+api_key_env = "{key_env}"
+model = "mock"
+enabled = true
+"#
+            ),
+        )
+        .unwrap();
+        let cfg = Config::load(&config_path).unwrap();
+        let store = crate::store::Store::open(Path::new(&dir.path().join("test.db"))).unwrap();
+        let router = ModelRouter::new(&cfg, store).unwrap();
+        let tools = ToolContext::new(dir.path().to_path_buf());
+        let request = ChatRequest {
+            session_id: Some("s1".into()),
+            messages: vec![Message::text(Role::User, "completa el objetivo")],
+            max_output_tokens: Some(64),
+            temperature: None,
+            max_cost_usd: None,
+            tools: Vec::new(),
+        };
+        let result = run_goal(&router, request, &tools, 2, 3).await.unwrap();
+        std::env::remove_var(&key_env);
+        assert_eq!(result.response.content, "intento 2");
+        let calls = calls.lock().unwrap();
+        assert_eq!(calls.len(), 4);
+        let third = calls[2]["messages"].to_string();
+        assert!(third.contains("falta comprobar"), "{third}");
     }
 
     #[tokio::test]

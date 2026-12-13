@@ -738,6 +738,117 @@ async fn dispatch(State(state): State<AppState>, request: Request) -> Response {
         }
 
         // ---------- acceso remoto ----------
+        (Method::POST, ["mcp", "oauth", "start"]) => {
+            let server = payload.get("server").and_then(Value::as_str).unwrap_or("");
+            let authorization = payload
+                .get("authorizationEndpoint")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let token_endpoint = payload
+                .get("tokenEndpoint")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let client_id = payload
+                .get("clientId")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let redirect = payload
+                .get("redirectUri")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let scope = payload
+                .get("scope")
+                .and_then(Value::as_str)
+                .unwrap_or("mcp.read");
+            if server.is_empty()
+                || authorization.is_empty()
+                || token_endpoint.is_empty()
+                || client_id.is_empty()
+                || redirect.is_empty()
+            {
+                return error(
+                    StatusCode::BAD_REQUEST,
+                    "server, authorizationEndpoint, tokenEndpoint, clientId y redirectUri son obligatorios",
+                );
+            }
+            match crate::mcp_auth::flow::start(
+                server,
+                authorization,
+                token_endpoint,
+                client_id,
+                redirect,
+                scope,
+            ) {
+                Ok(request) => match request.authorization_url() {
+                    Ok(url) => data(json!({
+                        "authorizationUrl": url,
+                        "state": request.state,
+                        "codeChallenge": request.challenge,
+                        "codeChallengeMethod": "S256"
+                    })),
+                    Err(why) => error(StatusCode::BAD_REQUEST, &why.to_string()),
+                },
+                Err(why) => error(StatusCode::BAD_REQUEST, &why.to_string()),
+            }
+        }
+        (Method::POST, ["mcp", "oauth", "complete"]) => {
+            let server = payload.get("server").and_then(Value::as_str).unwrap_or("");
+            let state_value = payload.get("state").and_then(Value::as_str).unwrap_or("");
+            let code = payload.get("code").and_then(Value::as_str).unwrap_or("");
+            let hash = payload
+                .get("configHash")
+                .and_then(Value::as_str)
+                .unwrap_or("default");
+            if server.is_empty() || state_value.is_empty() || code.is_empty() {
+                return error(
+                    StatusCode::BAD_REQUEST,
+                    "server, state y code son obligatorios",
+                );
+            }
+            match crate::mcp_auth::flow::complete(server, state_value, code, hash).await {
+                Ok(value) => data(value),
+                Err(why) => error(StatusCode::BAD_REQUEST, &why.to_string()),
+            }
+        }
+        (Method::GET, ["mcp", "trust", "check"]) => {
+            let server = query_param(&query, "server").unwrap_or_default();
+            let hash = query_param(&query, "hash").unwrap_or_default();
+            if server.is_empty() || hash.is_empty() {
+                return error(StatusCode::BAD_REQUEST, "server y hash son obligatorios");
+            }
+            data(json!({
+                "server": server,
+                "hash": hash,
+                "trusted": crate::mcp_auth::flow::is_trusted(&server, &hash)
+            }))
+        }
+        (Method::DELETE, ["mcp", "trust", name]) => {
+            let name = pct(name);
+            let path = crate::credentials::path()
+                .parent()
+                .map(|parent| parent.join("mcp-auth.json"))
+                .unwrap_or_else(|| PathBuf::from("mcp-auth.json"));
+            match crate::mcp_auth::TrustStore::load(&path) {
+                Ok(mut store) => {
+                    let revoked = store.revoke(&name);
+                    if revoked {
+                        let _ = store.save(&path);
+                    }
+                    data(json!({"server": name, "revoked": revoked}))
+                }
+                Err(why) => error(StatusCode::BAD_REQUEST, &why.to_string()),
+            }
+        }
+        (Method::GET, ["mcp", "trust"]) => {
+            let dir = crate::credentials::path()
+                .parent()
+                .map(|parent| parent.join("mcp-auth.json"))
+                .unwrap_or_else(|| PathBuf::from("mcp-auth.json"));
+            match crate::mcp_auth::TrustStore::load(&dir) {
+                Ok(store) => data(json!({ "trusted": store.list() })),
+                Err(why) => error(StatusCode::BAD_REQUEST, &why.to_string()),
+            }
+        }
         (Method::GET, ["remote"]) => {
             let devices: Vec<_> = global_prefix(&state, "ext:remote:device:");
             data(json!({
@@ -915,6 +1026,167 @@ async fn dispatch(State(state): State<AppState>, request: Request) -> Response {
             data(
                 json!({"agents": agents, "note": "concurrencia por proveedor; ampliable en config"}),
             )
+        }
+        (Method::POST, ["agents", "team"]) => {
+            let text = payload.get("text").and_then(Value::as_str).unwrap_or("");
+            let specialists: Vec<String> = payload
+                .get("specialists")
+                .and_then(Value::as_array)
+                .map(|values| {
+                    values
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_owned)
+                        .collect()
+                })
+                .unwrap_or_default();
+            let synthesizer = payload
+                .get("synthesizer")
+                .and_then(Value::as_str)
+                .unwrap_or("lead");
+            if text.is_empty() || specialists.is_empty() {
+                return error(StatusCode::BAD_REQUEST, "text and specialists required");
+            }
+            let tools_ctx = crate::agent_tools::ToolContext::new(state.workspace_root.clone())
+                .with_permissions(state.cfg.tools.allow_write, state.cfg.tools.allow_shell)
+                .with_allowed_domains(state.cfg.tools.allowed_domains.clone());
+            let request = crate::models::ChatRequest {
+                session_id: Some("team".into()),
+                messages: vec![crate::models::Message::text(
+                    crate::models::Role::User,
+                    text,
+                )],
+                max_output_tokens: None,
+                temperature: None,
+                max_cost_usd: None,
+                tools: Vec::new(),
+            };
+            match crate::agent_loop::run_team(
+                &state.router,
+                request,
+                &tools_ctx,
+                &specialists,
+                synthesizer,
+                state.cfg.tools.max_steps,
+            )
+            .await
+            {
+                Ok(result) => data(json!({
+                    "content": result.response.content,
+                    "steps": result.steps,
+                    "specialists": specialists
+                })),
+                Err(why) => error(StatusCode::BAD_REQUEST, &why.to_string()),
+            }
+        }
+        (Method::POST, ["agents", "arena"]) => {
+            let text = payload.get("text").and_then(Value::as_str).unwrap_or("");
+            let contestants: Vec<String> = payload
+                .get("contestants")
+                .and_then(Value::as_array)
+                .map(|values| {
+                    values
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_owned)
+                        .collect()
+                })
+                .unwrap_or_default();
+            let judge = payload
+                .get("judge")
+                .and_then(Value::as_str)
+                .unwrap_or("judge");
+            if text.is_empty() || contestants.is_empty() {
+                return error(StatusCode::BAD_REQUEST, "text and contestants required");
+            }
+            let tools_ctx = crate::agent_tools::ToolContext::new(state.workspace_root.clone());
+            let request = crate::models::ChatRequest {
+                session_id: Some("arena".into()),
+                messages: vec![crate::models::Message::text(
+                    crate::models::Role::User,
+                    text,
+                )],
+                max_output_tokens: None,
+                temperature: None,
+                max_cost_usd: None,
+                tools: Vec::new(),
+            };
+            match crate::agent_loop::run_arena(
+                &state.router,
+                request,
+                &tools_ctx,
+                &contestants,
+                judge,
+                state.cfg.tools.max_steps,
+            )
+            .await
+            {
+                Ok(result) => data(json!({
+                    "content": result.response.content,
+                    "steps": result.steps,
+                    "contestants": contestants
+                })),
+                Err(why) => error(StatusCode::BAD_REQUEST, &why.to_string()),
+            }
+        }
+        (Method::POST, ["goals"]) => {
+            let text = payload.get("text").and_then(Value::as_str).unwrap_or("");
+            let rounds = payload
+                .get("maxRounds")
+                .and_then(Value::as_u64)
+                .unwrap_or(3) as usize;
+            if text.is_empty() {
+                return error(StatusCode::BAD_REQUEST, "text required");
+            }
+            let tools_ctx = crate::agent_tools::ToolContext::new(state.workspace_root.clone())
+                .with_permissions(state.cfg.tools.allow_write, state.cfg.tools.allow_shell);
+            let request = crate::models::ChatRequest {
+                session_id: Some("goal".into()),
+                messages: vec![crate::models::Message::text(
+                    crate::models::Role::User,
+                    text,
+                )],
+                max_output_tokens: None,
+                temperature: None,
+                max_cost_usd: None,
+                tools: Vec::new(),
+            };
+            match crate::agent_loop::run_goal(
+                &state.router,
+                request,
+                &tools_ctx,
+                state.cfg.tools.max_steps,
+                rounds,
+            )
+            .await
+            {
+                Ok(result) => data(json!({
+                    "content": result.response.content,
+                    "steps": result.steps,
+                    "rounds": rounds
+                })),
+                Err(why) => error(StatusCode::BAD_REQUEST, &why.to_string()),
+            }
+        }
+        (Method::POST, ["workflows", "author"]) => {
+            let text = payload.get("text").and_then(Value::as_str).unwrap_or("");
+            let policy = crate::local_automation::RuntimePolicy {
+                workspace_root: state.workspace_root.clone(),
+                allowed_executables: vec!["echo".into()],
+                allowed_termux_commands: Vec::new(),
+                max_runtime_seconds: 120,
+                max_actions: 4,
+            };
+            match crate::workflow_authoring::author(text, &policy) {
+                Ok(spec) => {
+                    let created = state.store.create_local_workflow(&spec);
+                    match created {
+                        Ok(id) => data(json!({"id": id, "name": spec.name})),
+                        Err(why) => error(StatusCode::BAD_REQUEST, &why.to_string()),
+                    }
+                }
+                Err(why) => error(StatusCode::BAD_REQUEST, &why.to_string()),
+            }
         }
         (Method::POST, ["agents", name, "message"]) => {
             let name = pct(name);
@@ -2280,7 +2552,7 @@ fn error(status: StatusCode, message: &str) -> Response {
     (status, Json(json!({"error": message}))).into_response()
 }
 
-fn unix_now() -> i64 {
+pub(crate) fn unix_now() -> i64 {
     chrono::Utc::now().timestamp()
 }
 
@@ -2685,6 +2957,17 @@ fn proposal_from_text(session: &str, text: &str) -> Value {
         "path": dir.join("SKILL.md").display().to_string(),
         "written": false
     })
+}
+
+pub(crate) fn constant_eq(a: &str, b: &str) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.bytes().zip(b.bytes()) {
+        diff |= x ^ y;
+    }
+    diff == 0
 }
 
 fn pct_decode(value: &str) -> String {
