@@ -46,6 +46,11 @@ Claude Code, Codex, Kilo, ZCode, QCode, Cline, Gemini CLI y el resto.
   con `opencode_tag: v2.4.3`, commit `4e517ca`; `reference/cli/package.json` versión
   `2.4.3`). El directorio `rust/` del mismo repo es el rewrite Rust del clon: **no** es
   la referencia de comportamiento.
+- Superficie de CLI/TUI: extraer SIEMPRE de la salida real del binario
+  `~/opencode-243-isolated/bin/opencode-243 --help` y `<subcommand> --help`, no de una
+  lista previa. Nunca inventar flags (`effort`, `providers`, `connect` no son subcomandos
+  de 2.4.3: `effort` implies reasoning; `providers` se cubre con `auth`/`models`/`mcp`;
+  `connect` con `pair`/`machine`/`--server`).
 - Binario real: `~/opencode-243-isolated/bin/opencode-243`.
 - DSH: `/data/data/com.termux/files/usr/bin/dsh` (0.2.2-rc.5 instalado; las notas del
   proyecto hablan de 0.3.0-rc.1, verificar versión antes de citar).
