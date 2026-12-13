@@ -53,6 +53,7 @@ impl ModelRouter {
     }
 
     /// Streaming con el mismo proveedor y límite de presupuesto que `complete`.
+    #[allow(dead_code)] // conservado: el chat usa agent_loop con progreso
     pub async fn stream(
         &self,
         req: ChatRequest,

@@ -152,6 +152,7 @@ impl ProviderClient {
     }
 
     /// Streaming real: devuelve fragmentos de texto tal como llegan del proveedor.
+    #[allow(dead_code)] // conservado: el chat usa agent_loop con progreso
     pub async fn stream(
         &self,
         messages: &[Message],

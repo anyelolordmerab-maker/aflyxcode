@@ -19,7 +19,6 @@ pub struct LoopResult {
 #[derive(Clone, Debug)]
 pub enum Progress {
     Text(String),
-    Thinking(String),
     Tool {
         name: String,
         phase: &'static str,

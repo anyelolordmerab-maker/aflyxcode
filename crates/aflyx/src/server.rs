@@ -589,7 +589,6 @@ async fn chat_stream(
         let sink = move |progress: crate::agent_loop::Progress| {
             let message = match progress {
                 crate::agent_loop::Progress::Text(text) => Ok(text),
-                crate::agent_loop::Progress::Thinking(text) => Ok(format!("thinking:{text}")),
                 crate::agent_loop::Progress::Tool {
                     name,
                     phase,
