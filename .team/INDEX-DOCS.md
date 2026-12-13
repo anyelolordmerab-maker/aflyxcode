@@ -14,6 +14,7 @@
 | `.team/GAP-ANALYSIS.md` | Brechas agrupadas por prioridad y plan de olas. |
 | `.team/INTERACTIVE-PHASES-PLAN.md` | Fases interactivas de la TUI, atajos rival vs AflyxCode y tests. |
 | `.team/COMPETITOR-MATRIX.md` | Dossier elemento a elemento de cada competidor con fuente exacta. |
+| `.team/spec/monetizacion-y-propuesta-de-valor.md` | Qué vender, cómo cobrar y por qué hoy no debe cobrarse todavía. |
 | `.opencode/skills/aflyxcode-parity/SKILL.md` | Skill del proyecto que gobierna el protocolo de paridad y ejecución. |
 
 ## 2. Investigación real de los rivales
