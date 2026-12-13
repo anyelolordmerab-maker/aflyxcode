@@ -328,6 +328,36 @@ enum Overlay {
     Model,
     Provider,
     Permission,
+    List(ListKind),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum ListKind {
+    Agents,
+    Sessions,
+    Skills,
+    Plugins,
+    Mcp,
+    Files,
+    Tree,
+    Debug,
+    Status,
+}
+
+impl ListKind {
+    fn title(self) -> &'static str {
+        match self {
+            ListKind::Agents => "Agentes (Enter inserta @agente)",
+            ListKind::Sessions => "Sesiones (Enter abre)",
+            ListKind::Skills => "Skills (Enter inserta @skill)",
+            ListKind::Plugins => "Plugins",
+            ListKind::Mcp => "MCP",
+            ListKind::Files => "Archivos (Enter inserta @archivo)",
+            ListKind::Tree => "Árbol del proyecto",
+            ListKind::Debug => "Debug / diagnóstico",
+            ListKind::Status => "Estado",
+        }
+    }
 }
 
 struct App {
@@ -1028,7 +1058,141 @@ impl App {
                 "r) rechazar".to_string(),
                 "d) rechazar siempre".to_string(),
             ],
+            Overlay::List(kind) => self.list_dialog_items(kind),
             Overlay::None | Overlay::Palette => Vec::new(),
+        }
+    }
+
+    fn list_dialog_items(&self, kind: ListKind) -> Vec<String> {
+        match kind {
+            ListKind::Agents => {
+                let mut names = self.agent_names();
+                names.sort();
+                if names.is_empty() {
+                    vec!["sin agentes definidos (AFLYX_AGENTS_DIR)".to_string()]
+                } else {
+                    names
+                }
+            }
+            ListKind::Sessions => match self.open_local_store() {
+                Some(store) => match store.list_sessions(50) {
+                    Ok(rows) if rows.is_empty() => vec!["sin sesiones guardadas".to_string()],
+                    Ok(rows) => rows
+                        .iter()
+                        .map(|row| {
+                            format!(
+                                "{}  {}",
+                                row.get("id").and_then(|v| v.as_str()).unwrap_or("?"),
+                                row.get("title").and_then(|v| v.as_str()).unwrap_or("")
+                            )
+                        })
+                        .collect(),
+                    Err(error) => vec![format!("error: {error}")],
+                },
+                None => vec!["sin store local (configura el daemon)".to_string()],
+            },
+            ListKind::Skills => {
+                let skills = self.skill_entries();
+                if skills.is_empty() {
+                    vec!["sin skills instaladas".to_string()]
+                } else {
+                    skills
+                        .iter()
+                        .map(|s| format!("{} — {}", s.metadata.name, s.metadata.description))
+                        .collect()
+                }
+            }
+            ListKind::Plugins => {
+                let mut out = Vec::new();
+                let mut roots = Vec::new();
+                if let Ok(dir) = crate::settings::config_dir() {
+                    roots.push(dir.join("plugins"));
+                }
+                roots.push(
+                    std::env::current_dir()
+                        .unwrap_or_default()
+                        .join(".aflyx/plugins"),
+                );
+                for root in roots {
+                    if let Ok(entries) = fs::read_dir(&root) {
+                        for entry in entries.flatten() {
+                            if entry.path().is_dir() {
+                                out.push(entry.file_name().to_string_lossy().to_string());
+                            }
+                        }
+                    }
+                }
+                if out.is_empty() {
+                    vec!["sin plugins instalados".to_string()]
+                } else {
+                    out
+                }
+            }
+            ListKind::Mcp => {
+                let path = crate::settings::config_dir()
+                    .map(|d| d.join("aflyx.toml"))
+                    .unwrap_or_default();
+                match fs::read_to_string(&path) {
+                    Ok(text) => {
+                        let lines: Vec<String> = text
+                            .lines()
+                            .filter(|l| l.contains("mcp"))
+                            .take(20)
+                            .map(str::to_string)
+                            .collect();
+                        if lines.is_empty() {
+                            vec![format!("sin MCP en {}", path.display())]
+                        } else {
+                            lines
+                        }
+                    }
+                    Err(error) => vec![format!("{path:?}: {error}")],
+                }
+            }
+            ListKind::Files | ListKind::Tree => {
+                let root = std::env::current_dir().unwrap_or_default();
+                let mut items = crate::prompt::file_candidates(&root);
+                if matches!(kind, ListKind::Files) {
+                    items.retain(|(_, kind)| *kind == "file");
+                }
+                items.truncate(200);
+                if items.is_empty() {
+                    vec!["workspace vacío".to_string()]
+                } else {
+                    items.into_iter().map(|(path, _)| path).collect()
+                }
+            }
+            ListKind::Debug => {
+                let mut lines = vec![format!(
+                    "cwd {}",
+                    std::env::current_dir().unwrap_or_default().display()
+                )];
+                if let Ok(dir) = crate::settings::config_dir() {
+                    lines.push(format!("config {}", dir.join("aflyx.toml").display()));
+                }
+                lines.push(format!(
+                    "daemon: {} ({} ms)",
+                    self.health.status, self.health.latency_ms
+                ));
+                lines.push(format!(
+                    "tokens {} · coste {}",
+                    self.metrics.tokens, self.metrics.cost
+                ));
+                lines
+            }
+            ListKind::Status => {
+                let m = collect_metrics();
+                vec![
+                    format!("sesión {}", self.session_id),
+                    format!("fase {}", self.phases.active),
+                    format!("ram {} · disco {}", m.ram, m.disk),
+                    format!("tokens {} · coste {}", m.tokens, m.cost),
+                    format!(
+                        "plugins {} · mcp {} · automatizaciones {}",
+                        m.plugins, m.mcp, m.automations
+                    ),
+                ]
+            }
         }
     }
 
@@ -1102,6 +1266,36 @@ impl App {
                     self.model = id.clone();
                     self.push(format!("modelo: {}/{}", self.provider, id));
                     self.overlay = Overlay::None;
+                }
+            }
+            Overlay::List(kind) => {
+                let items = self.overlay_items();
+                let Some(item) = items.get(self.overlay_index).cloned() else {
+                    self.overlay = Overlay::None;
+                    return;
+                };
+                match kind {
+                    ListKind::Agents | ListKind::Skills => {
+                        let name = item.split(" — ").next().unwrap_or(&item).trim();
+                        self.input = format!("@{name} ");
+                        self.overlay = Overlay::None;
+                    }
+                    ListKind::Sessions => {
+                        let id = item.split_whitespace().next().unwrap_or("").to_string();
+                        if !id.is_empty() && id != "sin" {
+                            self.session_id = id.clone();
+                            self.push(format!("sesión abierta: {id}"));
+                        }
+                        self.overlay = Overlay::None;
+                    }
+                    ListKind::Files | ListKind::Tree => {
+                        self.input = format!("@{item} ");
+                        self.overlay = Overlay::None;
+                    }
+                    ListKind::Plugins | ListKind::Mcp | ListKind::Debug | ListKind::Status => {
+                        self.push(item);
+                        self.overlay = Overlay::None;
+                    }
                 }
             }
             Overlay::Permission => self.resolve_permission(self.overlay_index == 0),
@@ -1610,7 +1804,7 @@ impl App {
                 }
             }
             "/audit" => self.audit_workspace(),
-            "/debug" => self.run_doctor(),
+            "/debug" => self.open(Overlay::List(ListKind::Debug)),
             "/spec" => {
                 if slash_args.is_empty() {
                     self.push("uso: /spec <objetivo>".to_string());
@@ -1707,8 +1901,8 @@ impl App {
             "/model" => self.open(Overlay::Model),
             "/provider" => self.open(Overlay::Provider),
             "/agents" => {
-                self.list_agents();
                 self.tab = Tab::Agents;
+                self.open(Overlay::List(ListKind::Agents));
             }
             "/new" => {
                 self.session_id = format!("session-{}", chrono::Utc::now().timestamp());
@@ -1750,7 +1944,7 @@ impl App {
                 Some(variant) => self.push(format!("variante activa: {variant}")),
                 None => self.push("no hay variantes configuradas".to_string()),
             },
-            "/sessions-list" => self.list_sessions(),
+            "/sessions-list" => self.open(Overlay::List(ListKind::Sessions)),
             "/pair" => {
                 self.push("emparejando con el daemon…".to_string());
                 let (tx, rx) = std::sync::mpsc::channel();
@@ -2075,7 +2269,7 @@ impl App {
             }
             "/code" => {
                 if args.is_empty() {
-                    self.push("uso: /code <archivo.codemode|script>".to_string());
+                    self.open(Overlay::List(ListKind::Files));
                 } else {
                     let source = if Path::new(args).is_file() {
                         fs::read_to_string(args).unwrap_or_else(|_| args.to_string())
@@ -2102,6 +2296,9 @@ impl App {
                 }
             }
             "/skill-list" => {
+                self.open(Overlay::List(ListKind::Skills));
+            }
+            "/skill-list-old" => {
                 let skills = self.skill_entries();
                 if skills.is_empty() {
                     self.push("sin skills instaladas".to_string());
@@ -2115,6 +2312,7 @@ impl App {
                 }
             }
             "/plugin-list" => {
+                self.open(Overlay::List(ListKind::Plugins));
                 let mut found = 0usize;
                 let mut roots = Vec::new();
                 if let Ok(dir) = crate::settings::config_dir() {
@@ -2448,7 +2646,7 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                             continue;
                         }
                         KeyCode::Char('l') => {
-                            app.push(format!("sesiones: {}", app.phases.tabs.join(", ")));
+                            app.open(Overlay::List(ListKind::Sessions));
                             continue;
                         }
                         KeyCode::Char('x') => {
@@ -3159,6 +3357,7 @@ fn draw(frame: &mut Frame, app: &mut App) {
             Overlay::Provider => "Proveedores (Enter selecciona)",
             Overlay::Permission => "Permiso para ejecutar (a/r/d)",
             Overlay::Palette => "Command palette",
+            Overlay::List(kind) => kind.title(),
             Overlay::None => "",
         };
         let items = if app.overlay == Overlay::Palette {
@@ -3209,6 +3408,24 @@ pub fn run_mini() -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn dialogo_status_lista_y_seleccion_cierra() {
+        let mut app = App::new().unwrap();
+        app.open(Overlay::List(ListKind::Status));
+        let items = app.overlay_items();
+        assert!(!items.is_empty());
+        assert!(items.iter().any(|i| i.contains("sesión")));
+        app.select_overlay_item();
+        assert_eq!(app.overlay, Overlay::None);
+    }
+
+    #[test]
+    fn dialogo_archivos_no_panica_en_workspace_vacio_o_con_archivos() {
+        let app = App::new().unwrap();
+        let items = app.list_dialog_items(ListKind::Files);
+        assert!(!items.is_empty());
+    }
     use super::*;
     use ratatui::{backend::TestBackend, Terminal};
 

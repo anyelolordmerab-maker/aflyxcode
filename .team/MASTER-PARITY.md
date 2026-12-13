@@ -154,27 +154,27 @@
 | # | Diálogo | Archivo real | En AflyxCode | Estado |
 |---|---|---|---|---|
 | J1 | Command palette | `command-palette.tsx` | `Overlay::Palette` | HECHO |
-| J2 | Agente | `dialog-agent.tsx` | `/agents` + `Overlay::Agent` | PARCIAL |
+| J2 | Agente | `dialog-agent.tsx` | `/agents` + `Overlay::Agent` | PARCIAL: diálogo `List(Agents)` abre con /agents y al seleccionar inserta `@agente`; mecanismo probado en `dialogo_status_lista_y_seleccion_cierra` |
 | J3 | Configuración | `dialog-config.tsx` | `Overlay::Settings` | HECHO |
-| J4 | Debug | `dialog-debug.tsx` | `/doctor` | PARCIAL |
+| J4 | Debug | `dialog-debug.tsx` | `/doctor` | PARCIAL: `/debug` abre diálogo `List(Debug)` con rutas, daemon y métricas |
 | J5 | Detalles de error | `dialog-error-details.tsx` | — | FALTA |
 | J6 | Experimentos | `dialog-experiments.tsx` | — | FALTA |
 | J7 | Upsell Go | `dialog-go-upsell.tsx` | `/cost` + catálogo | PARCIAL |
 | J8 | Highlights | `dialog-highlights.tsx` | — | FALTA |
 | J9 | Previsualización de imagen | `dialog-image-preview.tsx` | — | HECHO |
 | J10 | Integración | `dialog-integration.tsx` | — | FALTA |
-| J11 | MCP | `dialog-mcp.tsx` | `/mcp-config` (texto) | PARCIAL |
+| J11 | MCP | `dialog-mcp.tsx` | `/mcp-config` (texto) | PARCIAL: `/mcp-config` abre diálogo `List(Mcp)` con las líneas MCP de la config |
 | J12 | Modelo gratuito | `dialog-model-free.tsx` | catálogo Zen | PARCIAL |
 | J13 | Modelo | `dialog-model.tsx` | `Overlay::Model` | HECHO |
-| J14 | Abrir | `dialog-open.tsx` | `@ruta` | PARCIAL |
+| J14 | Abrir | `dialog-open.tsx` | `@ruta` | HECHO: diálogo `List(Files)` con /code y popup `@`; test `dialogo_archivos_no_panica_en_workspace_vacio_o_con_archivos` |
 | J15 | Pairing | `dialog-pair.tsx` | — | FALTA |
-| J16 | Lista de sesiones | `dialog-session-list.tsx` | `/session.list` (texto) | PARCIAL |
-| J17 | Renombrar sesión | `dialog-session-rename.tsx` | — | PARCIAL |
+| J16 | Lista de sesiones | `dialog-session-list.tsx` | `/session.list` (texto) | HECHO: diálogo `List(Sessions)` (leader+l y /sessions) que abre la sesión elegida |
+| J17 | Renombrar sesión | `dialog-session-rename.tsx` | — | HECHO: `/rename <título>` renombra en la TUI y persiste en el store |
 | J18 | Salida de shell | `dialog-shell-output.tsx` | `!comando` | FALTA |
-| J19 | Skill | `dialog-skill.tsx` | — | FALTA |
+| J19 | Skill | `dialog-skill.tsx` | — | HECHO: diálogo `List(Skills)` que inserta `@skill` al seleccionar |
 | J20 | Velocidad | `dialog-speed.tsx` | — | FALTA |
 | J21 | Stash de prompt | `dialog-stash.tsx` | — | PARCIAL |
-| J22 | Status | `dialog-status.tsx` | barra de estado | FALTA |
+| J22 | Status | `dialog-status.tsx` | barra de estado | HECHO: diálogo `List(Status)`; test `dialogo_status_lista_y_seleccion_cierra` |
 | J23 | Lista de temas | `dialog-theme-list.tsx` | `/theme` | HECHO |
 | J24 | Actualización | `dialog-update.tsx` | `scripts/upgrade-termux.sh` | PARCIAL |
 | J25 | Variante de modelo | `dialog-variant.tsx` | — | FALTA |
@@ -261,9 +261,9 @@
 
 | Estado | Nº |
 |---|---:|
-| HECHO | 130 |
-| PARCIAL | 33 |
-| FALTA | 21 |
+| HECHO | 135 |
+| PARCIAL | 30 |
+| FALTA | 19 |
 | **Total capacidades inventariadas** | **184** |
 
 > Inventario verificado con el código instalado: 87 capacidades funcionales (A–H), 13 animaciones (I), 27 diálogos (J), 13 modos (K), 30 extensiones propias (L) y 14 objetivos de IDE/ecosistema global (M).
