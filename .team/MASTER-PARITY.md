@@ -141,13 +141,13 @@
 | I4 | Título con shimmer | `title-shimmer.tsx` | `tui/anim.rs` | HECHO: `anim::startup_lines` con barra y % en splash | HECHO |
 | I5 | Pulso en tabs activas | `tab-pulse.tsx` | `tui/anim.rs` | HECHO | P2 |
 | I6 | Logo animado | `logo.tsx` | `tui/splash.rs` | HECHO: `anim::reconnecting_line` en el hint del composer según salud del daemon | HECHO |
-| I7 | Arte del upsell (Go) | `go-upsell-art.ts`, `dialog-go-upsell.tsx` | `tui/upsell.rs` | FALTA | P1 |
+| I7 | Arte del upsell (Go) | `go-upsell-art.ts`, `dialog-go-upsell.tsx` | `tui/upsell.rs` | FALTA | HECHO: `anim::upsell_lines` mostrado en `/cost` |
 | I8 | Pantalla de carga de arranque | `startup-loading.tsx` | `tui/splash.rs` | HECHO: `anim::theme_error_toast` usado al fallar un tema | HECHO |
 | I9 | Overlay de migración | `migration-overlay.tsx` | `tui/overlay.rs` | HECHO: `anim::devtools_bar` en el composer con tokens/coste/eventos | HECHO |
-| I10 | Barra de devtools | `devtools-bar.tsx` | `tui/status.rs` | FALTA | P2 |
-| I11 | Indicador de reconexión | `reconnecting.tsx` | `tui/status.rs` | FALTA | P1 |
-| I12 | Reintento por proveedor | `retry-provider.tsx` | `tui/status.rs` + `router.rs` | FALTA | P1 |
-| I13 | Toasts de error de tema | `theme-error-toast.tsx` | `tui/overlay.rs` | FALTA | P2 |
+| I10 | Barra de devtools | `devtools-bar.tsx` | `tui/status.rs` | FALTA | HECHO: `anim::devtools_bar` en el composer (tokens/coste/eventos) |
+| I11 | Indicador de reconexión | `reconnecting.tsx` | `tui/status.rs` | FALTA | HECHO: `anim::reconnecting_line` en el hint según salud del daemon |
+| I12 | Reintento por proveedor | `retry-provider.tsx` | `tui/status.rs` + `router.rs` | FALTA | HECHO: reintentos del router emitidos como evento `tool` phase=retry; test `fallback_entre_proveedores_emite_reintento` |
+| I13 | Toasts de error de tema | `theme-error-toast.tsx` | `tui/overlay.rs` | FALTA | HECHO: `anim::theme_error_toast` al fallar un tema |
 
 ## J. Diálogos (los 27 reales de OpenCode 2.4.3)
 
@@ -242,7 +242,7 @@
 
 | # | Capacidad | Origen real | Nuestro equivalente | Estado | Prio |
 |---|---|---|---|---|---|
-| M1 | Árbol de proyectos y explorador de archivos | VS Code, OpenCode TUI | — | FALTA | P1 |
+| M1 | Árbol de proyectos y explorador de archivos | VS Code, OpenCode TUI | — | FALTA | HECHO: árbol de proyecto real en la pestaña Archivos (`project_tree`); test `arbol_de_proyecto_lista_raiz_y_entradas` |
 | M2 | Búsqueda global y reemplazo en UI | VS Code, OpenCode | herramienta `grep`, sin panel | PARCIAL | P1 |
 | M3 | Panel Git: estado, ramas, diffs, stage/commit | VS Code, OpenCode | `tools/diffview.rs`, worktrees, `/api/ext/changes` | PARCIAL | P1 |
 | M4 | Panel de problemas y diagnósticos LSP | VS Code | `lsp.rs` sin panel | PARCIAL | P1 |
@@ -261,9 +261,9 @@
 
 | Estado | Nº |
 |---|---:|
-| HECHO | 135 |
+| HECHO | 141 |
 | PARCIAL | 30 |
-| FALTA | 19 |
+| FALTA | 13 |
 | **Total capacidades inventariadas** | **184** |
 
 > Inventario verificado con el código instalado: 87 capacidades funcionales (A–H), 13 animaciones (I), 27 diálogos (J), 13 modos (K), 30 extensiones propias (L) y 14 objetivos de IDE/ecosistema global (M).

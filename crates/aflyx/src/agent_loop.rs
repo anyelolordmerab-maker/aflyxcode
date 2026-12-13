@@ -48,11 +48,23 @@ pub async fn run_with_progress(
         )
         .model_specs();
     }
+    let mut last_fallback = 0usize;
     let mut input_tokens = 0u64;
     let mut output_tokens = 0u64;
     let mut cost = 0.0f64;
     for steps in 1..=max_steps {
         let response = router.complete(req.clone()).await?;
+        if response.fallback_count > last_fallback {
+            sink(Progress::Tool {
+                name: "provider".to_string(),
+                phase: "retry",
+                detail: format!(
+                    "fallback #{} tras error de proveedor",
+                    response.fallback_count
+                ),
+            });
+            last_fallback = response.fallback_count;
+        }
         input_tokens += response.usage.input_tokens;
         output_tokens += response.usage.output_tokens;
         cost += response.usage.cost_usd;
@@ -898,6 +910,106 @@ enabled = true
         assert_eq!(calls.len(), 4);
         let third = calls[2]["messages"].to_string();
         assert!(third.contains("falta comprobar"), "{third}");
+    }
+
+    #[tokio::test]
+    async fn fallback_entre_proveedores_emite_reintento() {
+        async fn flaky(
+            axum::Json(body): axum::Json<Value>,
+        ) -> (axum::http::StatusCode, axum::Json<Value>) {
+            if body["model"] == "malo" {
+                (
+                    axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                    axum::Json(json!({"error": {"message": "boom"}})),
+                )
+            } else {
+                (
+                    axum::http::StatusCode::OK,
+                    axum::Json(json!({
+                        "choices": [{"message": {"content": "recuperado"}}],
+                        "usage": {"prompt_tokens": 1, "completion_tokens": 1}
+                    })),
+                )
+            }
+        }
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let app = Router::new().route("/v1/chat/completions", post(flaky));
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let dir = tempfile::tempdir().unwrap();
+        let key = "AFLYX_FALLBACK_KEY";
+        std::env::set_var(key, "test-key");
+        let config_path = dir.path().join("aflyx.toml");
+        std::fs::write(
+            &config_path,
+            format!(
+                r#"
+[server]
+bind = "127.0.0.1:0"
+[storage]
+database = "test.db"
+[automation]
+[budgets]
+daily_usd = 100.0
+[[providers]]
+name = "malo"
+kind = "openai_compatible"
+base_url = "http://{addr}/v1"
+api_key_env = "{key}"
+model = "malo"
+pricing_mode = "free"
+enabled = true
+[[providers]]
+name = "bueno"
+kind = "openai_compatible"
+base_url = "http://{addr}/v1"
+api_key_env = "{key}"
+model = "bueno"
+pricing_mode = "free"
+enabled = true
+"#
+            ),
+        )
+        .unwrap();
+        let cfg = Config::load(&config_path).unwrap();
+        let store = crate::store::Store::open(Path::new(&dir.path().join("test.db"))).unwrap();
+        let router = ModelRouter::new(&cfg, store).unwrap();
+        let tools = ToolContext::new(dir.path().to_path_buf());
+        let events: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+        let captured = events.clone();
+        let request = ChatRequest {
+            session_id: Some("s1".into()),
+            provider: None,
+            model: None,
+            messages: vec![Message::text(Role::User, "hola")],
+            max_output_tokens: Some(64),
+            temperature: None,
+            max_cost_usd: None,
+            tools: Vec::new(),
+        };
+        let result = run_with_progress(&router, request, &tools, 2, &move |progress| {
+            if let Progress::Tool {
+                name,
+                phase,
+                detail,
+            } = progress
+            {
+                captured
+                    .lock()
+                    .unwrap()
+                    .push(format!("{name}:{phase}:{detail}"));
+            }
+        })
+        .await
+        .unwrap();
+        std::env::remove_var(key);
+        assert_eq!(result.response.content, "recuperado");
+        assert!(result.response.fallback_count >= 1);
+        let events = events.lock().unwrap();
+        assert!(
+            events.iter().any(|e| e.contains("retry")),
+            "eventos: {events:?}"
+        );
     }
 
     #[tokio::test]

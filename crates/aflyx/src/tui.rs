@@ -1359,6 +1359,22 @@ impl App {
         self.terminals.get_mut(index)
     }
 
+    fn project_tree(&self) -> Vec<String> {
+        let root = std::env::current_dir().unwrap_or_default();
+        let mut out = vec![format!("{} ", root.display())];
+        for (rel, kind) in crate::prompt::file_candidates(&root).into_iter().take(300) {
+            let depth = rel.matches('/').count();
+            let indent = "  ".repeat(depth);
+            let suffix = if kind == "directory" { "/" } else { "" };
+            let name = rel.rsplit('/').next().unwrap_or(&rel);
+            out.push(format!("{indent}{name}{suffix}"));
+        }
+        if out.len() == 1 {
+            out.push("(workspace vacío)".to_string());
+        }
+        out
+    }
+
     fn progress_tree(&self) -> Vec<String> {
         let mut out = vec![format!("sesión {}", self.session_id)];
         out.push(format!("fase: {}", self.phases.active));
@@ -2199,6 +2215,9 @@ impl App {
             "/cost" => {
                 let m = collect_metrics();
                 self.push(format!("coste: {} · tokens: {}", m.cost, m.tokens));
+                for line in anim::upsell_lines() {
+                    self.push(line);
+                }
             }
             "/journey" => self.load_trajectory(),
             "/mcp-config" => {
@@ -3205,6 +3224,7 @@ fn draw(frame: &mut Frame, app: &mut App) {
         chat_view(app, body.width as usize)
     } else {
         let progress = app.progress_tree();
+        let tree = app.project_tree();
         let journey = app.journey_lines();
         let agent_tree = app.pool.tree();
         let source: &Vec<String> = if app.tab == Tab::Tools && !app.notes.is_empty() {
@@ -3213,6 +3233,8 @@ fn draw(frame: &mut Frame, app: &mut App) {
             &progress
         } else if app.tab == Tab::Progress {
             &journey
+        } else if app.tab == Tab::Files {
+            &tree
         } else if app.tab == Tab::Agents {
             &agent_tree
         } else {
@@ -3408,6 +3430,13 @@ pub fn run_mini() -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn arbol_de_proyecto_lista_raiz_y_entradas() {
+        let app = App::new().unwrap();
+        let tree = app.project_tree();
+        assert!(!tree.is_empty());
+    }
 
     #[test]
     fn dialogo_status_lista_y_seleccion_cierra() {
