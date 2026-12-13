@@ -1,25 +1,52 @@
 #![allow(dead_code)] // este binario comparte módulos con el daemon
+mod acp;
+mod acp_server;
+mod agent_loop;
 mod agent_pool;
+mod agent_tools;
+mod api_contract;
+mod api_contract_generated;
 mod automation;
 mod checkpoints;
 mod cli;
 mod client;
 mod config;
+mod context_engine;
 mod credentials;
 mod cron;
+mod dashboard;
+mod error;
+mod ext_compat;
+mod extensions;
 mod hooks;
 mod local_automation;
 mod lsp;
+mod mcp;
+mod mcp_auth;
+mod mcp_client;
 mod memory;
 mod models;
+mod monetization;
 mod orchestrator;
 mod platform;
+mod policy;
+mod providers;
+mod pty_pool;
+mod repo_map;
+mod router;
+mod sandbox;
+mod secrets;
+mod server;
 mod settings;
 mod settings_catalog;
 mod store;
 mod supervisor;
+mod tool_registry;
 mod tools;
 mod tui;
+mod workflow_authoring;
+mod workflows_io;
+mod workspace;
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     cli::run().await

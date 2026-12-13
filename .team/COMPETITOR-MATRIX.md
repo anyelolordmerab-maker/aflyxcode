@@ -598,6 +598,43 @@
 | OC-SRV-194 | GET | `/api/config/shell` | `config.shells` | PARCIAL: responde sin 501/5xx; semántica PENDIENTE |
 | OC-SRV-195 | PATCH | `/api/experimental/config` | `experimental.config.update` | PARCIAL: responde sin 501/5xx; semántica PENDIENTE |
 
+## Superficie CLI completa de OpenCode 2.4.3 (salida real de `opencode-243 --help`)
+
+FLAGS:
+`--standalone`, `--server <string>`, `--auto`, `--continue/-c`, `--session/-s <string>`, `--prompt <string>`.
+
+GLOBAL FLAGS:
+`--help/-h`, `--version/-v`, `--wizard`, `--completions <bash|zsh|fish|powershell|sh|pwsh>`, `--log-level <all|trace|debug|info|warn|warning|error|fatal|none>`, `--print-logs`.
+
+SUBCOMMANDS (21):
+`upgrade/update`, `uninstall`, `acp`, `api`, `debug`, `auth`, `mcp`, `plugin`, `models`, `stats`, `mini`, `run`, `session`, `service`, `reload`, `machine`, `pair`, `serve`.
+
+FLAGS REALES DE `run`:
+`--continue/-c`, `--session/-s`, `--fork`, `--worktree/-w [=name]`, `--model/-m` (`provider/model#variant`), `--agent`, `--format` (`default|json`), `--file/-f`, `--title`, `--archived`, `--thinking`, `--auto`.
+
+### Elementos que faltaban en el inventario y su estado real
+
+| # | Elemento | Estado en AflyxCode | Acción |
+|---|---|---|---|
+| OC-CLI-021 | `upgrade/update` | FALTA | Comandoown + canal stable/nightly (ya hay updater interno) |
+| OC-CLI-022 | `uninstall` | FALTA | Comando con conservación de sesiones/config |
+| OC-CLI-023 | `api` | FALTA | Cliente de peticiones al servidor (hay `post`) |
+| OC-CLI-024 | `debug` | FALTA | Agrupar heap-dump/locations/pty |
+| OC-CLI-025 | `reload` | FALTA | Recargar configuración |
+| OC-CLI-026 | `machine` | FALTA | Listar/agregar/quitar máquinas (hay backend/ssh) |
+| OC-CLI-027 | `pair` | FALTA | Emitir enlaces de emparejamiento (hay backend HTTP) |
+| OC-CLI-028 | `--version/-v` | HECHO | Ya existe |
+| OC-CLI-029 | `--wizard` | FALTA en producto (bandera ya añadida) | Implementar flujo guiado |
+| OC-CLI-030 | `--completions sh/pwsh` | PARCIAL | Faltan alias `sh`/`pwsh` |
+
+### Sobre effort/providers/connect
+
+- `effort`: **no aparece en el `--help` real de OpenCode 2.4.3**; pertenece a la semántica de razonamiento de proveedores (Claude/Codex/Gemini). Nuestro `--thinking` y el campo `effort` del catálogo cubren la capacidad, pero no es un flag CLI del rival en esta versión. No debe inventarse como bandera del rival.
+- `providers`: no es subcomando en 2.4.3; los proveedores se gestionan con `auth`, `models` y `mcp`. Nosotros tenemos `settings models`, `models`, `auth` y `mcp`; falta el alias `providers`.
+- `connect`: tampoco es subcomando en 2.4.3; la conexión remota es `pair` + `machine` + `--server`. Nuestro equivalente es `--server`, `remote/pair` y backends; falta el nombre `connect` como alias.
+
+Regla corregida: todo elemento del dossier debe salir de la salida real del binario (`--help`, `subcommand --help`) o de archivo fuente con ruta/línea; nunca de memoria ni de una lista previa incompleta.
+
 ## DSH
 
 - Fuente: binario `dsh` 0.2.2-rc.5 instalado. Superficies a inventariar: CLI, TUI, server/API, tools, providers, plugins, skills, modos, monetización.

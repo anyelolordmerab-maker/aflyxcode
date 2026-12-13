@@ -58,6 +58,19 @@ pub enum AuthAction {
 }
 
 #[derive(Subcommand)]
+pub enum SessionAction {
+    /// List sessions from the local database.
+    List {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show a session transcript.
+    Get { id: String },
+    /// Delete a session.
+    Delete { id: String },
+}
+
+#[derive(Subcommand)]
 pub enum ServiceAction {
     /// Start the daemon in background.
     Start,
@@ -251,7 +264,7 @@ pub enum SkillsAction {
     },
 }
 
-pub fn run_plugins(action: &PluginsAction) -> anyhow::Result<()> {
+pub fn run_plugin_alias(action: &PluginsAction) -> anyhow::Result<()> {
     match action {
         PluginsAction::List => crate::tools::scaffold::PluginsCmd::list(),
         PluginsAction::New {
@@ -294,6 +307,27 @@ pub struct Args {
     /// Ruta al archivo de configuración del daemon.
     #[arg(long, global = true)]
     config: Option<PathBuf>,
+    /// Auto-approve permissions that are not explicitly denied.
+    #[arg(long, global = true)]
+    auto: bool,
+    /// Prompt for the default command.
+    #[arg(long, global = true)]
+    prompt: Option<String>,
+    /// Start wizard mode for a command.
+    #[arg(long, global = true)]
+    wizard: bool,
+    /// Minimum log level.
+    #[arg(long, global = true, value_parser = ["all","trace","debug","info","warn","warning","error","fatal","none"])]
+    log_level: Option<String>,
+    /// Print logs to stderr.
+    #[arg(long, global = true)]
+    print_logs: bool,
+    /// Run with a private server instead of the background service.
+    #[arg(long, global = true)]
+    standalone: bool,
+    /// Print shell completions using a global flag.
+    #[arg(long, global = true, value_parser = ["bash","zsh","fish","powershell"])]
+    completions_flag: Option<String>,
     #[command(subcommand)]
     command: Option<Command>,
 }
@@ -391,8 +425,22 @@ enum Command {
     Approve {
         id: String,
     },
-    Run {
+    /// Run a workflow by id.
+    #[command(name = "workflow-run", alias = "run-workflow")]
+    WorkflowRun {
         id: String,
+    },
+    #[command(name = "mcp")]
+    McpServers,
+    McpTools {
+        name: String,
+        #[arg(long)]
+        cursor: Option<String>,
+    },
+    McpCall {
+        name: String,
+        tool: String,
+        file: PathBuf,
     },
     Disable {
         id: String,
@@ -405,17 +453,6 @@ enum Command {
         after: i64,
         #[arg(long, default_value_t = 50)]
         limit: u32,
-    },
-    McpServers,
-    McpTools {
-        name: String,
-        #[arg(long)]
-        cursor: Option<String>,
-    },
-    McpCall {
-        name: String,
-        tool: String,
-        file: PathBuf,
     },
     /// Manage stored provider credentials (never prints the secret).
     Auth {
@@ -439,6 +476,61 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Run AflyxCode with a message (one-shot, headless or JSON).
+    Run {
+        /// Message to send; if empty, uses --prompt.
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        message: Vec<String>,
+        #[arg(short = 'c', long)]
+        continue_last: bool,
+        #[arg(short = 's', long)]
+        session: Option<String>,
+        #[arg(short = 'm', long)]
+        model: Option<String>,
+        #[arg(long)]
+        agent: Option<String>,
+        #[arg(long, value_parser = ["default", "json"], default_value = "default")]
+        format: String,
+        #[arg(short = 'f', long)]
+        file: Vec<PathBuf>,
+        #[arg(long)]
+        title: Option<String>,
+        #[arg(long)]
+        archived: bool,
+        #[arg(long)]
+        thinking: bool,
+        #[arg(long)]
+        auto: bool,
+        #[arg(long)]
+        safe: bool,
+        #[arg(long)]
+        plan: bool,
+        #[arg(long)]
+        watch: bool,
+        #[arg(long, short = 'w', num_args = 0..=1, default_missing_value = "auto")]
+        worktree: Option<String>,
+        #[arg(long)]
+        fork: bool,
+        #[arg(long)]
+        variant: Option<String>,
+    },
+    /// Manage sessions.
+    Session {
+        #[command(subcommand)]
+        action: SessionAction,
+    },
+    /// Manage plugins (alias of plugins).
+    #[command(name = "plugin")]
+    Plugin {
+        #[command(subcommand)]
+        action: PluginsAction,
+    },
+    /// Start the v2 API and web server.
+    Serve,
+    /// Start the minimal interactive interface.
+    Mini,
+    /// Start an Agent Client Protocol server.
+    Acp,
     /// Print shell completions.
     Completions {
         #[arg(value_enum)]
@@ -471,6 +563,18 @@ fn print_json(value: &Value) -> anyhow::Result<()> {
 
 pub async fn run() -> anyhow::Result<()> {
     let args = Args::parse();
+    if let Some(shell) = &args.completions_flag {
+        print!(
+            "{}",
+            completion_script(match shell.as_str() {
+                "bash" => Shell::Bash,
+                "zsh" => Shell::Zsh,
+                "fish" => Shell::Fish,
+                _ => Shell::Powershell,
+            })
+        );
+        return Ok(());
+    }
     let Some(command) = args.command else {
         if io::stdin().is_terminal() && io::stdout().is_terminal() {
             return crate::tui::run();
@@ -522,11 +626,18 @@ pub async fn run() -> anyhow::Result<()> {
             return Ok(());
         }
         Command::Agent { action } => return run_agent(action),
-        Command::Plugins { action } => return run_plugins(action),
+        Command::Plugins { action } => return run_plugin_alias(action),
         Command::Skills { action } => return run_skills(action),
         Command::Auth { action } => return run_auth(action),
         Command::Models { provider, json } => {
             return crate::settings_catalog::render_models(provider.as_deref(), *json);
+        }
+        Command::Run { .. }
+        | Command::Session { .. }
+        | Command::Serve
+        | Command::Mini
+        | Command::Acp => {
+            // Estos comandos necesitan proveedor o daemon: se manejan abajo.
         }
         Command::Service { action } => return run_service(action, args.config.as_deref()),
         Command::Stats { json } => return run_stats(*json),
@@ -595,7 +706,7 @@ pub async fn run() -> anyhow::Result<()> {
             println!("{}", serde_json::to_string_pretty(&result)?);
         }
         Command::Agent { action } => run_agent(&action)?,
-        Command::Plugins { action } => run_plugins(&action)?,
+        Command::Plugins { action } => run_plugin_alias(&action)?,
         Command::Skills { action } => run_skills(&action)?,
         Command::Auth { action } => run_auth(&action)?,
         Command::Models { provider, json } => {
@@ -604,6 +715,67 @@ pub async fn run() -> anyhow::Result<()> {
         Command::Service { action } => run_service(&action, args.config.as_deref())?,
         Command::Stats { json } => run_stats(json)?,
         Command::Completions { shell } => print!("{}", completion_script(shell)),
+        Command::Run {
+            message,
+            continue_last,
+            session,
+            model,
+            agent,
+            format,
+            file,
+            title,
+            archived,
+            thinking,
+            auto,
+            safe,
+            plan,
+            watch,
+            worktree,
+            fork,
+            variant,
+        } => {
+            run_one_shot(
+                RunOptions {
+                    message: message.clone(),
+                    prompt: args.prompt.clone(),
+                    continue_last: continue_last,
+                    session: session.clone(),
+                    model: model.clone(),
+                    agent: agent.clone(),
+                    format: format.clone(),
+                    files: file.clone(),
+                    title: title.clone(),
+                    archived: archived,
+                    thinking: thinking,
+                    auto: auto || args.auto,
+                    safe: safe,
+                    plan: plan,
+                    watch: watch,
+                    worktree: worktree.clone(),
+                    fork: fork,
+                    variant: variant.clone(),
+                    wizard: args.wizard,
+                    log_level: args.log_level.clone(),
+                    print_logs: args.print_logs,
+                },
+                args.config.as_deref(),
+            )
+            .await?
+        }
+        Command::Session { action } => run_session(&action)?,
+        Command::Plugin { action } => run_plugin_alias(&action)?,
+        Command::Serve => {
+            let config = match args.config.as_deref() {
+                Some(path) => path.to_path_buf(),
+                None => crate::settings::config_dir()?.join("aflyx.toml"),
+            };
+            if !config.exists() {
+                anyhow::bail!("config no encontrada: {}", config.display());
+            }
+            crate::server::serve(crate::config::Config::load(&config)?).await?
+        }
+        Command::Mini => crate::tui::run_mini()?,
+        Command::Acp => crate::acp_server::serve(std::env::current_dir()?)?,
         Command::Tui => crate::tui::run()?,
         Command::Code {
             script,
@@ -682,7 +854,7 @@ pub async fn run() -> anyhow::Result<()> {
                 )
                 .await?,
         )?,
-        Command::Run { id } => print_json(
+        Command::WorkflowRun { id } => print_json(
             &client
                 .post(&format!("/v1/local/workflows/{}/run", segment(&id)?), None)
                 .await?,
@@ -919,6 +1091,260 @@ async fn terminal_console(client: ApiClient) -> anyhow::Result<()> {
         match result {
             Ok(v) => print_json(&v)?,
             Err(e) => println!("error: {e:#}"),
+        }
+    }
+    Ok(())
+}
+
+struct RunOptions {
+    message: Vec<String>,
+    prompt: Option<String>,
+    continue_last: bool,
+    session: Option<String>,
+    model: Option<String>,
+    agent: Option<String>,
+    format: String,
+    files: Vec<PathBuf>,
+    title: Option<String>,
+    archived: bool,
+    thinking: bool,
+    auto: bool,
+    safe: bool,
+    plan: bool,
+    watch: bool,
+    worktree: Option<String>,
+    fork: bool,
+    variant: Option<String>,
+    wizard: bool,
+    log_level: Option<String>,
+    print_logs: bool,
+}
+
+fn config_path(explicit: Option<&std::path::Path>) -> anyhow::Result<PathBuf> {
+    if let Some(path) = explicit {
+        return Ok(path.to_path_buf());
+    }
+    Ok(crate::settings::config_dir()?.join("aflyx.toml"))
+}
+
+fn last_session_file() -> anyhow::Result<PathBuf> {
+    Ok(crate::settings::config_dir()?.join("last-session"))
+}
+
+fn current_fingerprint() -> anyhow::Result<String> {
+    let mut hasher = std::collections::BTreeMap::new();
+    for entry in std::fs::read_dir(".")? {
+        let entry = entry?;
+        if entry.file_type()?.is_file() {
+            if let Ok(meta) = entry.metadata() {
+                hasher.insert(
+                    entry.file_name().to_string_lossy().to_string(),
+                    meta.len()
+                        + meta
+                            .modified()?
+                            .duration_since(std::time::UNIX_EPOCH)?
+                            .as_millis() as u64,
+                );
+            }
+        }
+    }
+    Ok(format!("{hasher:?}"))
+}
+
+async fn run_one_shot(
+    opts: RunOptions,
+    explicit_config: Option<&std::path::Path>,
+) -> anyhow::Result<()> {
+    let config_path = config_path(explicit_config)?;
+    if !config_path.exists() {
+        anyhow::bail!(
+            "config no encontrada: {} (usa --config)",
+            config_path.display()
+        );
+    }
+    let cfg = crate::config::Config::load(&config_path)?;
+    let db = if cfg.storage.database.is_absolute() {
+        cfg.storage.database.clone()
+    } else {
+        config_path
+            .parent()
+            .unwrap_or_else(|| std::path::Path::new("."))
+            .join(&cfg.storage.database)
+    };
+    let store = crate::store::Store::open(&db)?;
+    let router = crate::router::ModelRouter::new(&cfg, store.clone())?;
+
+    let mut text = if opts.message.is_empty() {
+        opts.prompt.clone().unwrap_or_default()
+    } else {
+        opts.message.join(" ")
+    };
+    for file in &opts.files {
+        let content = std::fs::read_to_string(file)
+            .with_context(|| format!("no se pudo leer {}", file.display()))?;
+        text.push_str(&format!("\n\n--- {} ---\n{content}", file.display()));
+    }
+    if text.trim().is_empty() {
+        anyhow::bail!("falta el mensaje: aflyx run \"...\" o --prompt");
+    }
+
+    let session = if let Some(session) = &opts.session {
+        session.clone()
+    } else if opts.continue_last {
+        std::fs::read_to_string(last_session_file()?)
+            .unwrap_or_default()
+            .trim()
+            .to_string()
+    } else {
+        format!(
+            "run-{}",
+            chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default()
+        )
+    };
+    if session.is_empty() {
+        anyhow::bail!("--continue sin sesión anterior");
+    }
+    let fork = if opts.fork {
+        format!(
+            "{session}-fork-{}",
+            chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default()
+        )
+    } else {
+        session.clone()
+    };
+    let _ = store.create_session(&fork);
+    let _ = store.update_session(
+        &fork,
+        &serde_json::json!({
+            "title": opts.title.clone().unwrap_or_else(|| text.chars().take(48).collect()),
+            "archived": opts.archived,
+            "agent": opts.agent.clone().unwrap_or_default(),
+            "worktree": opts.worktree.clone().unwrap_or_default()
+        }),
+    );
+    let _ = std::fs::write(last_session_file()?, &fork);
+
+    let (provider, model) = match &opts.model {
+        Some(value) if value.contains('/') => {
+            let mut parts = value.splitn(2, '/');
+            (
+                Some(parts.next().unwrap_or("").to_string()),
+                Some(parts.next().unwrap_or("").to_string()),
+            )
+        }
+        Some(value) => (None, Some(value.clone())),
+        None => (None, None),
+    };
+
+    let mut specs = if opts.plan {
+        crate::agent_tools::specs()
+            .into_iter()
+            .filter(|spec| {
+                matches!(
+                    spec.name.as_str(),
+                    "read" | "glob" | "grep" | "webfetch" | "repo_map"
+                )
+            })
+            .collect::<Vec<_>>()
+    } else {
+        crate::agent_tools::specs()
+    };
+    if opts.safe {
+        specs.retain(|spec| !matches!(spec.name.as_str(), "shell" | "patch" | "undo" | "webfetch"));
+    }
+    let tools = crate::agent_tools::ToolContext::new(std::env::current_dir()?)
+        .with_permissions(
+            opts.auto && !opts.safe && !opts.plan,
+            opts.auto && !opts.safe && !opts.plan,
+        )
+        .with_auto_commit(opts.auto && !opts.safe && !opts.plan)
+        .with_session(fork.clone());
+    let request = crate::models::ChatRequest {
+        session_id: Some(fork.clone()),
+        provider,
+        model,
+        messages: vec![crate::models::Message::text(
+            crate::models::Role::User,
+            text,
+        )],
+        max_output_tokens: None,
+        temperature: None,
+        max_cost_usd: None,
+        tools: specs,
+    };
+    let start_fingerprint = if opts.watch {
+        current_fingerprint().ok()
+    } else {
+        None
+    };
+    loop {
+        if opts.format == "json" {
+            print_json(&serde_json::json!({
+                "type":"session",
+                "sessionID":fork.clone(),
+                "mode": if opts.plan { "plan" } else if opts.safe { "safe" } else if opts.auto { "auto" } else { "default" },
+                "variant": opts.variant.clone(),
+                "wizard": opts.wizard,
+                "thinking": opts.thinking
+            }))?;
+        }
+        let outcome =
+            crate::agent_loop::run(&router, request.clone(), &tools, cfg.tools.max_steps).await?;
+        if opts.format == "json" {
+            print_json(&serde_json::json!({
+                "type":"result",
+                "sessionID":fork.clone(),
+                "content":outcome.response.content,
+                "steps":outcome.steps,
+                "usage":outcome.response.usage,
+                "reasoningVisible":opts.thinking
+            }))?;
+        } else {
+            println!("{}", outcome.response.content);
+            if opts.thinking {
+                println!("[pensamiento visible: {} pasos]", outcome.steps);
+            }
+        }
+        if opts.print_logs {
+            eprintln!("[aflyx] sesión={fork} pasos={}", outcome.steps);
+        }
+        if let Some(level) = &opts.log_level {
+            if opts.print_logs {
+                eprintln!("[aflyx] log_level={level}");
+            }
+        }
+        if !opts.watch {
+            break;
+        }
+        loop {
+            std::thread::sleep(std::time::Duration::from_millis(700));
+            if current_fingerprint().ok() != start_fingerprint {
+                break;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn run_session(action: &SessionAction) -> anyhow::Result<()> {
+    let config_path = config_path(None)?;
+    let cfg = crate::config::Config::load(&config_path)?;
+    let store = crate::store::Store::open(&cfg.storage.database)?;
+    match action {
+        SessionAction::List { json } => {
+            let rows = store.list_sessions(100)?;
+            if *json {
+                print_json(&serde_json::json!({"sessions": rows}))?;
+            } else {
+                for row in rows {
+                    println!("{}", row["id"].as_str().unwrap_or(""));
+                }
+            }
+        }
+        SessionAction::Get { id } => print_json(&store.session_metadata(id)?)?,
+        SessionAction::Delete { id } => {
+            store.update_session(id, &serde_json::json!({"archived": true}))?;
+            println!("archivada {id}");
         }
     }
     Ok(())
