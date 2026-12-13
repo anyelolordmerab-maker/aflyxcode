@@ -138,3 +138,64 @@ Antes de tocar código de una fase:
 3. Implementar.
 4. Una sola compilación/verificación por bloque.
 5. Si el test no pasa, corregir y repetir; no marcar HECHO.
+
+## 6. Órdenes slash reales de OpenCode 2.4.3 (Nota del usuario) vs AflyxCode
+
+Fuente: `/storage/emulated/0/Nota d opencode, faltan.txt` (52 órdenes únicas). Nuestras órdenes actuales: 52.
+
+| Orden | Estado AflyxCode |
+|---|---|
+| `/agents` | HECHO |
+| `/audit` | ALIAS de /doctor |
+| `/btw` | HECHO |
+| `/cd` | ALIAS de /doctor |
+| `/clear` | ALIAS de /new |
+| `/compact` | HECHO |
+| `/connect` | FALTA |
+| `/continue` | FALTA |
+| `/copy` | ALIAS de /share |
+| `/debug` | ALIAS de /doctor |
+| `/diff` | HECHO |
+| `/editor` | HECHO |
+| `/effort` | FALTA |
+| `/exit` | ALIAS de /quit |
+| `/export` | ALIAS de /share |
+| `/fork` | ALIAS de /new |
+| `/help` | HECHO |
+| `/init` | ALIAS de /new |
+| `/mcps` | ALIAS de /mcp-config |
+| `/models` | HECHO |
+| `/new` | HECHO |
+| `/ocr-health` | SKILL/PLUGIN instalado (dinámico) |
+| `/ocr-review` | SKILL/PLUGIN instalado (dinámico) |
+| `/open` | FALTA |
+| `/pair` | FALTA |
+| `/plugins` | ALIAS de /plugin |
+| `/project` | FALTA |
+| `/projects` | FALTA |
+| `/q` | ALIAS de /quit |
+| `/quit` | HECHO |
+| `/reload` | ALIAS de /settings |
+| `/rename` | ALIAS de /session.save |
+| `/resume` | FALTA |
+| `/review` | ALIAS de /diff |
+| `/rust-anything:port_unit` | SKILL/PLUGIN instalado (dinámico) |
+| `/rust-anything:port_whole_app` | SKILL/PLUGIN instalado (dinámico) |
+| `/sessions` | FALTA |
+| `/settings` | HECHO |
+| `/skills` | ALIAS de /skill |
+| `/spec` | ALIAS de /goal |
+| `/stats` | ALIAS de /metrics |
+| `/status` | ALIAS de /metrics |
+| `/team` | ALIAS de /arena |
+| `/terminal` | HECHO |
+| `/themes` | ALIAS de /theme |
+| `/thinking` | HECHO |
+| `/timeline` | HECHO |
+| `/undo` | HECHO |
+| `/update` | FALTA |
+| `/variants` | FALTA |
+| `/web` | FALTA |
+| `/worktrees` | ALIAS de /worktree |
+
+Regla: cada `FALTA` se implementa con su acción real o alias exacto; cada `ALIAS` se valida con un test de teclas; las dinámicas se descubren de skills/plugins instalados y nunca se hardcodean.

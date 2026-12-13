@@ -30,6 +30,8 @@ mod monetization;
 mod orchestrator;
 mod platform;
 mod policy;
+#[allow(dead_code)]
+mod prompt;
 mod providers;
 mod pty_pool;
 mod repo_map;
@@ -37,6 +39,7 @@ mod router;
 mod sandbox;
 mod secrets;
 mod server;
+mod session_phases;
 mod settings;
 mod settings_catalog;
 mod store;

@@ -14,8 +14,8 @@
 | A4 | Tabs de sesión con historial, reabrir cerrado (`ctrl+shift+t`) | OpenCode | `tui/tabs.rs` | PARCIAL | P1 |
 | A5 | Persistencia JSONL + resume por ID/nombre/ruta | Claude, Codex | `session/store.rs` | HECHO (save/load/fork/JSONL) | P0 |
 | A6 | Exportar sesión (`<leader>x`) | OpenCode | `session/export.rs` | PARCIAL | P2 |
-| A7 | Stash/restore del prompt (`ctrl+s`) | Claude | `tui/composer.rs` | FALTA | P1 |
-| A8 | Edición multilínea + editor externo (`ctrl+g`, `<leader>e`) | Hermes, OpenCode | `tui/composer.rs` | PARCIAL | P1 |
+| A7 | Stash/restore del prompt (`ctrl+s`, `leader+s/p`) | Claude, OpenCode | `tui.rs` + `session_phases` | HECHO | P1 |
+| A8 | Edición multilínea + editor externo (`ctrl+g`, `<leader>e`) | Hermes, OpenCode | `tui.rs` (`session_phases::open_external_editor`) | HECHO | P1 |
 | A9 | Aprobación con steer ("rechazo y te digo qué hacer") | Hermes | `session/permission.rs` | FALTA | P1 |
 | A10 | Reintentos y fallback entre proveedores (`fallback`, `moa`) | Hermes | `router.rs` | PARCIAL (router prioridad) | P1 |
 
@@ -261,9 +261,9 @@
 
 | Estado | Nº |
 |---|---:|
-| HECHO | 121 |
-| PARCIAL | 36 |
-| FALTA | 27 |
+| HECHO | 123 |
+| PARCIAL | 35 |
+| FALTA | 26 |
 | **Total capacidades inventariadas** | **184** |
 
 > Inventario verificado con el código instalado: 87 capacidades funcionales (A–H), 13 animaciones (I), 27 diálogos (J), 13 modos (K), 30 extensiones propias (L) y 14 objetivos de IDE/ecosistema global (M).

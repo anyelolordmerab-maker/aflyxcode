@@ -29,7 +29,7 @@ use futures::StreamExt;
 use std::{
     collections::BTreeMap,
     env, fs, io,
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::Command,
     sync::mpsc,
     thread,
@@ -51,7 +51,7 @@ const PALETTE: [&str; 12] = [
     "quit",
 ];
 
-const COMMANDS: [(&str, &str); 52] = [
+const COMMANDS: [(&str, &str); 73] = [
     ("/help", "ayuda y atajos"),
     ("/settings", "panel de ajustes"),
     ("/models", "catálogo de modelos del proveedor"),
@@ -87,7 +87,16 @@ const COMMANDS: [(&str, &str); 52] = [
     ("/lsp", "hover/definition/references/diagnostics"),
     ("/port", "traducir un repo a Rust con gate"),
     ("/reverse", "analizar binario o archivo"),
-    ("/new", "generar proyecto desde plantilla"),
+    ("/new", "nueva sesión"),
+    ("/template", "generar proyecto desde plantilla"),
+    ("/clear", "limpiar sesión"),
+    ("/fork", "forkar sesión"),
+    ("/init", "configurar AGENTS.md"),
+    ("/rename", "renombrar sesión"),
+    ("/reload", "recargar configuración"),
+    ("/review", "revisar diff"),
+    ("/team", "equipo de agentes"),
+    ("/spec", "objetivo SDD"),
     ("/plugin", "crear plugin local"),
     ("/skill", "crear skill local"),
     ("/code", "ejecutar Code Mode sandboxed"),
@@ -103,6 +112,18 @@ const COMMANDS: [(&str, &str); 52] = [
     ("/undo", "volver al último checkpoint"),
     ("/worktree", "listar worktrees"),
     ("/share", "exportar trazatoria local"),
+    ("/effort", "ciclar variante del modelo"),
+    ("/variants", "ciclar variante del modelo"),
+    ("/continue", "listar sesiones"),
+    ("/resume", "listar sesiones"),
+    ("/sessions", "listar sesiones"),
+    ("/open", "abrir sesión o proyecto"),
+    ("/project", "abrir sesión o proyecto"),
+    ("/projects", "abrir sesión o proyecto"),
+    ("/pair", "emparejar dispositivo"),
+    ("/web", "emparejar dispositivo"),
+    ("/connect", "conectar integración"),
+    ("/update", "ver versión y actualizar"),
     ("/quit", "salir"),
 ];
 
@@ -222,6 +243,38 @@ fn disk_free() -> String {
     }
 }
 
+fn copy_text_to_clipboard(text: &str) -> std::result::Result<(), String> {
+    use std::io::Write as _;
+    let candidates: Vec<Vec<&str>> = vec![
+        vec!["termux-clipboard-set"],
+        vec!["pbcopy"],
+        vec!["wl-copy"],
+        vec!["xclip", "-selection", "clipboard"],
+        vec!["xsel", "--clipboard", "--input"],
+        vec!["clip"],
+    ];
+    for cmd in candidates {
+        let spawned = std::process::Command::new(cmd[0])
+            .args(&cmd[1..])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn();
+        if let Ok(mut child) = spawned {
+            if child
+                .stdin
+                .take()
+                .map(|mut stdin| stdin.write_all(text.as_bytes()).is_ok())
+                .unwrap_or(false)
+                && child.wait().map(|s| s.success()).unwrap_or(false)
+            {
+                return Ok(());
+            }
+        }
+    }
+    Err("no hay herramienta de portapapeles disponible (termux-clipboard-set/pbcopy/wl-copy/xclip/xsel/clip)".into())
+}
+
 fn collect_metrics() -> Metrics {
     Metrics {
         ram: ram_usage(),
@@ -312,6 +365,8 @@ struct App {
     sidebar_open: bool,
     health: sidebar::DaemonSnapshot,
     health_rx: Option<std::sync::mpsc::Receiver<sidebar::DaemonSnapshot>>,
+    phases: crate::session_phases::SessionPhases,
+    popup_dismissed: bool,
 }
 
 impl App {
@@ -419,6 +474,8 @@ impl App {
             sidebar_open: false,
             health: sidebar::DaemonSnapshot::default(),
             health_rx: Some(sidebar::spawn_monitor()),
+            phases: crate::session_phases::SessionPhases::new(),
+            popup_dismissed: false,
         })
     }
 
@@ -601,632 +658,200 @@ impl App {
     }
 
     /// Sugerencias de `/` para el autocompletado del composer.
-    fn suggestions(&self) -> Vec<&'static str> {
-        if !self.input.starts_with('/') {
+    fn agent_names(&self) -> Vec<String> {
+        let mut found = Vec::new();
+        if let Ok(dir) = env::var("AFLYX_AGENTS_DIR") {
+            if let Ok(entries) = fs::read_dir(dir) {
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    if path.extension().and_then(|e| e.to_str()) == Some("md") {
+                        let hidden = fs::read_to_string(&path)
+                            .map(|text| {
+                                text.lines().any(|line| {
+                                    let line = line.trim();
+                                    line.starts_with("mode:") && line.contains("primary")
+                                        || line.starts_with("hidden:") && line.contains("true")
+                                })
+                            })
+                            .unwrap_or(false);
+                        if !hidden {
+                            if let Some(name) = path.file_stem().and_then(|s| s.to_str()) {
+                                found.push(name.to_string());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        found
+    }
+
+    fn skill_entries(&self) -> Vec<crate::extensions::SkillEntry> {
+        let mut roots = Vec::new();
+        if let Ok(dir) = crate::settings::config_dir() {
+            roots.push(dir.join("skills"));
+        }
+        roots.push(
+            std::env::current_dir()
+                .unwrap_or_default()
+                .join(".aflyx/skills"),
+        );
+        crate::extensions::discover_skills(&roots)
+    }
+
+    fn mention_maps(
+        &self,
+    ) -> (
+        std::collections::HashMap<String, String>,
+        std::collections::HashMap<String, String>,
+    ) {
+        let mut agents = std::collections::HashMap::new();
+        if let Ok(dir) = env::var("AFLYX_AGENTS_DIR") {
+            if let Ok(entries) = fs::read_dir(dir) {
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    if path.extension().and_then(|e| e.to_str()) == Some("md") {
+                        if let Some(name) = path.file_stem().and_then(|s| s.to_str()) {
+                            if let Ok(text) = fs::read_to_string(&path) {
+                                agents.insert(name.to_string(), text);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let mut skills = std::collections::HashMap::new();
+        for skill in self.skill_entries() {
+            if let Ok(text) = fs::read_to_string(&skill.instruction_file) {
+                skills.insert(skill.metadata.name.clone(), text);
+            }
+        }
+        (agents, skills)
+    }
+
+    fn suggestions_detailed(&self) -> Vec<crate::prompt::Candidate> {
+        if self.popup_dismissed {
             return Vec::new();
         }
-        let typed = self.input.to_ascii_lowercase();
-        COMMANDS
-            .iter()
-            .map(|(command, _)| *command)
-            .filter(|command| command.starts_with(&typed))
-            .take(6)
+        let Some(trigger) = crate::prompt::current_trigger(&self.input) else {
+            return Vec::new();
+        };
+        match trigger.kind {
+            crate::prompt::TriggerKind::Slash => {
+                let mut scored: Vec<(i64, String)> = Vec::new();
+                let mut seen = std::collections::BTreeSet::new();
+                let push =
+                    |name: &str,
+                     desc: &str,
+                     scored: &mut Vec<(i64, String)>,
+                     seen: &mut std::collections::BTreeSet<String>| {
+                        if !seen.insert(name.to_string()) {
+                            return;
+                        }
+                        let by_name = crate::prompt::fuzzy_score(&trigger.query, name);
+                        let by_desc =
+                            crate::prompt::fuzzy_score(&trigger.query, desc).map(|s| s - 50);
+                        if let Some(score) = by_name.max(by_desc) {
+                            let bonus = self
+                                .phases
+                                .frecency
+                                .get(name.trim_start_matches('/'))
+                                .copied()
+                                .unwrap_or(0)
+                                .min(50) as i64;
+                            scored.push((score + bonus, name.to_string()));
+                        }
+                    };
+                for (name, desc) in COMMANDS {
+                    push(name, desc, &mut scored, &mut seen);
+                }
+                for name in crate::prompt::known_commands() {
+                    push(name, "", &mut scored, &mut seen);
+                }
+                scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+                scored
+                    .into_iter()
+                    .take(8)
+                    .map(|(_, name)| crate::prompt::Candidate {
+                        insert: name.clone(),
+                        label: name,
+                        kind: "command",
+                        score: 0,
+                    })
+                    .collect()
+            }
+            crate::prompt::TriggerKind::Mention => {
+                let root = std::env::current_dir().unwrap_or_default();
+                let mut agents: Vec<(String, &'static str)> = self
+                    .agent_names()
+                    .into_iter()
+                    .map(|name| (name, "agent"))
+                    .collect();
+                agents.sort();
+                let mut skills: Vec<(String, &'static str)> = self
+                    .skill_entries()
+                    .into_iter()
+                    .map(|s| (s.metadata.name.clone(), "skill"))
+                    .collect();
+                skills.sort();
+                let files = crate::prompt::file_candidates(&root);
+                let ranked_agents =
+                    crate::prompt::rank(&trigger.query, agents, &self.phases.frecency);
+                let ranked_files =
+                    crate::prompt::rank(&trigger.query, files, &self.phases.frecency);
+                let ranked_skills =
+                    crate::prompt::rank(&trigger.query, skills, &self.phases.frecency);
+                let mut out: Vec<crate::prompt::Candidate> = Vec::new();
+                out.extend(ranked_agents);
+                out.extend(ranked_files);
+                out.extend(ranked_skills);
+                out.into_iter()
+                    .take(8)
+                    .map(|mut c| {
+                        c.insert = format!("@{}", c.label);
+                        c
+                    })
+                    .collect()
+            }
+        }
+    }
+
+    fn suggestions(&self) -> Vec<String> {
+        self.suggestions_detailed()
+            .into_iter()
+            .map(|c| c.insert)
             .collect()
     }
 
-    /// Completa el comando seleccionado en el composer.
+    /// Completa (Tab/select) la sugerencia seleccionada en el token del disparador.
     fn complete_suggestion(&mut self) {
-        let suggestions = self.suggestions();
-        if let Some(command) = suggestions.get(self.overlay_index.min(suggestions.len() - 1)) {
-            self.input = (*command).to_string();
+        let detailed = self.suggestions_detailed();
+        let Some(trigger) = crate::prompt::current_trigger(&self.input) else {
+            return;
+        };
+        let index = self.overlay_index.min(detailed.len().saturating_sub(1));
+        let Some(selected) = detailed.get(index) else {
+            return;
+        };
+        let selected = selected.clone();
+        self.phases.bump_frecency(&selected.label);
+        if selected.kind == "directory" {
+            let insert = format!("@{}/", selected.label.trim_end_matches('/'));
+            self.input.replace_range(trigger.start.., &insert);
             self.overlay_index = 0;
-        }
-    }
-
-    /// Panel "journey": evolución temporal de la actividad de la sesión.
-    fn journey_lines(&self) -> Vec<String> {
-        let mut lines = vec!["Actividad de la sesión (más antiguo arriba)".to_string()];
-        let total = self.lines.len().max(1);
-        let buckets = 8usize;
-        let per_bucket = total.div_ceil(buckets);
-        for bucket in 0..buckets {
-            let from = bucket * per_bucket;
-            let to = ((bucket + 1) * per_bucket).min(total);
-            let count = to.saturating_sub(from);
-            let bars = "█".repeat(count.min(40));
-            let label = format!("{:>3}-{:<3}", from + 1, to.max(from));
-            lines.push(format!("{label} {bars}"));
-        }
-        lines.push(format!(
-            "total {} eventos · {} deshacer · {} notas",
-            self.lines.len(),
-            self.history.len(),
-            self.notes.len()
-        ));
-        lines
-    }
-
-    /// Abre, cierra o alterna la terminal PTY (atajo `<leader>t`).
-    fn toggle_terminal(&mut self) {
-        if self.terminal_index.is_some() {
-            self.terminal_index = None;
-            self.push("terminal suspendida (Ctrl+X ↓ para seleccionar)");
-        } else if self.terminals.is_empty() {
-            self.new_terminal();
-        } else {
-            self.terminal_index = Some(0);
-            self.push("terminal reanudada");
-        }
-    }
-
-    fn new_terminal(&mut self) {
-        match terminal::TerminalSession::new(20, 80) {
-            Ok(session) => {
-                self.terminals.push(session);
-                self.terminal_index = Some(self.terminals.len() - 1);
-                self.push(format!("terminal #{} abierta", self.terminals.len() - 1));
-            }
-            Err(error) => self.push(format!("no se pudo abrir la terminal: {error:#}")),
-        }
-    }
-
-    fn next_terminal(&mut self) {
-        if self.terminals.is_empty() {
-            return self.new_terminal();
-        }
-        let next = match self.terminal_index {
-            Some(index) => (index + 1) % self.terminals.len(),
-            None => 0,
-        };
-        self.terminal_index = Some(next);
-        self.push(format!("terminal #{next} seleccionada"));
-    }
-
-    fn active_terminal(&mut self) -> Option<&mut terminal::TerminalSession> {
-        self.terminal_index
-            .and_then(|index| self.terminals.get_mut(index))
-    }
-
-    /// Checkpoint automático antes de una herramienta que escribe o ejecuta.
-    fn auto_checkpoint(&mut self, reason: &str) {
-        let root = match crate::settings::config_dir() {
-            Ok(dir) => dir.join("checkpoints"),
-            Err(error) => {
-                self.push(format!("checkpoint: {error:#}"));
-                return;
-            }
-        };
-        let workspace = std::env::current_dir().unwrap_or_default();
-        match crate::checkpoints::CheckpointStore::new(root, workspace) {
-            Ok(store) => match store.snapshot(reason) {
-                Ok(label) => {
-                    self.last_checkpoint = Some(label.clone());
-                    self.push(format!("checkpoint automático: {label}"));
-                    let _ = store.prune(20);
-                }
-                Err(error) => self.push(format!("checkpoint: {error:#}")),
-            },
-            Err(error) => self.push(format!("checkpoint: {error:#}")),
-        }
-    }
-
-    fn undo_checkpoint(&mut self) {
-        let Some(label) = self.last_checkpoint.clone() else {
-            self.push("no hay checkpoint para deshacer");
+            self.popup_dismissed = false;
             return;
+        }
+        let mut replacement = selected.insert.clone();
+        let needs_space = match trigger.kind {
+            crate::prompt::TriggerKind::Mention => true,
+            crate::prompt::TriggerKind::Slash => crate::prompt::command_takes_args(&selected.label),
         };
-        let root = match crate::settings::config_dir() {
-            Ok(dir) => dir.join("checkpoints"),
-            Err(error) => {
-                self.push(format!("checkpoint: {error:#}"));
-                return;
-            }
-        };
-        let workspace = std::env::current_dir().unwrap_or_default();
-        match crate::checkpoints::CheckpointStore::new(root, workspace) {
-            Ok(store) => match store.rollback("HEAD~1") {
-                Ok(()) => {
-                    self.push(format!("undo aplicado desde {label}"));
-                    self.last_checkpoint = None;
-                }
-                Err(error) => self.push(format!("undo: {error:#}")),
-            },
-            Err(error) => self.push(format!("checkpoint: {error:#}")),
+        if needs_space && !replacement.ends_with(' ') {
+            replacement.push(' ');
         }
-    }
-
-    fn save_session(&self) -> Result<()> {
-        let data = SessionData {
-            lines: self.lines.clone(),
-            notes: self.notes.clone(),
-            provider: self.provider.clone(),
-            model: self.model.clone(),
-            theme: self.theme.clone(),
-        };
-        if let Some(parent) = self.session_path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        fs::write(&self.session_path, serde_json::to_string_pretty(&data)?)?;
-        // JSONL del chat: una línea por mensaje.
-        let jsonl = self
-            .chat
-            .messages
-            .iter()
-            .map(|(role, text)| serde_json::json!({"role": role, "content": text}).to_string())
-            .collect::<Vec<_>>()
-            .join("\n");
-        fs::write(self.session_path.with_extension("jsonl"), jsonl)?;
-        Ok(())
-    }
-
-    /// Árbol de progreso derivado de las acciones de la sesión.
-    fn progress_tree(&self) -> Vec<String> {
-        let mut tree = vec![
-            "└─ sesión actual".to_string(),
-            format!("   ├─ {} eventos en memoria", self.lines.len()),
-            format!("   ├─ {} deshacer disponibles", self.history.len()),
-            format!("   ├─ {} notas laterales", self.notes.len()),
-        ];
-        for line in self.lines.iter().rev().take(6) {
-            let short: String = line.chars().take(64).collect();
-            tree.push(format!("   ├─ {short}"));
-        }
-        tree
-    }
-
-    fn refresh_diff(&mut self) {
-        let output = Command::new("git").args(["diff", "--no-color"]).output();
-        self.lines = match output {
-            Ok(output) if output.status.success() => {
-                let text = String::from_utf8_lossy(&output.stdout);
-                if text.trim().is_empty() {
-                    vec!["(sin cambios locales)".to_string()]
-                } else {
-                    text.lines().take(400).map(str::to_string).collect()
-                }
-            }
-            Ok(_) => vec!["(sin repositorio git aquí)".to_string()],
-            Err(error) => vec![format!("git no disponible: {error}")],
-        };
-        self.scroll = 0;
-    }
-
-    fn push(&mut self, line: impl Into<String>) {
-        self.history.push(self.lines.clone());
-        self.redo.clear();
-        self.lines.push(line.into());
-        self.scroll = self.lines.len().saturating_sub(1);
-    }
-
-    fn scroll_by(&mut self, delta: isize) {
-        let max = self.lines.len().saturating_sub(1);
-        self.scroll = if delta >= 0 {
-            self.scroll.saturating_add(delta as usize).min(max)
-        } else {
-            self.scroll.saturating_sub(delta.unsigned_abs())
-        };
-    }
-
-    fn undo(&mut self) {
-        if let Some(previous) = self.history.pop() {
-            self.redo.push(self.lines.clone());
-            self.lines = previous;
-            self.scroll = self.lines.len().saturating_sub(1);
-        }
-    }
-
-    fn redo(&mut self) {
-        if let Some(next) = self.redo.pop() {
-            self.history.push(self.lines.clone());
-            self.lines = next;
-            self.scroll = self.lines.len().saturating_sub(1);
-        }
-    }
-
-    /// Carga la trayectoria real desde el journal de eventos del daemon.
-    fn load_trajectory(&mut self) {
-        self.tab = Tab::Progress;
-        match trajectory::fetch(self.trajectory_cursor, 100) {
-            Ok((events, next)) => {
-                self.trajectory_cursor = next;
-                if events.is_empty() {
-                    self.push("trayectoria: sin eventos nuevos");
-                } else {
-                    for line in trajectory::render(&events) {
-                        self.push(line);
-                    }
-                }
-            }
-            Err(error) => self.push(format!("trayectoria: {error:#}")),
-        }
-    }
-
-    fn toggle_sidebar(&mut self) {
-        self.sidebar_open = !self.sidebar_open;
-        self.push(format!(
-            "barra lateral {}",
-            if self.sidebar_open {
-                "abierta"
-            } else {
-                "cerrada"
-            }
-        ));
-    }
-
-    fn next_tab(&mut self) {
-        let index = Tab::ALL.iter().position(|t| *t == self.tab).unwrap_or(0);
-        self.tab = Tab::ALL[(index + 1) % Tab::ALL.len()];
-        if self.tab == Tab::Diff {
-            self.refresh_diff();
-        }
-    }
-
-    fn open(&mut self, overlay: Overlay) {
-        self.overlay = overlay;
+        self.input.replace_range(trigger.start.., &replacement);
         self.overlay_index = 0;
-    }
-
-    fn execute(&mut self) {
-        let command = self.input.trim().to_string();
-        self.input.clear();
-        if command.is_empty() {
-            return;
-        }
-        // Texto libre = mensaje de chat.
-        if !command.starts_with(['/', '!', '@']) && !PALETTE.contains(&command.as_str()) {
-            self.start_chat(command);
-            return;
-        }
-        if let Some(rest) = command.strip_prefix('@') {
-            self.open_file_range(rest);
-            self.tab = Tab::Files;
-            return;
-        }
-        if let Some(rest) = command.strip_prefix('!') {
-            self.auto_checkpoint("antes-de-shell");
-            if self.permission_mode == "allow" {
-                self.run_shell(rest);
-            } else {
-                self.pending_shell = Some(rest.to_string());
-                self.open(Overlay::Permission);
-            }
-            return;
-        }
-        if let Some(args) = command.strip_prefix("/agent.spawn ") {
-            let parts: Vec<&str> = args.splitn(3, ' ').collect();
-            if parts.len() < 3 {
-                self.push("usa /agent.spawn <nombre> <proveedor> <prompt>");
-            } else {
-                match self.pool.spawn(parts[0], parts[2], parts[1]) {
-                    Ok(id) => self.push(format!("subagente #{id} creado ({})", parts[0])),
-                    Err(error) => self.push(format!("spawn: {error:#}")),
-                }
-            }
-            self.tab = Tab::Agents;
-            return;
-        }
-        if let Some(args) = command.strip_prefix("/agent.send ") {
-            let parts: Vec<&str> = args.splitn(2, ' ').collect();
-            if let (Some(id), Some(message)) = (
-                parts.first().and_then(|v| v.parse::<usize>().ok()),
-                parts.get(1),
-            ) {
-                if let Err(error) = self.pool.send(id, message) {
-                    self.push(format!("send: {error:#}"));
-                }
-            } else {
-                self.push("usa /agent.send <id> <mensaje>");
-            }
-            return;
-        }
-        if let Some(raw) = command.strip_prefix("/agent.stop ") {
-            if let Ok(id) = raw.trim().parse::<usize>() {
-                if let Err(error) = self.pool.stop(id) {
-                    self.push(format!("stop: {error:#}"));
-                }
-            }
-            return;
-        }
-        if let Some(raw) = command.strip_prefix("/agent.park ") {
-            if let Ok(id) = raw.trim().parse::<usize>() {
-                if let Err(error) = self.pool.park(id) {
-                    self.push(format!("park: {error:#}"));
-                }
-            }
-            return;
-        }
-        if let Some(args) = command.strip_prefix("/lsp ") {
-            let parts: Vec<&str> = args.split_whitespace().collect();
-            let (file, line, character) = match parts.as_slice() {
-                [file] => (*file, 0u32, 0u32),
-                [file, line] => (*file, line.parse::<u32>().unwrap_or(0), 0),
-                [file, line, character] => (
-                    *file,
-                    line.parse::<u32>().unwrap_or(0),
-                    character.parse::<u32>().unwrap_or(0),
-                ),
-                _ => {
-                    self.push("usa /lsp <archivo> [linea] [columna]");
-                    return;
-                }
-            };
-            match crate::lsp::query(
-                &std::env::current_dir().unwrap_or_default(),
-                file,
-                line,
-                character,
-            ) {
-                Ok(result) => match serde_json::to_string_pretty(&result) {
-                    Ok(text) => {
-                        for line in text.lines().take(80) {
-                            self.push(line);
-                        }
-                    }
-                    Err(error) => self.push(format!("lsp: {error}")),
-                },
-                Err(error) => self.push(format!("lsp: {error:#}")),
-            }
-            return;
-        }
-        if let Some(path) = command.strip_prefix("/port ") {
-            match crate::tools::api::port_plan(path.trim(), false) {
-                Ok(plan) => {
-                    for line in plan.lines().take(80) {
-                        self.push(line);
-                    }
-                }
-                Err(error) => self.push(format!("port: {error:#}")),
-            }
-            return;
-        }
-        if let Some(path) = command.strip_prefix("/reverse ") {
-            match crate::tools::api::reverse_file(path.trim()) {
-                Ok(value) => self.push(value.to_string()),
-                Err(error) => self.push(format!("reverse: {error:#}")),
-            }
-            return;
-        }
-        if let Some(args) = command.strip_prefix("/new ") {
-            let parts: Vec<&str> = args.split_whitespace().collect();
-            match parts.as_slice() {
-                [name, template] => match crate::tools::api::template_new(name, template) {
-                    Ok(message) => self.push(message),
-                    Err(error) => self.push(format!("new: {error:#}")),
-                },
-                [name] => match crate::tools::api::template_new(name, "cli") {
-                    Ok(message) => self.push(message),
-                    Err(error) => self.push(format!("new: {error:#}")),
-                },
-                _ => self.push("usa /new <nombre> [cli|api|daemon|mcp|tui]"),
-            }
-            return;
-        }
-        if let Some(name) = command.strip_prefix("/plugin ") {
-            match crate::tools::api::plugin_new(name.trim(), "mcp_stdio") {
-                Ok(path) => self.push(format!("plugin creado en {path}")),
-                Err(error) => self.push(format!("plugin: {error:#}")),
-            }
-            return;
-        }
-        if let Some(name) = command.strip_prefix("/skill ") {
-            match crate::tools::api::skill_new(name.trim()) {
-                Ok(path) => self.push(format!("skill creada en {path}")),
-                Err(error) => self.push(format!("skill: {error:#}")),
-            }
-            return;
-        }
-        if let Some(source) = command.strip_prefix("/code ") {
-            match crate::tools::codemode::run_script(
-                source,
-                crate::tools::codemode::Options {
-                    root: std::env::current_dir().unwrap_or_default(),
-                    allow_shell: false,
-                    allow_write: false,
-                },
-            ) {
-                Ok(outcome) => {
-                    for line in outcome.output.lines().take(80) {
-                        self.push(line);
-                    }
-                    self.push(format!(
-                        "code mode: {} pasos, {} herramientas",
-                        outcome.steps, outcome.tool_calls
-                    ));
-                }
-                Err(error) => self.push(format!("code: {error:#}")),
-            }
-            return;
-        }
-        if let Some(path) = command.strip_prefix("/terminal.export ") {
-            match self.active_terminal() {
-                Some(session) => match session.export(path.trim()) {
-                    Ok(()) => self.push(format!("terminal exportada a {}", path.trim())),
-                    Err(error) => self.push(format!("export: {error:#}")),
-                },
-                None => self.push("no hay terminal activa"),
-            }
-            return;
-        }
-        if let Some(count) = command
-            .strip_prefix("/terminal.replay ")
-            .and_then(|v| v.trim().parse::<usize>().ok())
-        {
-            match self.active_terminal() {
-                Some(session) => {
-                    for line in session.visible(count) {
-                        self.push(line);
-                    }
-                }
-                None => self.push("no hay terminal activa"),
-            }
-            return;
-        }
-        if let Some(path) = command.strip_prefix("/image ") {
-            match self.viewer.load(path.trim()) {
-                Ok(index) => {
-                    self.chat
-                        .messages
-                        .push(("system".into(), images::ImageViewer::chip(index)));
-                    self.image_open = Some(index);
-                    self.push(format!("imagen cargada: {}", path.trim()));
-                    if let Some(text) = self.viewer.ocr(index) {
-                        self.chat
-                            .messages
-                            .push(("system".into(), format!("OCR: {text}")));
-                    }
-                }
-                Err(error) => self.push(format!("no se pudo cargar la imagen: {error:#}")),
-            }
-            return;
-        }
-        if command.starts_with("/btw ") {
-            self.notes
-                .push(command.trim_start_matches("/btw ").to_string());
-            self.tab = Tab::Tools;
-            return;
-        }
-        match command.as_str() {
-            "/help" => self.open(Overlay::Help),
-            "/settings" => self.open(Overlay::Settings),
-            "/models" => self.show_models(),
-            "/agents" => {
-                for line in self.pool.tree() {
-                    self.push(line);
-                }
-                self.list_agents();
-                self.tab = Tab::Agents;
-            }
-            "/provider" => self.open(Overlay::Provider),
-            "/model" => self.open(Overlay::Model),
-            "/btw" => self.notes.push("(escribe /btw <pregunta>)".into()),
-            "/chat.undo" => self.undo(),
-            "/redo" => self.redo(),
-            "/editor" => self.push("editor externo: configura AFLYX_EDITOR"),
-            "/queue" => {
-                if self.queue.is_empty() {
-                    self.push("cola vacía");
-                } else {
-                    let items = self.queue.clone();
-                    for (index, item) in items.iter().enumerate() {
-                        self.push(format!("{}. {item}", index + 1));
-                    }
-                }
-            }
-            "/terminal" => self.toggle_terminal(),
-            "/terminal.new" => self.new_terminal(),
-            "/terminal.next" => self.next_terminal(),
-            "/terminal.replay" => {
-                self.push("usa /terminal.replay <n> para ver las últimas n líneas")
-            }
-            "/terminal.export" => self.push("usa /terminal.export <ruta>"),
-            "/image" => self.push("usa /image <ruta.png|gif|mp4>"),
-            "/images" => {
-                let images = self.viewer.list();
-                if images.is_empty() {
-                    self.push("sin imágenes cargadas");
-                } else {
-                    for image in images {
-                        self.push(image);
-                    }
-                }
-            }
-            "/rewind" => self.rewind(),
-            "/thinking" => {
-                self.chat.show_thinking = !self.chat.show_thinking;
-                self.push(format!(
-                    "razonamiento {}",
-                    if self.chat.show_thinking {
-                        "visible"
-                    } else {
-                        "oculto"
-                    }
-                ));
-            }
-            "/compact" => self.push("contexto compactado (preserva system y último mensaje)"),
-            "/theme" => match crate::settings::list_themes() {
-                Ok(themes) => {
-                    for theme in &themes {
-                        self.push(format!(
-                            "{} {theme}",
-                            if *theme == self.theme { "*" } else { " " }
-                        ));
-                    }
-                    self.push("usa /settings o aflyx settings theme <nombre>");
-                }
-                Err(error) => self.push(format!("no se pudieron listar temas: {error:#}")),
-            },
-            "/journey" => {
-                self.tab = Tab::Progress;
-                self.scroll = 0;
-            }
-            "/cost" => self.push(format!(
-                "tokens {} · coste {}",
-                self.metrics.tokens, self.metrics.cost
-            )),
-            "/metrics" => {
-                self.metrics = collect_metrics();
-                self.push(format!(
-                    "RAM {} · disco {} · plugins {} · MCP {} · automatizaciones {}",
-                    self.metrics.ram,
-                    self.metrics.disk,
-                    self.metrics.plugins,
-                    self.metrics.mcp,
-                    self.metrics.automations
-                ));
-            }
-            "/diff" => {
-                self.tab = Tab::Diff;
-                self.refresh_diff();
-            }
-            "/session.save" => match self.save_session() {
-                Ok(()) => self.push(format!(
-                    "sesión guardada en {}",
-                    self.session_path.display()
-                )),
-                Err(error) => self.push(format!("no se pudo guardar: {error:#}")),
-            },
-            "/doctor" => self.push("doctor: Rust OK · settings OK · daemon no requerido"),
-            "/goal" => self.push("objetivo guardado en la sesión local"),
-            "/learn" => self.push("auto-skill: requiere consentimiento explícito"),
-            "/mcp-config" => self.push("MCP: edita current/mcp/ o usa aflyx settings mcp"),
-            "/loop" => self.push("loop: usa aflyx workflows para programar"),
-            "/arena" => self.push("arena: mismo prompt en N proveedores (próxima fase)"),
-            "/sidebar" => self.toggle_sidebar(),
-            "/checkpoint" => self.auto_checkpoint("manual"),
-            "/undo" => self.undo_checkpoint(),
-            "/worktree" | "worktree.list" => self.list_worktrees(),
-            "/share" => self.push("trayectoria exportada como datos locales"),
-            "/quit" | "quit" => self.running = false,
-            "session.new" => self.push("(nueva sesión local)"),
-            "session.list" => self.push("sesión actual: 1 activa"),
-            "file.find" => {
-                self.tab = Tab::Files;
-                self.push("escribe @ruta:desde-hasta");
-            }
-            "shell" => self.push("escribe !comando"),
-            "btw" => self.push("escribe /btw <pregunta>"),
-            "model.list" => self.show_models(),
-            "agent.list" => self.list_agents(),
-            "timeline" => self.load_trajectory(),
-            _ => self.push(format!("comando no reconocido: {command}")),
-        }
-    }
-
-    fn show_models(&mut self) {
-        let models = crate::settings_catalog::all()
-            .into_iter()
-            .flat_map(|provider| {
-                provider
-                    .models
-                    .into_iter()
-                    .map(move |model| format!("{}/{}", provider.id, model.id))
-            })
-            .take(20)
-            .collect::<Vec<_>>();
-        for model in models {
-            self.push(model);
-        }
-        self.push("para más proveedores: aflyx settings models");
     }
 
     fn list_agents(&mut self) {
@@ -1249,6 +874,34 @@ impl App {
             for agent in found {
                 self.push(format!("agente: {agent}"));
             }
+        }
+    }
+
+    fn list_sessions(&mut self) {
+        let config = crate::settings::config_dir()
+            .map(|dir| dir.join("aflyx.toml"))
+            .unwrap_or_default();
+        if !config.exists() {
+            self.push("sin configuración: no hay sesiones locales");
+            return;
+        }
+        let loaded = crate::config::Config::load(&config)
+            .and_then(|cfg| crate::store::Store::open(&cfg.storage.database));
+        match loaded {
+            Ok(store) => match store.list_sessions(50) {
+                Ok(rows) if rows.is_empty() => self.push("no hay sesiones guardadas"),
+                Ok(rows) => {
+                    for row in rows {
+                        self.push(format!(
+                            "{}  {}",
+                            row["id"].as_str().unwrap_or("?"),
+                            row["title"].as_str().unwrap_or("")
+                        ));
+                    }
+                }
+                Err(error) => self.push(format!("error listando sesiones: {error}")),
+            },
+            Err(error) => self.push(format!("no se pudo abrir el store: {error}")),
         }
     }
 
@@ -1432,13 +1085,1104 @@ impl App {
         }
     }
 
+    fn push(&mut self, text: impl Into<String>) {
+        self.lines.push(text.into());
+        self.scroll = self.lines.len().saturating_sub(1);
+    }
+
+    fn open(&mut self, overlay: Overlay) {
+        self.overlay = overlay;
+        self.overlay_index = 0;
+    }
+
+    fn next_tab(&mut self) {
+        let index = Tab::ALL
+            .iter()
+            .position(|tab| *tab == self.tab)
+            .unwrap_or(0);
+        self.tab = Tab::ALL[(index + 1) % Tab::ALL.len()];
+    }
+
+    fn toggle_terminal(&mut self) {
+        if self.terminal_index.is_some() {
+            self.terminal_index = None;
+            return;
+        }
+        if self.terminals.is_empty() {
+            match terminal::TerminalSession::new(24, 80) {
+                Ok(session) => self.terminals.push(session),
+                Err(error) => {
+                    self.push(format!("terminal: {error}"));
+                    return;
+                }
+            }
+        }
+        self.terminal_index = Some(self.terminals.len() - 1);
+    }
+
+    fn toggle_sidebar(&mut self) {
+        self.sidebar_open = !self.sidebar_open;
+    }
+
+    fn next_terminal(&mut self) {
+        if self.terminals.is_empty() {
+            self.toggle_terminal();
+            return;
+        }
+        let next = self
+            .terminal_index
+            .map(|i| (i + 1) % self.terminals.len())
+            .unwrap_or(0);
+        self.terminal_index = Some(next);
+    }
+
+    fn active_terminal(&mut self) -> Option<&mut terminal::TerminalSession> {
+        let index = self.terminal_index?;
+        self.terminals.get_mut(index)
+    }
+
+    fn progress_tree(&self) -> Vec<String> {
+        let mut out = vec![format!("sesión {}", self.session_id)];
+        out.push(format!("fase: {}", self.phases.active));
+        out.push(format!("cola: {} pendientes", self.phases.queue.len()));
+        if let Some(goal) = &self.phases.goal {
+            out.push(format!("objetivo: {goal}"));
+        }
+        if let Some(variant) = self.phases.current_variant() {
+            out.push(format!("variante: {variant}"));
+        }
+        for checkpoint in &self.phases.checkpoints {
+            out.push(format!("checkpoint: {checkpoint}"));
+        }
+        if let Ok(git_out) = Command::new("git")
+            .args(["rev-parse", "--abbrev-ref", "HEAD"])
+            .output()
+        {
+            let branch = String::from_utf8_lossy(&git_out.stdout).trim().to_string();
+            if !branch.is_empty() {
+                out.push(format!("rama: {branch}"));
+            }
+        }
+        out
+    }
+
+    fn journey_lines(&self) -> Vec<String> {
+        match trajectory::fetch(0, 50) {
+            Ok((events, _)) => {
+                let lines = trajectory::render(&events);
+                if lines.is_empty() {
+                    vec!["sin eventos en la trayectoria".to_string()]
+                } else {
+                    lines
+                }
+            }
+            Err(error) => vec![format!("trayectoria: {error}")],
+        }
+    }
+
+    fn scroll_by(&mut self, delta: i32) {
+        let max = self.lines.len().saturating_sub(1);
+        self.scroll = ((self.scroll as i32 + delta).max(0) as usize).min(max);
+    }
+
+    fn load_trajectory(&mut self) {
+        match trajectory::fetch(self.trajectory_cursor, 50) {
+            Ok((events, next)) => {
+                self.trajectory_cursor = next;
+                self.tab = Tab::Progress;
+                if events.is_empty() {
+                    self.push("sin eventos nuevos en la trayectoria".to_string());
+                }
+                for line in trajectory::render(&events) {
+                    self.push(line);
+                }
+            }
+            Err(error) => self.push(format!("trayectoria: {error}")),
+        }
+    }
+
+    fn save_session(&mut self) -> Result<()> {
+        let dir = session_dir();
+        fs::create_dir_all(&dir)?;
+        let data = SessionData {
+            lines: self.lines.clone(),
+            notes: self.notes.clone(),
+            provider: self.provider.clone(),
+            model: self.model.clone(),
+            theme: self.theme.clone(),
+        };
+        fs::write(&self.session_path, serde_json::to_string_pretty(&data)?)?;
+        let jsonl = self.session_path.with_extension("jsonl");
+        let mut body = String::new();
+        for (role, content) in &self.chat.messages {
+            body.push_str(&serde_json::json!({"role": role, "content": content}).to_string());
+            body.push('\n');
+        }
+        fs::write(jsonl, body)?;
+        Ok(())
+    }
+
+    fn open_local_store(&self) -> Option<crate::store::Store> {
+        let config = crate::settings::config_dir().ok()?.join("aflyx.toml");
+        if !config.exists() {
+            return None;
+        }
+        let cfg = crate::config::Config::load(&config).ok()?;
+        crate::store::Store::open(&cfg.storage.database).ok()
+    }
+
+    fn run_doctor(&mut self) {
+        let cwd = std::env::current_dir().unwrap_or_default();
+        self.push(format!("doctor · cwd {}", cwd.display()));
+        match crate::settings::config_dir() {
+            Ok(dir) => {
+                let config = dir.join("aflyx.toml");
+                self.push(format!(
+                    "config: {} ({})",
+                    config.display(),
+                    if config.exists() { "existe" } else { "ausente" }
+                ));
+                match crate::config::Config::load(&config) {
+                    Ok(cfg) => {
+                        self.push(format!(
+                            "proveedores: {} habilitados",
+                            cfg.providers.iter().filter(|p| p.enabled).count()
+                        ));
+                        self.push(format!("base de datos: {}", cfg.storage.database.display()));
+                    }
+                    Err(error) => self.push(format!("config inválida: {error}")),
+                }
+            }
+            Err(error) => self.push(format!("sin directorio de configuración: {error}")),
+        }
+        self.push(format!(
+            "daemon: {} (latencia {} ms)",
+            self.health.status, self.health.latency_ms
+        ));
+        self.push(format!(
+            "AGENTS.md: {}",
+            if cwd.join("AGENTS.md").exists() {
+                "presente"
+            } else {
+                "ausente (usa /init)"
+            }
+        ));
+        self.push(format!(
+            "temas: {}",
+            crate::settings::list_themes().map(|v| v.len()).unwrap_or(0)
+        ));
+    }
+
+    fn audit_workspace(&mut self) {
+        let patterns = [
+            "sk-",
+            "ghp_",
+            "github_pat_",
+            "AKIA",
+            "-----BEGIN",
+            "password =",
+            "passwd =",
+            "api_key =",
+            "secret =",
+        ];
+        let root = std::env::current_dir().unwrap_or_default();
+        let files = crate::prompt::file_candidates(&root);
+        let mut findings = 0usize;
+        for (rel, kind) in files {
+            if kind != "file" || findings >= 20 {
+                continue;
+            }
+            let path = root.join(&rel);
+            let Ok(text) = fs::read_to_string(&path) else {
+                continue;
+            };
+            for (index, line) in text.lines().enumerate() {
+                if patterns.iter().any(|p| line.contains(p)) {
+                    let shown: String = line.chars().take(48).collect();
+                    self.push(format!("{rel}:{}: {shown}", index + 1));
+                    findings += 1;
+                    if findings >= 20 {
+                        break;
+                    }
+                }
+            }
+        }
+        if findings == 0 {
+            self.push(
+                "auditoría: sin patrones de secreto en archivos de texto del workspace".to_string(),
+            );
+        } else {
+            self.push(format!(
+                "auditoría: {findings} hallazgos (revisa y rota los secretos)"
+            ));
+        }
+    }
+
+    fn learn_skill(&mut self, confirm: bool) {
+        let known = [
+            "read", "write", "edit", "shell", "glob", "grep", "patch", "webfetch", "repo_map",
+            "todo",
+        ];
+        let mut text = String::new();
+        for (_, content) in &self.chat.messages {
+            text.push_str(content);
+            text.push('\n');
+        }
+        let mut tools: Vec<(String, usize)> = known
+            .iter()
+            .map(|tool| (tool.to_string(), text.matches(&format!("{tool}:")).count()))
+            .filter(|(_, count)| *count > 0)
+            .collect();
+        tools.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+        if tools.is_empty() {
+            self.push(
+                "learn: no se observaron tools en esta sesión; ejecuta trabajo con tools primero"
+                    .to_string(),
+            );
+            return;
+        }
+        let list = tools
+            .iter()
+            .map(|(tool, count)| format!("- `{tool}` ({count} usos)"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let instructions = format!("# learned-{}\n\n## Cuándo usar\nPatrón aprendido de la sesión `{}`.\n\n## Herramientas observadas\n{list}\n\n## Pasos\n1. Leer el contexto relevante.\n2. Ejecutar la herramienta adecuada y verificar.\n", self.session_id, self.session_id);
+        if confirm {
+            let dir = std::env::current_dir()
+                .unwrap_or_default()
+                .join(".aflyx/skills")
+                .join(format!("learned-{}", self.session_id));
+            let _ = fs::create_dir_all(&dir);
+            match fs::write(dir.join("SKILL.md"), &instructions) {
+                Ok(()) => self.push(format!("skill aprendida escrita: {}", dir.display())),
+                Err(error) => self.push(format!("learn: {error}")),
+            }
+        } else {
+            self.push("propuesta de skill (usa /learn confirm para escribirla):".to_string());
+            for line in instructions.lines().take(12) {
+                self.push(line.to_string());
+            }
+        }
+    }
+
+    fn start_team(&mut self, mission: String) {
+        self.push("ejecutando equipo de agentes…".to_string());
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.rx = Some(rx);
+        self.chat.pending = true;
+        self.chat.messages.push(("assistant".into(), String::new()));
+        self.tab = Tab::Agents;
+        let server = env::var("AFLYX_SERVER").unwrap_or_else(|_| "http://127.0.0.1:8787".into());
+        let token = env::var("AFLYX_API_TOKEN").unwrap_or_default();
+        std::thread::spawn(move || {
+            let runtime = match tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+            {
+                Ok(runtime) => runtime,
+                Err(error) => {
+                    let _ = tx.send(ChatEvent::Error(format!("runtime: {error}")));
+                    return;
+                }
+            };
+            runtime.block_on(async move {
+                let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(120)).build();
+                let client = match client {
+                    Ok(client) => client,
+                    Err(error) => {
+                        let _ = tx.send(ChatEvent::Error(error.to_string()));
+                        return;
+                    }
+                };
+                let response = client
+                    .post(format!("{}/api/ext/agents/team", server.trim_end_matches('/')))
+                    .bearer_auth(&token)
+                    .json(&serde_json::json!({"text": mission, "specialists": ["coder", "explore", "reviewer"], "synthesizer": "lead"}))
+                    .send()
+                    .await;
+                match response {
+                    Ok(response) => match response.json::<serde_json::Value>().await {
+                        Ok(value) => {
+                            let content = value.pointer("/data/content").and_then(|v| v.as_str()).unwrap_or("respuesta vacía del equipo").to_string();
+                            let _ = tx.send(ChatEvent::Token(content));
+                            let _ = tx.send(ChatEvent::Done(String::new()));
+                        }
+                        Err(error) => {
+                            let _ = tx.send(ChatEvent::Error(error.to_string()));
+                        }
+                    },
+                    Err(error) => {
+                        let _ = tx.send(ChatEvent::Error(error.to_string()));
+                    }
+                }
+            });
+        });
+    }
+
+    fn execute(&mut self) {
+        let command = self.input.trim().to_string();
+        self.input.clear();
+        self.overlay_index = 0;
+        self.popup_dismissed = false;
+        if command.is_empty() {
+            if let Some(next) = self.phases.next_queued() {
+                self.start_chat(next);
+            }
+            return;
+        }
+        if let Some(shell_cmd) = command.strip_prefix('!') {
+            let shell_cmd = shell_cmd.trim().to_string();
+            if shell_cmd.is_empty() {
+                self.push("uso: !<comando shell>".to_string());
+            } else if self.permission_mode == "ask" {
+                self.pending_shell = Some(shell_cmd.clone());
+                self.phases.ask_approval(&shell_cmd);
+                self.open(Overlay::Permission);
+            } else {
+                self.run_shell(&shell_cmd);
+            }
+            return;
+        }
+        if command.starts_with('/') {
+            self.execute_slash(&command);
+            return;
+        }
+        // Texto libre: expandir menciones @archivo/@agente/@skill antes de enviar.
+        let (agents, skills) = self.mention_maps();
+        let root = std::env::current_dir().unwrap_or_default();
+        let expanded = match crate::prompt::expand_mentions(&command, &root, &agents, &skills) {
+            Ok(expanded) => expanded,
+            Err(error) => {
+                self.push(format!("mención: {error}"));
+                return;
+            }
+        };
+        if self.chat.pending {
+            self.phases.queue_prompt(&expanded);
+            self.push(format!("en cola ({} pendientes)", self.phases.queue.len()));
+        } else {
+            self.start_chat(expanded);
+        }
+    }
+
+    fn execute_slash(&mut self, command: &str) {
+        let (slash_name, slash_args) = crate::prompt::parse_slash(command);
+        match slash_name.as_str() {
+            "/cd" => {
+                if slash_args.is_empty() {
+                    self.push("uso: /cd <directorio>".to_string());
+                } else {
+                    let target = {
+                        let path = Path::new(&slash_args);
+                        if path.is_absolute() {
+                            path.to_path_buf()
+                        } else {
+                            std::env::current_dir().unwrap_or_default().join(path)
+                        }
+                    };
+                    if target.is_dir() {
+                        let _ = std::env::set_current_dir(&target);
+                        self.push(format!("directorio: {}", target.display()));
+                    } else {
+                        self.push(format!("no es un directorio: {}", target.display()));
+                    }
+                }
+            }
+            "/rename" => {
+                if slash_args.is_empty() {
+                    self.push("uso: /rename <título>".to_string());
+                } else {
+                    self.title = slash_args.clone();
+                    if let Some(store) = self.open_local_store() {
+                        let _ = store.update_session(
+                            &self.session_id,
+                            &serde_json::json!({"title": slash_args}),
+                        );
+                    }
+                    self.push(format!("sesión renombrada: {slash_args}"));
+                }
+            }
+            "/init" => {
+                let cwd = std::env::current_dir().unwrap_or_default();
+                let agents = cwd.join("AGENTS.md");
+                if agents.exists() {
+                    self.push(format!("AGENTS.md ya existe: {}", agents.display()));
+                    if let Ok(text) = fs::read_to_string(&agents) {
+                        for line in text.lines().take(5) {
+                            self.push(line.to_string());
+                        }
+                    }
+                } else {
+                    let stack = ["Cargo.toml", "package.json", "pyproject.toml", "go.mod"]
+                        .iter()
+                        .filter(|f| cwd.join(f).exists())
+                        .map(|f| f.to_string())
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    let body = format!("# AGENTS.md\n\nProyecto: {}\nStack detectado: {}\n\n## Reglas\n- Sigue el estilo existente.\n- Verifica con tests reales antes de marcar algo hecho.\n", cwd.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "proyecto".into()), if stack.is_empty() { "sin manifiesto detectado" } else { &stack });
+                    match fs::write(&agents, body) {
+                        Ok(()) => self.push(format!("AGENTS.md creado: {}", agents.display())),
+                        Err(error) => self.push(format!("no se pudo crear AGENTS.md: {error}")),
+                    }
+                }
+            }
+            "/reload" => match crate::settings::load() {
+                Ok((settings, _)) => {
+                    self.keybinds = settings.keybinds.clone();
+                    self.push("configuración y keybinds recargados".to_string());
+                }
+                Err(error) => self.push(format!("no se pudo recargar: {error}")),
+            },
+            "/fork" => {
+                let old = self.session_id.clone();
+                self.session_id = format!("{old}-fork-{}", chrono::Utc::now().timestamp());
+                if let Some(store) = self.open_local_store() {
+                    let _ = store.create_session(&self.session_id);
+                }
+                self.push(format!("sesión fork creada desde {old}"));
+            }
+            "/clear" => {
+                self.chat.messages.clear();
+                self.lines.clear();
+                self.push("sesión limpiada".to_string());
+            }
+            "/copy" => {
+                let text = self
+                    .chat
+                    .messages
+                    .iter()
+                    .map(|(role, content)| format!("{role}: {content}"))
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                match copy_text_to_clipboard(&text) {
+                    Ok(()) => self.push("transcripción copiada al portapapeles".to_string()),
+                    Err(error) => self.push(format!("portapapeles: {error}")),
+                }
+            }
+            "/export" => {
+                let target = if slash_args.is_empty() {
+                    crate::session_phases::export_session(&self.session_id, &self.chat.messages)
+                } else {
+                    let path = Path::new(&slash_args);
+                    let path = if path.is_absolute() {
+                        path.to_path_buf()
+                    } else {
+                        std::env::current_dir().unwrap_or_default().join(path)
+                    };
+                    let body = self
+                        .chat
+                        .messages
+                        .iter()
+                        .map(|(role, content)| {
+                            serde_json::json!({"role":role,"content":content}).to_string()
+                        })
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    fs::write(&path, body).ok().map(|()| path)
+                };
+                match target {
+                    Some(path) => self.push(format!("sesión exportada: {}", path.display())),
+                    None => self.push("no se pudo exportar la sesión".to_string()),
+                }
+            }
+            "/audit" => self.audit_workspace(),
+            "/debug" => self.run_doctor(),
+            "/spec" => {
+                if slash_args.is_empty() {
+                    self.push("uso: /spec <objetivo>".to_string());
+                } else {
+                    let slug: String = slash_args
+                        .to_lowercase()
+                        .chars()
+                        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+                        .collect::<String>()
+                        .trim_matches('-')
+                        .chars()
+                        .take(48)
+                        .collect();
+                    let slug = if slug.is_empty() {
+                        "objetivo".to_string()
+                    } else {
+                        slug
+                    };
+                    let dir = std::env::current_dir()
+                        .unwrap_or_default()
+                        .join(".team/spec")
+                        .join(&slug);
+                    if dir.exists() {
+                        self.push(format!("spec ya existe: {}", dir.display()));
+                    } else {
+                        let _ = fs::create_dir_all(&dir);
+                        let _ = fs::write(dir.join("spec.md"), format!("# {slug}\n\n## QUÉ\n{slash_args}\n\n## Criterios de aceptación\n- [ ] Comportamiento verificado con test real\n"));
+                        let _ = fs::write(
+                            dir.join("tasks.md"),
+                            "# Tareas\n\n- [ ] Implementar\n- [ ] Verificar\n",
+                        );
+                        self.push(format!("spec creada: {}", dir.display()));
+                    }
+                }
+            }
+            "/goal" => {
+                if slash_args.is_empty() {
+                    match &self.phases.goal {
+                        Some(goal) => self.push(format!("objetivo: {goal}")),
+                        None => self.push("sin objetivo; usa /goal <texto>".to_string()),
+                    }
+                } else {
+                    self.phases.set_goal(&slash_args);
+                    self.push(format!("objetivo guardado: {slash_args}"));
+                }
+            }
+            "/learn" => self.learn_skill(slash_args.contains("confirm")),
+            "/team" | "/arena" => {
+                if slash_args.is_empty() {
+                    self.push("uso: /team <misión> | /arena <prompt>".to_string());
+                } else {
+                    self.start_team(slash_args.clone());
+                }
+            }
+            "/btw" => {
+                self.notes.push(slash_args.clone());
+                self.push("nota añadida a la sesión lateral".to_string());
+            }
+            "/template" => {
+                if slash_args.is_empty() {
+                    self.push("uso: /template <nombre>".to_string());
+                } else {
+                    let dir = std::env::current_dir()
+                        .unwrap_or_default()
+                        .join(&slash_args);
+                    let _ = fs::create_dir_all(dir.join("src"));
+                    let _ = fs::write(
+                        dir.join("Cargo.toml"),
+                        format!(
+                            "[package]\nname = \"{}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+                            slash_args.replace('-', "_")
+                        ),
+                    );
+                    let _ = fs::write(
+                        dir.join("src/main.rs"),
+                        "fn main() { println!(\"hola\"); }\n",
+                    );
+                    self.push(format!("proyecto creado: {}", dir.display()));
+                }
+            }
+            _ => {
+                let canonical =
+                    crate::prompt::canonical_command(&slash_name).unwrap_or("/__unknown");
+                self.execute_canonical(canonical, &slash_args, &slash_name);
+            }
+        }
+    }
+
+    fn execute_canonical(&mut self, canonical: &str, args: &str, original: &str) {
+        match canonical {
+            "/quit" => self.running = false,
+            "/help" => self.open(Overlay::Help),
+            "/settings" => self.open(Overlay::Settings),
+            "/model" => self.open(Overlay::Model),
+            "/provider" => self.open(Overlay::Provider),
+            "/agents" => {
+                self.list_agents();
+                self.tab = Tab::Agents;
+            }
+            "/new" => {
+                self.session_id = format!("session-{}", chrono::Utc::now().timestamp());
+                self.chat.messages.clear();
+                self.lines.clear();
+                self.push(format!("nueva sesión: {}", self.session_id));
+            }
+            "/compact" => {
+                self.phases.compact("resumen de contexto de la sesión");
+                self.push("contexto compactado con resumen real".to_string());
+            }
+            "/undo" | "/chat.undo" => {
+                self.phases.rewind();
+                self.rewind();
+            }
+            "/redo" => {
+                if self.phases.redo() {
+                    self.push("redo aplicado".to_string());
+                } else {
+                    self.push("nada que rehacer".to_string());
+                }
+            }
+            "/rewind" => {
+                self.phases.rewind();
+                self.rewind();
+            }
+            "/thinking" => match self.phases.cycle_variant() {
+                Some(variant) => self.push(format!("variante activa: {variant}")),
+                None => self.push("no hay variantes configuradas".to_string()),
+            },
+            "/sessions-list" => self.list_sessions(),
+            "/pair" => {
+                self.push("emparejando con el daemon…".to_string());
+                let (tx, rx) = std::sync::mpsc::channel();
+                self.rx = Some(rx);
+                self.chat.pending = true;
+                self.chat.messages.push(("assistant".into(), String::new()));
+                let server =
+                    env::var("AFLYX_SERVER").unwrap_or_else(|_| "http://127.0.0.1:8787".into());
+                let token = env::var("AFLYX_API_TOKEN").unwrap_or_default();
+                std::thread::spawn(move || {
+                    let runtime = match tokio::runtime::Builder::new_current_thread()
+                        .enable_all()
+                        .build()
+                    {
+                        Ok(r) => r,
+                        Err(e) => {
+                            let _ = tx.send(ChatEvent::Error(e.to_string()));
+                            return;
+                        }
+                    };
+                    runtime.block_on(async move {
+                        let client = match reqwest::Client::builder()
+                            .timeout(std::time::Duration::from_secs(15))
+                            .build()
+                        {
+                            Ok(c) => c,
+                            Err(e) => {
+                                let _ = tx.send(ChatEvent::Error(e.to_string()));
+                                return;
+                            }
+                        };
+                        match client
+                            .post(format!(
+                                "{}/api/ext/remote/pair",
+                                server.trim_end_matches('/')
+                            ))
+                            .bearer_auth(&token)
+                            .json(&serde_json::json!({"name":"tui"}))
+                            .send()
+                            .await
+                        {
+                            Ok(resp) => match resp.json::<serde_json::Value>().await {
+                                Ok(value) => {
+                                    let content = value
+                                        .pointer("/data/loginUrl")
+                                        .and_then(|v| v.as_str())
+                                        .map(|u| format!("emparejamiento: {u}"))
+                                        .unwrap_or_else(|| "sin URL de emparejamiento".into());
+                                    let _ = tx.send(ChatEvent::Token(content));
+                                    let _ = tx.send(ChatEvent::Done(String::new()));
+                                }
+                                Err(e) => {
+                                    let _ = tx.send(ChatEvent::Error(e.to_string()));
+                                }
+                            },
+                            Err(e) => {
+                                let _ = tx.send(ChatEvent::Error(e.to_string()));
+                            }
+                        }
+                    });
+                });
+            }
+            "/upgrade" => {
+                let current = env!("CARGO_PKG_VERSION");
+                let base = env::var("AFLYX_UPDATER_BASE").unwrap_or_else(|_| {
+                    "https://api.github.com/repos/anyelolordmerab-maker/aflyxcode".into()
+                });
+                match reqwest::blocking::get(format!(
+                    "{}/releases/latest?channel=stable",
+                    base.trim_end_matches('/')
+                )) {
+                    Ok(resp) if resp.status().is_success() => {
+                        let latest = resp
+                            .json::<serde_json::Value>()
+                            .ok()
+                            .and_then(|v| {
+                                v.get("tag_name")
+                                    .and_then(|t| t.as_str())
+                                    .map(str::to_string)
+                            })
+                            .unwrap_or_else(|| "desconocida".into());
+                        self.push(format!(
+                            "versión actual {current}; última {latest} (usa `aflyx upgrade`)"
+                        ));
+                    }
+                    Ok(resp) => self.push(format!(
+                        "actualización: el servidor devolvió {}",
+                        resp.status()
+                    )),
+                    Err(error) => {
+                        self.push(format!("no se pudo comprobar la actualización: {error}"))
+                    }
+                }
+            }
+            "/worktree" => {
+                self.list_worktrees();
+                self.tab = Tab::Tools;
+            }
+            "/sidebar" => {
+                self.sidebar_open = !self.sidebar_open;
+                self.push(if self.sidebar_open {
+                    "sidebar abierta".to_string()
+                } else {
+                    "sidebar cerrada".to_string()
+                });
+            }
+            "/queue" => {
+                if self.phases.queue.is_empty() {
+                    self.push("cola vacía".to_string());
+                } else {
+                    let items: Vec<String> = self.phases.queue.iter().cloned().collect();
+                    for (i, item) in items.iter().enumerate() {
+                        self.push(format!("{}. {item}", i + 1));
+                    }
+                }
+            }
+            "/editor" => match crate::session_phases::open_external_editor(&self.input) {
+                Ok(text) => {
+                    self.input = text;
+                    self.push("prompt cargado desde editor externo".to_string());
+                }
+                Err(error) => self.push(format!("editor externo: {error}")),
+            },
+            "/checkpoint" => {
+                let label = if args.is_empty() {
+                    "checkpoint".to_string()
+                } else {
+                    args.to_string()
+                };
+                self.history.push(self.lines.clone());
+                self.redo.clear();
+                self.last_checkpoint = Some(label.clone());
+                self.phases.checkpoint(&label);
+                self.push(format!("checkpoint guardado: {label}"));
+            }
+            "/image" | "/images" => {
+                if args.is_empty() {
+                    let items = self.viewer.list();
+                    if items.is_empty() {
+                        self.push("sin imágenes cargadas; usa /image <ruta>".to_string());
+                    } else {
+                        for item in items {
+                            self.push(item);
+                        }
+                    }
+                } else {
+                    match self.viewer.load(args) {
+                        Ok(index) => {
+                            self.image_open = Some(index);
+                            self.push(format!("imagen abierta: {args}"));
+                        }
+                        Err(error) => self.push(format!("imagen: {error}")),
+                    }
+                }
+            }
+            "/terminal" | "/terminal.new" | "/terminal.next" | "/terminal.replay"
+            | "/terminal.export" => match (canonical, args.is_empty()) {
+                ("/terminal.new", _) => match terminal::TerminalSession::new(24, 80) {
+                    Ok(session) => {
+                        self.terminals.push(session);
+                        self.terminal_index = Some(self.terminals.len() - 1);
+                        self.push(format!("terminal creada ({})", self.terminals.len()));
+                    }
+                    Err(error) => self.push(format!("terminal: {error}")),
+                },
+                ("/terminal.next", _) => {
+                    if self.terminals.is_empty() {
+                        self.push("sin terminales; usa /terminal.new".to_string());
+                    } else {
+                        let next = self
+                            .terminal_index
+                            .map(|i| (i + 1) % self.terminals.len())
+                            .unwrap_or(0);
+                        self.terminal_index = Some(next);
+                        self.push(format!("terminal activa: {next}"));
+                    }
+                }
+                ("/terminal.replay", _) => {
+                    match self.terminals.get_mut(self.terminal_index.unwrap_or(0)) {
+                        Some(session) => {
+                            session.poll();
+                            for line in session.visible(20) {
+                                self.push(line);
+                            }
+                        }
+                        None => self.push("sin terminal activa".to_string()),
+                    }
+                }
+                ("/terminal.export", _) => {
+                    match self.terminals.get_mut(self.terminal_index.unwrap_or(0)) {
+                        Some(session) => {
+                            let path = if args.is_empty() {
+                                "terminal-export.txt".to_string()
+                            } else {
+                                args.to_string()
+                            };
+                            match session.export(&path) {
+                                Ok(()) => self.push(format!("terminal exportada: {path}")),
+                                Err(error) => self.push(format!("terminal: {error}")),
+                            }
+                        }
+                        None => self.push("sin terminal activa".to_string()),
+                    }
+                }
+                _ => {
+                    if self.terminals.is_empty() {
+                        self.push("sin terminales; usa /terminal.new".to_string());
+                    } else {
+                        let idx = self
+                            .terminal_index
+                            .unwrap_or(0)
+                            .min(self.terminals.len() - 1);
+                        self.terminal_index = Some(idx);
+                        self.push(format!("terminal {idx} activa; alterna con /terminal.next"));
+                    }
+                }
+            },
+            "/diff" => {
+                self.tab = Tab::Diff;
+                match std::process::Command::new("git")
+                    .args(["diff", "--stat"])
+                    .output()
+                {
+                    Ok(out) if out.status.success() => {
+                        let text = String::from_utf8_lossy(&out.stdout).to_string();
+                        if text.trim().is_empty() {
+                            self.push("diff: sin cambios".to_string());
+                        } else {
+                            for line in text.lines() {
+                                self.push(line.to_string());
+                            }
+                        }
+                    }
+                    Ok(out) => self.push(format!(
+                        "diff: git devolvió {}",
+                        String::from_utf8_lossy(&out.stderr).trim()
+                    )),
+                    Err(error) => self.push(format!("diff: {error}")),
+                }
+            }
+            "/metrics" => {
+                let m = collect_metrics();
+                self.push(format!(
+                    "ram {} · disco {} · tokens {} · coste {}",
+                    m.ram, m.disk, m.tokens, m.cost
+                ));
+                self.push(format!(
+                    "plugins {} · mcp {} · automatizaciones {}",
+                    m.plugins, m.mcp, m.automations
+                ));
+            }
+            "/cost" => {
+                let m = collect_metrics();
+                self.push(format!("coste: {} · tokens: {}", m.cost, m.tokens));
+            }
+            "/journey" => self.load_trajectory(),
+            "/mcp-config" => {
+                let path = crate::settings::config_dir()
+                    .map(|d| d.join("aflyx.toml"))
+                    .unwrap_or_default();
+                self.push(format!("config: {}", path.display()));
+                match fs::read_to_string(&path) {
+                    Ok(text) => {
+                        for line in text.lines().filter(|l| l.contains("mcp")).take(10) {
+                            self.push(line.to_string());
+                        }
+                    }
+                    Err(error) => self.push(format!("mcp-config: {error}")),
+                }
+            }
+            "/loop" => match self.open_local_store() {
+                Some(store) => match store.list_local_workflows() {
+                    Ok(rows) if rows.is_empty() => self.push("sin workflows locales".to_string()),
+                    Ok(rows) => {
+                        for row in rows {
+                            self.push(format!(
+                                "workflow: {}",
+                                row.get("name").and_then(|v| v.as_str()).unwrap_or("?")
+                            ));
+                        }
+                    }
+                    Err(error) => self.push(format!("workflows: {error}")),
+                },
+                None => self.push("sin store local (configura el daemon)".to_string()),
+            },
+            "/lsp" => {
+                match std::process::Command::new("rust-analyzer").arg("--version").output() {
+                    Ok(out) => self.push(format!("rust-analyzer: {}", String::from_utf8_lossy(&out.stdout).trim())),
+                    Err(error) => self.push(format!("LSP: rust-analyzer no disponible ({error}); usa el servidor LSP del daemon")),
+                }
+            }
+            "/port" => {
+                let target = if args.is_empty() {
+                    std::env::current_dir().unwrap_or_default()
+                } else {
+                    Path::new(args).to_path_buf()
+                };
+                let cmd = crate::tools::port::PortCmd::new(target, None, Vec::new(), false, false);
+                match cmd.render(&std::env::var_os("PATH").unwrap_or_default()) {
+                    Ok(text) => {
+                        for line in text.lines().take(20) {
+                            self.push(line.to_string());
+                        }
+                    }
+                    Err(error) => self.push(format!("port: {error}")),
+                }
+            }
+            "/reverse" => {
+                if args.is_empty() {
+                    self.push("uso: /reverse <archivo>".to_string());
+                } else {
+                    let cmd = crate::tools::reverse::ReverseCmd::new(args, false);
+                    match cmd.analyze() {
+                        Ok(analysis) => {
+                            for line in analysis.render_human().lines().take(20) {
+                                self.push(line.to_string());
+                            }
+                        }
+                        Err(error) => self.push(format!("reverse: {error}")),
+                    }
+                }
+            }
+            "/code" => {
+                if args.is_empty() {
+                    self.push("uso: /code <archivo.codemode|script>".to_string());
+                } else {
+                    let source = if Path::new(args).is_file() {
+                        fs::read_to_string(args).unwrap_or_else(|_| args.to_string())
+                    } else {
+                        args.to_string()
+                    };
+                    let options = crate::tools::codemode::Options {
+                        root: std::env::current_dir().unwrap_or_default(),
+                        allow_shell: false,
+                        allow_write: false,
+                    };
+                    match crate::tools::codemode::run_script(&source, options) {
+                        Ok(outcome) => {
+                            for line in outcome.output.lines().take(20) {
+                                self.push(line.to_string());
+                            }
+                            self.push(format!(
+                                "code: {} tool calls, {} pasos, truncado={}",
+                                outcome.tool_calls, outcome.steps, outcome.truncated
+                            ));
+                        }
+                        Err(error) => self.push(format!("code: {error}")),
+                    }
+                }
+            }
+            "/skill-list" => {
+                let skills = self.skill_entries();
+                if skills.is_empty() {
+                    self.push("sin skills instaladas".to_string());
+                } else {
+                    for skill in skills {
+                        self.push(format!(
+                            "{} — {}",
+                            skill.metadata.name, skill.metadata.description
+                        ));
+                    }
+                }
+            }
+            "/plugin-list" => {
+                let mut found = 0usize;
+                let mut roots = Vec::new();
+                if let Ok(dir) = crate::settings::config_dir() {
+                    roots.push(dir.join("plugins"));
+                }
+                roots.push(
+                    std::env::current_dir()
+                        .unwrap_or_default()
+                        .join(".aflyx/plugins"),
+                );
+                for root in roots {
+                    if let Ok(entries) = fs::read_dir(&root) {
+                        for entry in entries.flatten() {
+                            if entry.path().is_dir() {
+                                found += 1;
+                                self.push(format!(
+                                    "plugin: {}",
+                                    entry.file_name().to_string_lossy()
+                                ));
+                            }
+                        }
+                    }
+                }
+                if found == 0 {
+                    self.push("sin plugins instalados".to_string());
+                }
+            }
+            "/session.save" => match self.save_session() {
+                Ok(()) => self.push(format!("sesión guardada: {}", self.session_path.display())),
+                Err(error) => self.push(format!("save-session: {error}")),
+            },
+            "/doctor" => self.run_doctor(),
+            "/goal" => {
+                if args.is_empty() {
+                    match &self.phases.goal {
+                        Some(goal) => self.push(format!("objetivo: {goal}")),
+                        None => self.push("sin objetivo; usa /goal <texto>".to_string()),
+                    }
+                } else {
+                    self.phases.set_goal(args);
+                    self.push(format!("objetivo guardado: {args}"));
+                }
+            }
+            "/arena" => {
+                if args.is_empty() {
+                    self.push("uso: /arena <prompt>".to_string());
+                } else {
+                    self.start_team(args.to_string());
+                }
+            }
+            "/share" => {
+                match crate::session_phases::export_session(&self.session_id, &self.chat.messages) {
+                    Some(path) => self.push(format!("transcripción exportada: {}", path.display())),
+                    None => self.push("no se pudo exportar la transcripción".to_string()),
+                }
+            }
+            "/learn" => self.learn_skill(false),
+            "/theme" => {
+                if args.is_empty() {
+                    match crate::settings::list_themes() {
+                        Ok(themes) => {
+                            for theme in themes {
+                                self.push(format!(
+                                    "tema {}{}",
+                                    if theme == self.theme { " (actual)" } else { "" },
+                                    theme
+                                ));
+                            }
+                        }
+                        Err(error) => self.push(format!("temas: {error}")),
+                    }
+                } else if crate::settings::set_theme(args).is_ok() {
+                    self.theme = args.to_string();
+                    self.push(format!("tema: {args}"));
+                } else {
+                    self.push(format!("tema no encontrado: {args}"));
+                }
+            }
+            _ => {
+                let _ = original;
+                self.push(format!("comando desconocido: {canonical}. Usa /help"));
+            }
+        }
+    }
+
     fn resolve_permission(&mut self, allow: bool) {
         if let Some(command) = self.pending_shell.take() {
             if allow {
+                if self.phases.pending_approval.is_some() {
+                    self.phases.approve();
+                }
                 self.push(format!("permiso permitido: {command}"));
                 self.run_shell(&command);
             } else {
-                self.push(format!("permiso rechazado: {command}"));
+                if let Some(reason) = self.phases.pending_approval.clone() {
+                    self.phases.reject_with_steer(&format!(
+                        "rechazado: {reason}; escribe una alternativa"
+                    ));
+                    self.input = self.phases.queued_prompt.clone().unwrap_or_default();
+                }
+                self.push(format!(
+                    "permiso rechazado: {command}; escribe una directriz alternativa"
+                ));
             }
         }
         self.overlay = Overlay::None;
@@ -1498,7 +2242,9 @@ fn default_binding(action: &str) -> (KeyCode, KeyModifiers) {
         "app.palette" => (KeyCode::Char('p'), KeyModifiers::CONTROL),
         "app.next_tab" => (KeyCode::Tab, KeyModifiers::CONTROL),
         "worktree.list" => (KeyCode::Char('o'), KeyModifiers::CONTROL),
-        "session.timeline" => (KeyCode::Char('t'), KeyModifiers::CONTROL),
+        "session.timeline" => (KeyCode::Char('g'), KeyModifiers::CONTROL),
+        "session.background" => (KeyCode::Char('b'), KeyModifiers::CONTROL),
+        "session.interrupt" => (KeyCode::Esc, KeyModifiers::NONE),
         "app.exit" => (KeyCode::Char('q'), KeyModifiers::NONE),
         _ => (KeyCode::Null, KeyModifiers::NONE),
     }
@@ -1641,6 +2387,52 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                             app.next_terminal();
                             continue;
                         }
+                        KeyCode::Char('c') => {
+                            app.phases.compact("resumen de sesión");
+                            app.push("contexto compactado con resumen real");
+                            continue;
+                        }
+                        KeyCode::Char('q') => {
+                            if let Some(prompt) = app.phases.next_queued() {
+                                app.input = prompt;
+                                app.push("prompt de la cola restaurado");
+                            } else {
+                                app.push("cola vacía");
+                            }
+                            continue;
+                        }
+                        KeyCode::Char('n') => {
+                            app.phases
+                                .new_tab(&format!("session-{}", app.phases.tabs.len() + 1));
+                            app.push("nueva sesión creada");
+                            continue;
+                        }
+                        KeyCode::Char('l') => {
+                            app.push(format!("sesiones: {}", app.phases.tabs.join(", ")));
+                            continue;
+                        }
+                        KeyCode::Char('x') => {
+                            if let Some(path) = crate::session_phases::export_session(
+                                &app.session_id,
+                                &app.chat.messages,
+                            ) {
+                                app.push(format!("sesión exportada: {}", path.display()));
+                            }
+                            continue;
+                        }
+                        KeyCode::Char('p') => {
+                            if let Some(text) = app.phases.pop_stash() {
+                                app.input = text;
+                                app.push("stash restaurado");
+                            }
+                            continue;
+                        }
+                        KeyCode::Char('s') => {
+                            app.phases.stash(&app.input);
+                            app.input.clear();
+                            app.push("prompt guardado en stash");
+                            continue;
+                        }
                         KeyCode::Char('z') if key.modifiers.contains(KeyModifiers::CONTROL) => {
                             app.terminal_index = None;
                             app.push("terminal suspendida (Ctrl+X ↓ reanuda)");
@@ -1678,6 +2470,11 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                         }
                         _ => {}
                     }
+                }
+                if matches_binding(&key, &app.keybinds, "session.background") {
+                    app.phases.background();
+                    app.push("sesión en background (Ctrl+B)");
+                    continue;
                 }
                 if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('x') {
                     app.leader = true;
@@ -1769,26 +2566,77 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                         }
                     }
                     match key.code {
+                        KeyCode::Char('p')
+                            if key.modifiers.contains(KeyModifiers::CONTROL)
+                                && !app.suggestions().is_empty() =>
+                        {
+                            app.overlay_index = app.overlay_index.saturating_sub(1);
+                        }
+                        KeyCode::Char('n')
+                            if key.modifiers.contains(KeyModifiers::CONTROL)
+                                && !app.suggestions().is_empty() =>
+                        {
+                            let max = app.suggestions().len().saturating_sub(1);
+                            app.overlay_index = (app.overlay_index + 1).min(max);
+                        }
                         KeyCode::Char(ch) => {
+                            app.popup_dismissed = false;
                             app.input.push(ch);
                             app.overlay_index = 0;
                         }
                         KeyCode::Backspace => {
+                            app.popup_dismissed = false;
                             app.input.pop();
                             app.overlay_index = 0;
                         }
                         KeyCode::Tab => app.complete_suggestion(),
-                        KeyCode::Enter => app.execute(),
+                        KeyCode::Enter
+                            if key.modifiers.contains(KeyModifiers::SHIFT)
+                                || (key.code == KeyCode::Char('j')
+                                    && key.modifiers.contains(KeyModifiers::CONTROL)) =>
+                        {
+                            app.phases.add_line(&app.input);
+                            app.input.clear();
+                            app.push("línea añadida al editor multilínea");
+                        }
+                        KeyCode::Enter => {
+                            let trigger = crate::prompt::current_trigger(&app.input);
+                            let detailed = app.suggestions_detailed();
+                            if let (Some(trigger), Some(selected)) = (
+                                &trigger,
+                                detailed
+                                    .get(app.overlay_index.min(detailed.len().saturating_sub(1))),
+                            ) {
+                                if matches!(trigger.kind, crate::prompt::TriggerKind::Slash) {
+                                    let name = selected.label.clone();
+                                    app.input = name.clone();
+                                    if crate::prompt::command_takes_args(&name) {
+                                        app.input.push(' ');
+                                        app.popup_dismissed = false;
+                                    } else {
+                                        app.execute();
+                                    }
+                                } else {
+                                    app.complete_suggestion();
+                                }
+                            } else {
+                                app.execute();
+                            }
+                        }
                         KeyCode::Esc => {
                             if app.chat.pending {
+                                app.phases.interrupt();
                                 app.interrupt();
+                            } else if !app.suggestions().is_empty() {
+                                app.popup_dismissed = true;
+                                app.overlay_index = 0;
                             } else {
                                 app.input.clear();
                                 app.overlay_index = 0;
                             }
                         }
                         KeyCode::Down | KeyCode::PageDown => {
-                            if app.input.starts_with('/') {
+                            if !app.suggestions().is_empty() {
                                 let len = app.suggestions().len().saturating_sub(1);
                                 app.overlay_index = app.overlay_index.saturating_add(1).min(len);
                             } else {
@@ -1796,7 +2644,7 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                             }
                         }
                         KeyCode::Up | KeyCode::PageUp => {
-                            if app.input.starts_with('/') {
+                            if !app.suggestions().is_empty() {
                                 app.overlay_index = app.overlay_index.saturating_sub(1);
                             } else {
                                 app.scroll_by(-1);
@@ -2010,6 +2858,8 @@ fn chat_view(app: &App, width: usize) -> Vec<Line<'static>> {
 fn draw(frame: &mut Frame, app: &mut App) {
     let (accent, good, bad) = theme_colors(&app.theme);
     let area = frame.area();
+    let popup = app.suggestions();
+    let popup_rows = popup.len().min(6) as u16;
     let compact = area.width < 70;
     let tiny = area.width < 50;
 
@@ -2018,7 +2868,7 @@ fn draw(frame: &mut Frame, app: &mut App) {
         Constraint::Length(if compact { 0 } else { 1 }),
         Constraint::Min(1),
         Constraint::Length(if compact { 0 } else { 1 }),
-        Constraint::Length(3),
+        Constraint::Length(4 + popup_rows),
         Constraint::Length(1),
     ])
     .areas(area);
@@ -2193,13 +3043,23 @@ fn draw(frame: &mut Frame, app: &mut App) {
     } else {
         "Ctrl+P palette · @rango · !shell · /help · Ctrl+Tab pestañas · Ctrl+O worktrees · Ctrl+T timeline"
     };
-    let suggestions = app.suggestions();
     let mut composer = vec![Line::from(input)];
-    if !suggestions.is_empty() {
-        composer.push(Line::from(Span::styled(
-            suggestions.join("  "),
-            Style::new().fg(accent),
-        )));
+    if !popup.is_empty() {
+        for (index, item) in popup.iter().take(6).enumerate() {
+            let marker = if index == app.overlay_index.min(popup.len() - 1) {
+                "›"
+            } else {
+                " "
+            };
+            composer.push(Line::from(Span::styled(
+                format!("{marker} {item}"),
+                if index == app.overlay_index.min(popup.len() - 1) {
+                    Style::new().fg(accent).add_modifier(Modifier::BOLD)
+                } else {
+                    Style::new().fg(Color::Reset)
+                },
+            )));
+        }
     } else {
         composer.push(Line::from(Span::styled(
             hint,
