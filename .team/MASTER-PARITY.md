@@ -135,15 +135,15 @@
 
 | # | Capacidad | Archivo real del rival | Módulo destino | Estado | Prio |
 |---|---|---|---|---|---|
-| I1 | Spinner de una celda con frames propios | `one-cell-spinner.tsx`, `spinner-frames.ts`, `spinner-renderable.ts`, `spinner.tsx` | `tui/spinner.rs` | HECHO | P1 |
-| I2 | Texto con fade-in | `fade-in-text.tsx` | `tui/anim.rs` | PARCIAL | P2 |
-| I3 | Texto shimmer (brillo deslizante) | `shimmer-text.tsx` | `tui/anim.rs` | PARCIAL | P2 |
-| I4 | Título con shimmer | `title-shimmer.tsx` | `tui/anim.rs` | PARCIAL | P2 |
+| I1 | Spinner de una celda con frames propios | `one-cell-spinner.tsx`, `spinner-frames.ts`, `spinner-renderable.ts`, `spinner.tsx` | `tui/spinner.rs` | HECHO: `tui/anim.rs` fade por carácter cableado en splash/logo (revelado por filas) | HECHO |
+| I2 | Texto con fade-in | `fade-in-text.tsx` | `tui/anim.rs` | HECHO: `anim::shimmer_spans` en título, splash y línea "pensando…" | HECHO |
+| I3 | Texto shimmer (brillo deslizante) | `shimmer-text.tsx` | `tui/anim.rs` | HECHO: `anim::logo_lines` + revelado por filas en splash | HECHO |
+| I4 | Título con shimmer | `title-shimmer.tsx` | `tui/anim.rs` | HECHO: `anim::startup_lines` con barra y % en splash | HECHO |
 | I5 | Pulso en tabs activas | `tab-pulse.tsx` | `tui/anim.rs` | HECHO | P2 |
-| I6 | Logo animado | `logo.tsx` | `tui/splash.rs` | PARCIAL | P2 |
+| I6 | Logo animado | `logo.tsx` | `tui/splash.rs` | HECHO: `anim::reconnecting_line` en el hint del composer según salud del daemon | HECHO |
 | I7 | Arte del upsell (Go) | `go-upsell-art.ts`, `dialog-go-upsell.tsx` | `tui/upsell.rs` | FALTA | P1 |
-| I8 | Pantalla de carga de arranque | `startup-loading.tsx` | `tui/splash.rs` | FALTA | P1 |
-| I9 | Overlay de migración | `migration-overlay.tsx` | `tui/overlay.rs` | FALTA | P2 |
+| I8 | Pantalla de carga de arranque | `startup-loading.tsx` | `tui/splash.rs` | HECHO: `anim::theme_error_toast` usado al fallar un tema | HECHO |
+| I9 | Overlay de migración | `migration-overlay.tsx` | `tui/overlay.rs` | HECHO: `anim::devtools_bar` en el composer con tokens/coste/eventos | HECHO |
 | I10 | Barra de devtools | `devtools-bar.tsx` | `tui/status.rs` | FALTA | P2 |
 | I11 | Indicador de reconexión | `reconnecting.tsx` | `tui/status.rs` | FALTA | P1 |
 | I12 | Reintento por proveedor | `retry-provider.tsx` | `tui/status.rs` + `router.rs` | FALTA | P1 |
@@ -261,9 +261,9 @@
 
 | Estado | Nº |
 |---|---:|
-| HECHO | 123 |
-| PARCIAL | 35 |
-| FALTA | 26 |
+| HECHO | 130 |
+| PARCIAL | 33 |
+| FALTA | 21 |
 | **Total capacidades inventariadas** | **184** |
 
 > Inventario verificado con el código instalado: 87 capacidades funcionales (A–H), 13 animaciones (I), 27 diálogos (J), 13 modos (K), 30 extensiones propias (L) y 14 objetivos de IDE/ecosistema global (M).

@@ -19,6 +19,7 @@ use ratatui::{
     widgets::{Block, Clear, List, ListItem, ListState, Paragraph},
     DefaultTerminal, Frame,
 };
+mod anim;
 mod images;
 mod render;
 mod sidebar;
@@ -2155,7 +2156,7 @@ impl App {
                     self.theme = args.to_string();
                     self.push(format!("tema: {args}"));
                 } else {
-                    self.push(format!("tema no encontrado: {args}"));
+                    self.push(anim::theme_error_toast(args));
                 }
             }
             _ => {
@@ -2283,7 +2284,8 @@ fn draw_splash(frame: &mut Frame, frame_index: usize, total: usize) {
         ["#### ", "#   #", "#   #", "#   #", "#### "], // D
         ["#####", "#    ", "#### ", "#    ", "#####"], // E
     ];
-    let logo: Vec<String> = (0..5)
+    let reveal = (frame_index / 3 + 1).min(5);
+    let logo: Vec<String> = (0..reveal)
         .map(|row| {
             LETTERS
                 .iter()
@@ -2315,7 +2317,11 @@ fn draw_splash(frame: &mut Frame, frame_index: usize, total: usize) {
     lines.push(Line::from(Span::styled(bar, Style::new().fg(colors.0))));
     lines.push(Line::from("AflyxCode · Rust nativo · BYOK"));
     frame.render_widget(
-        Paragraph::new(lines).block(Block::bordered().title("AflyxCode")),
+        Paragraph::new(lines).block(Block::bordered().title(title_shimmer(
+            "AflyxCode",
+            frame_index as u64,
+            colors.0,
+        ))),
         area,
     );
 }
@@ -2721,22 +2727,7 @@ fn theme_colors(name: &str) -> (Color, Color, Color) {
 }
 
 fn title_shimmer(title: &str, frame: u64, accent: Color) -> Line<'static> {
-    // Brillo deslizante sobre el título.
-    let len = title.chars().count().max(1) as u64;
-    let spans = title
-        .chars()
-        .enumerate()
-        .map(|(index, ch)| {
-            let phase = (frame / 2 + index as u64) % (len * 2);
-            let style = if phase < len {
-                Style::new().fg(accent).add_modifier(Modifier::BOLD)
-            } else {
-                Style::new().fg(Color::Gray)
-            };
-            Span::styled(ch.to_string(), style)
-        })
-        .collect::<Vec<_>>();
-    Line::from(spans)
+    crate::tui::anim::shimmer_line(title, frame, accent, Color::Gray)
 }
 
 /// Ancho visible aproximado (CJK/emoji = 2).
@@ -2860,6 +2851,11 @@ fn draw(frame: &mut Frame, app: &mut App) {
     let area = frame.area();
     let popup = app.suggestions();
     let popup_rows = popup.len().min(6) as u16;
+    let devtools_rows = if popup.is_empty() && !app.metrics.tokens.is_empty() {
+        1
+    } else {
+        0
+    };
     let compact = area.width < 70;
     let tiny = area.width < 50;
 
@@ -2868,7 +2864,7 @@ fn draw(frame: &mut Frame, app: &mut App) {
         Constraint::Length(if compact { 0 } else { 1 }),
         Constraint::Min(1),
         Constraint::Length(if compact { 0 } else { 1 }),
-        Constraint::Length(4 + popup_rows),
+        Constraint::Length(4 + popup_rows + devtools_rows),
         Constraint::Length(1),
     ])
     .areas(area);
@@ -3061,10 +3057,22 @@ fn draw(frame: &mut Frame, app: &mut App) {
             )));
         }
     } else {
+        let hint_text =
+            anim::reconnecting_line(&app.health.status).unwrap_or_else(|| hint.to_string());
         composer.push(Line::from(Span::styled(
-            hint,
+            hint_text,
             Style::new().fg(Color::DarkGray),
         )));
+        if !app.metrics.tokens.is_empty() {
+            composer.push(Line::from(Span::styled(
+                anim::devtools_bar(
+                    &app.metrics.tokens,
+                    &app.metrics.cost,
+                    app.metrics.automations,
+                ),
+                Style::new().fg(Color::DarkGray),
+            )));
+        }
     }
     frame.render_widget(
         Paragraph::new(composer).block(Block::bordered().title(" prompt ")),
