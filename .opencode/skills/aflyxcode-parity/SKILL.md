@@ -113,6 +113,20 @@ Fuentes verificadas: `cli/package.json`, `app/package.json`, `core/package.json`
 | Tipos/estático | `bun check` / `tsc -b` | `ty`, `ruff` | `cargo clippy --all-targets -- -D warnings` |
 | Contrato | Tipos generados y server tests | esquema ACP | 195 operaciones por HTTP + esquemas de tools contra contrato |
 
+### Pruebas cambiantes (obligatorio)
+
+“Test que cambien” no significa añadir líneas nuevas cada día: significa que la
+misma suite explora **entradas nuevas, semillas nuevas y estados nuevos** en cada
+ejecución, y compara contra un oráculo real, no contra un valor escrito a mano.
+
+- **Semilla impresa**: toda prueba aleatoria imprime `seed=<valor>` al fallar para repetirla.
+- **Generación**: casos con RNG determinista por semilla (longitudes, Unicode, CRLF, rutas relativas, args de tools, secuencias de teclas, tamaños de presupuesto).
+- **Mutación**: de cada caso válido se derivan 3 mutantes (campo ausente, tipo erróneo, valor límite/negativo).
+- **Oráculo**: comparar contra el binario real del rival cuando sea seguro (`run`, `--help`, `models`, `api`, `session`) o contra el contrato/schema del rival; no contra “lo que yo escribí”.
+- **Estabilidad**: detectar vueltas/reversiones, blanking, remounts y anclas perdidas en el render (patrón `oracle.test.ts` del rival).
+- **Fixture inválido**: construir mensajes/eventos malformados a propósito y exigir rechazo con error accionable (patrón `fixture.test.ts`).
+- **No complacencia**: un test que solo comprueba `is_ok()` o que el JSON existe no cierra un elemento.
+
 Cada elemento del mapa debe tener al menos **tres pruebas distintas**:
 1. **Felicidad**: entrada real → efecto real verificable (archivo, SQLite, HTTP, git, PTY o subprocess).
 2. **Fallo**: error accionable y específico, sin `501`/`5xx` de relleno ni éxito falso.
