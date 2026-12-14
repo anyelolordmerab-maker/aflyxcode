@@ -5364,11 +5364,103 @@ fn default_binding(action: &str) -> (KeyCode, KeyModifiers) {
     }
 }
 
+/// Opciones del subcomando `mini`, con el mismo significado que el rival:
+/// continuar/reenfocar una sesión, forkarla, reproducir (o no) el historial
+/// con límite, y fijar modelo/agente/prompt inicial.
+#[derive(Debug, Clone, Default)]
+pub struct MiniOptions {
+    pub continue_last: bool,
+    pub session: Option<String>,
+    pub fork: bool,
+    pub replay: Option<bool>,
+    pub replay_limit: Option<usize>,
+    pub model: Option<String>,
+    pub agent: Option<String>,
+    pub prompt: Option<String>,
+}
+
+fn apply_mini_options(app: &mut App, options: &MiniOptions) {
+    app.info_panel = false;
+    app.sidebar_open = false;
+    if let Some(model) = &options.model {
+        if let Some((provider, rest)) = model.split_once('/') {
+            app.provider = provider.to_string();
+            app.model = rest.to_string();
+        } else {
+            app.model = model.clone();
+        }
+    }
+    if let Some(agent) = &options.agent {
+        app.phases.agent = Some(agent.clone());
+    }
+    if let Some(prompt) = &options.prompt {
+        app.input = prompt.clone();
+        app.input_cursor = app.input.len();
+    }
+    let replay = options.replay.unwrap_or(true);
+    let limit = options.replay_limit.unwrap_or(200);
+    if let Some(session) = &options.session {
+        app.session_id = session.clone();
+        app.phases.new_tab(session);
+        if replay {
+            let path = session_dir().join(format!("{session}.jsonl"));
+            if let Ok(text) = std::fs::read_to_string(&path) {
+                let mut messages: Vec<(String, String)> = text
+                    .lines()
+                    .filter_map(|line| {
+                        let value: serde_json::Value = serde_json::from_str(line).ok()?;
+                        let role = value.get("role")?.as_str()?.to_string();
+                        let content = value.get("content")?.as_str()?.to_string();
+                        Some((role, content))
+                    })
+                    .collect();
+                if messages.len() > limit {
+                    messages.drain(..messages.len() - limit);
+                }
+                app.scroll = messages.len().saturating_sub(1);
+                app.chat.messages = messages;
+            }
+        }
+    } else if options.continue_last && !replay {
+        app.chat.messages.clear();
+        app.lines.clear();
+        app.scroll = 0;
+    }
+    if options.fork {
+        let base = options
+            .session
+            .clone()
+            .unwrap_or_else(|| app.session_id.clone());
+        let forked = if base.contains("-fork") {
+            base.clone()
+        } else {
+            format!("{base}-fork")
+        };
+        app.session_id = forked.clone();
+        app.phases.new_tab(&forked);
+    }
+}
+
 pub fn run() -> Result<()> {
+    run_inner(&MiniOptions::default())
+}
+
+/// Interfaz preguntar en modo mini: la misma TUI, sin panel lateral y con
+/// las opciones aplicadas (sesión, replay, modelo, agente y prompt).
+pub fn run_mini() -> Result<()> {
+    run_mini_with(MiniOptions::default())
+}
+
+pub fn run_mini_with(options: MiniOptions) -> Result<()> {
+    run_inner(&options)
+}
+
+fn run_inner(options: &MiniOptions) -> Result<()> {
     let mut stdout = io::stdout();
     execute!(stdout, EnableMouseCapture)?;
     ratatui::run(splash)?;
     let mut app = App::new()?;
+    apply_mini_options(&mut app, options);
     {
         let (watch_tx, watch_rx) = std::sync::mpsc::channel::<()>();
         use notify::Watcher as _;
@@ -7853,18 +7945,6 @@ fn centered_rect(percent_x: u16, percent_y: u16, area: Rect) -> Rect {
     }
 }
 
-pub fn run_mini() -> anyhow::Result<()> {
-    let config = crate::settings::config_dir()?.join("aflyx.toml");
-    if config.exists() {
-        let cfg = crate::config::Config::load(&config)?;
-        println!("aflyx mini · {}", cfg.workspace.root.display());
-    } else {
-        println!("aflyx mini · sin configuración");
-    }
-    println!("escribe /help para ver los comandos disponibles en la TUI completa");
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
 
@@ -8355,5 +8435,25 @@ mod tests {
         assert!(joined.contains("Select model"), "título: {joined}");
         assert!(joined.contains('●'), "marcador del modelo actual: {joined}");
         Ok(())
+    }
+    #[test]
+    fn mini_aplica_modelo_agente_prompt_y_sesion() {
+        let mut app = App::new().unwrap();
+        let options = MiniOptions {
+            session: Some("sesion-mini".into()),
+            replay: Some(false),
+            model: Some("opencode/gpt-x".into()),
+            agent: Some("plan".into()),
+            prompt: Some("hola mini".into()),
+            ..MiniOptions::default()
+        };
+        apply_mini_options(&mut app, &options);
+        assert_eq!(app.session_id, "sesion-mini");
+        assert_eq!(app.provider, "opencode");
+        assert_eq!(app.model, "gpt-x");
+        assert_eq!(app.phases.agent.as_deref(), Some("plan"));
+        assert_eq!(app.input, "hola mini");
+        assert!(!app.info_panel);
+        assert!(!app.sidebar_open);
     }
 }

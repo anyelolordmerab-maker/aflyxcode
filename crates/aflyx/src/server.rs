@@ -1791,6 +1791,8 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
         + 1;
     crate::dashboard::spawn(std::sync::Arc::new(state.clone()), ws_port);
     let app = Router::new()
+        .route("/", get(crate::dashboard::page))
+        .route("/dashboard", get(crate::dashboard::page))
         .route("/health", get(health))
         .route("/v1/capabilities", get(capabilities))
         .route("/v1/mcp/servers", get(mcp_servers))

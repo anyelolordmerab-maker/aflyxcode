@@ -391,6 +391,22 @@ fn api_207_operaciones_coinciden_en_forma_con_el_rival() {
         })
     ));
 
+    // Operaciones añadidas después de la 2.4.3 instalada: el rival local no
+    // las tiene; se exige que AflyxCode responda sin 501/5xx.
+    const NUEVAS_246: &[&str] = &[
+        "experimental.automation.run",
+        "experimental.blob.content",
+        "experimental.blob.create",
+        "experimental.blob.list",
+        "experimental.blob.remove",
+        "experimental.blob.update",
+        "experimental.machine.file.list",
+        "experimental.machine.file.read",
+        "experimental.machine.file.ticket",
+        "experimental.machine.update",
+        "experimental.session.contextRaw",
+        "experimental.session.contextUsage",
+    ];
     let mut mismatches = Vec::new();
     for (method, template, operation) in contract::OPERATIONS.iter() {
         let path = fill(template);
@@ -417,8 +433,18 @@ fn api_207_operaciones_coinciden_en_forma_con_el_rival() {
             mismatches.push(format!("{operation} ({method} {path}): timeout de red"));
             continue;
         };
-        let rival_success = rival_resp.status().is_success();
-        let own_success = own_resp.status().is_success();
+        let rival_status = rival_resp.status();
+        let own_status = own_resp.status();
+        let rival_success = rival_status.is_success();
+        let own_success = own_status.is_success();
+        if NUEVAS_246.contains(operation) {
+            if !own_success || own_status.is_server_error() {
+                mismatches.push(format!(
+                    "{operation} ({method} {path}): {own_status} (nueva en 2.4.6)"
+                ));
+            }
+            continue;
+        }
         if rival_success != own_success {
             mismatches.push(format!(
                 "{operation} ({method} {path}): estado rival {} vs aflyx {}",

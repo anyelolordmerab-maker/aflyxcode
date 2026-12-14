@@ -206,31 +206,80 @@ pub fn render_providers(json: bool) -> Result<()> {
     Ok(())
 }
 
+/// Refresca la caché local de modelos: la vuelve a escribir desde el
+/// catálogo vigente con marca de tiempo. Devuelve la ruta escrita.
+pub fn refresh_cache_at(dir: &std::path::Path) -> Result<std::path::PathBuf> {
+    std::fs::create_dir_all(dir)?;
+    let providers = all();
+    let payload = serde_json::json!({
+        "refreshed_at": std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs(),
+        "providers": providers.iter().map(|entry| entry.id.clone()).collect::<Vec<_>>(),
+        "models": providers.iter().map(|entry| entry.models.len()).sum::<usize>(),
+    });
+    let path = dir.join("models-cache.json");
+    std::fs::write(&path, serde_json::to_string_pretty(&payload)?)?;
+    Ok(path)
+}
+
 pub fn render_models(provider: Option<&str>, json: bool) -> Result<()> {
+    render_models_options(provider, json, false, false)
+}
+
+pub fn render_models_options(
+    provider: Option<&str>,
+    json: bool,
+    verbose: bool,
+    refresh: bool,
+) -> Result<()> {
+    if refresh {
+        let path = refresh_cache_at(&crate::settings::config_dir()?)?;
+        if !json {
+            println!("catálogo de modelos actualizado: {}", path.display());
+        }
+    }
     let list = match provider {
         Some(id) => vec![lookup(id)?],
         None => all(),
     };
     if json {
-        let models: Vec<&ModelEntry> = list.iter().flat_map(|p| p.models.iter()).collect();
+        let mut models = Vec::new();
+        for entry in &list {
+            for model in &entry.models {
+                let mut value = serde_json::json!({"id": model.id, "free_tier": model.free_tier});
+                if verbose {
+                    value["context_window"] = serde_json::json!(model.context_window);
+                    value["max_output"] = serde_json::json!(model.max_output);
+                    value["price"] = serde_json::json!(model.price);
+                    value["provider"] = serde_json::json!(entry.id);
+                    value["endpoints"] = serde_json::json!(entry.endpoints);
+                }
+                models.push(value);
+            }
+        }
         println!("{}", serde_json::to_string_pretty(&models)?);
         return Ok(());
     }
-    for p in list {
-        if p.models.is_empty() {
+    for entry in &list {
+        if entry.models.is_empty() {
             println!(
                 "{}: catálogo remoto (usa `settings models --json` tras configurar la clave)",
-                p.id
+                entry.id
             );
             continue;
         }
-        for m in &p.models {
+        for model in &entry.models {
             println!(
                 "{}/{} | contexto {} | salida {} | {}",
-                p.id, m.id, m.context_window, m.max_output, m.price
+                entry.id, model.id, model.context_window, model.max_output, model.price
             );
-            if m.requires_native_client {
+            if model.requires_native_client {
                 println!("  nota: modelo gratuito; requiere un cliente con soporte nativo (otros clientes: pago/Go).");
+            }
+            if verbose {
+                println!("  endpoints: {}", entry.endpoints.join(", "));
             }
         }
     }
@@ -321,5 +370,15 @@ mod tests {
     fn cuba_is_not_supported_by_anthropic() {
         let p = lookup("anthropic").expect("Anthropic");
         assert_eq!(p.region_supported, Some(false));
+    }
+    #[test]
+    fn refresh_cache_escribe_el_catalogo() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = refresh_cache_at(dir.path()).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert!(value["refreshed_at"].as_u64().unwrap_or(0) > 0);
+        assert!(value["models"].as_u64().unwrap_or(0) > 0);
+        assert!(!value["providers"].as_array().unwrap().is_empty());
     }
 }

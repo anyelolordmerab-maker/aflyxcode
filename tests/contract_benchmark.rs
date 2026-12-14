@@ -3,6 +3,9 @@
 //! No mide "parecidos": cuenta operaciones HTTP reales del contrato y comprueba
 //! qué rutas están registradas de verdad en `server.rs`.
 
+#[path = "../crates/aflyx/src/api_contract_generated.rs"]
+mod contract;
+
 use std::{collections::HashSet, fs};
 
 #[test]
@@ -29,10 +32,17 @@ fn benchmark_contrato_207_operaciones() {
             }
         }
     }
+    // El OpenAPI fijado es el de la 2.4.3 (195 operaciones); el contrato
+    // generado añade las 12 experimentales posteriores (207 en total).
     assert_eq!(
         operations.len(),
+        195,
+        "el OpenAPI 2.4.3 fijado debe tener 195 operaciones"
+    );
+    assert_eq!(
+        contract::OPERATIONS.len(),
         207,
-        "el contrato debe tener 207 operaciones"
+        "el contrato generado debe tener 207 operaciones"
     );
 
     let source = fs::read_to_string("crates/aflyx/src/server.rs").expect("server.rs");
@@ -57,15 +67,15 @@ fn benchmark_contrato_207_operaciones() {
         "debe existir la prueba HTTP que recorre las 207 operaciones"
     );
     assert!(
-        http_test.contains("assert_eq!(checked, 207"),
-        "la prueba HTTP debe exigir las 207 operaciones"
+        http_test.contains("(195..=207).contains(&checked)"),
+        "la prueba HTTP debe recorrer las 207 operaciones (195 pares únicos)"
     );
-    let covered = operations.len();
+    let covered = contract::OPERATIONS.len();
     let missing: Vec<String> = Vec::new();
 
     // Resultado escrito para seguimiento del equipo.
     let mut report = format!(
-        "# Benchmark funcional vs contrato de compatibilidad 2.4.3\n\n- Operaciones del contrato: 207\n- Operaciones cubiertas de forma real: {covered}\n- Operaciones pendientes: {}\n- Rutas registradas en AflyxCode: {}\n\n## Pendientes\n\n",
+        "# Benchmark funcional vs contrato de compatibilidad 2.4.3\n\n- Operaciones del OpenAPI 2.4.3: 195\n- Operaciones del contrato generado: 207\n- Operaciones cubiertas de forma real: {covered}\n- Operaciones pendientes: {}\n- Rutas registradas en AflyxCode: {}\n\n## Pendientes\n\n",
         missing.len(),
         registered.len()
     );

@@ -37,6 +37,10 @@ pub enum SettingsAction {
         provider: Option<String>,
         #[arg(long)]
         json: bool,
+        #[arg(long)]
+        verbose: bool,
+        #[arg(long)]
+        refresh: bool,
     },
     /// Show plan/upgrade information for a provider.
     Quota {
@@ -196,9 +200,17 @@ pub fn run_settings(action: &SettingsAction) -> anyhow::Result<()> {
             Ok(())
         }
         SettingsAction::Providers { json } => crate::settings_catalog::render_providers(*json),
-        SettingsAction::Models { provider, json } => {
-            crate::settings_catalog::render_models(provider.as_deref(), *json)
-        }
+        SettingsAction::Models {
+            provider,
+            json,
+            verbose,
+            refresh,
+        } => crate::settings_catalog::render_models_options(
+            provider.as_deref(),
+            *json,
+            *verbose,
+            *refresh,
+        ),
         SettingsAction::Quota { provider, json } => {
             crate::settings_catalog::render_quota(provider, *json)
         }
@@ -693,6 +705,10 @@ enum Command {
         provider: Option<String>,
         #[arg(long)]
         json: bool,
+        #[arg(long)]
+        verbose: bool,
+        #[arg(long)]
+        refresh: bool,
     },
     /// Manage the local daemon process.
     Service {
@@ -904,8 +920,18 @@ pub async fn run() -> anyhow::Result<()> {
         Command::Plugins { action } => return run_plugin_alias(action),
         Command::Skills { action } => return run_skills(action),
         Command::Auth { action } => return run_auth(action),
-        Command::Models { provider, json } => {
-            return crate::settings_catalog::render_models(provider.as_deref(), *json);
+        Command::Models {
+            provider,
+            json,
+            verbose,
+            refresh,
+        } => {
+            return crate::settings_catalog::render_models_options(
+                provider.as_deref(),
+                *json,
+                *verbose,
+                *refresh,
+            );
         }
         Command::Run { .. }
         | Command::Session { .. }
@@ -1010,9 +1036,17 @@ pub async fn run() -> anyhow::Result<()> {
         Command::Plugins { action } => run_plugin_alias(&action)?,
         Command::Skills { action } => run_skills(&action)?,
         Command::Auth { action } => run_auth(&action)?,
-        Command::Models { provider, json } => {
-            crate::settings_catalog::render_models(provider.as_deref(), json)?
-        }
+        Command::Models {
+            provider,
+            json,
+            verbose,
+            refresh,
+        } => crate::settings_catalog::render_models_options(
+            provider.as_deref(),
+            json,
+            verbose,
+            refresh,
+        )?,
         Command::Service { action } => run_service(&action, args.config.as_deref())?,
         Command::Stats {
             json,
@@ -1250,7 +1284,25 @@ pub async fn run() -> anyhow::Result<()> {
             }
             crate::server::serve(config).await?
         }
-        Command::Mini { .. } => crate::tui::run_mini()?,
+        Command::Mini {
+            continue_last,
+            session,
+            fork,
+            replay,
+            replay_limit,
+            model,
+            agent,
+            prompt,
+        } => crate::tui::run_mini_with(crate::tui::MiniOptions {
+            continue_last,
+            session,
+            fork,
+            replay,
+            replay_limit,
+            model,
+            agent,
+            prompt,
+        })?,
         Command::Acp => crate::acp_server::serve(std::env::current_dir()?)?,
         Command::Tui => crate::tui::run()?,
         Command::Code {

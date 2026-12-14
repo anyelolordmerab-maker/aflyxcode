@@ -26,12 +26,12 @@
 - [x] 12 operaciones nuevas con datos reales: blob CRUD (`experimental_v246`), machine file list/read/ticket, automation run, session context raw/usage.
 - [ ] Contrastar las 207 contra `ocd` con el oráculo vivo (`scripts/oracle-207.sh` + `tests/differential_real.rs`, 207/207).
 - [ ] Capturar los 24 escenarios que difieren en `ocd` y añadirlos como tests de regresión propios.
-- [ ] Puerto web en el mismo binario con la UI del rival (rutas `/dashboard`, `/api/*`).
+- [ ] Puerto web en el mismo binario con la UI del rival (rutas `/`, `/dashboard`, `/api/*`; la ruta raíz ya sirve el dashboard).
 
 ### M2 — CLI 2.4.6 (PENDIENTE)
 - [x] Volcar `--help` de los 18 subcomandos del binario instalado y comparar banderas una por una.
 - [x] `stats` con `--days/--year/--all/--project/--models/--tools/--cost/--full/--limit`.
-- [ ] Añadir los subcomandos/flags que `ocd` tiene y nosotros no (listar en `.team/CLI-DIFF.md`).
+- [x] Añadir los subcomandos/flags que `ocd` tiene y nosotros no (listar en `.team/CLI-DIFF.md`). Incluye `models --verbose/--refresh` y `mini` cableado con `MiniOptions`.
 - [x] `mcp add/auth/debug`, `plugin add/check/rm/update`, `machine rm` (alias) y `pair --url/--remote`.
 - [ ] Verificar salida, códigos de salida y formato (`--json`) con tests diferenciales.
 
