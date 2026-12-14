@@ -153,6 +153,8 @@ struct ChatState {
     frame: u64,
     tokens_per_second: f64,
     first_token_ms: u64,
+    grouping: bool,
+    verbosity: u8,
 }
 
 impl ChatState {
@@ -373,6 +375,63 @@ fn next_word_boundary(text: &str, pos: usize) -> usize {
         .find(|c: char| !c.is_alphanumeric() && c != '_')
         .unwrap_or(trimmed.len());
     (pos + skipped + word_len).min(text.len())
+}
+
+fn group_tool_messages(messages: &[(String, String)]) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    let mut group: Vec<String> = Vec::new();
+    let flush = |group: &mut Vec<String>, out: &mut Vec<(String, String)>| {
+        if group.len() == 1 {
+            out.push(("tool".to_string(), group[0].clone()));
+        } else if group.len() > 1 {
+            let names: Vec<String> = group
+                .iter()
+                .map(|c| c.split('·').next().unwrap_or(c).trim().to_string())
+                .collect();
+            out.push((
+                "tool".to_string(),
+                format!("{} ({})", names.join(", "), group.len()),
+            ));
+        }
+        group.clear();
+    };
+    for (role, content) in messages {
+        if role == "tool" {
+            group.push(content.clone());
+        } else {
+            flush(&mut group, &mut out);
+            out.push((role.clone(), content.clone()));
+        }
+    }
+    flush(&mut group, &mut out);
+    out
+}
+
+fn wrap_lines(lines: &[String], width: usize) -> Vec<String> {
+    let width = width.max(8);
+    let mut out = Vec::new();
+    for line in lines {
+        if line.chars().count() <= width {
+            out.push(line.clone());
+            continue;
+        }
+        let mut current = String::new();
+        for word in line.split_whitespace() {
+            if current.is_empty() {
+                current = word.to_string();
+            } else if current.chars().count() + 1 + word.chars().count() <= width {
+                current.push(' ');
+                current.push_str(word);
+            } else {
+                out.push(current);
+                current = word.to_string();
+            }
+        }
+        if !current.is_empty() {
+            out.push(current);
+        }
+    }
+    out
 }
 
 fn collect_diagnostics() -> Vec<String> {
@@ -667,6 +726,8 @@ impl App {
             started: Instant::now(),
             chat: ChatState {
                 messages: chat_messages,
+                grouping: true,
+                verbosity: 1,
                 ..ChatState::default()
             },
             rx: None,
@@ -2146,6 +2207,9 @@ impl App {
         if out.len() == 1 {
             out.push("(workspace vacío)".to_string());
         }
+        if !self.phases.file_context {
+            return out;
+        }
         out.push("─ mapa ─".to_string());
         for (rel, _) in crate::prompt::file_candidates(&root)
             .into_iter()
@@ -3319,6 +3383,32 @@ impl App {
                 self.open(Overlay::List(ListKind::Problems));
             }
             "/experiments" => self.open(Overlay::List(ListKind::Experiments)),
+            "/toggle-animations" => {
+                self.phases.animations_enabled = !self.phases.animations_enabled;
+                self.push(format!("animaciones {}", if self.phases.animations_enabled { "activadas" } else { "desactivadas" }));
+            }
+            "/toggle-diffwrap" => {
+                self.phases.diff_wrap = !self.phases.diff_wrap;
+                self.push(format!("diff wrap {}", if self.phases.diff_wrap { "activado" } else { "desactivado" }));
+            }
+            "/toggle-paste-summary" => {
+                self.phases.paste_summary = !self.phases.paste_summary;
+                self.push(format!("resumen de pegado {}", if self.phases.paste_summary { "activado" } else { "desactivado" }));
+            }
+            "/toggle-file-context" => {
+                self.phases.file_context = !self.phases.file_context;
+                self.push(format!("contexto de archivos {}", if self.phases.file_context { "activado" } else { "desactivado" }));
+            }
+            "/toggle-grouping" => {
+                self.phases.exploration_grouping = !self.phases.exploration_grouping;
+                self.chat.grouping = self.phases.exploration_grouping;
+                self.push(format!("agrupación de herramientas {}", if self.phases.exploration_grouping { "activada" } else { "desactivada" }));
+            }
+            "/verbosity" => {
+                self.phases.verbosity = (self.phases.verbosity + 1) % 3;
+                self.chat.verbosity = self.phases.verbosity;
+                self.push(format!("verbosidad: {}", ["mínima", "normal", "detallada"][self.phases.verbosity as usize]));
+            }
             "/doctor" => self.open(Overlay::List(ListKind::Errors)),
             "/goal" => {
                 if args.is_empty() {
@@ -4319,6 +4409,20 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                 }
                 _ => {}
             },
+            Event::Paste(text) => {
+                app.snapshot_input();
+                let cleaned = if app.phases.paste_summary && text.lines().count() > 3 {
+                    format!("[pegado: {} líneas]", text.lines().count())
+                } else {
+                    text.replace("\r\n", " ")
+                        .replace('\n', " ")
+                        .replace('\r', " ")
+                };
+                let pos = app.input_cursor.min(app.input.len());
+                app.input.insert_str(pos, &cleaned);
+                app.input_cursor = pos + cleaned.len();
+                app.popup_dismissed = false;
+            }
             Event::Resize(_, _) => {}
             _ => {}
         }
@@ -4454,6 +4558,27 @@ fn chat_view(app: &App, width: usize) -> Vec<Line<'static>> {
             format!("▌ {label}"),
             Style::new().fg(color).add_modifier(Modifier::BOLD),
         )));
+        let content_owned: String = if role == "tool" {
+            match chat.verbosity {
+                0 => content
+                    .split('·')
+                    .next()
+                    .unwrap_or(content)
+                    .trim()
+                    .to_string(),
+                1 => content
+                    .split('·')
+                    .take(2)
+                    .collect::<Vec<_>>()
+                    .join("·")
+                    .trim()
+                    .to_string(),
+                _ => content.clone(),
+            }
+        } else {
+            content.clone()
+        };
+        let content = &content_owned;
         let style = match role.as_str() {
             "error" => Style::new().fg(bad),
             "reasoning" => Style::new().fg(Color::Gray).add_modifier(Modifier::ITALIC),
@@ -4491,6 +4616,21 @@ fn chat_view(app: &App, width: usize) -> Vec<Line<'static>> {
 fn draw(frame: &mut Frame, app: &mut App) {
     let (accent, good, bad) = theme_colors(&app.theme);
     let area = frame.area();
+    let fx_frame = if app.phases.animations_enabled {
+        app.chat.frame
+    } else {
+        0
+    };
+    let header_title = {
+        let mut title = app.title.clone();
+        if app.phases.debug_mode {
+            title.push_str(" · debug");
+        }
+        if let Some(file) = &app.current_file {
+            title.push_str(&format!(" · {file}"));
+        }
+        title
+    };
     let popup = app.suggestions();
     let popup_rows = popup.len().min(6) as u16;
     let devtools_rows = if popup.is_empty() && !app.metrics.tokens.is_empty() {
@@ -4537,7 +4677,7 @@ fn draw(frame: &mut Frame, app: &mut App) {
         frame.render_widget(
             Paragraph::new(Line::from(tabs))
                 .alignment(Alignment::Left)
-                .block(Block::bordered().title(title_shimmer(&app.title, app.chat.frame, accent))),
+                .block(Block::bordered().title(title_shimmer(&header_title, fx_frame, accent))),
             header,
         );
     }
@@ -4613,10 +4753,18 @@ fn draw(frame: &mut Frame, app: &mut App) {
     } else {
         let progress = app.progress_tree();
         let tree = app.project_tree();
-        let diff_view: Vec<String> = if app.diff_split {
-            split_diff_lines(&app.diff_lines)
-        } else {
-            app.diff_lines.clone()
+        let diff_view: Vec<String> = {
+            let base = if app.diff_split {
+                split_diff_lines(&app.diff_lines)
+            } else {
+                app.diff_lines.clone()
+            };
+            if app.phases.diff_wrap {
+                let width = (area.width as usize).saturating_sub(4).max(20);
+                wrap_lines(&base, width)
+            } else {
+                base
+            }
         };
         let journey = app.journey_lines();
         let agent_tree = app.pool.tree();

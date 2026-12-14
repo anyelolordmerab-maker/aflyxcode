@@ -27,6 +27,12 @@ pub struct SessionPhases {
     pub goal: Option<String>,
     pub search_query: String,
     pub debug_mode: bool,
+    pub animations_enabled: bool,
+    pub diff_wrap: bool,
+    pub file_context: bool,
+    pub paste_summary: bool,
+    pub exploration_grouping: bool,
+    pub verbosity: u8,
     pub pinned: Vec<String>,
     pub agent: Option<String>,
     pub agent_cursor: usize,
@@ -38,6 +44,11 @@ impl SessionPhases {
     pub fn new() -> Self {
         Self {
             active: "chat".into(),
+            animations_enabled: true,
+            file_context: true,
+            paste_summary: true,
+            exploration_grouping: true,
+            verbosity: 1,
             variants: vec!["default".into(), "fast".into(), "deep".into()],
             ..Self::default()
         }
