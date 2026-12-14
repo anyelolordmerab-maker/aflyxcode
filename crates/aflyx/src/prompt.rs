@@ -366,6 +366,7 @@ pub fn canonical_command(name: &str) -> Option<&'static str> {
         "/hooks" => "/hooks-dialog",
         "/keybinds" => "/keybinds-dialog",
         "/skill-trust" => "/skill-trust",
+        "/mcp-add" => "/mcp-add-dialog",
         "/voice" => "/voice",
         "/changes" => "/changes-dialog",
         "/instructions" => "/instructions-dialog",

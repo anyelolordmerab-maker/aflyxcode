@@ -455,6 +455,7 @@ enum ListKind {
     Transcript,
     Instructions,
     Changes,
+    McpAdd,
 }
 
 impl ListKind {
@@ -490,6 +491,7 @@ impl ListKind {
             ListKind::Transcript => "Transcript (Enter carga el mensaje)",
             ListKind::Instructions => "Instrucciones del proyecto",
             ListKind::Changes => "Cambios del workspace (Enter abre el archivo)",
+            ListKind::McpAdd => "Añadir servidor MCP (Enter añade la plantilla a la config)",
         }
     }
 }
@@ -1194,18 +1196,21 @@ impl App {
         }
     }
 
-    fn palette_items(&self) -> Vec<&'static str> {
-        let filter = self.palette_input.to_ascii_lowercase();
-        PALETTE
+    fn palette_items(&self) -> Vec<String> {
+        let filter = self
+            .palette_input
+            .trim_start_matches('/')
+            .to_ascii_lowercase();
+        COMMANDS
             .iter()
-            .copied()
+            .map(|(name, _)| name.to_string())
             .filter(|item| item.contains(&filter))
             .collect()
     }
 
     fn run_palette(&mut self) {
         let items = self.palette_items();
-        if let Some(action) = items.get(self.overlay_index).copied() {
+        if let Some(action) = items.get(self.overlay_index).cloned() {
             self.overlay = Overlay::None;
             self.palette_input.clear();
             self.input = action.to_string();
@@ -1688,6 +1693,10 @@ impl App {
                 )],
                 Err(error) => vec![format!("git no disponible: {error}")],
             },
+            ListKind::McpAdd => vec![
+                "stdio · node ./server.js".to_string(),
+                "http · https://example.com/mcp".to_string(),
+            ],
             ListKind::Variants => {
                 if self.phases.variants.is_empty() {
                     vec!["sin variantes configuradas".to_string()]
@@ -1961,6 +1970,36 @@ impl App {
                         let name = item.split(':').next().unwrap_or("").trim();
                         if !name.is_empty() {
                             self.input = format!("@{name} ");
+                        }
+                        self.overlay = Overlay::None;
+                    }
+                    ListKind::McpAdd => {
+                        let stamp = chrono::Utc::now().timestamp();
+                        let name = format!("nuevo-{stamp}");
+                        let entry = if item.starts_with("http") {
+                            let url = item
+                                .split("·")
+                                .nth(1)
+                                .map(|s| s.trim())
+                                .unwrap_or("https://example.com/mcp");
+                            format!("\n[[mcp_servers]]\nname = \"{name}\"\ntransport = \"http\"\nurl = \"{url}\"\nenabled = false\n")
+                        } else {
+                            format!("\n[[mcp_servers]]\nname = \"{name}\"\ntransport = \"stdio\"\ncommand = \"node\"\nargs = [\"./server.js\"]\nenabled = false\n")
+                        };
+                        let path = crate::settings::config_dir().map(|d| d.join("aflyx.toml"));
+                        match path {
+                            Ok(path) => {
+                                let mut text = fs::read_to_string(&path).unwrap_or_default();
+                                text.push_str(&entry);
+                                match fs::write(&path, text) {
+                                    Ok(()) => self.push(format!(
+                                        "plantilla MCP añadida a {} (pon enabled=true al editarla)",
+                                        path.display()
+                                    )),
+                                    Err(error) => self.push(format!("mcp-add: {error}")),
+                                }
+                            }
+                            Err(error) => self.push(format!("mcp-add: {error}")),
                         }
                         self.overlay = Overlay::None;
                     }
@@ -3194,6 +3233,7 @@ impl App {
             "/marketplace-dialog" => self.open(Overlay::List(ListKind::Marketplace)),
             "/hooks-dialog" => self.open(Overlay::List(ListKind::Hooks)),
             "/keybinds-dialog" => self.open(Overlay::List(ListKind::Keybinds)),
+            "/mcp-add-dialog" => self.open(Overlay::List(ListKind::McpAdd)),
             "/changes-dialog" => self.open(Overlay::List(ListKind::Changes)),
             "/instructions-dialog" => self.open(Overlay::List(ListKind::Instructions)),
             "/voice" => {
@@ -3930,6 +3970,17 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                         _ => Overlay::Help,
                     });
                 }
+                MouseEventKind::Down(_) if app.tab == Tab::Files && mouse.row >= 3 => {
+                    let index = app.scroll + (mouse.row - 3) as usize;
+                    let tree = app.project_tree();
+                    if let Some(line) = tree.get(index) {
+                        let path = line.trim().trim_end_matches('/');
+                        if !path.is_empty() && !path.starts_with('─') && !path.starts_with('▮')
+                        {
+                            app.open_file_range(path);
+                        }
+                    }
+                }
                 _ => {}
             },
             Event::Resize(_, _) => {}
@@ -4440,6 +4491,18 @@ pub fn run_mini() -> anyhow::Result<()> {
 mod tests {
 
     #[test]
+    fn paleta_lista_ordenes_reales_y_filtra() {
+        let mut app = App::new().unwrap();
+        app.palette_input = "quit".to_string();
+        let items = app.palette_items();
+        assert!(items.iter().any(|i| i == "/quit"), "{items:?}");
+        app.palette_input = String::new();
+        let all = app.palette_items();
+        assert!(all.iter().any(|i| i == "/new"));
+        assert!(all.len() >= 40);
+    }
+
+    #[test]
     fn todos_los_dialogos_lista_tienen_items() {
         let app = App::new().unwrap();
         for kind in [
@@ -4473,6 +4536,7 @@ mod tests {
             ListKind::Transcript,
             ListKind::Instructions,
             ListKind::Changes,
+            ListKind::McpAdd,
         ] {
             assert!(!app.list_dialog_items(kind).is_empty(), "{kind:?}");
         }
