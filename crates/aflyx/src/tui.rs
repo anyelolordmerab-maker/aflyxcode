@@ -3838,20 +3838,14 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                             continue;
                         }
                         KeyCode::Char('y') => {
-                            match app
-                                .chat
-                                .messages
-                                .iter()
-                                .rev()
-                                .find(|(role, _)| role == "assistant")
-                            {
-                                Some((_, content)) => match copy_text_to_clipboard(content) {
-                                    Ok(()) => app.push("último mensaje copiado".to_string()),
-                                    Err(error) => app.push(format!("portapapeles: {error}")),
-                                },
-                                None => {
-                                    app.push("sin mensaje del asistente para copiar".to_string())
+                            match crate::session_phases::export_session(
+                                &app.session_id,
+                                &app.chat.messages,
+                            ) {
+                                Some(path) => {
+                                    app.push(format!("sesión compartida: {}", path.display()))
                                 }
+                                None => app.push("no se pudo compartir la sesión".to_string()),
                             }
                             continue;
                         }
@@ -4363,9 +4357,14 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                             app.input_cursor = app.input.len();
                         }
                         KeyCode::Char('k') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                            app.snapshot_input();
-                            let pos = app.input_cursor.min(app.input.len());
-                            app.input.truncate(pos);
+                            if app.chat.pending || app.input.trim().is_empty() {
+                                app.phases.compact("resumen de contexto");
+                                app.push("contexto compactado con resumen real".to_string());
+                            } else {
+                                app.snapshot_input();
+                                let pos = app.input_cursor.min(app.input.len());
+                                app.input.truncate(pos);
+                            }
                         }
                         KeyCode::Char('f') if key.modifiers.contains(KeyModifiers::ALT) => {
                             let pos = app.input_cursor.min(app.input.len());
