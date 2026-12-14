@@ -1308,6 +1308,10 @@ impl App {
         if command.trim().is_empty() {
             return;
         }
+        if self.phases.shell_history.last() != Some(&command.to_string()) {
+            self.phases.shell_history.push(command.to_string());
+        }
+        self.phases.shell_cursor = None;
         #[cfg(windows)]
         let output = Command::new("cmd").args(["/C", command]).output();
         #[cfg(not(windows))]
@@ -2196,6 +2200,17 @@ impl App {
 
     fn toggle_sidebar(&mut self) {
         self.sidebar_open = !self.sidebar_open;
+    }
+
+    fn prev_terminal(&mut self) {
+        if self.terminals.is_empty() {
+            return;
+        }
+        let prev = match self.terminal_index {
+            Some(0) | None => self.terminals.len() - 1,
+            Some(i) => i - 1,
+        };
+        self.terminal_index = Some(prev);
     }
 
     fn next_terminal(&mut self) {
@@ -4453,6 +4468,16 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                                 None => app.push("sin terminal activa".to_string()),
                             }
                         }
+                        KeyCode::Char('j')
+                            if app.tab == Tab::Tools && app.terminal_index.is_some() =>
+                        {
+                            app.next_terminal();
+                        }
+                        KeyCode::Char('k')
+                            if app.tab == Tab::Tools && app.terminal_index.is_some() =>
+                        {
+                            app.prev_terminal();
+                        }
                         KeyCode::Char(ch) => {
                             if app.vim_normal && app.overlay == Overlay::None {
                                 match ch {
@@ -4558,7 +4583,20 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                             }
                         }
                         KeyCode::Down => {
-                            if !app.suggestions().is_empty() {
+                            if app.tab == Tab::Tools && app.terminal_index.is_some() {
+                                app.next_terminal();
+                            } else if app.input.starts_with('!')
+                                && !app.phases.shell_history.is_empty()
+                            {
+                                let len = app.phases.shell_history.len();
+                                let index = match app.phases.shell_cursor {
+                                    Some(i) => (i + 1).min(len - 1),
+                                    None => len - 1,
+                                };
+                                app.phases.shell_cursor = Some(index);
+                                app.input = format!("!{}", app.phases.shell_history[index]);
+                                app.input_cursor = app.input.len();
+                            } else if !app.suggestions().is_empty() {
                                 let len = app.suggestions().len().saturating_sub(1);
                                 app.overlay_index = app.overlay_index.saturating_add(1).min(len);
                             } else {
@@ -4574,7 +4612,21 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                             }
                         }
                         KeyCode::Up => {
-                            if !app.suggestions().is_empty() {
+                            if app.tab == Tab::Tools && app.terminal_index.is_some() {
+                                app.prev_terminal();
+                            } else if app.input.starts_with('!')
+                                && !app.phases.shell_history.is_empty()
+                            {
+                                let len = app.phases.shell_history.len();
+                                let index = match app.phases.shell_cursor {
+                                    Some(0) => 0,
+                                    Some(i) => i - 1,
+                                    None => len - 1,
+                                };
+                                app.phases.shell_cursor = Some(index);
+                                app.input = format!("!{}", app.phases.shell_history[index]);
+                                app.input_cursor = app.input.len();
+                            } else if !app.suggestions().is_empty() {
                                 app.overlay_index = app.overlay_index.saturating_sub(1);
                             } else {
                                 app.scroll_by(-1);
