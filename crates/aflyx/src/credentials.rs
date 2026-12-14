@@ -187,7 +187,8 @@ pub fn remove(key: &str) -> anyhow::Result<bool> {
 /// Perfil/proveedor activo: el guardado por `auth switch`, o el primero
 /// con credenciales configuradas.
 pub fn active_profile() -> Option<String> {
-    let base = path().parent()?;
+    let credentials_path = path();
+    let base = credentials_path.parent()?;
     let profile = base.join("profile");
     if let Ok(text) = std::fs::read_to_string(&profile) {
         let value = text.trim();

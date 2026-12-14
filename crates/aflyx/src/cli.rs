@@ -890,14 +890,14 @@ fn upgrade_package_command(method: &str, version: &str) -> Option<(String, Vec<S
             vec!["install".into(), "-g".into(), package],
         )),
         "brew" => Some((
-            "brew",
+            "brew".to_string(),
             vec![
                 "install".into(),
                 "anyelolordmerab-maker/tap/aflyxcode".into(),
             ],
         )),
         "winget" => Some((
-            "winget",
+            "winget".to_string(),
             vec![
                 "install".into(),
                 "-e".into(),
@@ -1260,7 +1260,7 @@ pub async fn run() -> anyhow::Result<()> {
             if method == "curl" {
                 upgrade_via_curl(&version).await?;
             } else if let Some((program, args)) = upgrade_package_command(&method, &version) {
-                let status = tokio::process::Command::new(program)
+                let status = tokio::process::Command::new(&program)
                     .args(&args)
                     .status()
                     .await?;
