@@ -29,6 +29,8 @@ pub struct SessionPhases {
     pub debug_mode: bool,
     pub shell_history: Vec<String>,
     pub reviewed_files: Vec<String>,
+    pub file_tabs: Vec<String>,
+    pub update_channel: String,
     pub shell_cursor: Option<usize>,
     pub animations_enabled: bool,
     pub diff_wrap: bool,
@@ -52,6 +54,7 @@ impl SessionPhases {
             paste_summary: true,
             exploration_grouping: true,
             verbosity: 1,
+            update_channel: "stable".into(),
             variants: vec!["default".into(), "fast".into(), "deep".into()],
             ..Self::default()
         }

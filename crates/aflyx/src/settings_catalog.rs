@@ -11,7 +11,7 @@ pub struct ModelEntry {
     pub context_window: u64,
     pub max_output: u64,
     pub free_tier: bool,
-    /// Los modelos gratuitos de OpenCode requieren el cliente OpenCode; otros clientes deben usar pago/Go.
+    /// Los modelos gratuitos de ese proveedor requieren su cliente oficial; otros clientes deben usar pago/Go.
     pub requires_native_client: bool,
     pub price: String,
     pub source: String,

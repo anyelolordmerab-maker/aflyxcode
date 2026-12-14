@@ -289,10 +289,24 @@ fn install_marketplace_entry(name: &str) -> std::result::Result<String, String> 
         .iter()
         .find(|e| e.get("name").and_then(|v| v.as_str()) == Some(name))
         .ok_or_else(|| format!("{name} no está en el índice"))?;
+    if let Some(url) = entry.get("url").and_then(|v| v.as_str()) {
+        let dest_base = crate::settings::config_dir()
+            .map_err(|e| e.to_string())?
+            .join("skills");
+        let dest = dest_base.join(name);
+        fs::create_dir_all(&dest).map_err(|e| e.to_string())?;
+        let response = reqwest::blocking::get(url).map_err(|e| e.to_string())?;
+        if !response.status().is_success() {
+            return Err(format!("descarga devolvió {}", response.status()));
+        }
+        let text = response.text().map_err(|e| e.to_string())?;
+        fs::write(dest.join("SKILL.md"), text).map_err(|e| e.to_string())?;
+        return Ok(format!("instalado {name} en {}", dest.display()));
+    }
     let source = entry
         .get("path")
         .and_then(|v| v.as_str())
-        .ok_or("la entrada no tiene ruta local instalable")?;
+        .ok_or("la entrada no tiene ruta local ni url instalable")?;
     let source_path = Path::new(source);
     if !source_path.is_dir() {
         return Err(format!("ruta local no encontrada: {source}"));
@@ -486,6 +500,55 @@ fn current_hunk_slice(lines: &[String], scroll: usize) -> Vec<String> {
     lines[start..end].to_vec()
 }
 
+fn vim_apply(input: &str, cursor: usize, op: char, motion: char) -> (String, usize, String) {
+    let cursor = cursor.min(input.len());
+    let target = match motion {
+        'w' => next_word_boundary(input, cursor),
+        'b' => prev_word_boundary(input, cursor),
+        'e' => {
+            let mut i = next_word_boundary(input, cursor);
+            let word_end = input[..i.min(input.len())]
+                .char_indices()
+                .rev()
+                .find(|(_, c)| c.is_alphanumeric() || *c == '_')
+                .map(|(idx, _)| idx);
+            match word_end {
+                Some(idx) if idx > cursor => {
+                    idx + input[idx..].chars().next().map(char::len_utf8).unwrap_or(1)
+                }
+                _ => i,
+            }
+        }
+        '0' => 0,
+        '$' | 'G' => input.len(),
+        'g' if op == 'g' => 0,
+        'd' | 'y' | 'c' if op == motion => {
+            if op != 'm' {
+                return (String::new(), 0, input.to_string());
+            }
+            cursor
+        }
+        _ => cursor,
+    };
+    if op == 'm' || op == 'g' {
+        return (input.to_string(), target, String::new());
+    }
+    let (lo, hi) = if target >= cursor {
+        (cursor, target)
+    } else {
+        (target, cursor)
+    };
+    let yanked = input[lo..hi].to_string();
+    let mut out = input.to_string();
+    out.replace_range(lo..hi, "");
+    let new_cursor = if motion == 'b' || motion == '0' {
+        lo
+    } else {
+        cursor.min(out.len())
+    };
+    (out, new_cursor, yanked)
+}
+
 fn collect_diagnostics() -> Vec<String> {
     let out = Command::new("cargo")
         .args(["check", "--message-format", "short"])
@@ -597,6 +660,7 @@ enum ListKind {
     McpAdd,
     Queue,
     Stash,
+    Update,
 }
 
 impl ListKind {
@@ -635,6 +699,7 @@ impl ListKind {
             ListKind::McpAdd => "Añadir servidor MCP (Enter añade la plantilla a la config)",
             ListKind::Queue => "Prompts en cola (Enter carga · Ctrl+D elimina)",
             ListKind::Stash => "Stash (Enter restaura)",
+            ListKind::Update => "Actualización (Enter comprueba)",
         }
     }
 }
@@ -1345,6 +1410,12 @@ impl App {
 
     fn open_file_range(&mut self, spec: &str) {
         self.current_file = Some(spec.to_string());
+        {
+            let path = crate::prompt::parse_range(spec).0;
+            if !self.phases.file_tabs.contains(&path) {
+                self.phases.file_tabs.push(path);
+            }
+        }
         let (path, range) = match spec.split_once(':') {
             Some((path, range)) => (path, Some(range)),
             None => (spec, None),
@@ -1422,9 +1493,13 @@ impl App {
                 .map(|(cmd, desc)| format!("{cmd:<16} {desc}"))
                 .collect(),
             Overlay::Settings => SETTING_KEYS.iter().map(|key| key.to_string()).collect(),
-            Overlay::Model => crate::settings_catalog::lookup(&self.provider)
-                .map(|p| p.models.into_iter().map(|m| m.id).collect())
-                .unwrap_or_default(),
+            Overlay::Model => {
+                let mut models = crate::settings_catalog::lookup(&self.provider)
+                    .map(|p| p.models)
+                    .unwrap_or_default();
+                models.sort_by_key(|m| std::cmp::Reverse(m.free_tier));
+                models.into_iter().map(|m| m.id).collect()
+            }
             Overlay::Provider => crate::settings_catalog::all()
                 .into_iter()
                 .map(|p| p.id)
@@ -1916,6 +1991,12 @@ impl App {
                     self.phases.stashed.clone()
                 }
             }
+            ListKind::Update => vec![
+                format!("canal actual: {}", self.phases.update_channel),
+                "canal stable".to_string(),
+                "canal nightly".to_string(),
+                "comprobar ahora".to_string(),
+            ],
             ListKind::Variants => {
                 if self.phases.variants.is_empty() {
                     vec!["sin variantes configuradas".to_string()]
@@ -2019,9 +2100,17 @@ impl App {
                     return;
                 };
                 match kind {
-                    ListKind::Agents | ListKind::Skills => {
+                    ListKind::Agents => {
+                        let name = item.split(" — ").next().unwrap_or(&item).trim();
+                        self.phases.agent = Some(name.to_string());
+                        self.input = format!("@{name} ");
+                        self.input_cursor = self.input.len();
+                        self.overlay = Overlay::None;
+                    }
+                    ListKind::Skills => {
                         let name = item.split(" — ").next().unwrap_or(&item).trim();
                         self.input = format!("@{name} ");
+                        self.input_cursor = self.input.len();
                         self.overlay = Overlay::None;
                     }
                     ListKind::Sessions => {
@@ -2238,6 +2327,17 @@ impl App {
                         if let Some(item) = self.phases.pop_stash() {
                             self.input = item;
                             self.input_cursor = self.input.len();
+                        }
+                        self.overlay = Overlay::None;
+                    }
+                    ListKind::Update => {
+                        if item == "canal stable" || item == "canal nightly" {
+                            self.phases.update_channel =
+                                item.trim_start_matches("canal ").to_string();
+                            self.push(format!("canal: {}", self.phases.update_channel));
+                        } else if item == "comprobar ahora" {
+                            let channel = self.phases.update_channel.clone();
+                            self.check_update_push(&channel);
                         }
                         self.overlay = Overlay::None;
                     }
@@ -2743,6 +2843,34 @@ impl App {
             self.push(format!("en cola ({} pendientes)", self.phases.queue.len()));
         } else {
             self.start_chat(expanded);
+        }
+    }
+
+    fn check_update_push(&mut self, channel: &str) {
+        let current = env!("CARGO_PKG_VERSION");
+        let base = env::var("AFLYX_UPDATER_BASE").unwrap_or_else(|_| {
+            "https://api.github.com/repos/anyelolordmerab-maker/aflyxcode".into()
+        });
+        match reqwest::blocking::get(format!(
+            "{}/releases/latest?channel={channel}",
+            base.trim_end_matches('/')
+        )) {
+            Ok(resp) if resp.status().is_success() => {
+                let latest = resp
+                    .json::<serde_json::Value>()
+                    .ok()
+                    .and_then(|v| {
+                        v.get("tag_name")
+                            .and_then(|t| t.as_str())
+                            .map(str::to_string)
+                    })
+                    .unwrap_or_else(|| "desconocida".into());
+                self.push(format!(
+                    "versión actual {current}; última {latest} [{channel}]"
+                ));
+            }
+            Ok(resp) => self.push(format!("actualización: HTTP {}", resp.status())),
+            Err(error) => self.push(format!("no se pudo comprobar la actualización: {error}")),
         }
     }
 
@@ -3477,6 +3605,7 @@ impl App {
                 Err(error) => self.push(format!("save-session: {error}")),
             },
             "/variant-dialog" => self.open(Overlay::List(ListKind::Variants)),
+            "/update-dialog" => self.open(Overlay::List(ListKind::Update)),
             "/search-dialog" => {
                 self.phases.search_query = args.to_string();
                 self.open(Overlay::List(ListKind::Search));
@@ -3548,6 +3677,50 @@ impl App {
                 self.phases.verbosity = (self.phases.verbosity + 1) % 3;
                 self.chat.verbosity = self.phases.verbosity;
                 self.push(format!("verbosidad: {}", ["mínima", "normal", "detallada"][self.phases.verbosity as usize]));
+            }
+            "/speak" => {
+                if args.trim().is_empty() {
+                    self.push("uso: /speak <texto>".to_string());
+                } else {
+                    let text = args.to_string();
+                    self.push("sintetizando voz…".to_string());
+                    let (tx, rx) = std::sync::mpsc::channel();
+                    self.rx = Some(rx);
+                    self.chat.pending = true;
+                    self.chat.messages.push(("assistant".into(), String::new()));
+                    let server = env::var("AFLYX_SERVER")
+                        .unwrap_or_else(|_| "http://127.0.0.1:8787".into());
+                    let token = env::var("AFLYX_API_TOKEN").unwrap_or_default();
+                    std::thread::spawn(move || {
+                        let runtime = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
+                            Ok(r) => r,
+                            Err(e) => { let _ = tx.send(ChatEvent::Error(e.to_string())); return; }
+                        };
+                        runtime.block_on(async move {
+                            let client = match reqwest::Client::builder().timeout(std::time::Duration::from_secs(60)).build() {
+                                Ok(c) => c,
+                                Err(e) => { let _ = tx.send(ChatEvent::Error(e.to_string())); return; }
+                            };
+                            match client
+                                .post(format!("{}/api/ext/voice/speech", server.trim_end_matches('/')))
+                                .bearer_auth(&token)
+                                .json(&serde_json::json!({"text": text, "voice": "alloy"}))
+                                .send()
+                                .await
+                            {
+                                Ok(resp) => match resp.json::<serde_json::Value>().await {
+                                    Ok(value) => {
+                                        let bytes = value.pointer("/data/bytes").and_then(|v| v.as_u64()).unwrap_or(0);
+                                        let _ = tx.send(ChatEvent::Token(format!("TTS: {bytes} bytes de audio")));
+                                        let _ = tx.send(ChatEvent::Done(String::new()));
+                                    }
+                                    Err(e) => { let _ = tx.send(ChatEvent::Error(e.to_string())); }
+                                },
+                                Err(e) => { let _ = tx.send(ChatEvent::Error(e.to_string())); }
+                            }
+                        });
+                    });
+                }
             }
             "/doctor" => self.open(Overlay::List(ListKind::Errors)),
             "/goal" => {
@@ -4691,6 +4864,12 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                                 && key.modifiers.contains(KeyModifiers::ALT) =>
                         {
                             let index = digit.to_digit(10).unwrap_or(1) as usize - 1;
+                            if app.tab == Tab::Files {
+                                if let Some(file) = app.phases.file_tabs.get(index).cloned() {
+                                    app.open_file_range(&file);
+                                    continue;
+                                }
+                            }
                             if index < app.terminals.len() {
                                 app.terminal_index = Some(index);
                                 app.push(format!("terminal {index} activa"));
@@ -4885,12 +5064,71 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                         }
                         KeyCode::Char(ch) => {
                             if app.vim_normal && app.overlay == Overlay::None {
-                                match ch {
-                                    'i' | 'a' => app.vim_normal = false,
-                                    'h' | 'x' => {
-                                        app.input.pop();
+                                if let Some(op) = app.vim_op.take() {
+                                    app.snapshot_input();
+                                    let (text, cursor, yanked) =
+                                        vim_apply(&app.input.clone(), app.input_cursor, op, ch);
+                                    app.input = text;
+                                    app.input_cursor = cursor.min(app.input.len());
+                                    if op == 'y' && !yanked.is_empty() {
+                                        let _ = copy_text_to_clipboard(&yanked);
+                                        app.push("yanked al portapapeles".to_string());
                                     }
-                                    _ => {}
+                                    if op == 'c' {
+                                        app.vim_normal = false;
+                                    }
+                                } else {
+                                    match ch {
+                                        'd' | 'y' | 'c' => app.vim_op = Some(ch),
+                                        'g' => app.vim_op = Some('g'),
+                                        'i' => app.vim_normal = false,
+                                        'a' => {
+                                            app.vim_normal = false;
+                                            app.input_cursor = app.input.len();
+                                        }
+                                        'h' => {
+                                            let pos = app.input_cursor.min(app.input.len());
+                                            if pos > 0 {
+                                                app.input_cursor = app.input[..pos]
+                                                    .char_indices()
+                                                    .last()
+                                                    .map(|(i, _)| i)
+                                                    .unwrap_or(0);
+                                            }
+                                        }
+                                        'l' => {
+                                            let pos = app.input_cursor.min(app.input.len());
+                                            if pos < app.input.len() {
+                                                app.input_cursor = app.input[pos..]
+                                                    .char_indices()
+                                                    .nth(1)
+                                                    .map(|(i, _)| pos + i)
+                                                    .unwrap_or(app.input.len());
+                                            }
+                                        }
+                                        'x' => {
+                                            app.snapshot_input();
+                                            let pos = app.input_cursor.min(app.input.len());
+                                            if pos < app.input.len() {
+                                                let next = app.input[pos..]
+                                                    .char_indices()
+                                                    .nth(1)
+                                                    .map(|(i, _)| pos + i)
+                                                    .unwrap_or(app.input.len());
+                                                app.input.replace_range(pos..next, "");
+                                            }
+                                        }
+                                        'w' | 'b' | 'e' | '0' | '$' | 'G' => {
+                                            let (_, cursor, _) = vim_apply(
+                                                &app.input.clone(),
+                                                app.input_cursor,
+                                                'm',
+                                                ch,
+                                            );
+                                            app.input_cursor = cursor.min(app.input.len());
+                                        }
+                                        _ => {}
+                                    }
                                 }
                             } else {
                                 app.snapshot_input();
@@ -5460,7 +5698,11 @@ fn draw(frame: &mut Frame, app: &mut App) {
             }
         };
         let journey = app.journey_lines();
-        let agent_tree = app.pool.tree();
+        let mut agent_tree = app.pool.tree();
+        agent_tree.push(format!(
+            "tokens {} · coste {} · fase={}",
+            app.metrics.tokens, app.metrics.cost, app.phases.active
+        ));
         let source: &Vec<String> = if app.tab == Tab::Tools && !app.notes.is_empty() {
             &app.notes
         } else if app.tab == Tab::Tools {
@@ -5669,6 +5911,29 @@ pub fn run_mini() -> anyhow::Result<()> {
 mod tests {
 
     #[test]
+    fn vim_operadores_y_movimientos() {
+        let (out, _, yanked) = vim_apply("hola mundo cruel", 0, 'd', 'w');
+        assert_eq!(out, " mundo cruel");
+        assert_eq!(yanked, "hola");
+        let (out, _, _) = vim_apply("hola mundo", 4, 'd', 'w');
+        assert_eq!(out, "hola");
+        let (out, cursor, _) = vim_apply("hola mundo", 10, 'd', 'b');
+        assert_eq!(out, "hola ");
+        assert_eq!(cursor, 5);
+        let (out, cursor, yanked) = vim_apply("todo el texto", 3, 'd', 'd');
+        assert!(out.is_empty());
+        assert_eq!(cursor, 0);
+        assert_eq!(yanked, "todo el texto");
+        let (out, _, yanked) = vim_apply("hola mundo", 0, 'y', 'w');
+        assert_eq!(out, "hola mundo");
+        assert_eq!(yanked, "hola");
+        let (_, c0, _) = vim_apply("hola", 3, 'm', '0');
+        assert_eq!(c0, 0);
+        let (_, c1, _) = vim_apply("hola", 1, 'm', '$');
+        assert_eq!(c1, 4);
+    }
+
+    #[test]
     fn paleta_lista_ordenes_reales_y_filtra() {
         let mut app = App::new().unwrap();
         app.palette_input = "quit".to_string();
@@ -5717,6 +5982,7 @@ mod tests {
             ListKind::McpAdd,
             ListKind::Queue,
             ListKind::Stash,
+            ListKind::Update,
         ] {
             assert!(!app.list_dialog_items(kind).is_empty(), "{kind:?}");
         }

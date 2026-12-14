@@ -146,6 +146,51 @@ pub fn skill_hash(root: &Path) -> anyhow::Result<String> {
     Ok(hex::encode(hasher.finalize()))
 }
 
+/// Verifica la firma Ed25519 opcional del manifiesto (`signature:` + `public_key:` en frontmatter).
+/// Sin firma: Ok. Con firma inválida o clave mala: error.
+pub fn signature_payload(text: &str) -> String {
+    text.lines()
+        .filter(|line| {
+            let line = line.trim_start();
+            !line.starts_with("signature:") && !line.starts_with("public_key:")
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+pub fn verify_signature(entry: &SkillEntry) -> anyhow::Result<()> {
+    use ed25519_dalek::{Signature, Verifier, VerifyingKey};
+    let text = fs::read_to_string(&entry.instruction_file)?;
+    let yaml = frontmatter_yaml(&text)?;
+    #[derive(serde::Deserialize)]
+    struct SigFront {
+        #[serde(default)]
+        signature: Option<String>,
+        #[serde(default)]
+        public_key: Option<String>,
+    }
+    let front: SigFront = serde_yaml::from_str(yaml)?;
+    let (Some(signature), Some(public_key)) = (front.signature, front.public_key) else {
+        return Ok(());
+    };
+    let key_bytes = hex::decode(public_key.trim())
+        .map_err(|e| anyhow::anyhow!("public_key no hexadecimal: {e}"))?;
+    let key_array: [u8; 32] = key_bytes
+        .try_into()
+        .map_err(|_| anyhow::anyhow!("public_key debe tener 32 bytes"))?;
+    let verifying = VerifyingKey::from_bytes(&key_array)
+        .map_err(|e| anyhow::anyhow!("clave pública inválida: {e}"))?;
+    let sig_bytes = hex::decode(signature.trim())
+        .map_err(|e| anyhow::anyhow!("signature no hexadecimal: {e}"))?;
+    let sig_array: [u8; 64] = sig_bytes
+        .try_into()
+        .map_err(|_| anyhow::anyhow!("signature debe tener 64 bytes"))?;
+    let signature = Signature::from_bytes(&sig_array);
+    verifying
+        .verify(signature_payload(&text).as_bytes(), &signature)
+        .map_err(|_| anyhow::anyhow!("firma SCL inválida para {}", entry.metadata.name))
+}
+
 pub fn load_capabilities(entry: &SkillEntry) -> anyhow::Result<Option<SkillCapabilities>> {
     let text = fs::read_to_string(&entry.instruction_file)?;
     let yaml = frontmatter_yaml(&text)?;
@@ -181,10 +226,12 @@ pub fn load_capabilities(entry: &SkillEntry) -> anyhow::Result<Option<SkillCapab
     for workflow in &manifest.workflows {
         confined(&entry.root, workflow)?;
     }
+    verify_signature(entry)?;
+    let hash = skill_hash(&entry.root)?;
     Ok(Some(SkillCapabilities {
         skill: entry.metadata.name.clone(),
         root: entry.root.clone(),
-        hash: skill_hash(&entry.root)?,
+        hash,
         manifest,
     }))
 }
@@ -581,6 +628,53 @@ mod tests {
             audit_text.contains("saludar"),
             "auditoría debe registrar: {audit_text}"
         );
+    }
+
+    #[test]
+    fn scl_firma_ed25519_valida_y_rechaza_manipulacion() {
+        use ed25519_dalek::{Signer, SigningKey};
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("skills/firmada");
+        fs::create_dir_all(&root).unwrap();
+        let base = "---\nname: firmada\ndescription: Firmada\ncapabilities:\n  tools: []\n---\n\nInstrucciones firmadas.\n";
+        fs::write(root.join("SKILL.md"), base).unwrap();
+        let entry = SkillEntry {
+            root: root.clone(),
+            metadata: SkillFrontmatter {
+                name: "firmada".into(),
+                description: "Firmada".into(),
+                license: None,
+                compatibility: None,
+                metadata: Some(BTreeMap::new()),
+                allowed_tools: None,
+            },
+            instruction_file: root.join("SKILL.md"),
+        };
+        // Sin firma: ok.
+        verify_signature(&entry).unwrap();
+        let mut rng = rand::rngs::OsRng;
+        let signing = SigningKey::generate(&mut rng);
+        let public = hex::encode(signing.verifying_key().to_bytes());
+        let signed_text = format!(
+            "---\nname: firmada\ndescription: Firmada\nsignature: PLACEHOLDER\npublic_key: {public}\ncapabilities:\n  tools: []\n---\n\nInstrucciones firmadas.\n"
+        );
+        let payload = signature_payload(&signed_text);
+        let signature = hex::encode(signing.sign(payload.as_bytes()).to_bytes());
+        fs::write(
+            root.join("SKILL.md"),
+            signed_text.replace("PLACEHOLDER", &signature),
+        )
+        .unwrap();
+        verify_signature(&entry).unwrap();
+        // Manipulación: cambia el contenido y la firma ya no valida.
+        fs::write(
+            root.join("SKILL.md"),
+            signed_text
+                .replace("PLACEHOLDER", &signature)
+                .replace("firmadas", "manipuladas"),
+        )
+        .unwrap();
+        assert!(verify_signature(&entry).is_err());
     }
 
     #[tokio::test]
