@@ -189,6 +189,14 @@ async fn complete_from_payload(
         .with_skills(crate::agent_tools::discover_skills_for(
             &state.workspace_root,
         ))
+        .with_allowed_tools(crate::agent_tools::allowed_tools_for_prompt(
+            &messages
+                .iter()
+                .map(|m| m.content.as_str())
+                .collect::<Vec<_>>()
+                .join("\n"),
+            &crate::agent_tools::discover_skills_for(&state.workspace_root),
+        ))
         .with_permissions(
             state.cfg.tools.allow_write || auto,
             state.cfg.tools.allow_shell || auto,

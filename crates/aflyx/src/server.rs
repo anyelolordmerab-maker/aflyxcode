@@ -576,6 +576,14 @@ async fn chat_stream(
     );
     let tools_ctx = crate::agent_tools::ToolContext::new(s.workspace_root.clone())
         .with_skills(crate::agent_tools::discover_skills_for(&s.workspace_root))
+        .with_allowed_tools(crate::agent_tools::allowed_tools_for_prompt(
+            &req.messages
+                .iter()
+                .map(|m| m.content.as_str())
+                .collect::<Vec<_>>()
+                .join("\n"),
+            &crate::agent_tools::discover_skills_for(&s.workspace_root),
+        ))
         .with_permissions(
             s.cfg.tools.allow_write || auto,
             s.cfg.tools.allow_shell || auto,
@@ -725,6 +733,14 @@ async fn chat(
     );
     let tools_ctx = crate::agent_tools::ToolContext::new(s.workspace_root.clone())
         .with_skills(crate::agent_tools::discover_skills_for(&s.workspace_root))
+        .with_allowed_tools(crate::agent_tools::allowed_tools_for_prompt(
+            &req.messages
+                .iter()
+                .map(|m| m.content.as_str())
+                .collect::<Vec<_>>()
+                .join("\n"),
+            &crate::agent_tools::discover_skills_for(&s.workspace_root),
+        ))
         .with_permissions(
             s.cfg.tools.allow_write || auto,
             s.cfg.tools.allow_shell || auto,

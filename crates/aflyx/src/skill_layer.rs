@@ -687,13 +687,14 @@ pub async fn run_hooks(
             };
             let workspace_buf = workspace.to_path_buf();
             let root_buf = cap.root.clone();
+            let timeout = hook.timeout;
             let result = tokio::task::spawn_blocking(move || {
                 run_handler_blocking(
                     &handler,
                     "",
                     &workspace_buf,
                     &[("AFLYX_SKILL_ROOT", root_buf.to_str().unwrap_or(""))],
-                    hook.timeout,
+                    timeout,
                 )
             })
             .await;

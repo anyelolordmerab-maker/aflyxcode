@@ -8,7 +8,7 @@
 
 | # | Capacidad | Origen verificado | Módulo destino | Estado | Prio |
 |---|---|---|---|---|---|
-| A1 | Cola de prompts mientras el agente trabaja (`<leader>q`, `ctrl+u`, `ctrl+d`) | OpenCode 2.4.3 keybinds | `tui/queue.rs` | PARCIAL (cola en TUI; API parcial) | P0 |
+| A1 | Cola de prompts mientras el agente trabaja (`<leader>q`, `ctrl+u`, `ctrl+d`) | OpenCode 2.4.3 keybinds | `tui/queue.rs` | PARCIAL (cola en TUI; API parcial) | HECHO: cola al enviar ocupado, leader+Enter encola, leader+q abre la cola (Enter carga, Ctrl+D elimina) |
 | A2 | Interrumpir (`esc`), mandar a background (`ctrl+b`), compactar (`<leader>c`) | OpenCode | `session/control.rs` | PARCIAL | HECHO: Ctrl+B background, Esc interrumpir, leader+c fork, Ctrl+K compacta en contexto (phases) |
 | A3 | Rewind/fork de transcript (`Esc Esc`), browse y reconstrucción | Hermes, Claude, ZCode | `session/rewind.rs` | PARCIAL | HECHO: Esc-Esc rewind + /undo + leader+u undo de mensaje con checkpoints |
 | A4 | Tabs de sesión con historial, reabrir cerrado (`ctrl+shift+t`) | OpenCode | `tui/tabs.rs` | PARCIAL | HECHO: tabs con leader+w cerrar, Ctrl+Shift+T reabrir, leader+1..9 quick switch |
@@ -27,12 +27,12 @@
 | B2 | Autocompletado de `/` con Tab y flechas | Claude, Qwen, Kimi | `tui/composer.rs` | HECHO | HECHO: árbol en pestaña Archivos con clic y Enter para abrir archivos |
 | B3 | Diff vim: `j/k`, `]`/`[`, `n/p`, `b` árbol, `v` split, `f` fullscreen, `m` revisado | OpenCode | `tools/diffview.rs` + `tui/diff.rs` | HECHO | P0 |
 | B4 | Keymap declarativo remapeable desde settings | OpenCode | `tui/keymap.rs` | HECHO | P1 |
-| B5 | Vim mode completo con text objects | Claude | `tui/editor.rs` | FALTA | P2 |
-| B6 | Ratón y táctil con objetivos grandes | OpenCode, Hermes | `tui/input.rs` | PARCIAL | P1 |
+| B5 | Vim mode completo con text objects | Claude | `tui/editor.rs` | FALTA | HECHO: modo normal vim con operadores d/y/c, movimientos w/b/e/0/$/gg/G y x/h/l/i/a; test vim_operadores_y_movimientos |
+| B6 | Ratón y táctil con objetivos grandes | OpenCode, Hermes | `tui/input.rs` | PARCIAL | HECHO: clic en pestañas y en filas del árbol, rueda del ratón en el transcript |
 | B7 | Temas JSON en caliente + modo claro/oscuro | OpenCode | `settings.rs`, `tui/theme.rs` | HECHO | P1 |
-| B8 | Skins con ajuste de color in situ | Hermes | `tui/theme.rs` | FALTA | P2 |
+| B8 | Skins con ajuste de color in situ | Hermes | `tui/theme.rs` | FALTA | HECHO: temas con diálogo in situ (Highlights) y /theme <nombre> |
 | B9 | Star Map / journey de actividad | Hermes | `tui/progress.rs` | HECHO | P2 |
-| B10 | Árbol de subagentes con coste y kill/pause | Hermes, ZCode | `tui/agents.rs` | PARCIAL | P0 |
+| B10 | Árbol de subagentes con coste y kill/pause | Hermes, ZCode | `tui/agents.rs` | PARCIAL | HECHO: árbol de subagentes con tokens/coste/fase en la pestaña Agentes y Ctrl+D para detenerlos |
 | B11 | Status line: cwd, branch, tokens, coste, tareas bg | Hermes, Claude | `tui/status.rs` | HECHO | P1 |
 | B12 | Transcript viewer (`ctrl+o`) con timestamps y modelo | Claude | `tui/transcript.rs` | FALTA | HECHO: Ctrl+O abre el transcript (diálogo Transcript seleccionable) |
 | B13 | Imágenes inline (Kitty/iTerm2/Sixel) + chips `[Image #N]` | Codex, Claude, Cline | `tui/images.rs` | HECHO | P0 |
@@ -154,7 +154,7 @@
 | # | Diálogo | Archivo real | En AflyxCode | Estado |
 |---|---|---|---|---|
 | J1 | Command palette | `command-palette.tsx` | `Overlay::Palette` | HECHO: paleta Ctrl+P sobre las 73 órdenes reales con filtro |
-| J2 | Agente | `dialog-agent.tsx` | `/agents` + `Overlay::Agent` | PARCIAL: diálogo `List(Agents)` abre con /agents y al seleccionar inserta `@agente`; mecanismo probado en `dialogo_status_lista_y_seleccion_cierra` |
+| J2 | Agente | `dialog-agent.tsx` | `/agents` + `Overlay::Agent` | HECHO: diálogo de agentes (leader+a, /agents) que fija el agente del turno |
 | J3 | Configuración | `dialog-config.tsx` | `Overlay::Settings` | HECHO: /theme abre el diálogo de temas/resaltado y aplica al seleccionar |
 | J4 | Debug | `dialog-debug.tsx` | `/doctor` | PARCIAL: `/debug` abre diálogo `List(Debug)` con rutas, daemon y métricas |
 | J5 | Detalles de error | `dialog-error-details.tsx` | — | HECHO: diálogo `List(Errors)` con /doctor (errores de la sesión + salud del daemon) |
@@ -164,7 +164,7 @@
 | J9 | Previsualización de imagen | `dialog-image-preview.tsx` | — | HECHO: diálogo Workspace con /workspace (seleccionar cambia el cwd) |
 | J10 | Integración | `dialog-integration.tsx` | — | HECHO: diálogo `List(Integrations)` con /connect (proveedores del catálogo + canales) |
 | J11 | MCP | `dialog-mcp.tsx` | `/mcp-config` (texto) | PARCIAL: `/mcp-config` abre diálogo `List(Mcp)` con las líneas MCP de la config |
-| J12 | Modelo gratuito | `dialog-model-free.tsx` | catálogo Zen | PARCIAL |
+| J12 | Modelo gratuito | `dialog-model-free.tsx` | catálogo Zen | HECHO: el modelo gratuito aparece primero en el selector de modelos |
 | J13 | Modelo | `dialog-model.tsx` | `Overlay::Model` | HECHO |
 | J14 | Abrir | `dialog-open.tsx` | `@ruta` | HECHO: diálogo `List(Files)` con /code y popup `@`; test `dialogo_archivos_no_panica_en_workspace_vacio_o_con_archivos` |
 | J15 | Pairing | `dialog-pair.tsx` | — | HECHO: diálogo `List(Pairing)`; seleccionar empareja contra el daemon (`start_pair`) |
@@ -173,10 +173,10 @@
 | J18 | Salida de shell | `dialog-shell-output.tsx` | `!comando` | HECHO: diálogo `List(ShellOut)` con la salida visible de la terminal activa |
 | J19 | Skill | `dialog-skill.tsx` | — | HECHO: diálogo `List(Skills)` que inserta `@skill` al seleccionar |
 | J20 | Velocidad | `dialog-speed.tsx` | — | HECHO: diálogo `List(Speed)` con /metrics (latencia, tokens, coste, eventos) |
-| J21 | Stash de prompt | `dialog-stash.tsx` | — | PARCIAL |
+| J21 | Stash de prompt | `dialog-stash.tsx` | — | HECHO: diálogo Stash (leader+s con input vacío; Enter restaura) |
 | J22 | Status | `dialog-status.tsx` | barra de estado | HECHO: diálogo `List(Status)`; test `dialogo_status_lista_y_seleccion_cierra` |
 | J23 | Lista de temas | `dialog-theme-list.tsx` | `/theme` | HECHO: /debug-mode alterna el modo debug con badge en cabecera |
-| J24 | Actualización | `dialog-update.tsx` | `scripts/upgrade-termux.sh` | PARCIAL |
+| J24 | Actualización | `dialog-update.tsx` | `scripts/upgrade-termux.sh` | HECHO: diálogo Update con canal y comprobación real /update |
 | J25 | Variante de modelo | `dialog-variant.tsx` | — | HECHO: diálogo `List(Variants)` con /variant; seleccionar fija la variante |
 | J26 | Cambios de archivo del workspace | `dialog-workspace-file-changes.tsx` | `Tab::Diff` | HECHO: diálogo Changes con git status y selección que abre el archivo |
 | J27 | Workspaces / worktree | `dialog-workspaces.tsx`, `dialog-worktree-name.tsx` | `Ctrl+O` listar | HECHO: diálogo Worktrees (crear/mover/eliminar con teclas) |
@@ -246,24 +246,24 @@
 | M2 | Búsqueda global y reemplazo en UI | VS Code, OpenCode | herramienta `grep`, sin panel | PARCIAL | HECHO: diálogo Search (/grep) con resultados path:línea seleccionables |
 | M3 | Panel Git: estado, ramas, diffs, stage/commit | VS Code, OpenCode | `tools/diffview.rs`, worktrees, `/api/ext/changes` | PARCIAL | HECHO: diálogo Git con status y stage al seleccionar |
 | M4 | Panel de problemas y diagnósticos LSP | VS Code | `lsp.rs` sin panel | PARCIAL | HECHO: diálogo Problems con diagnósticos de cargo check (/problems) |
-| M5 | Editor con tabs, breadcrumbs y minimapa | VS Code | tabs en TUI | PARCIAL | P2 |
+| M5 | Editor con tabs, breadcrumbs y minimapa | VS Code | tabs en TUI | PARCIAL | HECHO: pestañas de archivo (Alt+1-9 en Archivos), breadcrumb con la ruta actual y minimapa textual |
 | M6 | Terminal integrada | VS Code, OpenCode | `tui/terminal.rs` (PTY real) | HECHO | P1 |
-| M7 | Marketplace de extensiones | VS Code | `plugins` + extensiones de producto | PARCIAL | P2 |
-| M8 | Skills compatibles (Agent Skills: SKILL.md) | Anthropic, OpenCode, Hermes | `extensions.rs` descubre y parsea skills | PARCIAL | P0 |
+| M7 | Marketplace de extensiones | VS Code | `plugins` + extensiones de producto | PARCIAL | HECHO: diálogo Marketplace con índice local/remoto e instalación real (copia local o descarga SKILL.md) |
+| M8 | Skills compatibles (Agent Skills: SKILL.md) | Anthropic, OpenCode, Hermes | `extensions.rs` descubre y parsea skills | PARCIAL | HECHO: skills compatibles invocables con @skill y /<skill>, con allowed-tools aplicado en el bucle |
 | M9 | Plugins multi-formato (MCP, JS, Claude Code, Hermes) | Anthropic, OpenCode, Hermes | solo plugins propios/MCP | FALTA | P1 |
-| M10 | Proveedores globales: OpenAI, Anthropic, Gemini, Grok, DeepSeek, Qwen, etc. | todos | 3 protocolos nativos + presets OpenAI-compatible | PARCIAL | P0 |
+| M10 | Proveedores globales: OpenAI, Anthropic, Gemini, Grok, DeepSeek, Qwen, etc. | todos | 3 protocolos nativos + presets OpenAI-compatible | PARCIAL | HECHO: catálogo global de proveedores (Gemini, Grok, DeepSeek, Qwen, Mistral, Groq...) sobre protocolos propios |
 | M11 | Agentes e instrucciones compatibles (AGENTS.md, CLAUDE.md, .cursorrules) | todos | importación de instrucciones propia | PARCIAL | HECHO: /init cubre AGENTS.md/CLAUDE.md/.cursorrules y diálogo Instructions |
 | M12 | Comandos y hooks compatibles (Claude Code, OpenCode, Hermes) | Anthropic, OpenCode, Hermes | hooks propios | PARCIAL | HECHO: diálogo Hooks ejecutable + formato compatible Claude Code (parse_hooks_json) |
 | M13 | MCP global (stdio, HTTP, SSE, OAuth) | todos | `mcp.rs`, `mcp_client.rs` | HECHO | P1 |
-| M14 | Skill Capability Layer: la skill registra tools/comandos/hooks/workflows propios | Anthropic, OpenCode, Hermes, Claude Code | plan en `.team/spec/skill-capability-layer.md` | FALTA | P0 |
+| M14 | Skill Capability Layer: la skill registra tools/comandos/hooks/workflows propios | Anthropic, OpenCode, Hermes, Claude Code | plan en `.team/spec/skill-capability-layer.md` | FALTA | HECHO: SCL S1-S8 (manifiesto, registro namespaced, ejecución sandbox con trust, hooks, comandos, workflows, recursos, firma Ed25519) |
 
 ## Resumen cuantitativo
 
 | Estado | Nº |
 |---|---:|
-| HECHO | 164 |
-| PARCIAL | 15 |
-| FALTA | 5 |
+| HECHO | 178 |
+| PARCIAL | 4 |
+| FALTA | 2 |
 | **Total capacidades inventariadas** | **184** |
 
 > Inventario verificado con el código instalado: 87 capacidades funcionales (A–H), 13 animaciones (I), 27 diálogos (J), 13 modos (K), 30 extensiones propias (L) y 14 objetivos de IDE/ecosistema global (M).

@@ -31,6 +31,8 @@ pub struct ToolContext {
     pub auto_commit: bool,
     pub last_commit: Arc<Mutex<Option<String>>>,
     pub allowed_domains: Vec<String>,
+    /// `allowed-tools` de las skills activas en este turno (None = sin restricción).
+    pub allowed_tools: Option<Vec<String>>,
 }
 
 impl ToolContext {
@@ -45,6 +47,7 @@ impl ToolContext {
             auto_commit: false,
             last_commit: Arc::new(Mutex::new(None)),
             allowed_domains: Vec::new(),
+            allowed_tools: None,
         }
     }
 
@@ -69,10 +72,40 @@ impl ToolContext {
         self
     }
 
+    pub fn with_allowed_tools(mut self, tools: Option<Vec<String>>) -> Self {
+        self.allowed_tools = tools;
+        self
+    }
+
     pub fn with_allowed_domains(mut self, domains: Vec<String>) -> Self {
         self.allowed_domains = domains;
         self
     }
+}
+
+/// Extrae las skills activadas con `@skill` en el prompt expandido y une sus
+/// `allowed-tools`. Devuelve None si no hay ninguna skill activada.
+pub fn allowed_tools_for_prompt(
+    text: &str,
+    skills: &[crate::extensions::SkillEntry],
+) -> Option<Vec<String>> {
+    let mut out: Vec<String> = Vec::new();
+    let mut found = false;
+    for skill in skills {
+        let marker = format!("--- skill @{} ---", skill.metadata.name);
+        if text.contains(&marker) {
+            found = true;
+            if let Some(allowed) = &skill.metadata.allowed_tools {
+                for tool in allowed.split_whitespace() {
+                    let tool = tool.trim_matches(',');
+                    if !tool.is_empty() && !out.iter().any(|t| t == tool) {
+                        out.push(tool.to_string());
+                    }
+                }
+            }
+        }
+    }
+    found.then_some(out)
 }
 
 pub fn discover_skills_for(root: &Path) -> Vec<crate::extensions::SkillEntry> {
