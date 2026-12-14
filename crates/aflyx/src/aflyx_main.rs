@@ -41,6 +41,7 @@ mod secrets;
 mod server;
 mod session_phases;
 mod settings;
+mod telemetry;
 mod settings_catalog;
 mod skill_layer;
 mod store;

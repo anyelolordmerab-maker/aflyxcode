@@ -100,6 +100,7 @@ pub async fn run_with_progress(
                     json!({"_argument_error": format!("argumentos JSON inválidos: {error}")})
                 }
             };
+            let tool_started = std::time::Instant::now();
             let detail: String = call.arguments.chars().take(120).collect();
             sink(Progress::Tool {
                 name: call.name.clone(),
@@ -107,6 +108,15 @@ pub async fn run_with_progress(
                 detail,
             });
             let result = agent_tools::execute(ctx, &call.name, &args).await;
+            {
+                let mut attrs = std::collections::BTreeMap::new();
+                attrs.insert("tool".to_string(), call.name.clone());
+                attrs.insert(
+                    "session".to_string(),
+                    req.session_id.clone().unwrap_or_default(),
+                );
+                crate::telemetry::record_span("tool.execute", tool_started, &attrs, result.is_ok());
+            }
             match &result {
                 Ok(value) => {
                     let text: String = value.to_string().chars().take(200).collect();

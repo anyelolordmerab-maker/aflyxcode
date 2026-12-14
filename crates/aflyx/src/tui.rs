@@ -658,6 +658,33 @@ fn register_plugin_as_mcp(name: &str) -> std::result::Result<String, String> {
     Ok(format!("{name} registrado en {}", config_path.display()))
 }
 
+fn input_spans(input: &str, accent: Color) -> Vec<Span<'static>> {
+    let mut spans = Vec::new();
+    let mut rest = input;
+    while !rest.is_empty() {
+        if let Some(at) = rest.find('@') {
+            if at > 0 {
+                spans.push(Span::raw(rest[..at].to_string()));
+                rest = &rest[at..];
+                continue;
+            }
+            let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+            spans.push(Span::styled(
+                rest[..end].to_string(),
+                Style::new().fg(accent).add_modifier(Modifier::BOLD),
+            ));
+            rest = &rest[end..];
+        } else {
+            spans.push(Span::raw(rest.to_string()));
+            break;
+        }
+    }
+    if spans.is_empty() {
+        spans.push(Span::raw(String::new()));
+    }
+    spans
+}
+
 fn collect_diagnostics() -> Vec<String> {
     let out = Command::new("cargo")
         .args(["check", "--message-format", "short"])
@@ -6033,7 +6060,7 @@ fn draw(frame: &mut Frame, app: &mut App) {
     } else {
         "Ctrl+P palette · @rango · !shell · /help · Ctrl+Tab pestañas · Ctrl+O transcript · Ctrl+T variante"
     };
-    let mut composer = vec![Line::from(input)];
+    let mut composer = vec![Line::from(input_spans(&app.input, accent))];
     if !popup.is_empty() {
         for (index, item) in popup.iter().take(6).enumerate() {
             let marker = if index == app.overlay_index.min(popup.len() - 1) {
@@ -6172,6 +6199,18 @@ pub fn run_mini() -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn chips_de_mencion_se_estilan_distinto() {
+        use ratatui::style::Color as C;
+        let spans = input_spans("revisa @src/main.rs:12-20 y @skill", C::Cyan);
+        let texts: Vec<String> = spans.iter().map(|s| s.content.to_string()).collect();
+        assert!(texts.iter().any(|t| t == "@src/main.rs:12-20"), "{texts:?}");
+        assert!(texts.iter().any(|t| t == "@skill"), "{texts:?}");
+        assert!(texts.iter().any(|t| t.contains("revisa")), "{texts:?}");
+        let plain = input_spans("sin menciones", C::Cyan);
+        assert_eq!(plain.len(), 1);
+    }
 
     #[test]
     fn vim_operadores_y_movimientos() {

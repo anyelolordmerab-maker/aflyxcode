@@ -153,3 +153,136 @@ fn todos_los_subcomandos_del_rival_existen_en_aflyx() {
     }
     eprintln!("DIFERENCIAL seed=subcommands count={}", subcommands.len());
 }
+
+fn free_port() -> u16 {
+    std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
+}
+
+#[test]
+fn api_real_coincide_en_forma_con_aflyx() {
+    let Some(competitor) = competitor() else {
+        eprintln!("OMITIDO: AFLYX_COMPETITOR_BIN no disponible");
+        return;
+    };
+    let rival_port = free_port();
+    let mut rival = Command::new(&competitor)
+        .args([
+            "serve",
+            "--port",
+            &rival_port.to_string(),
+            "--hostname",
+            "127.0.0.1",
+        ])
+        .env("OPENCODE_SERVER_PASSWORD", "testpass123")
+        .env("HOME", std::env::var("HOME").unwrap_or_default())
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .expect("rival serve");
+    let own_port = free_port();
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("aflyx.toml");
+    std::fs::write(
+        &config,
+        format!(
+            "[server]\nbind = \"127.0.0.1:{own_port}\"\napi_token_env = \"AFLYX_API_TOKEN\"\n[storage]\ndatabase = \"{}\"\n[automation]\n[budgets]\ndaily_usd = 10.0\n",
+            dir.path().join("db.sqlite3").display()
+        ),
+    )
+    .unwrap();
+    let mut own = Command::new(env!("CARGO_BIN_EXE_aflyxd"))
+        .args(["--config", config.to_str().unwrap(), "serve"])
+        .env("AFLYX_API_TOKEN", "token-diferencial")
+        .env("HOME", dir.path())
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .expect("aflyxd serve");
+
+    let client = reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(3))
+        .build()
+        .unwrap();
+    let wait_ok = |base: &str,
+                   auth: std::sync::Arc<
+        dyn Fn(reqwest::blocking::RequestBuilder) -> reqwest::blocking::RequestBuilder
+            + Send
+            + Sync,
+    >| {
+        let started = std::time::Instant::now();
+        while started.elapsed() < std::time::Duration::from_secs(30) {
+            let req = client.get(format!("{base}/api/global/health"));
+            if auth(req)
+                .send()
+                .map(|r| r.status().is_success())
+                .unwrap_or(false)
+            {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(300));
+        }
+        false
+    };
+    let rival_base = format!("http://127.0.0.1:{rival_port}");
+    let own_base = format!("http://127.0.0.1:{own_port}");
+    let rival_ok = wait_ok(
+        &rival_base,
+        std::sync::Arc::new(|req: reqwest::blocking::RequestBuilder| {
+            req.basic_auth("opencode", Some("testpass123"))
+        }),
+    );
+    let own_ok = wait_ok(
+        &own_base,
+        std::sync::Arc::new(|req: reqwest::blocking::RequestBuilder| {
+            req.bearer_auth("token-diferencial")
+        }),
+    );
+    assert!(rival_ok, "el rival no respondió en /api/global/health");
+    assert!(own_ok, "aflyxd no respondió en /api/global/health");
+
+    for path in ["/api/session", "/api/config", "/api/provider", "/api/agent"] {
+        let rival_resp = client
+            .get(format!("{rival_base}{path}"))
+            .basic_auth("opencode", Some("testpass123"))
+            .send()
+            .expect("rival GET");
+        let own_resp = client
+            .get(format!("{own_base}{path}"))
+            .bearer_auth("token-diferencial")
+            .send()
+            .expect("aflyx GET");
+        assert_eq!(
+            rival_resp.status().is_success(),
+            own_resp.status().is_success(),
+            "{path}: rival {} vs aflyx {}",
+            rival_resp.status(),
+            own_resp.status()
+        );
+        if rival_resp.status().is_success() && own_resp.status().is_success() {
+            let rival_keys: std::collections::BTreeSet<String> = rival_resp
+                .json::<serde_json::Value>()
+                .unwrap_or(serde_json::Value::Null)
+                .as_object()
+                .map(|o| o.keys().cloned().collect())
+                .unwrap_or_default();
+            let own_keys: std::collections::BTreeSet<String> = own_resp
+                .json::<serde_json::Value>()
+                .unwrap_or(serde_json::Value::Null)
+                .as_object()
+                .map(|o| o.keys().cloned().collect())
+                .unwrap_or_default();
+            assert_eq!(
+                rival_keys, own_keys,
+                "{path}: claves rival {rival_keys:?} vs aflyx {own_keys:?} seed=api-forma"
+            );
+        }
+    }
+    let _ = rival.kill();
+    let _ = own.kill();
+}

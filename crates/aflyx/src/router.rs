@@ -80,6 +80,7 @@ impl ModelRouter {
     }
 
     pub async fn complete(&self, req: ChatRequest) -> Result<ChatResponse, AflyxError> {
+        let span_started = std::time::Instant::now();
         if self.providers.is_empty() {
             return Err(AflyxError::Provider {
                 provider: "router".into(),
@@ -172,6 +173,13 @@ impl ModelRouter {
                             requested: cost,
                             remaining: remaining.min(per_request),
                         });
+                    }
+                    {
+                        let mut attrs = std::collections::BTreeMap::new();
+                        attrs.insert("provider".to_string(), p.name().to_string());
+                        attrs.insert("model".to_string(), p.model().to_string());
+                        attrs.insert("fallback".to_string(), fallback.to_string());
+                        crate::telemetry::record_span("chat.complete", span_started, &attrs, true);
                     }
                     return Ok(ChatResponse {
                         id: reservation,

@@ -4,7 +4,9 @@
 
 ## Números
 
-- Acciones con nombre/default en nuestro código: **117/250** (el resto son acciones con tecla `none` en el rival o equivalentes ya cableados con leader/teclas directas).
+- Watcher de archivos: implementado con `notify` (refresco del árbol y aviso al cambiar archivos en el workspace).
+- Chips de menciones: las menciones `@…` se estilan en acento/negrita en el composer (`input_spans`).
+- Acciones con nombre/default en nuestro código: **117/250 acciones nombradas; el resto son leader/none o equivalentes con otra tecla** (el resto son acciones con tecla `none` en el rival o equivalentes ya cableados con leader/teclas directas).
 - Sin nombrar aún: **133** (en su mayoría con tecla `none` en el rival o equivalentes ya cableados con otras teclas).
 
 

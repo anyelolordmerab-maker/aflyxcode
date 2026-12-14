@@ -37,6 +37,7 @@ mod server;
 #[allow(dead_code)]
 mod session_phases;
 mod settings;
+mod telemetry;
 mod settings_catalog;
 #[allow(dead_code)]
 mod skill_layer;
