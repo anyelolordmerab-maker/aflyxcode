@@ -2298,10 +2298,14 @@ impl App {
             "session.verbosity.cycle" => {
                 self.phases.verbosity = (self.phases.verbosity + 1) % 3;
                 self.chat.verbosity = self.phases.verbosity;
-                self.push(format!(
-                    "verbosidad: {}",
-                    ["mínima", "normal", "detallada"][self.phases.verbosity as usize]
-                ));
+                let level = ["low", "medium", "high"][self.phases.verbosity as usize];
+                match crate::settings::set("session.verbosity", level) {
+                    Ok(_) => self.push(format!(
+                        "Verbosity: {}",
+                        ["Low", "Medium", "High"][self.phases.verbosity as usize]
+                    )),
+                    Err(error) => self.push(format!("verbosidad: no se pudo guardar ({error:#})")),
+                }
                 true
             }
             "theme.switch" => {
@@ -2851,7 +2855,14 @@ impl App {
             if entry.keys.eq_ignore_ascii_case("none")
                 && (filter.is_empty() || entry.name.to_ascii_lowercase().contains(&filter))
             {
-                out.push(format!("acción: {}", entry.name));
+                if entry.name == "session.verbosity.cycle" {
+                    out.push(format!(
+                        "Verbosity: {}",
+                        ["Low", "Medium", "High"][self.phases.verbosity as usize]
+                    ));
+                } else {
+                    out.push(format!("acción: {}", entry.name));
+                }
             }
         }
         out
@@ -2862,6 +2873,12 @@ impl App {
         if let Some(action) = items.get(self.overlay_index).cloned() {
             self.overlay = Overlay::None;
             self.palette_input.clear();
+            if action.starts_with("Verbosity: ") {
+                if !self.execute_action("session.verbosity.cycle") {
+                    self.push("acción sin cablear: session.verbosity.cycle".to_string());
+                }
+                return;
+            }
             if let Some(name) = action.strip_prefix("acción: ") {
                 if !self.execute_action(name) {
                     self.push(format!("acción sin cablear: {name}"));
@@ -9294,6 +9311,26 @@ mod tests {
         assert_eq!(
             app.phases.animations_enabled, !before,
             "confirmar ejecuta la acción"
+        );
+    }
+
+    #[test]
+    fn paleta_verbosidad_titulo_dinamico() {
+        let mut app = App::new().unwrap();
+        app.phases.verbosity = 1;
+        app.palette_input = "verb".into();
+        let items = app.palette_items();
+        assert!(
+            items.iter().any(|item| item == "Verbosity: Medium"),
+            "{items:?}"
+        );
+        assert!(app.execute_action("session.verbosity.cycle"));
+        assert_eq!(app.phases.verbosity, 2);
+        app.palette_input = "verb".into();
+        let items = app.palette_items();
+        assert!(
+            items.iter().any(|item| item == "Verbosity: High"),
+            "{items:?}"
         );
     }
 }

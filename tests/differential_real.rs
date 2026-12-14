@@ -229,7 +229,7 @@ fn api_real_coincide_en_forma_con_aflyx() {
     .unwrap();
     let mut own = Command::new(env!("CARGO_BIN_EXE_aflyxd"))
         .args(["--config", config.to_str().unwrap(), "serve"])
-        .env("AFLYX_API_TOKEN", "token-diferencial")
+        .env("AFLYX_API_TOKEN", "token-diferencial-12345678901234567890")
         .env("HOME", dir.path())
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
@@ -272,7 +272,7 @@ fn api_real_coincide_en_forma_con_aflyx() {
     let own_ok = wait_ok(
         &own_base,
         std::sync::Arc::new(|req: reqwest::blocking::RequestBuilder| {
-            req.bearer_auth("token-diferencial")
+            req.bearer_auth("token-diferencial-12345678901234567890")
         }),
     );
     assert!(rival_ok, "el rival no respondió en /api/global/health");
@@ -286,7 +286,7 @@ fn api_real_coincide_en_forma_con_aflyx() {
             .expect("rival GET");
         let own_resp = client
             .get(format!("{own_base}{path}"))
-            .bearer_auth("token-diferencial")
+            .bearer_auth("token-diferencial-12345678901234567890")
             .send()
             .expect("aflyx GET");
         assert_eq!(
@@ -374,7 +374,7 @@ fn api_207_operaciones_coinciden_en_forma_con_el_rival() {
     .unwrap();
     let mut own = Command::new(env!("CARGO_BIN_EXE_aflyxd"))
         .args(["--config", config.to_str().unwrap(), "serve"])
-        .env("AFLYX_API_TOKEN", "token-diferencial")
+        .env("AFLYX_API_TOKEN", "token-diferencial-12345678901234567890")
         .env("HOME", dir.path())
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
@@ -416,7 +416,7 @@ fn api_207_operaciones_coinciden_en_forma_con_el_rival() {
     assert!(wait_ok(
         &own_base,
         std::sync::Arc::new(|req: reqwest::blocking::RequestBuilder| {
-            req.bearer_auth("token-diferencial")
+            req.bearer_auth("token-diferencial-12345678901234567890")
         })
     ));
 
@@ -457,7 +457,9 @@ fn api_207_operaciones_coinciden_en_forma_con_el_rival() {
         let rival_resp = build(&rival_base)
             .basic_auth("opencode", Some("testpass123"))
             .send();
-        let own_resp = build(&own_base).bearer_auth("token-diferencial").send();
+        let own_resp = build(&own_base)
+            .bearer_auth("token-diferencial-12345678901234567890")
+            .send();
         let (Ok(rival_resp), Ok(own_resp)) = (rival_resp, own_resp) else {
             mismatches.push(format!("{operation} ({method} {path}): timeout de red"));
             continue;
@@ -529,7 +531,10 @@ fn api_207_sin_501_ni_5xx() {
     .unwrap();
     let mut server = Command::new(env!("CARGO_BIN_EXE_aflyxd"))
         .args(["--config", config.to_str().unwrap(), "serve"])
-        .env("AFLYX_API_TOKEN", "token-207")
+        .env(
+            "AFLYX_API_TOKEN",
+            "token-207-123456789012345678901234567890",
+        )
         .env("HOME", dir.path())
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
@@ -545,7 +550,7 @@ fn api_207_sin_501_ni_5xx() {
     while started.elapsed() < std::time::Duration::from_secs(30) {
         if client
             .get(format!("{base}/api/global/health"))
-            .bearer_auth("token-207")
+            .bearer_auth("token-207-123456789012345678901234567890")
             .send()
             .map(|r| r.status().is_success())
             .unwrap_or(false)
@@ -554,6 +559,15 @@ fn api_207_sin_501_ni_5xx() {
         }
         std::thread::sleep(std::time::Duration::from_millis(200));
     }
+    assert!(
+        client
+            .get(format!("{base}/api/global/health"))
+            .bearer_auth("token-207-123456789012345678901234567890")
+            .send()
+            .map(|r| r.status().is_success())
+            .unwrap_or(false),
+        "aflyxd no respondió en /api/global/health (token o config inválidos)"
+    );
     let mut bad = Vec::new();
     for (method, template, operation) in contract::OPERATIONS.iter() {
         let path = fill(template);
@@ -567,7 +581,10 @@ fn api_207_sin_501_ni_5xx() {
         } else {
             builder.json(&serde_json::json!({}))
         };
-        match builder.bearer_auth("token-207").send() {
+        match builder
+            .bearer_auth("token-207-123456789012345678901234567890")
+            .send()
+        {
             Ok(response) => {
                 let status = response.status();
                 if status.is_server_error() || status == reqwest::StatusCode::NOT_IMPLEMENTED {
