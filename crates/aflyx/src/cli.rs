@@ -852,6 +852,112 @@ fn print_json(value: &Value) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Nombre del artefacto de release para la plataforma actual (mismo
+/// esquema que publica `release.yml`).
+fn upgrade_asset_name(tag: &str) -> Option<String> {
+    let target = match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("linux", "x86_64") => "linux-x86_64",
+        ("linux", "aarch64") => "linux-aarch64",
+        ("macos", "x86_64") => "darwin-x86_64",
+        ("macos", "aarch64") => "darwin-aarch64",
+        ("windows", "x86_64") => "windows-x86_64",
+        _ => {
+            if std::env::var("PREFIX").is_ok() {
+                "termux-aarch64"
+            } else {
+                return None;
+            }
+        }
+    };
+    Some(format!("aflyx-{tag}-{target}.tar.zst"))
+}
+
+/// Comando real de cada gestor soportado por el rival.
+fn upgrade_package_command(method: &str, version: &str) -> Option<(&'static str, Vec<String>)> {
+    let package = format!("aflyxcode@{version}");
+    match method {
+        "npm" | "pnpm" => Some((method, vec!["install".into(), "-g".into(), package])),
+        "bun" => Some(("bun", vec!["add".into(), "-g".into(), package])),
+        "yarn" => Some(("yarn", vec!["global".into(), "add".into(), package])),
+        "vp" => Some(("vp", vec!["install".into(), "-g".into(), package])),
+        "brew" => Some((
+            "brew",
+            vec![
+                "install".into(),
+                "anyelolordmerab-maker/tap/aflyxcode".into(),
+            ],
+        )),
+        "winget" => Some((
+            "winget",
+            vec![
+                "install".into(),
+                "-e".into(),
+                "--id".into(),
+                "AflyxCode".into(),
+            ],
+        )),
+        "curl" => None,
+        _ => None,
+    }
+}
+
+/// Descarga y reemplaza el binario con TLS verificado (reqwest por defecto
+/// valida certificados: equivalente al `-fsSL` del rival, nunca `-k`).
+async fn upgrade_via_curl(version: &str) -> anyhow::Result<()> {
+    let tag = if version.starts_with('v') {
+        version.to_string()
+    } else {
+        format!("v{version}")
+    };
+    let asset = upgrade_asset_name(&tag)
+        .ok_or_else(|| anyhow::anyhow!("sin artefacto para esta plataforma"))?;
+    let url = format!(
+        "https://github.com/anyelolordmerab-maker/aflyxcode/releases/download/{tag}/{asset}"
+    );
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(240))
+        .build()?;
+    let response = client.get(&url).send().await?;
+    if !response.status().is_success() {
+        anyhow::bail!("descarga de {asset} devolvió {}", response.status());
+    }
+    let bytes = response.bytes().await?;
+    let dir = tempfile::tempdir()?;
+    let archive = dir.path().join(&asset);
+    tokio::fs::write(&archive, &bytes).await?;
+    let status = tokio::process::Command::new("tar")
+        .args([
+            "--zstd",
+            "-xf",
+            archive.to_str().unwrap_or("archive"),
+            "-C",
+            dir.path().to_str().unwrap_or("."),
+        ])
+        .status()
+        .await?;
+    anyhow::ensure!(status.success(), "tar falló al extraer {asset}");
+    let name = if std::env::consts::OS == "windows" {
+        "aflyx.exe"
+    } else {
+        "aflyx"
+    };
+    let downloaded = dir.path().join(name);
+    anyhow::ensure!(downloaded.exists(), "{name} no estaba en el artefacto");
+    let current = std::env::current_exe()?;
+    let staged = current.with_extension("new");
+    tokio::fs::copy(&downloaded, &staged).await?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mut permissions = tokio::fs::metadata(&staged).await?.permissions();
+        permissions.set_mode(0o755);
+        tokio::fs::set_permissions(&staged, permissions).await?;
+    }
+    tokio::fs::rename(&staged, &current).await?;
+    println!("actualizado a {tag}; sesiones y configuración conservadas");
+    Ok(())
+}
+
 pub async fn run() -> anyhow::Result<()> {
     let args = Args::parse();
     if let Some(shell) = &args.completions_flag {
@@ -1136,8 +1242,23 @@ pub async fn run() -> anyhow::Result<()> {
                 .clone()
                 .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string());
             let method = method.clone().unwrap_or_else(|| "curl".into());
-            println!("upgrade {version} usando {method}");
-            println!("se conservan sesiones y configuración");
+            const METHODS: &[&str] =
+                &["curl", "npm", "pnpm", "bun", "yarn", "vp", "brew", "winget"];
+            anyhow::ensure!(
+                METHODS.contains(&method.as_str()),
+                "método inválido: {method} (usa curl/npm/pnpm/bun/yarn/vp/brew/winget)"
+            );
+            if method == "curl" {
+                upgrade_via_curl(&version).await?;
+            } else if let Some((program, args)) = upgrade_package_command(&method, &version) {
+                let status = tokio::process::Command::new(program)
+                    .args(&args)
+                    .status()
+                    .await?;
+                anyhow::ensure!(status.success(), "{program} terminó con {status}");
+                println!("actualizado a {version} usando {method}");
+                println!("se conservan sesiones y configuración");
+            }
         }
         Command::Uninstall { dry_run, force } => {
             let target = std::env::current_exe()?;
@@ -2320,5 +2441,17 @@ mod tests {
         assert!(segment("../secret").is_err());
         assert!(segment("a/b").is_err());
         assert!(segment("").is_err());
+    }
+
+    #[test]
+    fn upgrade_acepta_los_metodos_del_rival_y_artefactos() {
+        for method in ["curl", "npm", "pnpm", "bun", "yarn", "vp", "brew", "winget"] {
+            assert!(
+                method == "curl" || upgrade_package_command(method, "1.2.3").is_some(),
+                "falta el método {method}"
+            );
+        }
+        let asset = upgrade_asset_name("v1.2.3");
+        assert!(asset.is_none() || asset.unwrap().starts_with("aflyx-v1.2.3-"));
     }
 }
