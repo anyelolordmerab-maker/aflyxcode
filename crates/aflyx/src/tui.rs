@@ -462,6 +462,30 @@ fn toggle_mcp_enabled(server: &str) -> std::result::Result<bool, String> {
     Ok(!is_true)
 }
 
+fn current_diff_file(lines: &[String], scroll: usize) -> Option<String> {
+    lines.iter().take(scroll + 1).rev().find_map(|line| {
+        let rest = line.strip_prefix("diff --git ")?;
+        let parts: Vec<&str> = rest.split_whitespace().collect();
+        parts.get(1).map(|p| p.trim_start_matches("b/").to_string())
+    })
+}
+
+fn current_hunk_slice(lines: &[String], scroll: usize) -> Vec<String> {
+    let start = lines
+        .iter()
+        .take(scroll + 1)
+        .rposition(|l| l.starts_with("@@"))
+        .unwrap_or(0);
+    let end = lines
+        .iter()
+        .enumerate()
+        .skip(start + 1)
+        .find(|(_, l)| l.starts_with("@@"))
+        .map(|(i, _)| i)
+        .unwrap_or(lines.len());
+    lines[start..end].to_vec()
+}
+
 fn collect_diagnostics() -> Vec<String> {
     let out = Command::new("cargo")
         .args(["check", "--message-format", "short"])
@@ -659,6 +683,10 @@ struct App {
     vim_normal: bool,
     diff_split: bool,
     diff_full: bool,
+    diff_tree: bool,
+    diff_single: bool,
+    diff_expanded: bool,
+    diff_staged: bool,
     input_cursor: usize,
     input_undo: Vec<String>,
     input_redo: Vec<String>,
@@ -782,6 +810,10 @@ impl App {
             vim_normal: false,
             diff_split: true,
             diff_full: false,
+            diff_tree: false,
+            diff_single: false,
+            diff_expanded: true,
+            diff_staged: false,
             input_cursor: 0,
             input_undo: Vec::new(),
             input_redo: Vec::new(),
@@ -1231,6 +1263,34 @@ impl App {
         } else {
             for agent in found {
                 self.push(format!("agente: {agent}"));
+            }
+        }
+    }
+
+    fn refresh_diff(&mut self) {
+        let mut cmd = Command::new("git");
+        cmd.arg("diff");
+        if self.diff_staged {
+            cmd.arg("--cached");
+        }
+        match cmd.output() {
+            Ok(out) if out.status.success() => {
+                let text = String::from_utf8_lossy(&out.stdout).to_string();
+                self.diff_lines = if text.trim().is_empty() {
+                    vec!["sin cambios".to_string()]
+                } else {
+                    text.lines().take(400).map(str::to_string).collect()
+                };
+                self.scroll = 0;
+            }
+            Ok(out) => {
+                self.diff_lines = vec![format!(
+                    "git: {}",
+                    String::from_utf8_lossy(&out.stderr).trim()
+                )];
+            }
+            Err(error) => {
+                self.diff_lines = vec![format!("diff: {error}")];
             }
         }
     }
@@ -3585,6 +3645,195 @@ fn default_binding(action: &str) -> (KeyCode, KeyModifiers) {
         "session.background" => (KeyCode::Char('b'), KeyModifiers::CONTROL),
         "session.interrupt" => (KeyCode::Esc, KeyModifiers::NONE),
         "app.exit" => (KeyCode::Char('q'), KeyModifiers::NONE),
+        "app.clear" => (KeyCode::Char('l'), KeyModifiers::CONTROL),
+        "command.palette.show" => (KeyCode::Char('p'), KeyModifiers::CONTROL),
+        "diff.close" => (KeyCode::Esc, KeyModifiers::NONE),
+        "diff.down" => (KeyCode::Char('j'), KeyModifiers::NONE),
+        "diff.up" => (KeyCode::Char('k'), KeyModifiers::NONE),
+        "diff.page.down" => (KeyCode::PageDown, KeyModifiers::NONE),
+        "diff.page.up" => (KeyCode::PageUp, KeyModifiers::NONE),
+        "diff.half_page.down" => (KeyCode::Char('d'), KeyModifiers::CONTROL),
+        "diff.half_page.up" => (KeyCode::Char('u'), KeyModifiers::CONTROL),
+        "diff.last" => (KeyCode::Char('g'), KeyModifiers::SHIFT),
+        "diff.next_hunk" => (KeyCode::Char(']'), KeyModifiers::NONE),
+        "diff.previous_hunk" => (KeyCode::Char('['), KeyModifiers::NONE),
+        "diff.next_file" => (KeyCode::Char('n'), KeyModifiers::NONE),
+        "diff.previous_file" => (KeyCode::Char('p'), KeyModifiers::NONE),
+        "diff.toggle_file_tree" => (KeyCode::Char('b'), KeyModifiers::NONE),
+        "diff.single_patch" => (KeyCode::Char('s'), KeyModifiers::NONE),
+        "diff.switch_source" => (KeyCode::Char('d'), KeyModifiers::NONE),
+        "diff.toggle_view" => (KeyCode::Char('v'), KeyModifiers::NONE),
+        "diff.toggle_fullscreen" => (KeyCode::Char('f'), KeyModifiers::NONE),
+        "diff.mark_reviewed" => (KeyCode::Char('m'), KeyModifiers::NONE),
+        "diff.help" => (KeyCode::Char('?'), KeyModifiers::NONE),
+        "open.menu" => (KeyCode::Char('o'), KeyModifiers::CONTROL),
+        "session.tab.next" => (KeyCode::Tab, KeyModifiers::CONTROL),
+        "session.tab.previous" => (KeyCode::Tab, KeyModifiers::CONTROL | KeyModifiers::SHIFT),
+        "session.tab.history.forward" => (KeyCode::Char('i'), KeyModifiers::CONTROL),
+        "session.tab.next_unread" => (KeyCode::Down, KeyModifiers::ALT | KeyModifiers::SHIFT),
+        "session.tab.previous_unread" => (KeyCode::Up, KeyModifiers::ALT | KeyModifiers::SHIFT),
+        "session.tab.reopen" => (
+            KeyCode::Char('t'),
+            KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+        ),
+        "session.rename" => (KeyCode::Char('r'), KeyModifiers::CONTROL),
+        "session.delete" => (KeyCode::Char('d'), KeyModifiers::CONTROL),
+        "queued_prompt.undo" => (KeyCode::Char('u'), KeyModifiers::CONTROL),
+        "queued_prompt.delete" => (KeyCode::Char('d'), KeyModifiers::CONTROL),
+        "session.child.first" => (KeyCode::Down, KeyModifiers::NONE),
+        "session.child.next" => (KeyCode::Right, KeyModifiers::NONE),
+        "session.child.previous" => (KeyCode::Left, KeyModifiers::NONE),
+        "session.parent" => (KeyCode::Up, KeyModifiers::NONE),
+        "session.pin.toggle" => (KeyCode::Char('f'), KeyModifiers::CONTROL),
+        "stash.delete" => (KeyCode::Char('d'), KeyModifiers::CONTROL),
+        "model.dialog.provider" => (KeyCode::Char('a'), KeyModifiers::CONTROL),
+        "model.dialog.favorite" => (KeyCode::Char('f'), KeyModifiers::CONTROL),
+        "model.dialog.usage" => (KeyCode::Char('u'), KeyModifiers::CONTROL),
+        "model.cycle_recent" => (KeyCode::F(2), KeyModifiers::NONE),
+        "model.cycle_recent_reverse" => (KeyCode::F(2), KeyModifiers::SHIFT),
+        "agent.cycle" => (KeyCode::Tab, KeyModifiers::SHIFT),
+        "variant.cycle" => (KeyCode::Char('t'), KeyModifiers::CONTROL),
+        "session.page.up" => (KeyCode::PageUp, KeyModifiers::NONE),
+        "session.page.down" => (KeyCode::PageDown, KeyModifiers::NONE),
+        "session.line.up" => (
+            KeyCode::Char('y'),
+            KeyModifiers::CONTROL | KeyModifiers::ALT,
+        ),
+        "session.line.down" => (
+            KeyCode::Char('e'),
+            KeyModifiers::CONTROL | KeyModifiers::ALT,
+        ),
+        "session.half.page.up" => (
+            KeyCode::Char('u'),
+            KeyModifiers::CONTROL | KeyModifiers::ALT,
+        ),
+        "session.half.page.down" => (
+            KeyCode::Char('d'),
+            KeyModifiers::CONTROL | KeyModifiers::ALT,
+        ),
+        "session.first" => (KeyCode::Char('g'), KeyModifiers::CONTROL),
+        "session.last" => (
+            KeyCode::Char('g'),
+            KeyModifiers::CONTROL | KeyModifiers::ALT,
+        ),
+        "session.messages_last_user" => (KeyCode::End, KeyModifiers::ALT),
+        "prompt.clear" => (KeyCode::Char('c'), KeyModifiers::CONTROL),
+        "prompt.paste" => (KeyCode::Char('v'), KeyModifiers::NONE),
+        "input.submit" => (KeyCode::Enter, KeyModifiers::NONE),
+        "input.newline" => (KeyCode::Enter, KeyModifiers::SHIFT),
+        "input.move.left" => (KeyCode::Left, KeyModifiers::NONE),
+        "input.move.right" => (KeyCode::Right, KeyModifiers::NONE),
+        "input.move.up" => (KeyCode::Up, KeyModifiers::NONE),
+        "input.move.down" => (KeyCode::Down, KeyModifiers::NONE),
+        "input.select.left" => (KeyCode::Left, KeyModifiers::SHIFT),
+        "input.select.right" => (KeyCode::Right, KeyModifiers::SHIFT),
+        "input.select.up" => (KeyCode::Up, KeyModifiers::SHIFT),
+        "input.select.down" => (KeyCode::Down, KeyModifiers::SHIFT),
+        "input.line.home" => (KeyCode::Char('a'), KeyModifiers::CONTROL),
+        "input.line.end" => (KeyCode::Char('e'), KeyModifiers::CONTROL),
+        "input.select.line.home" => (
+            KeyCode::Char('a'),
+            KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+        ),
+        "input.select.line.end" => (
+            KeyCode::Char('e'),
+            KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+        ),
+        "input.visual.line.home" => (KeyCode::Char('a'), KeyModifiers::ALT),
+        "input.visual.line.end" => (KeyCode::Char('e'), KeyModifiers::ALT),
+        "input.select.visual.line.home" => {
+            (KeyCode::Char('a'), KeyModifiers::ALT | KeyModifiers::SHIFT)
+        }
+        "input.select.visual.line.end" => {
+            (KeyCode::Char('e'), KeyModifiers::ALT | KeyModifiers::SHIFT)
+        }
+        "input.select.buffer.home" => (KeyCode::Home, KeyModifiers::SHIFT),
+        "input.select.buffer.end" => (KeyCode::End, KeyModifiers::SHIFT),
+        "input.delete.line" => (
+            KeyCode::Char('d'),
+            KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+        ),
+        "input.delete.to.line.end" => (KeyCode::Char('k'), KeyModifiers::CONTROL),
+        "input.delete.to.line.start" => (KeyCode::Char('u'), KeyModifiers::CONTROL),
+        "input.backspace" => (KeyCode::Backspace, KeyModifiers::NONE),
+        "input.delete" => (KeyCode::Char('d'), KeyModifiers::CONTROL),
+        "input.undo" => (KeyCode::Char('-'), KeyModifiers::CONTROL),
+        "input.redo" => (KeyCode::Char('.'), KeyModifiers::CONTROL),
+        "input.word.forward" => (KeyCode::Char('f'), KeyModifiers::ALT),
+        "input.word.backward" => (KeyCode::Char('b'), KeyModifiers::ALT),
+        "input.select.word.forward" => {
+            (KeyCode::Char('f'), KeyModifiers::ALT | KeyModifiers::SHIFT)
+        }
+        "input.select.word.backward" => {
+            (KeyCode::Char('b'), KeyModifiers::ALT | KeyModifiers::SHIFT)
+        }
+        "input.delete.word.forward" => (KeyCode::Char('d'), KeyModifiers::ALT),
+        "input.delete.word.backward" => (KeyCode::Char('w'), KeyModifiers::CONTROL),
+        "input.select.all" => (KeyCode::Char('a'), KeyModifiers::NONE),
+        "prompt.history.previous" => (KeyCode::Up, KeyModifiers::NONE),
+        "prompt.history.next" => (KeyCode::Down, KeyModifiers::NONE),
+        "composer.subagent.up" => (KeyCode::Up, KeyModifiers::NONE),
+        "composer.subagent.down" => (KeyCode::Down, KeyModifiers::NONE),
+        "composer.subagent.select" => (KeyCode::Enter, KeyModifiers::NONE),
+        "composer.subagent.interrupt" => (KeyCode::Char('d'), KeyModifiers::CONTROL),
+        "composer.shell.up" => (KeyCode::Up, KeyModifiers::NONE),
+        "composer.shell.down" => (KeyCode::Down, KeyModifiers::NONE),
+        "composer.shell.select" => (KeyCode::Enter, KeyModifiers::NONE),
+        "composer.shell.kill" => (KeyCode::Char('d'), KeyModifiers::CONTROL),
+        "composer.script.up" => (KeyCode::Up, KeyModifiers::NONE),
+        "composer.script.down" => (KeyCode::Down, KeyModifiers::NONE),
+        "composer.script.cancel" => (KeyCode::Char('d'), KeyModifiers::CONTROL),
+        "composer.terminal.up" => (KeyCode::Up, KeyModifiers::NONE),
+        "composer.terminal.down" => (KeyCode::Down, KeyModifiers::NONE),
+        "composer.terminal.select" => (KeyCode::Enter, KeyModifiers::NONE),
+        "dialog.select.prev" => (KeyCode::Up, KeyModifiers::NONE),
+        "dialog.select.next" => (KeyCode::Down, KeyModifiers::NONE),
+        "dialog.select.page_up" => (KeyCode::PageUp, KeyModifiers::NONE),
+        "dialog.select.page_down" => (KeyCode::PageDown, KeyModifiers::NONE),
+        "dialog.select.home" => (KeyCode::Home, KeyModifiers::NONE),
+        "dialog.select.end" => (KeyCode::End, KeyModifiers::NONE),
+        "dialog.select.submit" => (KeyCode::Enter, KeyModifiers::NONE),
+        "dialog.prompt.submit" => (KeyCode::Enter, KeyModifiers::NONE),
+        "dialog.integration.rename" => (KeyCode::Char('r'), KeyModifiers::CONTROL),
+        "dialog.integration.delete" => (KeyCode::Char('d'), KeyModifiers::CONTROL),
+        "dialog.integration.copy" => (KeyCode::Tab, KeyModifiers::NONE),
+        "dialog.worktree.generate" => (KeyCode::Tab, KeyModifiers::NONE),
+        "dialog.move_session.new" => (KeyCode::Char('a'), KeyModifiers::CONTROL),
+        "dialog.move_session.move" => (KeyCode::Char('m'), KeyModifiers::CONTROL),
+        "dialog.move_session.delete" => (KeyCode::Char('d'), KeyModifiers::CONTROL),
+        "dialog.move_session.refresh" => (KeyCode::Char('r'), KeyModifiers::CONTROL),
+        "prompt.autocomplete.prev" => (KeyCode::Up, KeyModifiers::NONE),
+        "prompt.autocomplete.next" => (KeyCode::Down, KeyModifiers::NONE),
+        "prompt.autocomplete.hide" => (KeyCode::Esc, KeyModifiers::NONE),
+        "prompt.autocomplete.select" => (KeyCode::Enter, KeyModifiers::NONE),
+        "prompt.autocomplete.complete" => (KeyCode::Tab, KeyModifiers::NONE),
+        "permission.prompt.fullscreen" => (KeyCode::Char('f'), KeyModifiers::CONTROL),
+        "plugins.toggle" => (KeyCode::Enter, KeyModifiers::NONE),
+        "dialog.mcp.toggle" => (KeyCode::Char(' '), KeyModifiers::NONE),
+        "dialog.plugins.error" => (KeyCode::Char(' '), KeyModifiers::NONE),
+        "dialog.plugins.update" => (KeyCode::Char('u'), KeyModifiers::CONTROL),
+        "dialog.plugins.check" => (KeyCode::Char('r'), KeyModifiers::CONTROL),
+        "terminal.suspend" => (KeyCode::Char('z'), KeyModifiers::CONTROL),
+        "which-key.toggle" => (
+            KeyCode::Char('k'),
+            KeyModifiers::CONTROL | KeyModifiers::ALT,
+        ),
+        "which-key.layout.toggle" => (
+            KeyCode::Char('k'),
+            KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SHIFT,
+        ),
+        "which-key.pending.toggle" => (
+            KeyCode::Char('p'),
+            KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SHIFT,
+        ),
+        "which-key.group.previous" => (KeyCode::Left, KeyModifiers::CONTROL | KeyModifiers::ALT),
+        "which-key.group.next" => (KeyCode::Right, KeyModifiers::CONTROL | KeyModifiers::ALT),
+        "which-key.scroll.up" => (KeyCode::Up, KeyModifiers::CONTROL | KeyModifiers::ALT),
+        "which-key.scroll.down" => (KeyCode::Down, KeyModifiers::CONTROL | KeyModifiers::ALT),
+        "which-key.page.up" => (KeyCode::PageUp, KeyModifiers::CONTROL | KeyModifiers::ALT),
+        "which-key.page.down" => (KeyCode::PageDown, KeyModifiers::CONTROL | KeyModifiers::ALT),
+        "which-key.home" => (KeyCode::Home, KeyModifiers::CONTROL | KeyModifiers::ALT),
+        "which-key.end" => (KeyCode::End, KeyModifiers::CONTROL | KeyModifiers::ALT),
         _ => (KeyCode::Null, KeyModifiers::NONE),
     }
 }
@@ -4179,6 +4428,76 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                     // Navegación de diff estilo vim cuando la pestaña Diff está activa.
                     if app.tab == Tab::Diff {
                         match key.code {
+                            KeyCode::Char('q') => {
+                                app.tab = Tab::Session;
+                                app.diff_full = false;
+                            }
+                            KeyCode::Esc => {
+                                app.tab = Tab::Session;
+                                app.diff_full = false;
+                            }
+                            KeyCode::Char('b') => {
+                                app.diff_tree = !app.diff_tree;
+                            }
+                            KeyCode::Char('s') => {
+                                app.diff_single = !app.diff_single;
+                                app.push(format!(
+                                    "diff {}",
+                                    if app.diff_single {
+                                        "un solo parche"
+                                    } else {
+                                        "completo"
+                                    }
+                                ));
+                            }
+                            KeyCode::Char('e') => {
+                                app.diff_expanded = !app.diff_expanded;
+                                app.push(format!(
+                                    "diff {}",
+                                    if app.diff_expanded {
+                                        "expandido"
+                                    } else {
+                                        "colapsado"
+                                    }
+                                ));
+                            }
+                            KeyCode::Char('d') => {
+                                app.diff_staged = !app.diff_staged;
+                                app.refresh_diff();
+                            }
+                            KeyCode::Char('m') => {
+                                if let Some(file) = current_diff_file(&app.diff_lines, app.scroll) {
+                                    if !app.phases.reviewed_files.contains(&file) {
+                                        app.phases.reviewed_files.push(file.clone());
+                                    }
+                                    app.push(format!("marcado revisado: {file}"));
+                                }
+                            }
+                            KeyCode::Down if key.modifiers.contains(KeyModifiers::ALT) => {
+                                if let Some(pos) = app
+                                    .diff_lines
+                                    .iter()
+                                    .enumerate()
+                                    .skip(app.scroll + 1)
+                                    .find(|(_, l)| l.starts_with("diff --git"))
+                                    .map(|(i, _)| i)
+                                {
+                                    app.scroll = pos;
+                                }
+                            }
+                            KeyCode::Up if key.modifiers.contains(KeyModifiers::ALT) => {
+                                if let Some(pos) = app
+                                    .diff_lines
+                                    .iter()
+                                    .enumerate()
+                                    .take(app.scroll)
+                                    .rev()
+                                    .find(|(_, l)| l.starts_with("diff --git"))
+                                    .map(|(i, _)| i)
+                                {
+                                    app.scroll = pos;
+                                }
+                            }
                             KeyCode::Char('v') => {
                                 app.diff_split = !app.diff_split;
                                 app.push(format!(
@@ -4194,7 +4513,9 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                                 ));
                             }
                             KeyCode::Char('g') => app.scroll = 0,
-                            KeyCode::Char('G') => app.scroll = app.lines.len().saturating_sub(1),
+                            KeyCode::Char('G') => {
+                                app.scroll = app.diff_lines.len().saturating_sub(1)
+                            }
                             KeyCode::Char(']') | KeyCode::Char('n') => {
                                 if let Some(pos) = app
                                     .diff_lines
@@ -4209,8 +4530,31 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                                     app.scroll = 0;
                                 }
                             }
-                            KeyCode::Char('[') | KeyCode::Char('p') => {
-                                app.push("hunk/archivo anterior");
+                            KeyCode::Char('[') => {
+                                if let Some(pos) = app
+                                    .diff_lines
+                                    .iter()
+                                    .enumerate()
+                                    .take(app.scroll)
+                                    .rev()
+                                    .find(|(_, line)| line.starts_with("@@"))
+                                    .map(|(i, _)| i)
+                                {
+                                    app.scroll = pos;
+                                }
+                            }
+                            KeyCode::Char('p') => {
+                                if let Some(pos) = app
+                                    .diff_lines
+                                    .iter()
+                                    .enumerate()
+                                    .take(app.scroll)
+                                    .rev()
+                                    .find(|(_, line)| line.starts_with("diff --git"))
+                                    .map(|(i, _)| i)
+                                {
+                                    app.scroll = pos;
+                                }
                             }
                             KeyCode::Char('j') => {
                                 app.scroll_by(1);
@@ -4255,9 +4599,10 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                             }
                         }
                         KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                            if app.phases.undo_queued() {
-                                app.push("prompt encolado deshecho".to_string());
-                            }
+                            app.snapshot_input();
+                            let pos = app.input_cursor.min(app.input.len());
+                            app.input.replace_range(..pos, "");
+                            app.input_cursor = 0;
                         }
                         KeyCode::Char('d') if key.modifiers.contains(KeyModifiers::CONTROL) => {
                             let last = app.phases.queue.len().saturating_sub(1);
@@ -5019,10 +5364,33 @@ fn draw(frame: &mut Frame, app: &mut App) {
         let progress = app.progress_tree();
         let tree = app.project_tree();
         let diff_view: Vec<String> = {
-            let base = if app.diff_split {
-                split_diff_lines(&app.diff_lines)
+            let filtered: Vec<String> = if app.diff_tree {
+                app.diff_lines
+                    .iter()
+                    .filter(|l| l.starts_with("diff --git"))
+                    .map(|l| {
+                        l.split_whitespace()
+                            .nth(3)
+                            .unwrap_or(l.as_str())
+                            .trim_start_matches("b/")
+                            .to_string()
+                    })
+                    .collect()
+            } else if app.diff_single {
+                current_hunk_slice(&app.diff_lines, app.scroll)
+            } else if !app.diff_expanded {
+                app.diff_lines
+                    .iter()
+                    .filter(|l| l.starts_with("@@") || l.starts_with("diff --git"))
+                    .cloned()
+                    .collect()
             } else {
                 app.diff_lines.clone()
+            };
+            let base = if app.diff_split {
+                split_diff_lines(&filtered)
+            } else {
+                filtered
             };
             if app.phases.diff_wrap {
                 let width = (area.width as usize).saturating_sub(4).max(20);

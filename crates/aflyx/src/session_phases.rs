@@ -28,6 +28,7 @@ pub struct SessionPhases {
     pub search_query: String,
     pub debug_mode: bool,
     pub shell_history: Vec<String>,
+    pub reviewed_files: Vec<String>,
     pub shell_cursor: Option<usize>,
     pub animations_enabled: bool,
     pub diff_wrap: bool,
