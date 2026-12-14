@@ -941,6 +941,12 @@ struct App {
     theme_locked: bool,
     scrollbar: bool,
     terminal_title: bool,
+    which_key: bool,
+    which_key_group: usize,
+    which_key_scroll: usize,
+    which_key_layout: u8,
+    which_key_pending: bool,
+    tab_unread: Vec<bool>,
 }
 
 impl App {
@@ -1075,6 +1081,12 @@ impl App {
             theme_locked: false,
             scrollbar: true,
             terminal_title: true,
+            which_key: false,
+            which_key_group: 0,
+            which_key_scroll: 0,
+            which_key_layout: 0,
+            which_key_pending: false,
+            tab_unread: Vec::new(),
         })
     }
 
@@ -1256,6 +1268,7 @@ impl App {
                 ChatEvent::Done(_) => {
                     self.chat.pending = false;
                     self.rx = None;
+                    self.mark_inactive_tabs_unread();
                     self.next_queued();
                     break;
                 }
@@ -1263,6 +1276,7 @@ impl App {
                     self.chat.messages.push(("error".into(), error));
                     self.chat.pending = false;
                     self.rx = None;
+                    self.mark_inactive_tabs_unread();
                     self.next_queued();
                     break;
                 }
@@ -1672,6 +1686,74 @@ impl App {
         }
     }
 
+    fn sync_unread(&mut self) {
+        self.tab_unread.resize(self.phases.tabs.len(), false);
+    }
+
+    fn mark_inactive_tabs_unread(&mut self) {
+        self.sync_unread();
+        let active = self.phases.active_tab;
+        for (index, unread) in self.tab_unread.iter_mut().enumerate() {
+            if index != active {
+                *unread = true;
+            }
+        }
+    }
+
+    fn mark_tab_read(&mut self, index: usize) {
+        self.sync_unread();
+        if let Some(unread) = self.tab_unread.get_mut(index) {
+            *unread = false;
+        }
+    }
+
+    /// Familias del catálogo, ordenadas (el orden del registro se preserva
+    /// dentro de cada familia).
+    fn which_key_groups(&self) -> Vec<&'static str> {
+        let mut groups: Vec<&'static str> = crate::keymap::ACTIONS
+            .iter()
+            .map(|entry| entry.name.split('.').next().unwrap_or(""))
+            .collect();
+        groups.sort_unstable();
+        groups.dedup();
+        groups
+    }
+
+    fn which_key_entries(&self) -> Vec<&'static crate::keymap::ActionSpec> {
+        let groups = self.which_key_groups();
+        let group = groups
+            .get(self.which_key_group.min(groups.len().saturating_sub(1)))
+            .copied()
+            .unwrap_or("");
+        let prefix = format!("{group}.");
+        crate::keymap::ACTIONS
+            .iter()
+            .filter(|entry| entry.name.starts_with(&prefix))
+            .collect()
+    }
+
+    fn which_key_lines(&self) -> Vec<String> {
+        let groups = self.which_key_groups();
+        let group = groups
+            .get(self.which_key_group.min(groups.len().saturating_sub(1)))
+            .copied()
+            .unwrap_or("?");
+        let mut lines = vec![if self.which_key_pending {
+            format!("[pendiente] {group}")
+        } else {
+            group.to_string()
+        }];
+        let entries = self.which_key_entries();
+        let scroll = self.which_key_scroll.min(entries.len().saturating_sub(1));
+        for entry in entries.iter().skip(scroll).take(8) {
+            lines.push(format!("{:<24} {}", entry.keys, entry.name));
+        }
+        if lines.len() == 1 {
+            lines.push("sin acciones".to_string());
+        }
+        lines
+    }
+
     /// Ejecuta una acción del catálogo por su nombre canónico. Devuelve `true`
     /// si la acción existe y tuvo efecto (o un error accionable mostrado al
     /// usuario); `false` sólo si el nombre no pertenece al catálogo.
@@ -1696,6 +1778,7 @@ impl App {
             };
             if index < self.phases.tabs.len() {
                 self.phases.active_tab = index;
+                self.mark_tab_read(index);
                 self.push(format!(
                     "pestaña {}: {}",
                     index + 1,
@@ -1707,6 +1790,132 @@ impl App {
             return true;
         }
         match action {
+            "queued_prompt.undo" => {
+                if self.phases.undo_queued() {
+                    self.push("prompt en cola deshecho");
+                } else {
+                    self.push("no hay prompts en cola");
+                }
+                true
+            }
+            "queued_prompt.delete" => {
+                if self.phases.delete_queued(self.overlay_index) {
+                    self.push("prompt en cola borrado");
+                } else {
+                    self.push("no hay prompt en ese índice de la cola");
+                }
+                true
+            }
+            "session.tab.next_unread" => {
+                self.sync_unread();
+                let total = self.phases.tabs.len();
+                let found = (1..=total)
+                    .map(|offset| (self.phases.active_tab + offset) % total.max(1))
+                    .find(|index| self.tab_unread.get(*index).copied().unwrap_or(false));
+                if let Some(index) = found {
+                    self.phases.active_tab = index;
+                    self.mark_tab_read(index);
+                    self.push(format!(
+                        "pestaña sin leer {}: {}",
+                        index + 1,
+                        self.phases.tabs[index]
+                    ));
+                } else {
+                    self.push("no hay pestañas sin leer");
+                }
+                true
+            }
+            "session.tab.previous_unread" => {
+                self.sync_unread();
+                let total = self.phases.tabs.len();
+                let found = (1..=total)
+                    .map(|offset| {
+                        (self.phases.active_tab + total - offset % total.max(1)) % total.max(1)
+                    })
+                    .find(|index| self.tab_unread.get(*index).copied().unwrap_or(false));
+                if let Some(index) = found {
+                    self.phases.active_tab = index;
+                    self.mark_tab_read(index);
+                    self.push(format!(
+                        "pestaña sin leer {}: {}",
+                        index + 1,
+                        self.phases.tabs[index]
+                    ));
+                } else {
+                    self.push("no hay pestañas sin leer");
+                }
+                true
+            }
+            "model.cycle_recent" => {
+                self.cycle_favorite_model(false);
+                true
+            }
+            "model.cycle_recent_reverse" => {
+                self.cycle_favorite_model(true);
+                true
+            }
+            "which-key.toggle" => {
+                self.which_key = !self.which_key;
+                self.push(format!(
+                    "which-key: {}",
+                    if self.which_key { "visible" } else { "oculto" }
+                ));
+                true
+            }
+            "which-key.layout.toggle" => {
+                self.which_key_layout = (self.which_key_layout + 1) % 3;
+                self.push(format!(
+                    "which-key layout: {}",
+                    ["compacto", "lista", "rejilla"][self.which_key_layout as usize]
+                ));
+                true
+            }
+            "which-key.pending.toggle" => {
+                self.which_key_pending = !self.which_key_pending;
+                self.push(format!(
+                    "which-key pendiente: {}",
+                    if self.which_key_pending { "sí" } else { "no" }
+                ));
+                true
+            }
+            "which-key.group.previous" => {
+                let total = self.which_key_groups().len().max(1);
+                self.which_key_group = (self.which_key_group + total - 1) % total;
+                self.which_key_scroll = 0;
+                true
+            }
+            "which-key.group.next" => {
+                let total = self.which_key_groups().len().max(1);
+                self.which_key_group = (self.which_key_group + 1) % total;
+                self.which_key_scroll = 0;
+                true
+            }
+            "which-key.scroll.up" => {
+                self.which_key_scroll = self.which_key_scroll.saturating_sub(1);
+                true
+            }
+            "which-key.scroll.down" => {
+                let max = self.which_key_entries().len().saturating_sub(1);
+                self.which_key_scroll = (self.which_key_scroll + 1).min(max);
+                true
+            }
+            "which-key.page.up" => {
+                self.which_key_scroll = self.which_key_scroll.saturating_sub(10);
+                true
+            }
+            "which-key.page.down" => {
+                let max = self.which_key_entries().len().saturating_sub(1);
+                self.which_key_scroll = (self.which_key_scroll + 10).min(max);
+                true
+            }
+            "which-key.home" => {
+                self.which_key_scroll = 0;
+                true
+            }
+            "which-key.end" => {
+                self.which_key_scroll = self.which_key_entries().len().saturating_sub(1);
+                true
+            }
             "app.exit" => {
                 self.running = false;
                 true
@@ -4881,6 +5090,31 @@ fn matches_binding(
     key.code == configured.0 && key.modifiers.contains(configured.1)
 }
 
+/// Las 11 acciones del panel which-key del registro del rival.
+const WHICH_KEY_ACTIONS: &[&str] = &[
+    "which-key.toggle",
+    "which-key.layout.toggle",
+    "which-key.pending.toggle",
+    "which-key.group.previous",
+    "which-key.group.next",
+    "which-key.scroll.up",
+    "which-key.scroll.down",
+    "which-key.page.up",
+    "which-key.page.down",
+    "which-key.home",
+    "which-key.end",
+];
+
+fn which_key_action_for(
+    key: &crossterm::event::KeyEvent,
+    binds: &BTreeMap<String, String>,
+) -> Option<&'static str> {
+    WHICH_KEY_ACTIONS
+        .iter()
+        .copied()
+        .find(|action| matches_binding(key, binds, action))
+}
+
 /// Traduce una tecla pulsada en modo leader a la tecla por defecto de la
 /// acción correspondiente, leyendo los remapeos del usuario desde la tabla
 /// del catálogo (sin listas hardcodeadas).
@@ -5258,6 +5492,10 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
         }
         match event::read()? {
             Event::Key(key) if key.kind == KeyEventKind::Press => {
+                if let Some(action) = which_key_action_for(&key, &app.keybinds) {
+                    app.execute_action(action);
+                    continue;
+                }
                 if app.leader {
                     app.leader = false;
                     let leader_code = translate_leader_code(&app.keybinds, &key);
@@ -5865,7 +6103,7 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                             KeyCode::Char('G') => {
                                 app.scroll = app.diff_lines.len().saturating_sub(1)
                             }
-                            KeyCode::Char(']') | KeyCode::Char('n') => {
+                            KeyCode::Char(']') => {
                                 if let Some(pos) = app
                                     .diff_lines
                                     .iter()
@@ -5877,6 +6115,18 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                                     app.scroll = pos;
                                 } else if app.diff_lines.iter().any(|l| l.starts_with("@@")) {
                                     app.scroll = 0;
+                                }
+                            }
+                            KeyCode::Char('n') => {
+                                if let Some(pos) = app
+                                    .diff_lines
+                                    .iter()
+                                    .enumerate()
+                                    .skip(app.scroll.saturating_add(1))
+                                    .find(|(_, line)| line.starts_with("diff --git"))
+                                    .map(|(i, _)| i)
+                                {
+                                    app.scroll = pos;
                                 }
                             }
                             KeyCode::Char('[') => {
@@ -7059,6 +7309,35 @@ fn draw(frame: &mut Frame, app: &mut App) {
         state.select(Some(app.overlay_index.min(items.len().saturating_sub(1))));
         frame.render_stateful_widget(list, area, &mut state);
     }
+    draw_which_key(frame, app, accent);
+}
+
+fn draw_which_key(frame: &mut Frame, app: &App, accent: ratatui::style::Color) {
+    if !app.which_key {
+        return;
+    }
+    let lines = app.which_key_lines();
+    let height = (lines.len() as u16 + 2).min(frame.area().height.saturating_sub(2));
+    let width = frame.area().width.min(46).max(20);
+    let area = Rect {
+        x: frame.area().right().saturating_sub(width + 1),
+        y: frame.area().bottom().saturating_sub(height + 1),
+        width,
+        height,
+    };
+    frame.render_widget(Clear, area);
+    let list = List::new(
+        lines
+            .iter()
+            .map(|line| ListItem::new(Line::from(line.as_str())))
+            .collect::<Vec<_>>(),
+    )
+    .block(
+        Block::bordered()
+            .title("which-key")
+            .border_style(Style::new().fg(accent)),
+    );
+    frame.render_widget(list, area);
 }
 
 fn centered_rect(percent_x: u16, percent_y: u16, area: Rect) -> Rect {
@@ -7471,5 +7750,40 @@ mod tests {
         let mut app = App::new().unwrap();
         assert!(app.execute_action("opencode.status"));
         assert_eq!(app.overlay, Overlay::List(ListKind::Status));
+    }
+
+    #[test]
+    fn which_key_y_cola_tienen_estado_real() {
+        let mut app = App::new().unwrap();
+        assert!(app.execute_action("which-key.toggle"));
+        assert!(app.which_key);
+        assert!(!app.which_key_lines().is_empty());
+        assert!(app.execute_action("which-key.group.next"));
+        assert!(app.execute_action("which-key.layout.toggle"));
+        assert_eq!(app.which_key_layout, 1);
+        assert!(app.execute_action("which-key.pending.toggle"));
+        assert!(app.which_key_pending);
+
+        app.phases.queue_prompt("uno");
+        app.phases.queue_prompt("dos");
+        assert!(app.execute_action("queued_prompt.undo"));
+        assert_eq!(app.phases.queue.len(), 1);
+        assert!(app.execute_action("queued_prompt.delete"));
+        assert!(app.phases.queue.is_empty());
+    }
+
+    #[test]
+    fn pestañas_no_leidas_y_modelos_recientes() {
+        let mut app = App::new().unwrap();
+        app.phases.new_tab("a");
+        app.phases.new_tab("b");
+        app.phases.active_tab = 0;
+        app.mark_inactive_tabs_unread();
+        assert!(app.tab_unread[1]);
+        assert!(app.execute_action("session.tab.next_unread"));
+        assert_eq!(app.phases.active_tab, 1);
+        assert!(!app.tab_unread[1]);
+        assert!(app.execute_action("model.cycle_recent"));
+        assert!(app.execute_action("model.cycle_recent_reverse"));
     }
 }

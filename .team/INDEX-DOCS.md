@@ -15,7 +15,7 @@
 | `.team/spec/prompt-commands-and-mentions.md` | Spec exacta de / y @: 48 órdenes, popup, rangos, agentes/skills y fases de cierre. |
 | `.team/DEPENDENCY-MAP.md` | Dependencias de terceros del rival y su equivalente Rust real en nuestro código. |
 | `.team/TUI-CLI-FULL-AUDIT.md` | Auditoría TUI/CLI: superficies, brechas y decisiones de plataforma. |
-| `.team/TUI-CLI-REMAINING-GAP-MAP.md` | Cruce automático de lo que falta por acción de keybind (117/250 nombradas). |
+| `.team/TUI-CLI-REMAINING-GAP-MAP.md` | Mapa ordenado (orden del registro del rival) de las 250 acciones: 250/250 con nombre y cableadas, 0 sin cablear; pendiente de verificación exacta por familia. |
 | `.team/TUI-CLI-FULL-INVENTORY.md` | Inventario exhaustivo desde el binario: ayudas literales, 250 keybinds, slash, diálogos, eventos, env vars y terceros. |
 | `.team/GAP-ANALYSIS.md` | Brechas agrupadas por prioridad y plan de olas. |
 | `.team/INTERACTIVE-PHASES-PLAN.md` | Fases interactivas de la TUI, atajos rival vs AflyxCode y tests. |
