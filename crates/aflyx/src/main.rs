@@ -23,6 +23,7 @@ mod memory;
 mod models;
 mod monetization;
 mod orchestrator;
+mod pairing;
 mod platform;
 #[allow(dead_code)]
 mod plugin_bridge;

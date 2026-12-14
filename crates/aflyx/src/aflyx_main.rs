@@ -29,6 +29,7 @@ mod memory;
 mod models;
 mod monetization;
 mod orchestrator;
+mod pairing;
 mod platform;
 mod plugin_bridge;
 mod policy;
