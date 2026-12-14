@@ -7638,17 +7638,13 @@ fn draw(frame: &mut Frame, app: &mut App) {
     } else {
         format!("> {}", app.input)
     };
-    let hint = if tiny {
-        "Ctrl+P · /help · @archivo · !shell"
-    } else if compact {
-        "Ctrl+P · @rango · !shell · /help · Ctrl+Tab"
-    } else {
-        "Ctrl+P palette · @rango · !shell · /help · Ctrl+Tab pestañas · Ctrl+O transcript · Ctrl+T variante"
-    };
+    let rail = Span::styled("┃ ", Style::new().fg(accent));
     let input_line = if app.overlay == Overlay::Palette {
-        Line::from(input)
+        Line::from(vec![rail, Span::raw(input)])
     } else {
-        Line::from(input_spans(&app.input, accent))
+        let mut spans = vec![rail];
+        spans.extend(input_spans(&app.input, accent));
+        Line::from(spans)
     };
     let mut composer = vec![input_line];
     if !popup.is_empty() {
@@ -7668,16 +7664,26 @@ fn draw(frame: &mut Frame, app: &mut App) {
             )));
         }
     } else {
-        let hint_text = if app.leader {
-            "leader: t terminal · b sidebar · g timeline · x exportar · s stash · p pop · c fork · d duplicar · q cola · n nueva · l sesiones · a agentes · . skills · i imágenes · u undo · v normal · w cerrar · o workspace · e editor · m modelo"
-                .to_string()
+        // Línea de estado del dock, igual al golden del rival:
+        // agente · modelo · ctrl+p menu
+        let agent = app
+            .phases
+            .agent
+            .clone()
+            .unwrap_or_else(|| "Build".to_string());
+        let model = if app.model == "(auto)" {
+            app.provider.clone()
         } else {
-            anim::reconnecting_line(&app.health.status).unwrap_or_else(|| hint.to_string())
+            app.model.clone()
         };
-        composer.push(Line::from(Span::styled(
-            hint_text,
-            Style::new().fg(Color::DarkGray),
-        )));
+        composer.push(Line::from(vec![
+            Span::styled(agent, Style::new().fg(accent)),
+            Span::styled(" · ", Style::new().fg(Color::DarkGray)),
+            Span::styled(model, Style::new().fg(Color::White)),
+            Span::styled(" · ", Style::new().fg(Color::DarkGray)),
+            Span::styled("ctrl+p", Style::new().fg(Color::White)),
+            Span::styled(" menu", Style::new().fg(Color::DarkGray)),
+        ]));
         if !app.metrics.tokens.is_empty() {
             composer.push(Line::from(Span::styled(
                 anim::devtools_bar(

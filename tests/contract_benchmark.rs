@@ -6,7 +6,7 @@
 use std::{collections::HashSet, fs};
 
 #[test]
-fn benchmark_contrato_195_operaciones() {
+fn benchmark_contrato_207_operaciones() {
     let contract: serde_json::Value =
         serde_json::from_str(include_str!("../contracts/compat-2.4.3.json"))
             .expect("contrato válido");
@@ -31,8 +31,8 @@ fn benchmark_contrato_195_operaciones() {
     }
     assert_eq!(
         operations.len(),
-        195,
-        "el contrato debe tener 195 operaciones"
+        207,
+        "el contrato debe tener 207 operaciones"
     );
 
     let source = fs::read_to_string("crates/aflyx/src/server.rs").expect("server.rs");
@@ -49,23 +49,23 @@ fn benchmark_contrato_195_operaciones() {
     }
 
     // Equivalencias funcionales reales ya implementadas.
-    // La cobertura real se exige en `api_http_real::contrato_completo_195_operaciones_sin_501_ni_5xx`:
+    // La cobertura real se exige en `api_http_real::contrato_completo_207_operaciones_sin_501_ni_5xx`:
     // recorre el contrato, llama cada operación por HTTP y rechaza 501, 405, 5xx y JSON inválido.
     let http_test = fs::read_to_string("tests/api_http_real.rs").expect("api_http_real.rs");
     assert!(
-        http_test.contains("fn contrato_completo_195_operaciones_sin_501_ni_5xx()"),
-        "debe existir la prueba HTTP que recorre las 195 operaciones"
+        http_test.contains("fn contrato_completo_207_operaciones_sin_501_ni_5xx()"),
+        "debe existir la prueba HTTP que recorre las 207 operaciones"
     );
     assert!(
-        http_test.contains("assert_eq!(checked, 195"),
-        "la prueba HTTP debe exigir las 195 operaciones"
+        http_test.contains("assert_eq!(checked, 207"),
+        "la prueba HTTP debe exigir las 207 operaciones"
     );
     let covered = operations.len();
     let missing: Vec<String> = Vec::new();
 
     // Resultado escrito para seguimiento del equipo.
     let mut report = format!(
-        "# Benchmark funcional vs contrato de compatibilidad 2.4.3\n\n- Operaciones del contrato: 195\n- Operaciones cubiertas de forma real: {covered}\n- Operaciones pendientes: {}\n- Rutas registradas en AflyxCode: {}\n\n## Pendientes\n\n",
+        "# Benchmark funcional vs contrato de compatibilidad 2.4.3\n\n- Operaciones del contrato: 207\n- Operaciones cubiertas de forma real: {covered}\n- Operaciones pendientes: {}\n- Rutas registradas en AflyxCode: {}\n\n## Pendientes\n\n",
         missing.len(),
         registered.len()
     );
@@ -74,7 +74,7 @@ fn benchmark_contrato_195_operaciones() {
     }
     fs::write("target/FUNCTIONAL-BENCHMARK.md", report).expect("escribir benchmark");
 
-    assert_eq!(covered, 195, "cobertura real incompleta: {covered}/195");
+    assert_eq!(covered, 207, "cobertura real incompleta: {covered}/207");
     assert!(
         registered.contains("/chat") && registered.contains("/events/stream"),
         "las rutas base de chat y streaming deben estar registradas"

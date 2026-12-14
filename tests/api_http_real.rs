@@ -143,7 +143,7 @@ fn sesion_http_comportamiento_real_y_persistente() {
     let (status, info) = daemon.call(reqwest::Method::GET, "/api/info", None);
     assert_eq!(status, reqwest::StatusCode::OK);
     assert_eq!(info["product"], "AflyxCode");
-    assert_eq!(info["operations"], 195);
+    assert_eq!(info["operations"], 207);
 
     let (status, created) = daemon.call(
         reqwest::Method::POST,
@@ -1260,7 +1260,7 @@ fn contrato_restante_efectos_reales() {
 }
 
 #[test]
-fn contrato_completo_195_operaciones_sin_501_ni_5xx() {
+fn contrato_completo_207_operaciones_sin_501_ni_5xx() {
     let daemon = Daemon::start();
     fs::write(daemon.dir.join("ws/README.md"), "contenido real\n").expect("README");
     daemon.call(
@@ -1403,7 +1403,7 @@ fn contrato_completo_195_operaciones_sin_501_ni_5xx() {
         }
     }
 
-    assert_eq!(checked, 195, "deben probarse las 195 operaciones");
+    assert_eq!(checked, 207, "deben probarse las 207 operaciones");
     assert!(
         success >= 120,
         "solo {success} respuestas 2xx de {checked}; fallos: {failures:#?}"
