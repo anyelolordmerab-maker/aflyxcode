@@ -4679,9 +4679,9 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                 let cleaned = if app.phases.paste_summary && text.lines().count() > 3 {
                     format!("[pegado: {} líneas]", text.lines().count())
                 } else {
-                    text.replace("\r\n", " ")
-                        .replace('\n', " ")
-                        .replace('\r', " ")
+                    text.chars()
+                        .map(|c| if c == '\n' || c == '\r' { ' ' } else { c })
+                        .collect::<String>()
                 };
                 let pos = app.input_cursor.min(app.input.len());
                 app.input.insert_str(pos, &cleaned);
