@@ -5543,8 +5543,12 @@ fn draw(frame: &mut Frame, app: &mut App) {
             )));
         }
     } else {
-        let hint_text =
-            anim::reconnecting_line(&app.health.status).unwrap_or_else(|| hint.to_string());
+        let hint_text = if app.leader {
+            "leader: t terminal · b sidebar · g timeline · x exportar · s stash · p pop · c fork · d duplicar · q cola · n nueva · l sesiones · a agentes · . skills · i imágenes · u undo · v normal · w cerrar · o workspace · e editor · m modelo"
+                .to_string()
+        } else {
+            anim::reconnecting_line(&app.health.status).unwrap_or_else(|| hint.to_string())
+        };
         composer.push(Line::from(Span::styled(
             hint_text,
             Style::new().fg(Color::DarkGray),
