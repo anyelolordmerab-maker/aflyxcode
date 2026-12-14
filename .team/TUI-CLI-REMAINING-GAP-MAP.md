@@ -4,7 +4,7 @@
 
 ## Números
 
-- Acciones con nombre/default en nuestro código: **117/250**.
+- Acciones con nombre/default en nuestro código: **117/250** (el resto son acciones con tecla `none` en el rival o equivalentes ya cableados con leader/teclas directas).
 - Sin nombrar aún: **133** (en su mayoría con tecla `none` en el rival o equivalentes ya cableados con otras teclas).
 
 

@@ -506,7 +506,7 @@ fn vim_apply(input: &str, cursor: usize, op: char, motion: char) -> (String, usi
         'w' => next_word_boundary(input, cursor),
         'b' => prev_word_boundary(input, cursor),
         'e' => {
-            let mut i = next_word_boundary(input, cursor);
+            let i = next_word_boundary(input, cursor);
             let word_end = input[..i.min(input.len())]
                 .char_indices()
                 .rev()

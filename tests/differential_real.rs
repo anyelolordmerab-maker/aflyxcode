@@ -99,3 +99,57 @@ fn interfaz_cli_cubre_las_banderas_reales_del_rival() {
         our_flags.len()
     );
 }
+
+#[test]
+fn todos_los_subcomandos_del_rival_existen_en_aflyx() {
+    let Some(competitor) = competitor() else {
+        eprintln!("OMITIDO: AFLYX_COMPETITOR_BIN no disponible");
+        return;
+    };
+    let ours = env!("CARGO_BIN_EXE_aflyx");
+    let rival_help = output(&competitor, &["--help"]);
+    let mut in_subs = false;
+    let mut subcommands = Vec::new();
+    for line in rival_help.lines() {
+        if line.trim().starts_with("SUBCOMMANDS") {
+            in_subs = true;
+            continue;
+        }
+        if in_subs {
+            let name = line.trim().split_whitespace().next().unwrap_or("");
+            if name.is_empty() {
+                if !subcommands.is_empty() {
+                    break;
+                }
+                continue;
+            }
+            if name.chars().all(|c| c.is_ascii_lowercase() || c == '-')
+                && !subcommands.contains(&name.to_string())
+            {
+                subcommands.push(name.to_string());
+            }
+        }
+    }
+    assert!(
+        subcommands.len() >= 15,
+        "parseo de subcomandos: {subcommands:?}"
+    );
+    for sub in &subcommands {
+        let out = Command::new(ours)
+            .args([sub, "--help"])
+            .stdin(std::process::Stdio::null())
+            .output()
+            .expect("ejecutar aflyx");
+        assert!(
+            out.status.success(),
+            "aflyx {sub} --help debe salir 0: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            text.contains("Usage"),
+            "aflyx {sub} --help sin Usage: {text:.200}"
+        );
+    }
+    eprintln!("DIFERENCIAL seed=subcommands count={}", subcommands.len());
+}

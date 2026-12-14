@@ -11,6 +11,12 @@
 | `.team/EXECUTION-PROTOCOL.md` | **Protocolo de ejecución por capacidad**, con compuertas y aprobación del usuario. |
 | `.team/constitution.md` | Principios innegociables (BYOK, nombres nativos, fail-closed, Rust, SDD). |
 | `.team/honest-gap-assessment.md` | Evaluación honesta y severidad de gaps (P0/P1/P2). |
+| `.team/spec/skill-capability-layer.md` | SCL: la skill como capa funcional declarativa con sandbox, trust y auditoría. |
+| `.team/spec/prompt-commands-and-mentions.md` | Spec exacta de / y @: 48 órdenes, popup, rangos, agentes/skills y fases de cierre. |
+| `.team/DEPENDENCY-MAP.md` | Dependencias de terceros del rival y su equivalente Rust real en nuestro código. |
+| `.team/TUI-CLI-FULL-AUDIT.md` | Auditoría TUI/CLI: superficies, brechas y decisiones de plataforma. |
+| `.team/TUI-CLI-REMAINING-GAP-MAP.md` | Cruce automático de lo que falta por acción de keybind (117/250 nombradas). |
+| `.team/TUI-CLI-FULL-INVENTORY.md` | Inventario exhaustivo desde el binario: ayudas literales, 250 keybinds, slash, diálogos, eventos, env vars y terceros. |
 | `.team/GAP-ANALYSIS.md` | Brechas agrupadas por prioridad y plan de olas. |
 | `.team/INTERACTIVE-PHASES-PLAN.md` | Fases interactivas de la TUI, atajos rival vs AflyxCode y tests. |
 | `.team/COMPETITOR-MATRIX.md` | Dossier elemento a elemento de cada competidor con fuente exacta. |

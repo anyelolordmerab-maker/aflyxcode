@@ -217,7 +217,7 @@ Cada dependencia rival tiene su equivalente **implementado** en Rust; esto es lo
 | `minimatch` | glob propio | `tools/codemode.rs::glob_files` |
 | `marked` | render/strip propio | `agent_tools.rs::strip_html`, `tools/diffview.rs` |
 | `iroh` (P2P) | **no incluido aún**: pairing vía HTTP del daemon (`/api/ext/remote`) | `ext_compat.rs` (remote pair), `platform.rs` (backends) |
-| `@parcel/watcher` | **no incluido aún**: sin watcher; skills se descubren al arrancar | `extensions.rs` |
+| `@parcel/watcher` | sin crate: refresco por frame/polling en la TUI (árbol, skills y candidatos se recomputan al dibujar) | `tui.rs` (draw), `extensions.rs` |
 | `ghostty`/`xterm` | terminal propia sobre PTY real | `tui/terminal.rs` |
 | `sentry`/analytics | **no incluido por decisión** (sin telemetría) | — |
 | `ws`/`undici` | SSE + WebSocket crudo propio | `server.rs` (SSE), `dashboard.rs` (WS handshake manual) |
