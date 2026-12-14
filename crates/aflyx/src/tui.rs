@@ -4274,15 +4274,6 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                             app.open(Overlay::List(ListKind::Queue));
                             continue;
                         }
-                        KeyCode::Char('q') if false => {
-                            if let Some(prompt) = app.phases.next_queued() {
-                                app.input = prompt;
-                                app.push("prompt de la cola restaurado");
-                            } else {
-                                app.push("cola vacía");
-                            }
-                            continue;
-                        }
                         KeyCode::Char('n') => {
                             app.open(Overlay::List(ListKind::NewSession));
                             continue;
