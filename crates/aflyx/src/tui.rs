@@ -544,6 +544,7 @@ struct App {
     vim_normal: bool,
     diff_split: bool,
     diff_full: bool,
+    input_cursor: usize,
 }
 
 impl App {
@@ -662,6 +663,7 @@ impl App {
             vim_normal: false,
             diff_split: true,
             diff_full: false,
+            input_cursor: 0,
         })
     }
 
@@ -944,7 +946,8 @@ impl App {
         if self.popup_dismissed {
             return Vec::new();
         }
-        let Some(trigger) = crate::prompt::current_trigger(&self.input) else {
+        let Some(trigger) = crate::prompt::current_trigger_at(&self.input, self.input_cursor)
+        else {
             return Vec::new();
         };
         match trigger.kind {
@@ -1055,7 +1058,8 @@ impl App {
     /// Completa (Tab/select) la sugerencia seleccionada en el token del disparador.
     fn complete_suggestion(&mut self) {
         let detailed = self.suggestions_detailed();
-        let Some(trigger) = crate::prompt::current_trigger(&self.input) else {
+        let Some(trigger) = crate::prompt::current_trigger_at(&self.input, self.input_cursor)
+        else {
             return;
         };
         let index = self.overlay_index.min(detailed.len().saturating_sub(1));
@@ -1066,7 +1070,9 @@ impl App {
         self.phases.bump_frecency(&selected.label);
         if selected.kind == "directory" {
             let insert = format!("@{}/", selected.label.trim_end_matches('/'));
-            self.input.replace_range(trigger.start.., &insert);
+            self.input
+                .replace_range(trigger.start..trigger.end, &insert);
+            self.input_cursor = trigger.start + insert.len();
             self.overlay_index = 0;
             self.popup_dismissed = false;
             return;
@@ -1079,7 +1085,9 @@ impl App {
         if needs_space && !replacement.ends_with(' ') {
             replacement.push(' ');
         }
-        self.input.replace_range(trigger.start.., &replacement);
+        self.input
+            .replace_range(trigger.start..trigger.end, &replacement);
+        self.input_cursor = trigger.start + replacement.len();
         self.overlay_index = 0;
     }
 
@@ -2446,6 +2454,7 @@ impl App {
     fn execute(&mut self) {
         let command = self.input.trim().to_string();
         self.input.clear();
+        self.input_cursor = 0;
         self.overlay_index = 0;
         self.popup_dismissed = false;
         if command.is_empty() {
@@ -3531,6 +3540,32 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                             }
                             continue;
                         }
+                        KeyCode::Left if app.overlay == Overlay::None => {
+                            let pos = app.input_cursor.min(app.input.len());
+                            if pos > 0 {
+                                app.input_cursor = app.input[..pos]
+                                    .char_indices()
+                                    .last()
+                                    .map(|(i, _)| i)
+                                    .unwrap_or(0);
+                            }
+                        }
+                        KeyCode::Right if app.overlay == Overlay::None => {
+                            let pos = app.input_cursor.min(app.input.len());
+                            if pos < app.input.len() {
+                                app.input_cursor = app.input[pos..]
+                                    .char_indices()
+                                    .nth(1)
+                                    .map(|(i, _)| pos + i)
+                                    .unwrap_or(app.input.len());
+                            }
+                        }
+                        KeyCode::Home if app.overlay == Overlay::None => {
+                            app.input_cursor = 0;
+                        }
+                        KeyCode::End if app.overlay == Overlay::None => {
+                            app.input_cursor = app.input.len();
+                        }
                         KeyCode::Down => {
                             app.next_terminal();
                             continue;
@@ -3855,13 +3890,24 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                                 }
                             } else {
                                 app.popup_dismissed = false;
-                                app.input.push(ch);
+                                let pos = app.input_cursor.min(app.input.len());
+                                app.input.insert(pos, ch);
+                                app.input_cursor = pos + ch.len_utf8();
                             }
                             app.overlay_index = 0;
                         }
                         KeyCode::Backspace => {
                             app.popup_dismissed = false;
-                            app.input.pop();
+                            let pos = app.input_cursor.min(app.input.len());
+                            if pos > 0 {
+                                let prev = app.input[..pos]
+                                    .char_indices()
+                                    .last()
+                                    .map(|(i, _)| i)
+                                    .unwrap_or(0);
+                                app.input.replace_range(prev..pos, "");
+                                app.input_cursor = prev;
+                            }
                             app.overlay_index = 0;
                         }
                         KeyCode::Tab => app.complete_suggestion(),
@@ -3887,7 +3933,8 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                             }
                         }
                         KeyCode::Enter => {
-                            let trigger = crate::prompt::current_trigger(&app.input);
+                            let trigger =
+                                crate::prompt::current_trigger_at(&app.input, app.input_cursor);
                             let detailed = app.suggestions_detailed();
                             if let (Some(trigger), Some(selected)) = (
                                 &trigger,

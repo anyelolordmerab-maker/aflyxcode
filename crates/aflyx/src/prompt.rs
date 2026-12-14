@@ -23,13 +23,20 @@ pub enum TriggerKind {
 pub struct Trigger {
     pub kind: TriggerKind,
     pub start: usize,
+    pub end: usize,
     pub query: String,
 }
 
 /// Encuentra el disparador activo al final de `input`.
 /// `/` solo al inicio; `@` en límite de token (inicio o tras espacio).
 pub fn current_trigger(input: &str) -> Option<Trigger> {
-    let bytes = input.as_bytes();
+    current_trigger_at(input, input.len())
+}
+
+pub fn current_trigger_at(input: &str, cursor: usize) -> Option<Trigger> {
+    let cursor = cursor.min(input.len());
+    let text = &input[..cursor];
+    let bytes = text.as_bytes();
     let mut i = bytes.len();
     while i > 0 {
         i -= 1;
@@ -41,14 +48,16 @@ pub fn current_trigger(input: &str) -> Option<Trigger> {
             return Some(Trigger {
                 kind: TriggerKind::Mention,
                 start: i,
-                query: input[i + 1..].to_string(),
+                end: cursor,
+                query: text[i + 1..].to_string(),
             });
         }
         if ch == '/' && i == 0 {
             return Some(Trigger {
                 kind: TriggerKind::Slash,
                 start: 0,
-                query: input[1..].to_string(),
+                end: cursor,
+                query: text[1..].to_string(),
             });
         }
     }
