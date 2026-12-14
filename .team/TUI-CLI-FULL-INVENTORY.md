@@ -1167,3 +1167,12 @@ El top está en §9. La mayoría son gateways de IA del catálogo de proveedores
 
 1. Temas con nombre propio del rival (`opencode`, `opencode-classic`, `catppuccin-*`, `nord`) en `settings::list_themes()`.
 2. Nada más que extraer de literales: el resto de la paridad es semántica (195 ops) y comportamiento de la TUI ya cableado.
+
+## 12. Sonda de API real (2026-12-14, binario instalado)
+
+`opencode-243 serve` con `OPENCODE_SERVER_PASSWORD` responde en `/api/*` con Basic auth de usuario `opencode` (sin auth: `{"_tag":"UnauthorizedError"}`). Formas verificadas en vivo:
+
+- `GET /api/global/health` → 200 con auth.
+- `GET /api/session` → `{"data":[],"cursor":{"previous":null,"next":null}}` — misma forma `data`+`cursor` que implementa AflyxCode.
+
+El diferencial automatizado vive en `tests/differential_real.rs` (`api_real_coincide_en_forma_con_aflyx`, compara claves de `/api/session|config|provider|agent`); se ejecuta donde exista el binario del rival y se omite con mensaje explícito en CI.

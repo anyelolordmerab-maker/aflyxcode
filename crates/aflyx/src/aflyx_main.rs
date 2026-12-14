@@ -19,6 +19,7 @@ mod error;
 mod ext_compat;
 mod extensions;
 mod hooks;
+mod keymap;
 mod local_automation;
 mod lsp;
 mod mcp;
