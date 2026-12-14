@@ -3754,9 +3754,15 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                             continue;
                         }
                         KeyCode::Char('n') => {
-                            app.phases
-                                .new_tab(&format!("session-{}", app.phases.tabs.len() + 1));
-                            app.push("nueva sesión creada");
+                            app.open(Overlay::List(ListKind::NewSession));
+                            continue;
+                        }
+                        KeyCode::Char('a') => {
+                            app.open(Overlay::List(ListKind::Agents));
+                            continue;
+                        }
+                        KeyCode::Char('.') => {
+                            app.open(Overlay::List(ListKind::Skills));
                             continue;
                         }
                         KeyCode::Char('l') => {
@@ -4239,6 +4245,16 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                         }
                         KeyCode::End if app.overlay == Overlay::None => {
                             app.scroll = app.lines.len().saturating_sub(1);
+                        }
+                        KeyCode::Char('z') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                            match app.active_terminal() {
+                                Some(session) => match session.suspend() {
+                                    Ok(()) => app
+                                        .push("terminal suspendida (fg para reanudar)".to_string()),
+                                    Err(error) => app.push(format!("terminal: {error}")),
+                                },
+                                None => app.push("sin terminal activa".to_string()),
+                            }
                         }
                         KeyCode::Char(ch) => {
                             if app.vim_normal && app.overlay == Overlay::None {

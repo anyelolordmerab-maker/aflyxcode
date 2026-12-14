@@ -77,6 +77,13 @@ impl TerminalSession {
         })
     }
 
+    /// Suspende el proceso en primer plano (Ctrl+Z a la PTY: SIGTSTP).
+    pub fn suspend(&mut self) -> Result<()> {
+        self.writer.write_all(&[0x1a])?;
+        self.writer.flush()?;
+        Ok(())
+    }
+
     /// Drena salida disponible sin bloquear el loop de la TUI.
     pub fn poll(&mut self) {
         loop {
