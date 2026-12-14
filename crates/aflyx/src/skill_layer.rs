@@ -886,6 +886,9 @@ mod tests {
         assert_eq!(cap.manifest.hooks.len(), 1);
         assert_eq!(cap.manifest.setup.len(), 1);
         assert_eq!(cap.manifest.dependencies.binaries, vec!["sh"]);
+        // La confianza persiste entre binarios en el mismo runner: revocar
+        // primero evita que un hash viejo haga omitir el hook.
+        let _ = revoke_trust("completa");
         trust_skill("completa", &cap.hash).unwrap();
         let seen: std::sync::Arc<std::sync::Mutex<Vec<String>>> = Default::default();
         let captured = seen.clone();

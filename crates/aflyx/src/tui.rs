@@ -2687,7 +2687,16 @@ impl App {
                     .map(|p| p.models)
                     .unwrap_or_default();
                 models.sort_by_key(|m| std::cmp::Reverse(m.free_tier));
-                models.into_iter().map(|m| m.id).collect()
+                models
+                    .into_iter()
+                    .map(|m| {
+                        if m.id == self.model {
+                            format!("● {}", m.id)
+                        } else {
+                            m.id
+                        }
+                    })
+                    .collect()
             }
             Overlay::Provider => crate::settings_catalog::all()
                 .into_iter()
@@ -3295,7 +3304,8 @@ impl App {
             }
             Overlay::Model => {
                 let items = self.overlay_items();
-                if let Some(id) = items.get(self.overlay_index).cloned() {
+                if let Some(item) = items.get(self.overlay_index).cloned() {
+                    let id = item.trim_start_matches("● ").to_string();
                     self.model = id.clone();
                     self.push(format!("modelo: {}/{}", self.provider, id));
                     self.overlay = Overlay::None;
@@ -5782,6 +5792,12 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                                 let len = app.overlay_items().len();
                                 app.overlay_index = len.saturating_sub(1);
                             }
+                            KeyCode::Char('a')
+                                if app.overlay == Overlay::Model
+                                    && key.modifiers.contains(KeyModifiers::CONTROL) =>
+                            {
+                                app.open(Overlay::Provider);
+                            }
                             KeyCode::Char('d')
                                 if app.overlay == Overlay::List(ListKind::Sessions)
                                     && key.modifiers.contains(KeyModifiers::CONTROL) =>
@@ -7717,7 +7733,7 @@ fn draw(frame: &mut Frame, app: &mut App) {
         let title = match app.overlay {
             Overlay::Help => "Ayuda / comandos",
             Overlay::Settings => "Settings (Enter cambia el valor)",
-            Overlay::Model => "Modelos (Enter selecciona)",
+            Overlay::Model => "Select model · View all integrations ctrl+a",
             Overlay::Provider => "Proveedores (Enter selecciona)",
             Overlay::Permission => "Permiso para ejecutar (a/r/d)",
             Overlay::Palette => "Command palette",
