@@ -78,7 +78,7 @@ pub fn exporter_from(env: &BTreeMap<String, String>) -> &'static str {
 pub fn build_span_payload(
     env: &BTreeMap<String, String>,
     name: &str,
-    started: Instant,
+    _started: Instant,
     elapsed: Duration,
     attributes: &BTreeMap<String, String>,
     ok: bool,
@@ -126,10 +126,10 @@ pub fn append_span_to(path: &std::path::Path, payload: &Value) -> anyhow::Result
 }
 
 pub fn record_span(name: &str, started: Instant, attributes: &BTreeMap<String, String>, ok: bool) {
-    let env = env_map();
-    if !enabled_from(&env) {
+    if !enabled() {
         return;
     }
+    let env = env_map();
     let elapsed = started.elapsed();
     let payload = build_span_payload(&env, name, started, elapsed, attributes, ok);
     match exporter_from(&env) {

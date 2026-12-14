@@ -6060,7 +6060,12 @@ fn draw(frame: &mut Frame, app: &mut App) {
     } else {
         "Ctrl+P palette · @rango · !shell · /help · Ctrl+Tab pestañas · Ctrl+O transcript · Ctrl+T variante"
     };
-    let mut composer = vec![Line::from(input_spans(&app.input, accent))];
+    let input_line = if app.overlay == Overlay::Palette {
+        Line::from(input)
+    } else {
+        Line::from(input_spans(&app.input, accent))
+    };
+    let mut composer = vec![input_line];
     if !popup.is_empty() {
         for (index, item) in popup.iter().take(6).enumerate() {
             let marker = if index == app.overlay_index.min(popup.len() - 1) {
