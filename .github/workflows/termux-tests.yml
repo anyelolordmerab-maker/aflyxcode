@@ -21,7 +21,6 @@ permissions:
 jobs:
   termux-qemu:
     name: termux aarch64 (tests con qemu)
-    needs: termux
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:

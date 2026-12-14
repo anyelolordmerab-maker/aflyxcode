@@ -8063,7 +8063,7 @@ fn chat_view(app: &App, width: usize) -> Vec<Line<'static>> {
 /// Layout mini del rival: mensajes y dock de prompt, sin header ni métricas.
 fn draw_mini(frame: &mut Frame, app: &App, accent: Color) {
     let [body, footer] =
-        Layout::vertical([Constraint::Min(1), Constraint::Length(3)]).areas(frame.area());
+        Layout::vertical([Constraint::Min(1), Constraint::Length(4)]).areas(frame.area());
     let width = (body.width.saturating_sub(2) as usize).max(8);
     let mut lines = chat_view(app, width);
     let viewport = (body.height.saturating_sub(2) as usize).max(1);
@@ -8814,7 +8814,8 @@ mod tests {
         let text: String = buffer.content().iter().map(|cell| cell.symbol()).collect();
         assert!(text.contains("AflyxCode"));
         assert!(text.contains("Settings"));
-        assert!(text.contains("ui.theme"));
+        assert!(text.contains("Theme"));
+        assert!(text.contains("Verbosity"));
         Ok(())
     }
 
