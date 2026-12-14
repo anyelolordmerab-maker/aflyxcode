@@ -2704,12 +2704,13 @@ impl App {
                     crate::prompt::canonical_command(&slash_name).unwrap_or("/__unknown");
                 if canonical == "/__unknown" {
                     let wanted_owned = slash_name.trim_start_matches('/').to_string();
-                    let wanted = wanted_owned.as_str();
                     // Workflows declarados por skills: se validan y se crean en el store.
                     let workflow_hit = self.skill_entries().iter().find_map(|entry| {
                         crate::skill_layer::load_workflows(entry)
                             .ok()
-                            .and_then(|list| list.into_iter().find(|(name, _)| name == wanted))
+                            .and_then(|list| {
+                                list.into_iter().find(|(name, _)| name == wanted_owned)
+                            })
                     });
                     if let Some((_, spec)) = workflow_hit {
                         match self.open_local_store() {
@@ -2731,7 +2732,7 @@ impl App {
                         crate::skill_layer::load_capabilities(entry)
                             .ok()
                             .flatten()
-                            .map(|cap| cap.manifest.commands.iter().any(|c| c.name == wanted))
+                            .map(|cap| cap.manifest.commands.iter().any(|c| c.name == wanted_owned))
                             .unwrap_or(false)
                     });
                     if is_skill_command {
