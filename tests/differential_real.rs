@@ -284,5 +284,7 @@ fn api_real_coincide_en_forma_con_aflyx() {
         }
     }
     let _ = rival.kill();
+    let _ = rival.wait();
     let _ = own.kill();
+    let _ = own.wait();
 }
