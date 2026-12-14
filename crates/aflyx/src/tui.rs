@@ -6935,6 +6935,281 @@ fn theme_colors(name: &str) -> (Color, Color, Color) {
             Color::Rgb(127, 159, 127),
             Color::Rgb(204, 147, 147),
         ),
+        "aura-dark" => (
+            Color::Rgb(97, 255, 202),
+            Color::Rgb(157, 255, 101),
+            Color::Rgb(255, 103, 103),
+        ),
+        "aura-light" => (
+            Color::Rgb(97, 255, 202),
+            Color::Rgb(157, 255, 101),
+            Color::Rgb(255, 103, 103),
+        ),
+        "ayu-dark" => (
+            Color::Rgb(125, 211, 252),
+            Color::Rgb(143, 210, 140),
+            Color::Rgb(255, 123, 114),
+        ),
+        "ayu-light" => (
+            Color::Rgb(125, 211, 252),
+            Color::Rgb(143, 210, 140),
+            Color::Rgb(255, 123, 114),
+        ),
+        "carbonfox-dark" => (
+            Color::Rgb(51, 177, 255),
+            Color::Rgb(37, 190, 106),
+            Color::Rgb(238, 83, 150),
+        ),
+        "carbonfox-light" => (
+            Color::Rgb(51, 177, 255),
+            Color::Rgb(37, 190, 106),
+            Color::Rgb(238, 83, 150),
+        ),
+        "catppuccin-dark" => (
+            Color::Rgb(125, 211, 252),
+            Color::Rgb(143, 210, 140),
+            Color::Rgb(255, 123, 114),
+        ),
+        "catppuccin-light" => (
+            Color::Rgb(125, 211, 252),
+            Color::Rgb(143, 210, 140),
+            Color::Rgb(255, 123, 114),
+        ),
+        "catppuccin-frappe-dark" => (
+            Color::Rgb(125, 211, 252),
+            Color::Rgb(143, 210, 140),
+            Color::Rgb(255, 123, 114),
+        ),
+        "catppuccin-frappe-light" => (
+            Color::Rgb(125, 211, 252),
+            Color::Rgb(143, 210, 140),
+            Color::Rgb(255, 123, 114),
+        ),
+        "catppuccin-macchiato-dark" => (
+            Color::Rgb(125, 211, 252),
+            Color::Rgb(143, 210, 140),
+            Color::Rgb(255, 123, 114),
+        ),
+        "catppuccin-macchiato-light" => (
+            Color::Rgb(125, 211, 252),
+            Color::Rgb(143, 210, 140),
+            Color::Rgb(255, 123, 114),
+        ),
+        "cobalt2-dark" => (
+            Color::Rgb(125, 211, 252),
+            Color::Rgb(158, 255, 128),
+            Color::Rgb(255, 0, 136),
+        ),
+        "cobalt2-light" => (
+            Color::Rgb(125, 211, 252),
+            Color::Rgb(158, 255, 128),
+            Color::Rgb(255, 0, 136),
+        ),
+        "cursor-dark" => (
+            Color::Rgb(125, 211, 252),
+            Color::Rgb(143, 210, 140),
+            Color::Rgb(255, 123, 114),
+        ),
+        "cursor-light" => (
+            Color::Rgb(125, 211, 252),
+            Color::Rgb(143, 210, 140),
+            Color::Rgb(255, 123, 114),
+        ),
+        "dracula-dark" => (
+            Color::Rgb(139, 233, 253),
+            Color::Rgb(80, 250, 123),
+            Color::Rgb(255, 85, 85),
+        ),
+        "dracula-light" => (
+            Color::Rgb(139, 233, 253),
+            Color::Rgb(80, 250, 123),
+            Color::Rgb(255, 85, 85),
+        ),
+        "everforest-dark" => (
+            Color::Rgb(125, 211, 252),
+            Color::Rgb(143, 210, 140),
+            Color::Rgb(255, 123, 114),
+        ),
+        "everforest-light" => (
+            Color::Rgb(125, 211, 252),
+            Color::Rgb(143, 210, 140),
+            Color::Rgb(255, 123, 114),
+        ),
+        "flexoki-dark" => (
+            Color::Rgb(125, 211, 252),
+            Color::Rgb(143, 210, 140),
+            Color::Rgb(255, 123, 114),
+        ),
+        "flexoki-light" => (
+            Color::Rgb(125, 211, 252),
+            Color::Rgb(143, 210, 140),
+            Color::Rgb(255, 123, 114),
+        ),
+        "github-dark" => (
+            Color::Rgb(125, 211, 252),
+            Color::Rgb(143, 210, 140),
+            Color::Rgb(255, 123, 114),
+        ),
+        "github-light" => (
+            Color::Rgb(125, 211, 252),
+            Color::Rgb(143, 210, 140),
+            Color::Rgb(255, 123, 114),
+        ),
+        "gruvbox-dark" => (
+            Color::Rgb(125, 211, 252),
+            Color::Rgb(143, 210, 140),
+            Color::Rgb(255, 123, 114),
+        ),
+        "gruvbox-light" => (
+            Color::Rgb(125, 211, 252),
+            Color::Rgb(143, 210, 140),
+            Color::Rgb(255, 123, 114),
+        ),
+        "kanagawa-dark" => (
+            Color::Rgb(125, 211, 252),
+            Color::Rgb(143, 210, 140),
+            Color::Rgb(255, 123, 114),
+        ),
+        "kanagawa-light" => (
+            Color::Rgb(125, 211, 252),
+            Color::Rgb(143, 210, 140),
+            Color::Rgb(255, 123, 114),
+        ),
+        "lucent-orng-dark" => (
+            Color::Rgb(125, 211, 252),
+            Color::Rgb(143, 210, 140),
+            Color::Rgb(255, 123, 114),
+        ),
+        "lucent-orng-light" => (
+            Color::Rgb(125, 211, 252),
+            Color::Rgb(143, 210, 140),
+            Color::Rgb(255, 123, 114),
+        ),
+        "material-dark" => (
+            Color::Rgb(125, 211, 252),
+            Color::Rgb(143, 210, 140),
+            Color::Rgb(255, 123, 114),
+        ),
+        "material-light" => (
+            Color::Rgb(125, 211, 252),
+            Color::Rgb(143, 210, 140),
+            Color::Rgb(255, 123, 114),
+        ),
+        "matrix-dark" => (
+            Color::Rgb(125, 211, 252),
+            Color::Rgb(143, 210, 140),
+            Color::Rgb(255, 123, 114),
+        ),
+        "matrix-light" => (
+            Color::Rgb(125, 211, 252),
+            Color::Rgb(143, 210, 140),
+            Color::Rgb(255, 123, 114),
+        ),
+        "mercury-dark" => (
+            Color::Rgb(125, 211, 252),
+            Color::Rgb(143, 210, 140),
+            Color::Rgb(255, 123, 114),
+        ),
+        "mercury-light" => (
+            Color::Rgb(125, 211, 252),
+            Color::Rgb(143, 210, 140),
+            Color::Rgb(255, 123, 114),
+        ),
+        "monokai-dark" => (
+            Color::Rgb(102, 217, 239),
+            Color::Rgb(166, 226, 46),
+            Color::Rgb(249, 38, 114),
+        ),
+        "monokai-light" => (
+            Color::Rgb(102, 217, 239),
+            Color::Rgb(166, 226, 46),
+            Color::Rgb(249, 38, 114),
+        ),
+        "nightowl-dark" => (
+            Color::Rgb(125, 211, 252),
+            Color::Rgb(143, 210, 140),
+            Color::Rgb(255, 123, 114),
+        ),
+        "nightowl-light" => (
+            Color::Rgb(125, 211, 252),
+            Color::Rgb(143, 210, 140),
+            Color::Rgb(255, 123, 114),
+        ),
+        "nord-dark" => (
+            Color::Rgb(125, 211, 252),
+            Color::Rgb(143, 210, 140),
+            Color::Rgb(255, 123, 114),
+        ),
+        "nord-light" => (
+            Color::Rgb(125, 211, 252),
+            Color::Rgb(143, 210, 140),
+            Color::Rgb(255, 123, 114),
+        ),
+        "one-dark-dark" => (
+            Color::Rgb(125, 211, 252),
+            Color::Rgb(143, 210, 140),
+            Color::Rgb(255, 123, 114),
+        ),
+        "one-dark-light" => (
+            Color::Rgb(125, 211, 252),
+            Color::Rgb(143, 210, 140),
+            Color::Rgb(255, 123, 114),
+        ),
+        "orng-dark" => (
+            Color::Rgb(125, 211, 252),
+            Color::Rgb(143, 210, 140),
+            Color::Rgb(255, 123, 114),
+        ),
+        "orng-light" => (
+            Color::Rgb(125, 211, 252),
+            Color::Rgb(143, 210, 140),
+            Color::Rgb(255, 123, 114),
+        ),
+        "osaka-jade-dark" => (
+            Color::Rgb(125, 211, 252),
+            Color::Rgb(143, 210, 140),
+            Color::Rgb(255, 123, 114),
+        ),
+        "osaka-jade-light" => (
+            Color::Rgb(125, 211, 252),
+            Color::Rgb(143, 210, 140),
+            Color::Rgb(255, 123, 114),
+        ),
+        "palenight-dark" => (
+            Color::Rgb(137, 221, 255),
+            Color::Rgb(195, 232, 141),
+            Color::Rgb(240, 113, 120),
+        ),
+        "palenight-light" => (
+            Color::Rgb(137, 221, 255),
+            Color::Rgb(195, 232, 141),
+            Color::Rgb(240, 113, 120),
+        ),
+        "rosepine-dark" => (
+            Color::Rgb(125, 211, 252),
+            Color::Rgb(143, 210, 140),
+            Color::Rgb(255, 123, 114),
+        ),
+        "rosepine-light" => (
+            Color::Rgb(125, 211, 252),
+            Color::Rgb(143, 210, 140),
+            Color::Rgb(255, 123, 114),
+        ),
+        "synthwave84-dark" => (
+            Color::Rgb(54, 249, 246),
+            Color::Rgb(114, 241, 184),
+            Color::Rgb(254, 68, 80),
+        ),
+        "synthwave84-light" => (
+            Color::Rgb(54, 249, 246),
+            Color::Rgb(114, 241, 184),
+            Color::Rgb(254, 68, 80),
+        ),
+        "tokyonight-dark" => (
+            Color::Rgb(125, 211, 252),
+            Color::Rgb(143, 210, 140),
+            Color::Rgb(255, 123, 114),
+        ),
         _ => (Color::Cyan, Color::Green, Color::Red),
     }
 }
