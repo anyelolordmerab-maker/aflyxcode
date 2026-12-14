@@ -241,7 +241,7 @@ pub fn audit(record: &Value) -> anyhow::Result<()> {
         .create(true)
         .append(true)
         .open(&path)?;
-    writeln!(file, "{}", record.to_string())?;
+    writeln!(file, "{record}")?;
     Ok(())
 }
 
@@ -555,11 +555,11 @@ mod tests {
         }
         let cap = load_capabilities(&entry).unwrap().expect("capabilities");
         assert_eq!(cap.manifest.tools.len(), 1);
-        let specs = specs_for(&[entry.clone()]);
+        let specs = specs_for(std::slice::from_ref(&entry));
         assert_eq!(specs[0].name, "skill__demo__saludar");
         // Sin trust debe rechazarse.
         let denied = execute_skill_tool(
-            &[entry.clone()],
+            std::slice::from_ref(&entry),
             "skill__demo__saludar",
             &json!({}),
             dir.path(),

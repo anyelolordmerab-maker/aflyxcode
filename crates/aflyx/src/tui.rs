@@ -4843,7 +4843,7 @@ fn chat_view(app: &App, width: usize) -> Vec<Line<'static>> {
         } else {
             text.clone()
         };
-        let content = &content_owned;
+        let text = &content_owned;
         let style = match role.as_str() {
             "error" => Style::new().fg(bad),
             "reasoning" => Style::new().fg(Color::Gray).add_modifier(Modifier::ITALIC),
