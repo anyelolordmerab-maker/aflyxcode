@@ -35,6 +35,7 @@ mod policy;
 mod prompt;
 mod providers;
 mod pty_pool;
+mod qr;
 mod repo_map;
 mod router;
 mod sandbox;

@@ -1653,6 +1653,25 @@ impl App {
         }
     }
 
+    /// Recorre los modelos del proveedor actual (favoritos = catálogo local).
+    fn cycle_favorite_model(&mut self, reverse: bool) {
+        match crate::settings_catalog::lookup(&self.provider) {
+            Ok(entry) if !entry.models.is_empty() => {
+                let ids: Vec<String> = entry.models.iter().map(|model| model.id.clone()).collect();
+                let current = ids.iter().position(|id| id == &self.model).unwrap_or(0);
+                let next = if reverse {
+                    (current + ids.len() - 1) % ids.len()
+                } else {
+                    (current + 1) % ids.len()
+                };
+                self.model = ids[next].clone();
+                self.push(format!("modelo: {}", self.model));
+            }
+            Ok(_) => self.push("el proveedor no tiene modelos en el catálogo"),
+            Err(error) => self.push(format!("catálogo de modelos: {error}")),
+        }
+    }
+
     /// Ejecuta una acción del catálogo por su nombre canónico. Devuelve `true`
     /// si la acción existe y tuvo efecto (o un error accionable mostrado al
     /// usuario); `false` sólo si el nombre no pertenece al catálogo.
@@ -1705,6 +1724,54 @@ impl App {
             }
             "opencode.settings" => {
                 self.open(Overlay::Settings);
+                true
+            }
+            "app.debug" | "opencode.debug" => {
+                self.open(Overlay::List(ListKind::Debug));
+                true
+            }
+            "server.pair" => {
+                self.start_pair();
+                true
+            }
+            "location.reload" => {
+                self.execute_slash("/reload");
+                true
+            }
+            "session.move" => {
+                self.open(Overlay::List(ListKind::Workspaces));
+                true
+            }
+            "session.fork" => {
+                self.execute_slash("/fork");
+                true
+            }
+            "session.share" => {
+                self.push("session.share es obsoleto en el rival; usa /export");
+                true
+            }
+            "model.cycle_favorite" => {
+                self.cycle_favorite_model(false);
+                true
+            }
+            "model.cycle_favorite_reverse" => {
+                self.cycle_favorite_model(true);
+                true
+            }
+            "mcp.list" => {
+                self.open(Overlay::List(ListKind::Mcp));
+                true
+            }
+            "prompt.submit" => {
+                self.execute();
+                true
+            }
+            "prompt.skills" => {
+                self.open(Overlay::List(ListKind::Skills));
+                true
+            }
+            "prompt.stash" => {
+                self.open(Overlay::List(ListKind::Stash));
                 true
             }
             "app.console" => {
@@ -2016,6 +2083,10 @@ impl App {
             }
             "speed.cycle" => {
                 self.execute_slash("/speed");
+                true
+            }
+            "opencode.status" => {
+                self.open(Overlay::List(ListKind::Status));
                 true
             }
             "usage.show" => {
@@ -3710,7 +3781,19 @@ impl App {
                             let content = value
                                 .pointer("/data/loginUrl")
                                 .and_then(|v| v.as_str())
-                                .map(|u| format!("emparejamiento: {u}"))
+                                .map(|u| {
+                                    let mut text = format!("emparejamiento: {u}");
+                                    match crate::qr::render(u) {
+                                        Ok(qr) => {
+                                            text.push('\n');
+                                            text.push_str(&qr);
+                                        }
+                                        Err(error) => {
+                                            text.push_str(&format!("\nQR no disponible: {error}"));
+                                        }
+                                    }
+                                    text
+                                })
                                 .unwrap_or_else(|| "sin URL de emparejamiento".into());
                             let _ = tx.send(ChatEvent::Token(content));
                             let _ = tx.send(ChatEvent::Done(String::new()));
@@ -7332,7 +7415,7 @@ mod tests {
                 || entry.name.starts_with("session.tab.select.");
             assert!(
                 numeric || source.contains(&named),
-                "acción del catálogo sin rama en execute_action: {}",
+                "acción del catálogo sin cablear en la TUI: {}",
                 entry.name
             );
         }
