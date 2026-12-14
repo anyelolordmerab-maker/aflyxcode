@@ -595,6 +595,8 @@ enum ListKind {
     Instructions,
     Changes,
     McpAdd,
+    Queue,
+    Stash,
 }
 
 impl ListKind {
@@ -631,6 +633,8 @@ impl ListKind {
             ListKind::Instructions => "Instrucciones del proyecto",
             ListKind::Changes => "Cambios del workspace (Enter abre el archivo)",
             ListKind::McpAdd => "Añadir servidor MCP (Enter añade la plantilla a la config)",
+            ListKind::Queue => "Prompts en cola (Enter carga · Ctrl+D elimina)",
+            ListKind::Stash => "Stash (Enter restaura)",
         }
     }
 }
@@ -1893,6 +1897,25 @@ impl App {
                 "stdio · node ./server.js".to_string(),
                 "http · https://example.com/mcp".to_string(),
             ],
+            ListKind::Queue => {
+                if self.phases.queue.is_empty() {
+                    vec!["cola vacía".to_string()]
+                } else {
+                    self.phases
+                        .queue
+                        .iter()
+                        .enumerate()
+                        .map(|(i, item)| format!("{}. {item}", i + 1))
+                        .collect()
+                }
+            }
+            ListKind::Stash => {
+                if self.phases.stashed.is_empty() {
+                    vec!["stash vacío".to_string()]
+                } else {
+                    self.phases.stashed.clone()
+                }
+            }
             ListKind::Variants => {
                 if self.phases.variants.is_empty() {
                     vec!["sin variantes configuradas".to_string()]
@@ -2201,6 +2224,20 @@ impl App {
                                 }
                             }
                             Err(error) => self.push(format!("mcp-add: {error}")),
+                        }
+                        self.overlay = Overlay::None;
+                    }
+                    ListKind::Queue => {
+                        if let Some(item) = self.phases.queue.pop_front() {
+                            self.input = item;
+                            self.input_cursor = self.input.len();
+                        }
+                        self.overlay = Overlay::None;
+                    }
+                    ListKind::Stash => {
+                        if let Some(item) = self.phases.pop_stash() {
+                            self.input = item;
+                            self.input_cursor = self.input.len();
                         }
                         self.overlay = Overlay::None;
                     }
@@ -4045,6 +4082,10 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                             continue;
                         }
                         KeyCode::Char('q') => {
+                            app.open(Overlay::List(ListKind::Queue));
+                            continue;
+                        }
+                        KeyCode::Char('q') if false => {
                             if let Some(prompt) = app.phases.next_queued() {
                                 app.input = prompt;
                                 app.push("prompt de la cola restaurado");
@@ -4114,6 +4155,10 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                             continue;
                         }
                         KeyCode::Char('s') => {
+                            if app.input.trim().is_empty() {
+                                app.open(Overlay::List(ListKind::Stash));
+                                continue;
+                            }
                             app.phases.stash(&app.input);
                             app.input.clear();
                             app.push("prompt guardado en stash");
@@ -4379,6 +4424,14 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                                         }
                                         Err(error) => app.push(format!("worktree: {error}")),
                                     }
+                                }
+                            }
+                            KeyCode::Char('d')
+                                if app.overlay == Overlay::List(ListKind::Queue)
+                                    && key.modifiers.contains(KeyModifiers::CONTROL) =>
+                            {
+                                if app.phases.delete_queued(app.overlay_index) {
+                                    app.push("prompt encolado eliminado".to_string());
                                 }
                             }
                             KeyCode::Char('a')
@@ -5651,6 +5704,8 @@ mod tests {
             ListKind::Instructions,
             ListKind::Changes,
             ListKind::McpAdd,
+            ListKind::Queue,
+            ListKind::Stash,
         ] {
             assert!(!app.list_dialog_items(kind).is_empty(), "{kind:?}");
         }
