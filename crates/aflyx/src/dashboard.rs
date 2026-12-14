@@ -139,35 +139,70 @@ async fn handle(mut stream: tokio::net::TcpStream, state: Arc<AppState>) {
 }
 
 const HTML: &str = r#"<!doctype html>
-<html lang="es"><head><meta charset="utf-8"><title>AflyxCode</title>
-<style>body{font:14px system-ui;background:#101317;color:#dce3ea;margin:0;padding:1rem}
-h1{font-size:1.2rem}#events{white-space:pre-wrap;background:#171c22;padding:1rem;border-radius:8px;min-height:40vh}
-.panel{display:flex;gap:.5rem;flex-wrap:wrap;margin:.5rem 0}
-button,input{background:#1d242e;color:#dce3ea;border:1px solid #333;padding:.35rem .6rem;border-radius:6px}
-#sessions button.active{border-color:#7dd3fc}</style>
-</head><body><h1>AflyxCode</h1>
-<div class="panel"><button id="new">Nueva sesión</button><span id="current">(sin sesión)</span></div>
-<div class="panel" id="sessions"></div>
-<form class="panel" id="send"><input id="msg" size="60" placeholder="Mensaje para el agente"><button>Enviar</button></form>
-<div id="events">Conectando…</div>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AflyxCode · consola</title>
+<style>
+:root{--bg:#0d1117;--panel:#161b22;--panel2:#1c2430;--line:#30363d;--fg:#e6edf3;--muted:#8b949e;--accent:#7dd3fc;--green:#8fd28c;--red:#ff7b72}
+*{box-sizing:border-box}body{margin:0;font:14px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;background:radial-gradient(1200px 600px at 20% -10%,#12202c,var(--bg));color:var(--fg);height:100vh;display:flex;flex-direction:column}
+header{display:flex;align-items:center;gap:1rem;padding:.8rem 1.2rem;border-bottom:1px solid var(--line);background:rgba(13,17,23,.85);backdrop-filter:blur(8px)}
+header b{font-size:1.05rem;letter-spacing:.02em}header b span{color:var(--accent)}
+.badge{font-size:.75rem;color:var(--muted);border:1px solid var(--line);border-radius:99px;padding:.15rem .6rem}
+.badge.live{color:var(--green);border-color:#2a5a36}
+main{flex:1;display:grid;grid-template-columns:240px minmax(0,1fr) 300px;gap:1rem;padding:1rem;min-height:0}
+@media(max-width:900px){main{grid-template-columns:1fr;overflow:auto}}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.panel h2{font-size:.72rem;text-transform:uppercase;letter-spacing:.12em;color:var(--muted);margin:0;padding:.7rem .9rem;border-bottom:1px solid var(--line)}
+.panel .body{padding:.7rem .9rem;overflow:auto;flex:1}
+#sessions button{display:block;width:100%;text-align:left;margin:.2rem 0}
+button,input,textarea{font:inherit;background:var(--panel2);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:.45rem .65rem}
+button{cursor:pointer}button:hover{border-color:var(--accent)}button.active{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+#messages{white-space:pre-wrap;display:flex;flex-direction:column;gap:.5rem}
+.msg{border:1px solid var(--line);border-radius:10px;padding:.5rem .7rem;background:#121821}
+.msg.user{border-left:3px solid var(--accent)}.msg.assistant{border-left:3px solid var(--green)}.msg.error{border-left:3px solid var(--red)}
+form.composer{display:flex;gap:.5rem;padding:.7rem;border-top:1px solid var(--line)}
+form.composer input{flex:1}
+#events{white-space:pre-wrap;font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--muted)}
+.kv{display:flex;justify-content:space-between;gap:.5rem;padding:.2rem 0;border-bottom:1px dashed var(--line)}
+.kv span:last-child{color:var(--accent)}
+</style></head><body>
+<header><b>Aflyx<span>Code</span></b><span class="badge" id="current">(sin sesión)</span><span class="badge live" id="status">conectando…</span></header>
+<main>
+<section class="panel"><h2>Sesiones</h2><div class="body">
+<button id="new">+ Nueva sesión</button><input id="filter" placeholder="Filtrar sesiones" style="width:100%;margin-top:.6rem">
+<div id="sessions" style="margin-top:.5rem"></div></div></section>
+<section class="panel"><h2>Conversación</h2><div class="body" id="messages">(sin mensajes)</div>
+<form class="composer" id="send"><input id="msg" placeholder="Mensaje para el agente" autocomplete="off"><button>Enviar</button></form></section>
+<section class="panel"><h2>Estado en vivo</h2><div class="body"><div id="info"></div><h2 style="padding:.6rem 0;border:0">Eventos</h2><div id="events">Conectando…</div></div></section>
+</main>
 <script>
 const token=new URLSearchParams(location.search).get('token')||'';
 const H={Authorization:'Bearer '+token,'Content-Type':'application/json'};
-let current=null;
+let current=null,sessions=[];
+function esc(s){return String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))}
 async function loadSessions(){
- const r=await fetch('/api/session',{headers:H}); const v=await r.json();
- const list=v.data||v.sessions||[];
- const box=document.getElementById('sessions'); box.innerHTML='';
- for(const s of list){const b=document.createElement('button');b.textContent=s.id||s.sessionID||'?';if(b.textContent===current)b.className='active';b.onclick=()=>{current=b.textContent;document.getElementById('current').textContent=current;loadSessions()};box.appendChild(b)}
- if(!current&&list.length){current=list[0].id;document.getElementById('current').textContent=current}
+ const r=await fetch('/api/session',{headers:H});const v=await r.json();sessions=v.data||v.sessions||[];
+ const q=(document.getElementById('filter').value||'').toLowerCase();const box=document.getElementById('sessions');box.innerHTML='';
+ for(const s of sessions){const id=s.id||s.sessionID||'?';if(q&&!id.toLowerCase().includes(q))continue;const b=document.createElement('button');b.textContent=id;b.className=id===current?'active':'';b.onclick=()=>select(id);box.appendChild(b)}
+ if(!current&&sessions.length)select(sessions[0].id||sessions[0].sessionID);
 }
-document.getElementById('new').onclick=async()=>{const id='web-'+Date.now();await fetch('/api/session',{method:'POST',headers:H,body:JSON.stringify({id})});current=id;document.getElementById('current').textContent=id;loadSessions()};
-document.getElementById('send').onsubmit=async e=>{e.preventDefault();const inp=document.getElementById('msg');if(!current||!inp.value)return;await fetch('/api/session/'+encodeURIComponent(current)+'/message',{method:'POST',headers:H,body:JSON.stringify({role:'user',content:inp.value})});inp.value=''};
+function select(id){current=id;document.getElementById('current').textContent=id;loadSessions();loadMessages()}
+async function loadMessages(){
+ const n=document.getElementById('messages');if(!current){n.textContent='(sin mensajes)';return}
+ const r=await fetch('/api/session/'+encodeURIComponent(current)+'/message',{headers:H});const v=await r.json();
+ const list=v.data||v.messages||[];n.innerHTML='';
+ for(const m of list){const d=document.createElement('div');d.className='msg '+esc(m.role||'assistant');d.textContent=(m.role||'assistant')+': '+(typeof m.content==='string'?m.content:JSON.stringify(m.content));n.appendChild(d)}
+ n.scrollTop=n.scrollHeight;
+}
+document.getElementById('filter').oninput=loadSessions;
+document.getElementById('new').onclick=async()=>{const id='web-'+Date.now();await fetch('/api/session',{method:'POST',headers:H,body:JSON.stringify({id})});select(id)};
+document.getElementById('send').onsubmit=async e=>{e.preventDefault();const inp=document.getElementById('msg');if(!current||!inp.value)return;await fetch('/api/session/'+encodeURIComponent(current)+'/message',{method:'POST',headers:H,body:JSON.stringify({role:'user',content:inp.value})});inp.value='';loadMessages()};
 loadSessions().catch(()=>{});
 fetch('/dashboard/ws?token='+encodeURIComponent(token)).then(r=>r.json()).then(info=>{
  const ws=new WebSocket(info.url+'?token='+encodeURIComponent(token)+'&since='+info.since);
- ws.onmessage=e=>{const n=document.getElementById('events');n.textContent+=e.data+'\n';n.scrollTop=n.scrollHeight};
- ws.onclose=()=>{document.getElementById('events').textContent+='\n(desconectado)'};
+ ws.onopen=()=>{document.getElementById('status').textContent='en vivo'};
+ ws.onmessage=e=>{const n=document.getElementById('events');n.textContent+=e.data+'\n';n.scrollTop=n.scrollHeight;
+  try{const j=JSON.parse(e.data);const box=document.getElementById('info');box.innerHTML='';for(const [k,v] of Object.entries(j)){if(typeof v==='object')continue;const d=document.createElement('div');d.className='kv';d.innerHTML='<span>'+esc(k)+'</span><span>'+esc(v)+'</span>';box.appendChild(d)}}catch(_){}};
+ ws.onclose=()=>{document.getElementById('status').textContent='desconectado';document.getElementById('events').textContent+='\n(desconectado)'};
 });
 </script></body></html>"#;
 

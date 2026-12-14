@@ -7789,6 +7789,25 @@ mod tests {
     }
 
     #[test]
+    fn render_info_panel_140x36() -> Result<()> {
+        let backend = TestBackend::new(140, 36);
+        let mut terminal = Terminal::new(backend)?;
+        let mut app = App::new()?;
+        app.sidebar_open = true;
+        app.info_panel = true;
+        app.provider = "opencode".into();
+        app.model = "modelo-demo".into();
+        terminal.draw(|frame| draw(frame, &mut app))?;
+        let lines = buffer_lines(&terminal);
+        let joined = lines.join("\n");
+        assert!(joined.contains("info"), "panel info: {joined}");
+        assert!(joined.contains("modelo-demo"), "modelo en panel: {joined}");
+        assert!(joined.contains("MCP"), "conexiones: {joined}");
+        assert!(joined.contains("diff"), "diff: {joined}");
+        Ok(())
+    }
+
+    #[test]
     fn render_chat_exacto_80x24() -> Result<()> {
         let backend = TestBackend::new(80, 24);
         let mut terminal = Terminal::new(backend)?;

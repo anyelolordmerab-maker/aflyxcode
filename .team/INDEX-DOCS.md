@@ -7,6 +7,7 @@
 | Documento | Para qué sirve |
 |---|---|
 | `.team/MASTER-PARITY.md` | **Matriz maestra**: 183 capacidades (A–M) de 11 competidores, estado (HECHO/PARCIAL/FALTA), módulo destino y prioridad. Incluye 27 diálogos, 13 animaciones, 13 modos, 30 extensiones propias y 13 objetivos de IDE/ecosistema global. |
+| `.team/IMPLEMENTATION-MAP.md` | Mapa de implementación riguroso: orden obligatorio, criterios de cierre por superficie y reglas de copia literal antes de mejorar. |
 | `.team/SEQUENTIAL-PLAN.md` | **Ruta secuencial**: OpenCode → DSH → Hermes → resto → explotar debilidades. |
 | `.team/EXECUTION-PROTOCOL.md` | **Protocolo de ejecución por capacidad**, con compuertas y aprobación del usuario. |
 | `.team/constitution.md` | Principios innegociables (BYOK, nombres nativos, fail-closed, Rust, SDD). |
