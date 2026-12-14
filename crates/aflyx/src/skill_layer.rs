@@ -6,6 +6,7 @@
 //! hash del contenido (trust), subproceso (nunca linkado), salida limitada y
 //! auditoría append-only sin secretos.
 
+use crate::agent_loop::Progress;
 use crate::extensions::SkillEntry;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
