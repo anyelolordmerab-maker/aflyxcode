@@ -311,7 +311,7 @@ fn fill(template: &str) -> String {
 }
 
 #[test]
-fn api_195_operaciones_coinciden_en_forma_con_el_rival() {
+fn api_207_operaciones_coinciden_en_forma_con_el_rival() {
     let Some(competitor) = competitor() else {
         eprintln!("OMITIDO: AFLYX_COMPETITOR_BIN no disponible");
         return;

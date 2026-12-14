@@ -24,7 +24,7 @@
 ### M1 — Servidor 2.4.6 (EN CURSO)
 - [x] 195 → 207 operaciones (`api_contract_generated.rs`).
 - [x] 12 operaciones nuevas con datos reales: blob CRUD (`experimental_v246`), machine file list/read/ticket, automation run, session context raw/usage.
-- [ ] Contrastar las 207 contra `ocd` con el oráculo vivo (`tests/differential_api.rs`, 207/207).
+- [ ] Contrastar las 207 contra `ocd` con el oráculo vivo (`scripts/oracle-207.sh` + `tests/differential_real.rs`, 207/207).
 - [ ] Capturar los 24 escenarios que difieren en `ocd` y añadirlos como tests de regresión propios.
 - [ ] Puerto web en el mismo binario con la UI del rival (rutas `/dashboard`, `/api/*`).
 
