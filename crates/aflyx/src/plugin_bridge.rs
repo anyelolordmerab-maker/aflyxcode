@@ -48,6 +48,33 @@ pub fn roots() -> Vec<PathBuf> {
     roots
 }
 
+/// Nombres declarados en `opencode.json` del proyecto (plugins de comunidad).
+pub fn project_plugins(workspace: &std::path::Path) -> Vec<String> {
+    let path = workspace.join("opencode.json");
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return Vec::new();
+    };
+    let Ok(value) = serde_json::from_str::<Value>(&text) else {
+        return Vec::new();
+    };
+    value
+        .get("plugin")
+        .or_else(|| value.get("plugins"))
+        .and_then(Value::as_array)
+        .map(|values| {
+            values
+                .iter()
+                .filter_map(|entry| {
+                    entry
+                        .as_str()
+                        .or_else(|| entry.get("name").and_then(Value::as_str))
+                        .map(str::to_string)
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 /// Busca el directorio y el manifiesto de un plugin por nombre.
 pub fn find_plugin(name: &str) -> Option<(PathBuf, Value)> {
     for root in roots() {
@@ -227,5 +254,19 @@ mod tests {
             }
             other => panic!("esperaba DisabledJs: {other:?}"),
         }
+    }
+
+    #[test]
+    fn lee_plugins_del_proyecto() {
+        let root = temp_root();
+        std::fs::write(
+            root.path().join("opencode.json"),
+            r#"{"plugin":["demo","otro"]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            project_plugins(root.path()),
+            vec!["demo".to_string(), "otro".to_string()]
+        );
     }
 }

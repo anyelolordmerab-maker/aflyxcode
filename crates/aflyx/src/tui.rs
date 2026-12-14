@@ -8010,4 +8010,16 @@ mod tests {
         assert!(app.execute_action("model.cycle_recent"));
         assert!(app.execute_action("model.cycle_recent_reverse"));
     }
+
+    #[test]
+    fn temas_bundled_resuelven_paleta() {
+        for name in crate::settings::BUNDLED_THEMES {
+            let (accent, green, red) = theme_colors(name);
+            assert!(
+                matches!(accent, Color::Rgb(_, _, _)) || accent == Color::Cyan,
+                "tema {name} sin acento"
+            );
+            let _ = (green, red);
+        }
+    }
 }

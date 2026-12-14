@@ -292,6 +292,24 @@ fn api_real_coincide_en_forma_con_aflyx() {
     let _ = own.wait();
 }
 
+fn fill(template: &str) -> String {
+    let mut result = String::new();
+    let mut rest = template;
+    while let Some(start) = rest.find('{') {
+        result.push_str(&rest[..start]);
+        let tail = &rest[start + 1..];
+        if let Some(end) = tail.find('}') {
+            result.push_str("test");
+            rest = &tail[end + 1..];
+        } else {
+            result.push('{');
+            rest = tail;
+        }
+    }
+    result.push_str(rest);
+    result
+}
+
 #[test]
 fn api_195_operaciones_coinciden_en_forma_con_el_rival() {
     let Some(competitor) = competitor() else {
@@ -373,24 +391,6 @@ fn api_195_operaciones_coinciden_en_forma_con_el_rival() {
         })
     ));
 
-    fn fill(template: &str) -> String {
-        let mut result = String::new();
-        let mut rest = template;
-        while let Some(start) = rest.find('{') {
-            result.push_str(&rest[..start]);
-            let tail = &rest[start + 1..];
-            if let Some(end) = tail.find('}') {
-                result.push_str("test");
-                rest = &tail[end + 1..];
-            } else {
-                result.push('{');
-                rest = tail;
-            }
-        }
-        result.push_str(rest);
-        result
-    }
-
     let mut mismatches = Vec::new();
     for (method, template, operation) in contract::OPERATIONS.iter() {
         let path = fill(template);
@@ -456,5 +456,77 @@ fn api_195_operaciones_coinciden_en_forma_con_el_rival() {
         "{} de 195 operaciones difieren (primeras 15): {:#?}",
         mismatches.len(),
         mismatches.iter().take(15).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn api_207_sin_501_ni_5xx() {
+    let port = free_port();
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("aflyx.toml");
+    std::fs::write(
+        &config,
+        format!(
+            "[server]\nbind = \"127.0.0.1:{port}\"\napi_token_env = \"AFLYX_API_TOKEN\"\n[storage]\ndatabase = \"{}\"\n[automation]\n[budgets]\ndaily_usd = 10.0\n",
+            dir.path().join("db.sqlite3").display()
+        ),
+    )
+    .unwrap();
+    let mut server = Command::new(env!("CARGO_BIN_EXE_aflyxd"))
+        .args(["--config", config.to_str().unwrap(), "serve"])
+        .env("AFLYX_API_TOKEN", "token-207")
+        .env("HOME", dir.path())
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .expect("aflyxd serve");
+    let client = reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(4))
+        .build()
+        .unwrap();
+    let base = format!("http://127.0.0.1:{port}");
+    let started = std::time::Instant::now();
+    while started.elapsed() < std::time::Duration::from_secs(30) {
+        if client
+            .get(format!("{base}/api/global/health"))
+            .bearer_auth("token-207")
+            .send()
+            .map(|r| r.status().is_success())
+            .unwrap_or(false)
+        {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    let mut bad = Vec::new();
+    for (method, template, operation) in contract::OPERATIONS.iter() {
+        let path = fill(template);
+        let Ok(parsed) = method.parse::<reqwest::Method>() else {
+            bad.push(format!("{operation}: método inválido"));
+            continue;
+        };
+        let builder = client.request(parsed.clone(), format!("{base}{path}"));
+        let builder = if matches!(parsed, reqwest::Method::GET | reqwest::Method::HEAD) {
+            builder
+        } else {
+            builder.json(&serde_json::json!({}))
+        };
+        match builder.bearer_auth("token-207").send() {
+            Ok(response) => {
+                let status = response.status();
+                if status.is_server_error() || status == reqwest::StatusCode::NOT_IMPLEMENTED {
+                    bad.push(format!("{operation} ({method} {path}): {status}"));
+                }
+            }
+            Err(error) => bad.push(format!("{operation} ({method} {path}): {error}")),
+        }
+    }
+    let _ = server.kill();
+    let _ = server.wait();
+    assert!(
+        bad.is_empty(),
+        "operaciones con 501/5xx o error de red: {:#?}",
+        bad.iter().take(20).collect::<Vec<_>>()
     );
 }
