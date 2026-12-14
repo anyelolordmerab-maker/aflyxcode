@@ -2069,12 +2069,17 @@ impl App {
                 }
             }
             ListKind::Keybinds => match crate::settings::load() {
-                Ok((settings, _)) if !settings.keybinds.is_empty() => settings
-                    .keybinds
+                Ok((settings, _)) => crate::keymap::ACTIONS
                     .iter()
-                    .map(|(action, key)| format!("{action} = {key}"))
+                    .map(|entry| {
+                        let key = settings
+                            .keybinds
+                            .get(entry.name)
+                            .map(String::as_str)
+                            .unwrap_or(entry.keys);
+                        format!("{} = {key}", entry.name)
+                    })
                     .collect(),
-                Ok(_) => vec!["sin keybinds personalizados".to_string()],
                 Err(error) => vec![format!("keybinds: {error}")],
             },
             ListKind::Transcript => {
@@ -2422,6 +2427,7 @@ impl App {
                         let action = item.split('=').next().unwrap_or("").trim();
                         if !action.is_empty() && action != "sin" {
                             self.input = format!("!aflyx settings set keybinds.{action} ");
+                            self.input_cursor = self.input.len();
                         }
                         self.overlay = Overlay::None;
                     }

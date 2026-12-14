@@ -31,3 +31,35 @@ jobs:
         run: cargo test --all-targets
       - name: clippy
         run: cargo clippy --all-targets -- -D warnings
+
+  termux:
+    name: termux aarch64 (bionic cross-check)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: termux-aarch64
+      - name: Compilar y verificar ELF bionic
+        shell: bash
+        run: |
+          set -euo pipefail
+          NDK="${ANDROID_NDK_LATEST_HOME:-$(ls -d /usr/local/lib/android/sdk/ndk/* 2>/dev/null | sort -V | tail -1)}"
+          test -n "$NDK" || { echo "::error::NDK de Android no encontrado en el runner"; exit 1; }
+          TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          CLANG="$TOOLCHAIN/aarch64-linux-android24-clang"
+          test -x "$CLANG" || { echo "::error::clang del NDK no encontrado en $TOOLCHAIN"; exit 1; }
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CLANG"
+          export CC_aarch64_linux_android="$CLANG"
+          export CXX_aarch64_linux_android="${CLANG}++"
+          export AR_aarch64_linux_android="$TOOLCHAIN/llvm-ar"
+          cargo build --release --locked --target aarch64-linux-android --bins
+          file target/aarch64-linux-android/release/aflyx target/aarch64-linux-android/release/aflyxd
+          for bin in aflyx aflyxd; do
+            readelf -l "target/aarch64-linux-android/release/$bin" | grep -q '/system/bin/linker64' \
+              || { echo "::error::$bin no es un ELF bionic (falta /system/bin/linker64)"; exit 1; }
+          done

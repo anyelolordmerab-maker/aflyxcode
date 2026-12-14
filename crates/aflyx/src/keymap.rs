@@ -19,6 +19,18 @@ pub struct ActionSpec {
 
 const TABLE: &str = include_str!("keybinds_rival.tsv");
 
+/// Algunas entradas del registro vienen como objeto (`{ key: "ctrl+v", … }`);
+/// extrae la tecla real para que el catálogo sea uniforme.
+fn normalize_keys(keys: &'static str) -> &'static str {
+    if let Some(start) = keys.find("key: \"") {
+        let rest = &keys[start + 6..];
+        if let Some(end) = rest.find('"') {
+            return &rest[..end];
+        }
+    }
+    keys
+}
+
 /// Las 250 acciones, en el orden del registro del rival.
 pub static ACTIONS: LazyLock<Vec<ActionSpec>> = LazyLock::new(|| {
     TABLE
@@ -26,7 +38,7 @@ pub static ACTIONS: LazyLock<Vec<ActionSpec>> = LazyLock::new(|| {
         .filter_map(|line| {
             let mut parts = line.splitn(3, '\t');
             let name = parts.next()?.trim();
-            let keys = parts.next()?.trim().trim_matches('"');
+            let keys = normalize_keys(parts.next()?.trim().trim_matches('"'));
             let description = parts.next().unwrap_or("").trim();
             if name.is_empty() {
                 return None;
@@ -210,6 +222,10 @@ mod tests {
             Some("terminal.toggle")
         );
         assert_eq!(keys_for("diff.close"), "escape,q");
+        assert_eq!(
+            default_binding("prompt.paste"),
+            Some((KeyCode::Char('v'), KeyModifiers::CONTROL))
+        );
     }
 
     #[test]
