@@ -4556,7 +4556,12 @@ fn chat_view(app: &App, width: usize) -> Vec<Line<'static>> {
         }
         return lines;
     }
-    for (role, text) in &app.chat.messages {
+    let grouped: Vec<(String, String)> = if app.chat.grouping {
+        group_tool_messages(&app.chat.messages)
+    } else {
+        app.chat.messages.clone()
+    };
+    for (role, text) in &grouped {
         let model_label = if app.model == "(auto)" {
             app.provider.clone()
         } else {
@@ -4575,24 +4580,19 @@ fn chat_view(app: &App, width: usize) -> Vec<Line<'static>> {
             Style::new().fg(color).add_modifier(Modifier::BOLD),
         )));
         let content_owned: String = if role == "tool" {
-            match chat.verbosity {
-                0 => content
-                    .split('·')
-                    .next()
-                    .unwrap_or(content)
-                    .trim()
-                    .to_string(),
-                1 => content
+            match app.chat.verbosity {
+                0 => text.split('·').next().unwrap_or(text).trim().to_string(),
+                1 => text
                     .split('·')
                     .take(2)
                     .collect::<Vec<_>>()
                     .join("·")
                     .trim()
                     .to_string(),
-                _ => content.clone(),
+                _ => text.clone(),
             }
         } else {
-            content.clone()
+            text.clone()
         };
         let content = &content_owned;
         let style = match role.as_str() {
