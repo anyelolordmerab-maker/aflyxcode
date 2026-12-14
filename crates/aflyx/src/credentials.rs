@@ -184,6 +184,24 @@ pub fn remove(key: &str) -> anyhow::Result<bool> {
     Ok(removed)
 }
 
+/// Perfil/proveedor activo: el guardado por `auth switch`, o el primero
+/// con credenciales configuradas.
+pub fn active_profile() -> Option<String> {
+    let base = path().parent()?;
+    let profile = base.join("profile");
+    if let Ok(text) = std::fs::read_to_string(&profile) {
+        let value = text.trim();
+        if !value.is_empty() {
+            return Some(value.to_string());
+        }
+    }
+    let store = read_store();
+    store
+        .get("records")
+        .and_then(Value::as_object)
+        .and_then(|records| records.keys().next().cloned())
+}
+
 pub fn list_masked() -> Value {
     let store = read_store();
     let mut items = Vec::new();

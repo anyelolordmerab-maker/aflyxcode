@@ -873,13 +873,22 @@ fn upgrade_asset_name(tag: &str) -> Option<String> {
 }
 
 /// Comando real de cada gestor soportado por el rival.
-fn upgrade_package_command(method: &str, version: &str) -> Option<(&'static str, Vec<String>)> {
+fn upgrade_package_command(method: &str, version: &str) -> Option<(String, Vec<String>)> {
     let package = format!("aflyxcode@{version}");
     match method {
-        "npm" | "pnpm" => Some((method, vec!["install".into(), "-g".into(), package])),
-        "bun" => Some(("bun", vec!["add".into(), "-g".into(), package])),
-        "yarn" => Some(("yarn", vec!["global".into(), "add".into(), package])),
-        "vp" => Some(("vp", vec!["install".into(), "-g".into(), package])),
+        "npm" | "pnpm" => Some((
+            method.to_string(),
+            vec!["install".into(), "-g".into(), package],
+        )),
+        "bun" => Some(("bun".to_string(), vec!["add".into(), "-g".into(), package])),
+        "yarn" => Some((
+            "yarn".to_string(),
+            vec!["global".into(), "add".into(), package],
+        )),
+        "vp" => Some((
+            "vp".to_string(),
+            vec!["install".into(), "-g".into(), package],
+        )),
         "brew" => Some((
             "brew",
             vec![
@@ -1274,7 +1283,17 @@ pub async fn run() -> anyhow::Result<()> {
         }
         Command::AcpServer { login } => {
             if login {
-                println!("login ACP requiere proveedor configurado");
+                let provider = crate::credentials::active_profile()
+                    .filter(|profile| !profile.is_empty())
+                    .ok_or_else(|| anyhow::anyhow!(
+                        "acp --login requiere un perfil configurado: ejecuta `aflyx auth set <proveedor> <clave>`"
+                    ))?;
+                println!("ACP autenticado con el perfil {provider}");
+                println!(
+                    "endpoint: {}",
+                    std::env::var("AFLYX_SERVER")
+                        .unwrap_or_else(|_| "http://127.0.0.1:8787".into())
+                );
             } else {
                 crate::acp_server::serve(std::env::current_dir()?)?;
             }
@@ -2430,7 +2449,7 @@ _aflyx "$@"
 
 #[cfg(test)]
 mod tests {
-    use super::segment;
+    use super::{segment, upgrade_asset_name, upgrade_package_command};
     #[test]
     fn cursor_query_is_percent_encoded() {
         assert_eq!(super::percent_encode_query("a+b/c="), "a%2Bb%2Fc%3D");
