@@ -855,6 +855,7 @@ struct App {
     steer_draft: String,
     steer_mode: bool,
     permission_full: bool,
+    watch_rx: Option<std::sync::mpsc::Receiver<()>>,
     diagnostics: Vec<String>,
     current_file: Option<String>,
     diff_lines: Vec<String>,
@@ -984,6 +985,7 @@ impl App {
             steer_draft: String::new(),
             steer_mode: false,
             permission_full: false,
+            watch_rx: None,
             diagnostics: Vec::new(),
             current_file: None,
             diff_lines: Vec::new(),
@@ -4218,6 +4220,24 @@ pub fn run() -> Result<()> {
     execute!(stdout, EnableMouseCapture)?;
     ratatui::run(splash)?;
     let mut app = App::new()?;
+    {
+        let (watch_tx, watch_rx) = std::sync::mpsc::channel::<()>();
+        let watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
+            if res.is_ok() {
+                let _ = watch_tx.send(());
+            }
+        });
+        if let Ok(mut watcher) = watcher {
+            let root = std::env::current_dir().unwrap_or_default();
+            if watcher
+                .watch(&root, notify::RecursiveMode::Recursive)
+                .is_ok()
+            {
+                std::mem::forget(watcher);
+                app.watch_rx = Some(watch_rx);
+            }
+        }
+    }
     let result = ratatui::run(|terminal| event_loop(terminal, &mut app));
     let cleanup = execute!(stdout, DisableMouseCapture);
     result.and(cleanup.map_err(Into::into))
@@ -4309,6 +4329,17 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
             for session in &mut app.terminals {
                 session.poll();
                 let _ = session.resize(rows, columns);
+            }
+        }
+        {
+            let mut changed = false;
+            if let Some(rx) = &app.watch_rx {
+                while rx.try_recv().is_ok() {
+                    changed = true;
+                }
+            }
+            if changed {
+                app.push("archivos actualizados".to_string());
             }
         }
         app.chat.frame = app.chat.frame.wrapping_add(1);
