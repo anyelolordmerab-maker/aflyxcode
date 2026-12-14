@@ -538,11 +538,9 @@ pub async fn execute_command(
         let started = Instant::now();
         let mut child = std::process::Command::new("sh")
             .arg("-c")
-            .arg(format!(
-                "exec sh {} {}",
-                shell_quote(&handler.to_string_lossy()),
-                args_text
-            ))
+            .arg("exec sh \"$0\" \"$@\"")
+            .arg(handler.to_string_lossy().as_ref())
+            .args(split_skill_args(args_text))
             .current_dir(workspace)
             .env("AFLYX_WORKSPACE", workspace)
             .env("AFLYX_SKILL_ROOT", &cap.root)
@@ -622,11 +620,9 @@ pub fn run_handler_blocking(
     let mut command = std::process::Command::new("sh");
     command
         .arg("-c")
-        .arg(format!(
-            "exec sh {} {}",
-            shell_quote(&handler.to_string_lossy()),
-            args_text
-        ))
+        .arg("exec sh \"$0\" \"$@\"")
+        .arg(handler.to_string_lossy().as_ref())
+        .args(split_skill_args(args_text))
         .current_dir(workspace);
     for (key, value) in envs {
         command.env(key, value);
@@ -717,6 +713,12 @@ pub async fn run_hooks(
             }
         }
     }
+}
+
+/// Divide los argumentos en tokens sin pasar por un shell: los argumentos
+/// del usuario nunca se interpolan en un `sh -c` (evita inyección).
+fn split_skill_args(args: &str) -> Vec<String> {
+    args.split_whitespace().map(str::to_string).collect()
 }
 
 fn shell_quote(value: &str) -> String {

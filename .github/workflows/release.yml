@@ -302,7 +302,7 @@ jobs:
   publish:
     name: publicar release
     needs: [meta, build, termux]
-    if: ${{ needs.meta.outputs.publish == 'true' }}
+    if: ${{ needs.meta.outputs.publish == 'true' && github.event.repository.fork == false }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

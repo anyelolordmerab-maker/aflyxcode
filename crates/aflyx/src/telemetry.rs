@@ -144,6 +144,7 @@ pub fn record_span(name: &str, started: Instant, attributes: &BTreeMap<String, S
 
 #[allow(dead_code)] // lo invoca el endpoint de telemetría del daemon
 pub async fn flush_to_otlp(endpoint: &str) -> anyhow::Result<usize> {
+    validate_endpoint(endpoint)?;
     let Some(path) = queue_path() else {
         return Ok(0);
     };
@@ -168,6 +169,22 @@ pub async fn flush_to_otlp(endpoint: &str) -> anyhow::Result<usize> {
     }
     fs::write(&path, "")?;
     Ok(lines.len())
+}
+
+/// Sólo endpoints HTTP(S) explícitos; se rechazan esquemas exóticos y la IP
+/// de metadatos de la nube para no filtrar credenciales del entorno.
+fn validate_endpoint(endpoint: &str) -> anyhow::Result<()> {
+    let url = reqwest::Url::parse(endpoint)?;
+    match url.scheme() {
+        "http" | "https" => {}
+        other => anyhow::bail!("OTLP con esquema no permitido: {other}"),
+    }
+    if let Some(host) = url.host_str() {
+        if host == "169.254.169.254" || host.eq_ignore_ascii_case("metadata.google.internal") {
+            anyhow::bail!("OTLP apunta al servicio de metadatos de la nube");
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -229,5 +246,14 @@ mod tests {
         assert_eq!(text.lines().count(), 1000);
         assert!(text.contains("\"i\":1004"));
         assert!(!text.contains("\"i\":0"));
+    }
+
+    #[test]
+    fn endpoint_otlp_validado_contra_metadatos_y_esquemas() {
+        assert!(validate_endpoint("http://127.0.0.1:4318").is_ok());
+        assert!(validate_endpoint("https://collector.example.com/v1").is_ok());
+        assert!(validate_endpoint("file:///etc/passwd").is_err());
+        assert!(validate_endpoint("http://169.254.169.254/latest/meta-data").is_err());
+        assert!(validate_endpoint("http://metadata.google.internal/computeMetadata").is_err());
     }
 }

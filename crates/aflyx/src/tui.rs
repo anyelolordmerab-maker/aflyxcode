@@ -2094,13 +2094,11 @@ impl App {
                 if self.chat.messages.is_empty() {
                     self.push("no hay mensajes".into());
                 } else {
-                    self.trajectory_cursor =
-                        (self.trajectory_cursor + 1).min(self.chat.messages.len() - 1);
-                    self.push(format!(
-                        "mensaje {}/{}",
-                        self.trajectory_cursor + 1,
-                        self.chat.messages.len()
-                    ));
+                    let total = self.chat.messages.len();
+                    let current = (self.trajectory_cursor.max(0) as usize).min(total - 1);
+                    let next = (current + 1).min(total - 1);
+                    self.trajectory_cursor = next as i64;
+                    self.push(format!("mensaje {}/{}", next + 1, total));
                 }
                 true
             }
@@ -2108,37 +2106,39 @@ impl App {
                 if self.chat.messages.is_empty() {
                     self.push("no hay mensajes".into());
                 } else {
-                    self.trajectory_cursor = self.trajectory_cursor.saturating_sub(1);
-                    self.push(format!(
-                        "mensaje {}/{}",
-                        self.trajectory_cursor + 1,
-                        self.chat.messages.len()
-                    ));
+                    let total = self.chat.messages.len();
+                    let current = (self.trajectory_cursor.max(0) as usize).min(total - 1);
+                    let previous = current.saturating_sub(1);
+                    self.trajectory_cursor = previous as i64;
+                    self.push(format!("mensaje {}/{}", previous + 1, total));
                 }
                 true
             }
             "session.message.user.next" => {
-                let start = (self.trajectory_cursor + 1).min(self.chat.messages.len());
+                let total = self.chat.messages.len();
+                let start = ((self.trajectory_cursor.max(0) as usize) + 1).min(total);
                 match self.chat.messages[start..]
                     .iter()
                     .position(|(role, _)| role == "user")
                 {
                     Some(offset) => {
-                        self.trajectory_cursor = start + offset;
-                        self.push(format!("mensaje de usuario {}", self.trajectory_cursor + 1));
+                        let index = start + offset;
+                        self.trajectory_cursor = index as i64;
+                        self.push(format!("mensaje de usuario {}", index + 1));
                     }
                     None => self.push("no hay más mensajes de usuario".into()),
                 }
                 true
             }
             "session.message.user.previous" => {
-                let end = self.trajectory_cursor.min(self.chat.messages.len());
+                let total = self.chat.messages.len();
+                let end = (self.trajectory_cursor.max(0) as usize).min(total);
                 match self.chat.messages[..end]
                     .iter()
                     .rposition(|(role, _)| role == "user")
                 {
                     Some(index) => {
-                        self.trajectory_cursor = index;
+                        self.trajectory_cursor = index as i64;
                         self.push(format!("mensaje de usuario {}", index + 1));
                     }
                     None => self.push("no hay mensajes de usuario anteriores".into()),
@@ -2153,7 +2153,7 @@ impl App {
                     .rposition(|(role, _)| role == "user")
                 {
                     Some(index) => {
-                        self.trajectory_cursor = index;
+                        self.trajectory_cursor = index as i64;
                         self.push(format!("último mensaje de usuario: {}", index + 1));
                     }
                     None => self.push("no hay mensajes de usuario".into()),
@@ -2301,8 +2301,25 @@ impl App {
         let editor = std::env::var("EDITOR")
             .or_else(|_| std::env::var("VISUAL"))
             .unwrap_or_else(|_| "vi".to_string());
-        let path = std::env::temp_dir().join(format!("aflyx-prompt-{}.txt", std::process::id()));
-        if let Err(error) = std::fs::write(&path, &self.input) {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let path =
+            std::env::temp_dir().join(format!("aflyx-prompt-{}-{nanos}.txt", std::process::id()));
+        use std::io::Write as _;
+        #[allow(unused_mut)]
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt as _;
+            options.mode(0o600);
+        }
+        let written = options
+            .open(&path)
+            .and_then(|mut file| file.write_all(self.input.as_bytes()));
+        if let Err(error) = written {
             self.push(format!(
                 "editor: no se pudo escribir {}: {error}",
                 path.display()
@@ -2312,8 +2329,19 @@ impl App {
         if self.terminals.is_empty() {
             self.toggle_terminal();
         }
+        // Cita cada elemento del comando del editor: un `EDITOR` con
+        // argumentos no puede convertirse en comandos inyectados.
+        let editor_command = editor
+            .split_whitespace()
+            .map(shell_quote)
+            .collect::<Vec<_>>()
+            .join(" ");
         if let Some(session) = self.terminals.last_mut() {
-            let command = format!("{} {}\r", editor, shell_quote(&path.display().to_string()));
+            let command = format!(
+                "{} {}\r",
+                editor_command,
+                shell_quote(&path.display().to_string())
+            );
             if let Err(error) = session.send(command.as_bytes()) {
                 self.push(format!("editor: {error}"));
                 return;
