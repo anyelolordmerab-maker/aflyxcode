@@ -23,37 +23,93 @@ jobs:
     name: termux aarch64 (tests con qemu)
     if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      # La compilación es nativa en el host (x86_64) apuntando al target
+      # aarch64-linux-android. Antes se compilaba TODO dentro del rootfs
+      # emulado: 5-15x más lento. Aquí qemu sólo EJECUTA los binarios.
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: termux-cross-tests
+      - name: Compilar la suite para aarch64/bionic en el host
+        shell: bash
+        env:
+          CARGO_TARGET_DIR: target/aarch64-linux-android
+        run: |
+          set -euo pipefail
+          NDK="${ANDROID_NDK_LATEST_HOME:-$(ls -d /usr/local/lib/android/sdk/ndk/* 2>/dev/null | sort -V | tail -1)}"
+          test -n "$NDK" || { echo "::error::NDK de Android no encontrado"; exit 1; }
+          TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          CLANG="$TOOLCHAIN/aarch64-linux-android24-clang"
+          test -x "$CLANG" || { echo "::error::clang del NDK no encontrado"; exit 1; }
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CLANG"
+          export CC_aarch64_linux_android="$CLANG"
+          export CXX_aarch64_linux_android="${CLANG}++"
+          export AR_aarch64_linux_android="$TOOLCHAIN/llvm-ar"
+          cargo test --locked --all-targets --target aarch64-linux-android --no-run \
+            --message-format=json | tee /tmp/cargo-test-messages.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          bins = []
+          for line in Path('/tmp/cargo-test-messages.json').read_text().splitlines():
+              try:
+                  msg = json.loads(line)
+              except json.JSONDecodeError:
+                  continue
+              exe = msg.get('executable')
+              if msg.get('profile', {}).get('test') and exe:
+                  bins.append(exe)
+          root = Path.cwd().resolve()
+          with open('.testbins', 'w') as out:
+              for exe in sorted(set(bins)):
+                  out.write(str(Path(exe).resolve().relative_to(root)) + '\n')
+          print(f'{len(set(bins))} binarios de test compilados')
+          PY
+          test -s .testbins || { echo "::error::no se generaron binarios de test"; exit 1; }
+
       - name: Registrar emulador qemu en binfmt
         run: docker run --rm --privileged aptman/qus -s -- -p aarch64 arm
-      - name: Cache de cargo y target para Termux
-        uses: actions/cache@v4
-        with:
-          path: |
-            .cargo-termux
-            target-termux
-          key: termux-qemu-${{ hashFiles('Cargo.lock') }}
-          restore-keys: |
-            termux-qemu-
-      - name: Ejecutar la suite dentro de Termux (aarch64/bionic)
+
+      - name: Ejecutar los tests dentro del rootfs Termux
         shell: bash
         run: |
           set -euo pipefail
           chmod -R a+rwX "$PWD"
+          NDK="${ANDROID_NDK_LATEST_HOME:-$(ls -d /usr/local/lib/android/sdk/ndk/* 2>/dev/null | sort -V | tail -1)}"
           docker run --rm --privileged --security-opt seccomp:unconfined \
             --platform linux/arm64 \
-            -v "$PWD:/work" -w /work \
-            -e CARGO_HOME=/work/.cargo-termux \
-            -e CARGO_TARGET_DIR=/work/target-termux \
+            -v "$PWD:/work" \
+            -v "$PWD:/home/runner/work/aflyxcode/aflyxcode" \
+            -v "$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot:/ndk-sysroot:ro" \
+            -w /home/runner/work/aflyxcode/aflyxcode \
+            -e LD_LIBRARY_PATH=/data/data/com.termux/files/usr/lib \
+            -e PREFIX=/data/data/com.termux/files/usr \
             termux/termux-docker:aarch64 bash -lc '
               set -euo pipefail
-              pkg update -y
-              pkg install -y rust git clang make pkg-config
-              rustc --version
-              cargo --version
-              cargo test --locked --all-targets
+              # Los binarios enlazados con el NDK piden /system/bin/linker64.
+              mkdir -p /system/bin /system/lib64
+              LINKER="$(find /ndk-sysroot/usr/lib/aarch64-linux-android -name linker64 -print -quit)"
+              if [ -n "$LINKER" ]; then
+                cp "$LINKER" /system/bin/linker64
+                chmod +x /system/bin/linker64
+              fi
+              LIBC="$(find /ndk-sysroot/usr/lib/aarch64-linux-android -name libc.so -print -quit)"
+              if [ -n "$LIBC" ]; then
+                cp "$LIBC" /system/lib64/libc.so
+              fi
+              total=0
+              while read -r bin; do
+                total=$((total+1))
+                echo "==> $bin"
+                "/work/$bin" --test-threads=1
+              done < /work/.testbins
+              echo "OK: $total binarios de test ejecutados en Termux/aarch64"
             '
