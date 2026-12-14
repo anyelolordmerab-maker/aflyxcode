@@ -1143,6 +1143,7 @@ struct App {
     alert_dialog: Option<(String, String)>,
     confirm_dialog: Option<ConfirmDialog>,
     prompt_dialog: Option<PromptDialog>,
+    location_missing_shown: bool,
 }
 
 impl App {
@@ -1289,6 +1290,7 @@ impl App {
             alert_dialog: None,
             confirm_dialog: None,
             prompt_dialog: None,
+            location_missing_shown: false,
         })
     }
 
@@ -4151,6 +4153,27 @@ impl App {
         };
     }
 
+    /// Si el directorio de la sesión ya no existe, ofrece elegir otro
+    /// (pantalla de recuperación del rival) una sola vez por desaparición.
+    fn check_location_missing(&mut self) {
+        if self.session_path.exists() {
+            self.location_missing_shown = false;
+            return;
+        }
+        if self.location_missing_shown || self.overlay != Overlay::None {
+            return;
+        }
+        self.location_missing_shown = true;
+        let dir = self.session_path.display().to_string();
+        self.open_confirm(
+            "Session location unavailable",
+            &format!("{dir}\nChoose another directory to continue this session."),
+            "Choose directory",
+            "Keep",
+            "session.list",
+        );
+    }
+
     fn resolve_confirm(&mut self) {
         let Some(dialog) = self.confirm_dialog.take() else {
             self.overlay = Overlay::None;
@@ -6429,6 +6452,7 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
             app.metrics = collect_metrics();
             app.started = Instant::now();
         }
+        app.check_location_missing();
         terminal.draw(|frame| {
             let state: &mut App = app;
             draw(frame, state)
@@ -9757,5 +9781,21 @@ mod tests {
         }
         assert!(model_ready(&entry.id, "(auto)"));
         assert!(!model_ready(&entry.id, "modelo-que-no-existe-xyz"));
+    }
+
+    #[test]
+    fn directorio_desaparecido_ofrece_recuperacion_una_vez() {
+        let mut app = App::new().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        app.session_path = dir.path().join("gone");
+        app.check_location_missing();
+        assert_eq!(app.overlay, Overlay::Confirm);
+        let dialog = app.confirm_dialog.clone().unwrap();
+        assert_eq!(dialog.title, "Session location unavailable");
+        assert!(dialog.message.contains("Choose another directory"));
+        app.resolve_confirm();
+        assert_ne!(app.overlay, Overlay::Confirm);
+        app.check_location_missing();
+        assert_ne!(app.overlay, Overlay::Confirm, "no reabre en bucle");
     }
 }

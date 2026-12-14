@@ -404,12 +404,15 @@ fn api_207_operaciones_coinciden_en_forma_con_el_rival() {
     >| {
         let started = std::time::Instant::now();
         while started.elapsed() < std::time::Duration::from_secs(120) {
-            if auth(client.get(format!("{base}/api/global/health")))
-                .send()
-                .map(|r| r.status().is_success())
-                .unwrap_or(false)
-            {
-                return true;
+            // El rival usa /api/global/health; AflyxCode, /api/info.
+            for path in ["/api/global/health", "/api/info"] {
+                if auth(client.get(format!("{base}{path}")))
+                    .send()
+                    .map(|r| r.status().is_success())
+                    .unwrap_or(false)
+                {
+                    return true;
+                }
             }
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
@@ -567,7 +570,7 @@ fn api_207_sin_501_ni_5xx() {
             panic!("aflyxd terminó antes de responder: {status}");
         }
         if client
-            .get(format!("{base}/api/global/health"))
+            .get(format!("{base}/api/info"))
             .bearer_auth("token-207-123456789012345678901234567890")
             .send()
             .map(|r| r.status().is_success())
@@ -579,12 +582,12 @@ fn api_207_sin_501_ni_5xx() {
     }
     assert!(
         client
-            .get(format!("{base}/api/global/health"))
+            .get(format!("{base}/api/info"))
             .bearer_auth("token-207-123456789012345678901234567890")
             .send()
             .map(|r| r.status().is_success())
             .unwrap_or(false),
-        "aflyxd no respondió en /api/global/health (token o config inválidos)"
+        "aflyxd no respondió en /api/info (token o config inválidos)"
     );
     let mut bad = Vec::new();
     for (method, template, operation) in contract::OPERATIONS.iter() {
