@@ -4222,6 +4222,7 @@ pub fn run() -> Result<()> {
     let mut app = App::new()?;
     {
         let (watch_tx, watch_rx) = std::sync::mpsc::channel::<()>();
+        use notify::Watcher as _;
         let watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
             if res.is_ok() {
                 let _ = watch_tx.send(());
