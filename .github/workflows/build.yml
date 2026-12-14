@@ -12,19 +12,50 @@ concurrency:
 
 jobs:
   preflight:
-    name: preflight (fmt + clippy rápido)
+    name: preflight (todos los errores en una pasada)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
-      - name: fmt
+      # Cada check sigue aunque falle: así un solo run reporta TODO lo que
+      # impide compilar, en vez de un error por build.
+      - id: fmt
+        name: fmt (listado completo)
+        continue-on-error: true
         run: cargo fmt --all --check
-      - name: clippy
-        run: cargo clippy --all-targets -- -D warnings
+      - id: check
+        name: cargo check --all-targets (errores de tipos/vidas)
+        continue-on-error: true
+        run: cargo check --all-targets --keep-going --message-format=short 2>&1 | tee preflight-check.txt
+      - id: clippy
+        name: clippy -D warnings (todos los avisos)
+        continue-on-error: true
+        run: cargo clippy --all-targets --keep-going --message-format=short -- -D warnings 2>&1 | tee preflight-clippy.txt
+      - name: Veredicto único
+        if: always()
+        shell: bash
+        run: |
+          failed=0
+          for step in fmt check clippy; do
+            if [ "${{ steps.$step.outcome }}" != "success" ]; then
+              echo "::group::$step falló"
+              if [ "$step" = "fmt" ]; then
+                cargo fmt --all --check || true
+              else
+                cat "preflight-$step.txt"
+              fi
+              echo "::endgroup::"
+              failed=1
+            fi
+          done
+          if [ "$failed" -ne 0 ]; then
+            echo "::error::preflight falló; todos los errores están listados arriba en este mismo run"
+            exit 1
+          fi
 
   test:
 
