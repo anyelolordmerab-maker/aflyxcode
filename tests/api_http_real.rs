@@ -2,7 +2,6 @@
 //! estados persistidos, no solo códigos de respuesta.
 
 use serde_json::{json, Value};
-use std::io::Read as _;
 use std::{
     fs,
     net::TcpListener,

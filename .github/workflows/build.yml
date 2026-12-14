@@ -11,9 +11,25 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  preflight:
+    name: preflight (fmt + clippy rápido)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: fmt
+        run: cargo fmt --all --check
+      - name: clippy
+        run: cargo clippy --all-targets -- -D warnings
+
   test:
+
     name: test ${{ matrix.os }}
-    needs: termux
+    needs: preflight
     runs-on: ${{ matrix.os }}
     timeout-minutes: 180
     strategy:
@@ -30,11 +46,10 @@ jobs:
         run: cargo fmt --all --check
       - name: test
         run: cargo test --all-targets
-      - name: clippy
-        run: cargo clippy --all-targets -- -D warnings
 
   termux:
     name: termux aarch64 (bionic cross-check)
+    needs: preflight
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
