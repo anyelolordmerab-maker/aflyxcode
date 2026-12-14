@@ -1698,7 +1698,7 @@ impl App {
             }
             "docs.open" => {
                 match open_external_url("https://github.com/anyelolordmerab-maker/aflyxcode") {
-                    Ok(()) => self.push("documentación abierta en el navegador".into()),
+                    Ok(()) => self.push("documentación abierta en el navegador"),
                     Err(error) => self.push(format!("docs: {error}")),
                 }
                 true
@@ -1721,7 +1721,7 @@ impl App {
                     .args(["service", "restart"])
                     .status()
                 {
-                    Ok(status) if status.success() => self.push("servicio reiniciado".into()),
+                    Ok(status) if status.success() => self.push("servicio reiniciado"),
                     Ok(status) => self.push(format!("service restart terminó con {status}")),
                     Err(error) => self.push(format!("service restart: {error}")),
                 }
@@ -1830,7 +1830,7 @@ impl App {
             }
             "theme.switch" => {
                 if self.theme_locked {
-                    self.push("tema bloqueado (theme.mode.lock)".into());
+                    self.push("tema bloqueado (theme.mode.lock)");
                 } else {
                     self.open(Overlay::List(ListKind::Highlights));
                 }
@@ -1838,7 +1838,7 @@ impl App {
             }
             "theme.switch_mode" => {
                 if self.theme_locked {
-                    self.push("tema bloqueado (theme.mode.lock)".into());
+                    self.push("tema bloqueado (theme.mode.lock)");
                 } else {
                     let next = if let Some(base) = self.theme.strip_suffix("-light") {
                         format!("{base}-dark")
@@ -1867,12 +1867,12 @@ impl App {
             }
             "pane.focus.left" => {
                 self.pane_right = false;
-                self.push("foco: panel izquierdo".into());
+                self.push("foco: panel izquierdo");
                 true
             }
             "pane.focus.right" => {
                 self.pane_right = true;
-                self.push("foco: panel derecho".into());
+                self.push("foco: panel derecho");
                 true
             }
             "terminal.toggle" => {
@@ -1917,17 +1917,17 @@ impl App {
             }
             "session.tab.close" => {
                 if self.phases.close_tab().is_some() {
-                    self.push("pestaña cerrada".into());
+                    self.push("pestaña cerrada");
                 } else {
-                    self.push("no hay pestañas abiertas".into());
+                    self.push("no hay pestañas abiertas");
                 }
                 true
             }
             "session.tab.history.back" => {
                 if self.phases.reopen_tab().is_some() {
-                    self.push("pestaña reabierta".into());
+                    self.push("pestaña reabierta");
                 } else {
-                    self.push("no hay pestañas cerradas".into());
+                    self.push("no hay pestañas cerradas");
                 }
                 true
             }
@@ -1961,7 +1961,7 @@ impl App {
             }
             "session.copy.id" => {
                 match copy_text_to_clipboard(&self.session_id) {
-                    Ok(()) => self.push("id de sesión copiado".into()),
+                    Ok(()) => self.push("id de sesión copiado"),
                     Err(error) => self.push(format!("copiar id: {error}")),
                 }
                 true
@@ -2034,12 +2034,12 @@ impl App {
             }
             "prompt.queue" => {
                 if self.input.trim().is_empty() {
-                    self.push("no hay prompt para encolar".into());
+                    self.push("no hay prompt para encolar");
                 } else {
                     self.phases.queue_prompt(&self.input.clone());
                     self.input.clear();
                     self.input_cursor = 0;
-                    self.push("prompt en cola".into());
+                    self.push("prompt en cola");
                 }
                 true
             }
@@ -2058,7 +2058,7 @@ impl App {
                         Err(error) => self.push(format!("imagen: {error}")),
                     }
                 } else {
-                    self.push("sin imágenes; usa /image <ruta>".into());
+                    self.push("sin imágenes; usa /image <ruta>");
                 }
                 true
             }
@@ -2067,9 +2067,9 @@ impl App {
                     Some(text) => {
                         self.input = text;
                         self.input_cursor = self.input.len();
-                        self.push("stash restaurado en el prompt".into());
+                        self.push("stash restaurado en el prompt");
                     }
-                    None => self.push("el stash está vacío".into()),
+                    None => self.push("el stash está vacío"),
                 }
                 true
             }
@@ -2079,7 +2079,7 @@ impl App {
             }
             "prompt.editor_context.clear" => {
                 self.viewer.clear();
-                self.push("contexto del editor limpiado".into());
+                self.push("contexto del editor limpiado");
                 true
             }
             "input.buffer.home" => {
@@ -2092,7 +2092,7 @@ impl App {
             }
             "session.message.next" => {
                 if self.chat.messages.is_empty() {
-                    self.push("no hay mensajes".into());
+                    self.push("no hay mensajes");
                 } else {
                     let total = self.chat.messages.len();
                     let current = (self.trajectory_cursor.max(0) as usize).min(total - 1);
@@ -2104,7 +2104,7 @@ impl App {
             }
             "session.message.previous" => {
                 if self.chat.messages.is_empty() {
-                    self.push("no hay mensajes".into());
+                    self.push("no hay mensajes");
                 } else {
                     let total = self.chat.messages.len();
                     let current = (self.trajectory_cursor.max(0) as usize).min(total - 1);
@@ -2126,7 +2126,7 @@ impl App {
                         self.trajectory_cursor = index as i64;
                         self.push(format!("mensaje de usuario {}", index + 1));
                     }
-                    None => self.push("no hay más mensajes de usuario".into()),
+                    None => self.push("no hay más mensajes de usuario"),
                 }
                 true
             }
@@ -2141,7 +2141,7 @@ impl App {
                         self.trajectory_cursor = index as i64;
                         self.push(format!("mensaje de usuario {}", index + 1));
                     }
-                    None => self.push("no hay mensajes de usuario anteriores".into()),
+                    None => self.push("no hay mensajes de usuario anteriores"),
                 }
                 true
             }
@@ -2156,14 +2156,14 @@ impl App {
                         self.trajectory_cursor = index as i64;
                         self.push(format!("último mensaje de usuario: {}", index + 1));
                     }
-                    None => self.push("no hay mensajes de usuario".into()),
+                    None => self.push("no hay mensajes de usuario"),
                 }
                 true
             }
             "diff.open" => {
                 self.tab = Tab::Diff;
                 self.refresh_diff();
-                self.push("visor de diff abierto".into());
+                self.push("visor de diff abierto");
                 true
             }
             "diff.close" => {
@@ -2196,12 +2196,12 @@ impl App {
             }
             "diff.first" => {
                 self.scroll = 0;
-                self.push("diff: inicio".into());
+                self.push("diff: inicio");
                 true
             }
             "diff.last" => {
                 self.scroll = self.diff_lines.len().saturating_sub(1);
-                self.push("diff: final".into());
+                self.push("diff: final");
                 true
             }
             "diff.toggle" | "diff.expand" | "diff.expand_all" | "diff.collapse"
@@ -2283,7 +2283,7 @@ impl App {
                         self.push(format!("{file}: revisado"));
                     }
                 } else {
-                    self.push("no hay archivo seleccionado en el diff".into());
+                    self.push("no hay archivo seleccionado en el diff");
                 }
                 true
             }
