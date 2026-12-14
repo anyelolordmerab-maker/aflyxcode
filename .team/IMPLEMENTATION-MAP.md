@@ -29,8 +29,10 @@
 - [ ] Puerto web en el mismo binario con la UI del rival (rutas `/dashboard`, `/api/*`).
 
 ### M2 — CLI 2.4.6 (PENDIENTE)
-- [ ] Volcar `--help` de los 18 subcomandos del binario instalado y comparar banderas una por una.
+- [x] Volcar `--help` de los 18 subcomandos del binario instalado y comparar banderas una por una.
+- [x] `stats` con `--days/--year/--all/--project/--models/--tools/--cost/--full/--limit`.
 - [ ] Añadir los subcomandos/flags que `ocd` tiene y nosotros no (listar en `.team/CLI-DIFF.md`).
+- [x] `mcp add/auth/debug`, `plugin add/check/rm/update`, `machine rm` (alias) y `pair --url/--remote`.
 - [ ] Verificar salida, códigos de salida y formato (`--json`) con tests diferenciales.
 
 ### M3 — TUI: copiar la forma (EN CURSO)
@@ -39,9 +41,10 @@
 - [x] Navegación de diff exacta (`]`,`[`,`n`,`p`,`b`,`s`,`d`,`v`,`f`,`m`) y pestañas no leídas.
 - [x] Chips de `@menciones` en el composer.
 - [x] Dashboard web rediseñado (3 columnas, sesiones/mensajes/eventos).
+- [x] Puente Rust de plugins de comunidad → MCP/SCL; JS se declara incompatible con razón.
 - [ ] Golden frames con `ratatui::TestBackend`: 35 escenarios Tier-A byte-iguales vs `OpenCode-Rust`.
 - [ ] Chips/extmarks virtuales y scrollbox como `opentui-rust` (no sólo texto estilizado).
-- [ ] 63 temas byte-iguales (`oc-theme`); hoy 36 con paletas reales.
+- [x] 63 temas bundled con paletas reales extraídas de `oc-theme` (falta verificación byte de los golden).
 - [ ] Footer con ruta/modelo/tokens y barra de contexto (parcial).
 
 ### M4 — PTY, plugins y daemon (PENDIENTE)
