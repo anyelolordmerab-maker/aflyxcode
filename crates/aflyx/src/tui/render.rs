@@ -226,6 +226,7 @@ pub fn markdown(text: &str, p: Palette, width: usize) -> Vec<Line<'static>> {
     let mut lines = Vec::new();
     let mut in_code = false;
     let mut language = String::new();
+    let mut in_math = false;
 
     for raw in text.lines() {
         if let Some(lang) = raw.strip_prefix("```") {
@@ -236,6 +237,25 @@ pub fn markdown(text: &str, p: Palette, width: usize) -> Vec<Line<'static>> {
                 in_code = true;
                 language = lang.trim().to_ascii_lowercase();
             }
+            continue;
+        }
+        let trimmed = raw.trim();
+        if trimmed.starts_with("$$") {
+            in_math = !in_math;
+            let body = trimmed.trim_start_matches('$').trim_end_matches('$').trim();
+            if !body.is_empty() {
+                lines.push(Line::from(Span::styled(
+                    format!("∑ {body}"),
+                    Style::new().fg(p.accent).add_modifier(Modifier::ITALIC),
+                )));
+            }
+            continue;
+        }
+        if in_math {
+            lines.push(Line::from(Span::styled(
+                format!("∑ {raw}"),
+                Style::new().fg(p.accent).add_modifier(Modifier::ITALIC),
+            )));
             continue;
         }
         if in_code {

@@ -63,7 +63,7 @@ pub fn load(roots: &[PathBuf]) -> Result<Vec<Hook>> {
         }
         let text = std::fs::read_to_string(&path)
             .with_context(|| format!("leyendo {}", path.display()))?;
-        let mut parsed: Vec<Hook> = serde_json::from_str(&text)
+        let mut parsed = parse_hooks_json(&text)
             .with_context(|| format!("JSON inválido en {}", path.display()))?;
         for hook in &mut parsed {
             hook.validate()?;
@@ -216,5 +216,84 @@ mod tests {
         assert_eq!(hooks.len(), 1);
         assert_eq!(hooks[0].phase, HookPhase::SessionStart);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// Acepta el formato propio (lista de hooks) y el formato compatible
+/// tipo Claude Code: {"hooks": {"PreToolUse": [{"matcher": "...", "hooks": [{"type": "command", "command": "..."}]}]}}.
+pub fn parse_hooks_json(text: &str) -> Result<Vec<Hook>> {
+    if let Ok(mut parsed) = serde_json::from_str::<Vec<Hook>>(text) {
+        for hook in &mut parsed {
+            hook.validate()?;
+        }
+        return Ok(parsed);
+    }
+    let value: serde_json::Value = serde_json::from_str(text)?;
+    let Some(groups) = value.get("hooks").and_then(|v| v.as_object()) else {
+        anyhow::bail!("se esperaba una lista de hooks o un objeto hooks");
+    };
+    let mut out = Vec::new();
+    for (phase_name, entries) in groups {
+        let phase = if phase_name.to_lowercase().contains("pre") {
+            HookPhase::PreToolUse
+        } else if phase_name.to_lowercase().contains("post") {
+            HookPhase::PostToolUse
+        } else if phase_name.to_lowercase().contains("stop") {
+            HookPhase::Stop
+        } else {
+            HookPhase::SessionStart
+        };
+        if let Some(list) = entries.as_array() {
+            for entry in list {
+                let inner = entry.get("hooks").and_then(|v| v.as_array());
+                let commands: Vec<&serde_json::Value> = match inner {
+                    Some(list) => list.iter().collect(),
+                    None => vec![entry],
+                };
+                for command in commands {
+                    if let Some(cmd) = command.get("command").and_then(|v| v.as_str()) {
+                        let mut parts = cmd.split_whitespace();
+                        if let Some(program) = parts.next() {
+                            out.push(Hook {
+                                phase,
+                                command: program.to_string(),
+                                args: parts.map(str::to_string).collect(),
+                                timeout_ms: command
+                                    .get("timeout")
+                                    .and_then(|v| v.as_u64())
+                                    .map(|s| s * 1000)
+                                    .unwrap_or(5_000),
+                            });
+                        }
+                    }
+                }
+            }
+        }
+    }
+    for hook in &mut out {
+        hook.validate()?;
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod compat_tests {
+    use super::*;
+
+    #[test]
+    fn formato_claude_se_convierte() {
+        let text = r#"{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"echo bloqueado","timeout":3}]}],"SessionStart":[{"hooks":[{"type":"command","command":"true"}]}]}}"#;
+        let hooks = parse_hooks_json(text).unwrap();
+        assert_eq!(hooks.len(), 2);
+        assert_eq!(hooks[0].phase, HookPhase::PreToolUse);
+        assert_eq!(hooks[0].command, "echo");
+        assert_eq!(hooks[0].args, vec!["bloqueado"]);
+        assert_eq!(hooks[0].timeout_ms, 3000);
+        assert_eq!(hooks[1].phase, HookPhase::SessionStart);
+        let propio =
+            parse_hooks_json(r#"[{"phase":"stop","command":"true","args":[],"timeout_ms":1000}]"#)
+                .unwrap();
+        assert_eq!(propio[0].phase, HookPhase::Stop);
+        assert!(parse_hooks_json("no json").is_err());
     }
 }

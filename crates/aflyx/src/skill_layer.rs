@@ -26,6 +26,8 @@ pub struct CapabilityManifest {
     pub commands: Vec<CapabilityCommand>,
     #[serde(default)]
     pub resources: Vec<String>,
+    #[serde(default)]
+    pub workflows: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -175,6 +177,9 @@ pub fn load_capabilities(entry: &SkillEntry) -> anyhow::Result<Option<SkillCapab
     }
     for resource in &manifest.resources {
         confined(&entry.root, resource)?;
+    }
+    for workflow in &manifest.workflows {
+        confined(&entry.root, workflow)?;
     }
     Ok(Some(SkillCapabilities {
         skill: entry.metadata.name.clone(),
@@ -463,6 +468,24 @@ pub async fn execute_command(
         return Ok(stdout);
     }
     anyhow::bail!("comando de skill no encontrado: /{command_name}")
+}
+
+/// Workflows declarados por la skill: (nombre, spec validada, ruta).
+pub fn load_workflows(
+    entry: &SkillEntry,
+) -> anyhow::Result<Vec<(String, crate::local_automation::WorkflowSpec)>> {
+    let Some(cap) = load_capabilities(entry)? else {
+        return Ok(Vec::new());
+    };
+    let mut out = Vec::new();
+    for rel in &cap.manifest.workflows {
+        let path = confined(&cap.root, rel)?;
+        let text = fs::read_to_string(&path)?;
+        let spec: crate::local_automation::WorkflowSpec = serde_yaml::from_str(&text)
+            .map_err(|error| anyhow::anyhow!("workflow {rel} inválido: {error}"))?;
+        out.push((spec.name.clone(), spec));
+    }
+    Ok(out)
 }
 
 fn shell_quote(value: &str) -> String {

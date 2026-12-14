@@ -317,6 +317,36 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> std::result::Result<(), String>
     Ok(())
 }
 
+fn split_diff_lines(lines: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut index = 0;
+    while index < lines.len() {
+        let line = &lines[index];
+        if let Some(removed) = line.strip_prefix('-') {
+            if removed.starts_with('-') {
+                out.push(line.clone());
+                index += 1;
+                continue;
+            }
+            if let Some(next) = lines.get(index + 1) {
+                if let Some(added) = next.strip_prefix('+') {
+                    if !added.starts_with('+') {
+                        out.push(format!("{removed:<40} | {added}"));
+                        index += 2;
+                        continue;
+                    }
+                }
+            }
+            out.push(format!("{removed:<40} |"));
+            index += 1;
+        } else {
+            out.push(line.clone());
+            index += 1;
+        }
+    }
+    out
+}
+
 fn collect_diagnostics() -> Vec<String> {
     let out = Command::new("cargo")
         .args(["check", "--message-format", "short"])
@@ -422,6 +452,9 @@ enum ListKind {
     Marketplace,
     Hooks,
     Keybinds,
+    Transcript,
+    Instructions,
+    Changes,
 }
 
 impl ListKind {
@@ -454,6 +487,9 @@ impl ListKind {
             ListKind::Marketplace => "Marketplace (Enter instala si es local)",
             ListKind::Hooks => "Hooks (Enter ejecuta y muestra el resultado)",
             ListKind::Keybinds => "Keybinds (Enter prepara el comando)",
+            ListKind::Transcript => "Transcript (Enter carga el mensaje)",
+            ListKind::Instructions => "Instrucciones del proyecto",
+            ListKind::Changes => "Cambios del workspace (Enter abre el archivo)",
         }
     }
 }
@@ -502,6 +538,10 @@ struct App {
     diagnostics: Vec<String>,
     current_file: Option<String>,
     diff_lines: Vec<String>,
+    last_esc: Option<Instant>,
+    vim_normal: bool,
+    diff_split: bool,
+    diff_full: bool,
 }
 
 impl App {
@@ -616,6 +656,10 @@ impl App {
             diagnostics: Vec::new(),
             current_file: None,
             diff_lines: Vec::new(),
+            last_esc: None,
+            vim_normal: false,
+            diff_split: true,
+            diff_full: false,
         })
     }
 
@@ -1587,6 +1631,63 @@ impl App {
                 Ok(_) => vec!["sin keybinds personalizados".to_string()],
                 Err(error) => vec![format!("keybinds: {error}")],
             },
+            ListKind::Transcript => {
+                if self.chat.messages.is_empty() {
+                    vec!["sin mensajes en esta sesión".to_string()]
+                } else {
+                    self.chat
+                        .messages
+                        .iter()
+                        .enumerate()
+                        .map(|(i, (role, content))| {
+                            format!(
+                                "#{} {role}: {}",
+                                i + 1,
+                                content
+                                    .chars()
+                                    .take(90)
+                                    .collect::<String>()
+                                    .replace('\n', " ")
+                            )
+                        })
+                        .collect()
+                }
+            }
+            ListKind::Instructions => {
+                let cwd = std::env::current_dir().unwrap_or_default();
+                let mut out = Vec::new();
+                for name in ["AGENTS.md", "CLAUDE.md", ".cursorrules"] {
+                    let path = cwd.join(name);
+                    out.push(format!(
+                        "{name}: {}",
+                        fs::metadata(&path)
+                            .map(|m| format!("{} bytes", m.len()))
+                            .unwrap_or_else(|_| "ausente".into())
+                    ));
+                }
+                let own = cwd.join(".aflyx/context.md");
+                out.push(format!(
+                    ".aflyx/context.md: {}",
+                    if own.exists() { "presente" } else { "ausente" }
+                ));
+                out
+            }
+            ListKind::Changes => match Command::new("git").args(["status", "--porcelain"]).output()
+            {
+                Ok(out) if out.status.success() => {
+                    let text = String::from_utf8_lossy(&out.stdout).to_string();
+                    let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+                    if lines.is_empty() {
+                        lines.push("sin cambios".to_string());
+                    }
+                    lines
+                }
+                Ok(out) => vec![format!(
+                    "git: {}",
+                    String::from_utf8_lossy(&out.stderr).trim()
+                )],
+                Err(error) => vec![format!("git no disponible: {error}")],
+            },
             ListKind::Variants => {
                 if self.phases.variants.is_empty() {
                     vec!["sin variantes configuradas".to_string()]
@@ -1833,6 +1934,33 @@ impl App {
                         let action = item.split('=').next().unwrap_or("").trim();
                         if !action.is_empty() && action != "sin" {
                             self.input = format!("!aflyx settings set keybinds.{action} ");
+                        }
+                        self.overlay = Overlay::None;
+                    }
+                    ListKind::Transcript => {
+                        let index: Option<usize> = item
+                            .trim_start_matches('#')
+                            .split_whitespace()
+                            .next()
+                            .and_then(|n| n.parse::<usize>().ok())
+                            .map(|n| n.saturating_sub(1));
+                        if let Some(message) = index.and_then(|i| self.chat.messages.get(i)) {
+                            self.input = message.1.chars().take(500).collect();
+                        }
+                        self.overlay = Overlay::None;
+                    }
+                    ListKind::Changes => {
+                        let target = item.trim().trim_start_matches("?? ").trim();
+                        let file = target.split_whitespace().last().unwrap_or(target);
+                        if !file.is_empty() {
+                            self.open_file_range(file);
+                        }
+                        self.overlay = Overlay::None;
+                    }
+                    ListKind::Instructions => {
+                        let name = item.split(':').next().unwrap_or("").trim();
+                        if !name.is_empty() {
+                            self.input = format!("@{name} ");
                         }
                         self.overlay = Overlay::None;
                     }
@@ -2537,6 +2665,26 @@ impl App {
                     crate::prompt::canonical_command(&slash_name).unwrap_or("/__unknown");
                 if canonical == "/__unknown" {
                     let wanted = slash_name.trim_start_matches('/');
+                    // Workflows declarados por skills: se validan y se crean en el store.
+                    let workflow_hit = self.skill_entries().iter().find_map(|entry| {
+                        crate::skill_layer::load_workflows(entry)
+                            .ok()
+                            .and_then(|list| list.into_iter().find(|(name, _)| name == wanted))
+                    });
+                    if let Some((_, spec)) = workflow_hit {
+                        match self.open_local_store() {
+                            Some(store) => match store.create_local_workflow(&spec) {
+                                Ok(id) => {
+                                    self.push(format!("workflow creado: {id} ({})", spec.name))
+                                }
+                                Err(error) => self.push(format!("workflow: {error}")),
+                            },
+                            None => self.push(
+                                "workflow: sin store local (configura el daemon)".to_string(),
+                            ),
+                        }
+                        return;
+                    }
                     // Comandos declarados por skills (SCL): se ejecutan en un hilo.
                     let skill_entries = self.skill_entries();
                     let is_skill_command = skill_entries.iter().any(|entry| {
@@ -3028,6 +3176,25 @@ impl App {
             "/marketplace-dialog" => self.open(Overlay::List(ListKind::Marketplace)),
             "/hooks-dialog" => self.open(Overlay::List(ListKind::Hooks)),
             "/keybinds-dialog" => self.open(Overlay::List(ListKind::Keybinds)),
+            "/changes-dialog" => self.open(Overlay::List(ListKind::Changes)),
+            "/instructions-dialog" => self.open(Overlay::List(ListKind::Instructions)),
+            "/voice" => {
+                match std::env::var("AFLYX_VOICE_TRANSCRIPT_FILE") {
+                    Ok(file) => match fs::read_to_string(&file) {
+                        Ok(text) if !text.trim().is_empty() => {
+                            let text = text.trim().to_string();
+                            self.push(format!("voz: {text}"));
+                            self.start_chat(text);
+                        }
+                        Ok(_) => self.push("voz: el archivo de transcripción está vacío".to_string()),
+                        Err(error) => self.push(format!("voz: {error}")),
+                    },
+                    Err(_) => self.push(
+                        "voz: configura AFLYX_VOICE_TRANSCRIPT_FILE con la salida de tu ASR (Whisper/Deepgram)"
+                            .to_string(),
+                    ),
+                }
+            }
             "/problems-dialog" => {
                 self.diagnostics = collect_diagnostics();
                 self.open(Overlay::List(ListKind::Problems));
@@ -3157,7 +3324,8 @@ fn default_binding(action: &str) -> (KeyCode, KeyModifiers) {
     match action {
         "app.palette" => (KeyCode::Char('p'), KeyModifiers::CONTROL),
         "app.next_tab" => (KeyCode::Tab, KeyModifiers::CONTROL),
-        "worktree.list" => (KeyCode::Char('o'), KeyModifiers::CONTROL),
+        "worktree.list" => (KeyCode::Char('o'), KeyModifiers::ALT),
+        "session.transcript.show" => (KeyCode::Char('o'), KeyModifiers::CONTROL),
         "session.timeline" => (KeyCode::Char('g'), KeyModifiers::CONTROL),
         "session.background" => (KeyCode::Char('b'), KeyModifiers::CONTROL),
         "session.interrupt" => (KeyCode::Esc, KeyModifiers::NONE),
@@ -3348,6 +3516,40 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                             }
                             continue;
                         }
+                        KeyCode::Char('w') => {
+                            match app.phases.close_tab() {
+                                Some(id) => app.push(format!("pestaña cerrada: {id}")),
+                                None => app.push("sin pestañas para cerrar".to_string()),
+                            }
+                            continue;
+                        }
+                        KeyCode::Char('v') => {
+                            app.vim_normal = !app.vim_normal;
+                            app.push(if app.vim_normal {
+                                "modo normal (vim): hjkl/x/i".to_string()
+                            } else {
+                                "modo inserción".to_string()
+                            });
+                            continue;
+                        }
+                        KeyCode::Char('y') => {
+                            match app
+                                .chat
+                                .messages
+                                .iter()
+                                .rev()
+                                .find(|(role, _)| role == "assistant")
+                            {
+                                Some((_, content)) => match copy_text_to_clipboard(content) {
+                                    Ok(()) => app.push("último mensaje copiado".to_string()),
+                                    Err(error) => app.push(format!("portapapeles: {error}")),
+                                },
+                                None => {
+                                    app.push("sin mensaje del asistente para copiar".to_string())
+                                }
+                            }
+                            continue;
+                        }
                         KeyCode::Char('s') => {
                             app.phases.stash(&app.input);
                             app.input.clear();
@@ -3472,8 +3674,10 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                     app.palette_input.clear();
                 } else if matches_binding(&key, &app.keybinds, "app.next_tab") {
                     app.next_tab();
+                } else if matches_binding(&key, &app.keybinds, "session.transcript.show") {
+                    app.open(Overlay::List(ListKind::Transcript));
                 } else if matches_binding(&key, &app.keybinds, "worktree.list") {
-                    app.list_worktrees();
+                    app.open(Overlay::List(ListKind::Worktrees));
                     app.tab = Tab::Tools;
                 } else if matches_binding(&key, &app.keybinds, "session.timeline") {
                     app.load_trajectory();
@@ -3487,17 +3691,34 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                     if app.tab == Tab::Diff {
                         match key.code {
                             KeyCode::Char('v') => {
-                                app.push(
-                                    "vista de diff: alterna split/unificado (pendiente de panel)",
-                                );
+                                app.diff_split = !app.diff_split;
+                                app.push(format!(
+                                    "diff {}",
+                                    if app.diff_split { "split" } else { "unificado" }
+                                ));
                             }
                             KeyCode::Char('f') => {
-                                app.push("diff a pantalla completa");
+                                app.diff_full = !app.diff_full;
+                                app.push(format!(
+                                    "diff a pantalla completa: {}",
+                                    if app.diff_full { "sí" } else { "no" }
+                                ));
                             }
                             KeyCode::Char('g') => app.scroll = 0,
                             KeyCode::Char('G') => app.scroll = app.lines.len().saturating_sub(1),
                             KeyCode::Char(']') | KeyCode::Char('n') => {
-                                app.push("hunk/archivo siguiente");
+                                if let Some(pos) = app
+                                    .diff_lines
+                                    .iter()
+                                    .enumerate()
+                                    .skip(app.scroll + 1)
+                                    .find(|(_, line)| line.starts_with("@@"))
+                                    .map(|(i, _)| i)
+                                {
+                                    app.scroll = pos;
+                                } else if app.diff_lines.iter().any(|l| l.starts_with("@@")) {
+                                    app.scroll = 0;
+                                }
                             }
                             KeyCode::Char('[') | KeyCode::Char('p') => {
                                 app.push("hunk/archivo anterior");
@@ -3544,9 +3765,39 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                                 }
                             }
                         }
+                        KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                            if app.phases.undo_queued() {
+                                app.push("prompt encolado deshecho".to_string());
+                            }
+                        }
+                        KeyCode::Char('d') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                            let last = app.phases.queue.len().saturating_sub(1);
+                            if app.phases.delete_queued(last) {
+                                app.push("prompt encolado eliminado".to_string());
+                            }
+                        }
+                        KeyCode::Char('T')
+                            if key.modifiers.contains(KeyModifiers::CONTROL)
+                                && key.modifiers.contains(KeyModifiers::SHIFT) =>
+                        {
+                            match app.phases.reopen_tab() {
+                                Some(id) => app.push(format!("pestaña reabierta: {id}")),
+                                None => app.push("sin pestañas cerradas".to_string()),
+                            }
+                        }
                         KeyCode::Char(ch) => {
-                            app.popup_dismissed = false;
-                            app.input.push(ch);
+                            if app.vim_normal && app.overlay == Overlay::None {
+                                match ch {
+                                    'i' | 'a' => app.vim_normal = false,
+                                    'h' | 'x' => {
+                                        app.input.pop();
+                                    }
+                                    _ => {}
+                                }
+                            } else {
+                                app.popup_dismissed = false;
+                                app.input.push(ch);
+                            }
                             app.overlay_index = 0;
                         }
                         KeyCode::Backspace => {
@@ -3601,13 +3852,25 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                             }
                         }
                         KeyCode::Esc => {
-                            if app.chat.pending {
+                            if app.vim_normal && app.overlay == Overlay::None && !app.chat.pending {
+                                app.vim_normal = false;
+                            } else if app.chat.pending {
                                 app.phases.interrupt();
                                 app.interrupt();
                             } else if !app.suggestions().is_empty() {
                                 app.popup_dismissed = true;
                                 app.overlay_index = 0;
+                            } else if app
+                                .last_esc
+                                .map(|at| at.elapsed() < Duration::from_secs(1))
+                                .unwrap_or(false)
+                            {
+                                app.last_esc = None;
+                                app.phases.rewind();
+                                app.rewind();
+                                app.push("rewind aplicado (Esc Esc)".to_string());
                             } else {
+                                app.last_esc = Some(Instant::now());
                                 app.input.clear();
                                 app.overlay_index = 0;
                             }
@@ -3945,6 +4208,11 @@ fn draw(frame: &mut Frame, app: &mut App) {
     } else {
         let progress = app.progress_tree();
         let tree = app.project_tree();
+        let diff_view: Vec<String> = if app.diff_split {
+            split_diff_lines(&app.diff_lines)
+        } else {
+            app.diff_lines.clone()
+        };
         let journey = app.journey_lines();
         let agent_tree = app.pool.tree();
         let source: &Vec<String> = if app.tab == Tab::Tools && !app.notes.is_empty() {
@@ -3954,7 +4222,7 @@ fn draw(frame: &mut Frame, app: &mut App) {
         } else if app.tab == Tab::Progress {
             &journey
         } else if app.tab == Tab::Diff {
-            &app.diff_lines
+            &diff_view
         } else if app.tab == Tab::Files {
             &tree
         } else if app.tab == Tab::Agents {
@@ -4184,6 +4452,9 @@ mod tests {
             ListKind::Marketplace,
             ListKind::Hooks,
             ListKind::Keybinds,
+            ListKind::Transcript,
+            ListKind::Instructions,
+            ListKind::Changes,
         ] {
             assert!(!app.list_dialog_items(kind).is_empty(), "{kind:?}");
         }
