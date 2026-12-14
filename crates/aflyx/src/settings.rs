@@ -14,14 +14,6 @@ use std::{
 
 pub const VERSION: u32 = 1;
 pub const BUNDLED_THEMES: [&str; 63] = [
-    "aflyx-dark",
-    "aflyx-light",
-    "solarized",
-    "nord",
-    "opencode",
-    "opencode-classic",
-    "catppuccin-frappe",
-    "catppuccin-macchiato",
     "aura-dark",
     "aura-light",
     "ayu-dark",
@@ -66,6 +58,8 @@ pub const BUNDLED_THEMES: [&str; 63] = [
     "nord-light",
     "one-dark-dark",
     "one-dark-light",
+    "opencode-dark",
+    "opencode-light",
     "orng-dark",
     "orng-light",
     "osaka-jade-dark",
@@ -74,9 +68,15 @@ pub const BUNDLED_THEMES: [&str; 63] = [
     "palenight-light",
     "rosepine-dark",
     "rosepine-light",
+    "solarized-dark",
+    "solarized-light",
     "synthwave84-dark",
     "synthwave84-light",
     "tokyonight-dark",
+    "tokyonight-light",
+    "vercel-dark",
+    "vercel-light",
+    "vesper-dark",
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
