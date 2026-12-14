@@ -186,6 +186,7 @@ pub fn remove(key: &str) -> anyhow::Result<bool> {
 
 /// Perfil/proveedor activo: el guardado por `auth switch`, o el primero
 /// con credenciales configuradas.
+#[allow(dead_code)]
 pub fn active_profile() -> Option<String> {
     let credentials_path = path();
     let base = credentials_path.parent()?;
