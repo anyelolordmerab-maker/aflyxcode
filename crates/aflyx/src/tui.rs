@@ -3194,6 +3194,13 @@ impl App {
                             self.push(item);
                         }
                     }
+                } else if [".mp4", ".mov", ".webm", ".mkv", ".avi"]
+                    .iter()
+                    .any(|ext| args.to_ascii_lowercase().ends_with(ext))
+                {
+                    self.input = format!("@{args} ");
+                    self.input_cursor = self.input.len();
+                    self.push("video adjuntado como mención (sin preview en terminal)".to_string());
                 } else {
                     match self.viewer.load(args) {
                         Ok(index) => {
@@ -5523,7 +5530,7 @@ fn draw(frame: &mut Frame, app: &mut App) {
     } else if compact {
         "Ctrl+P · @rango · !shell · /help · Ctrl+Tab"
     } else {
-        "Ctrl+P palette · @rango · !shell · /help · Ctrl+Tab pestañas · Ctrl+O worktrees · Ctrl+T timeline"
+        "Ctrl+P palette · @rango · !shell · /help · Ctrl+Tab pestañas · Ctrl+O transcript · Ctrl+T variante"
     };
     let mut composer = vec![Line::from(input)];
     if !popup.is_empty() {
