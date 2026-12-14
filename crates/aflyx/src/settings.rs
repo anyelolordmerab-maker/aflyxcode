@@ -13,7 +13,16 @@ use std::{
 };
 
 pub const VERSION: u32 = 1;
-pub const BUNDLED_THEMES: [&str; 4] = ["aflyx-dark", "aflyx-light", "solarized", "nord"];
+pub const BUNDLED_THEMES: [&str; 8] = [
+    "aflyx-dark",
+    "aflyx-light",
+    "solarized",
+    "nord",
+    "opencode",
+    "opencode-classic",
+    "catppuccin-frappe",
+    "catppuccin-macchiato",
+];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Settings {

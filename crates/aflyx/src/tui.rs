@@ -5574,7 +5574,34 @@ fn theme_colors(name: &str) -> (Color, Color, Color) {
             }
         }
     }
-    (Color::Cyan, Color::Green, Color::Red)
+    match name {
+        "nord" => (
+            Color::Rgb(136, 192, 208),
+            Color::Rgb(163, 190, 140),
+            Color::Rgb(191, 97, 106),
+        ),
+        "opencode" => (
+            Color::Rgb(125, 211, 252),
+            Color::Rgb(134, 239, 172),
+            Color::Rgb(252, 165, 165),
+        ),
+        "opencode-classic" => (
+            Color::Rgb(250, 204, 21),
+            Color::Rgb(74, 222, 128),
+            Color::Rgb(248, 113, 113),
+        ),
+        "catppuccin-frappe" => (
+            Color::Rgb(140, 170, 238),
+            Color::Rgb(166, 209, 137),
+            Color::Rgb(231, 130, 132),
+        ),
+        "catppuccin-macchiato" => (
+            Color::Rgb(138, 173, 244),
+            Color::Rgb(166, 218, 149),
+            Color::Rgb(237, 135, 150),
+        ),
+        _ => (Color::Cyan, Color::Green, Color::Red),
+    }
 }
 
 fn title_shimmer(title: &str, frame: u64, accent: Color) -> Line<'static> {

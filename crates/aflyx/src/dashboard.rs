@@ -141,11 +141,29 @@ async fn handle(mut stream: tokio::net::TcpStream, state: Arc<AppState>) {
 const HTML: &str = r#"<!doctype html>
 <html lang="es"><head><meta charset="utf-8"><title>AflyxCode</title>
 <style>body{font:14px system-ui;background:#101317;color:#dce3ea;margin:0;padding:1rem}
-h1{font-size:1.2rem}#events{white-space:pre-wrap;background:#171c22;padding:1rem;border-radius:8px;min-height:60vh}</style>
-</head><body><h1>AflyxCode · eventos en vivo</h1>
+h1{font-size:1.2rem}#events{white-space:pre-wrap;background:#171c22;padding:1rem;border-radius:8px;min-height:40vh}
+.panel{display:flex;gap:.5rem;flex-wrap:wrap;margin:.5rem 0}
+button,input{background:#1d242e;color:#dce3ea;border:1px solid #333;padding:.35rem .6rem;border-radius:6px}
+#sessions button.active{border-color:#7dd3fc}</style>
+</head><body><h1>AflyxCode</h1>
+<div class="panel"><button id="new">Nueva sesión</button><span id="current">(sin sesión)</span></div>
+<div class="panel" id="sessions"></div>
+<form class="panel" id="send"><input id="msg" size="60" placeholder="Mensaje para el agente"><button>Enviar</button></form>
 <div id="events">Conectando…</div>
 <script>
 const token=new URLSearchParams(location.search).get('token')||'';
+const H={Authorization:'Bearer '+token,'Content-Type':'application/json'};
+let current=null;
+async function loadSessions(){
+ const r=await fetch('/api/session',{headers:H}); const v=await r.json();
+ const list=v.data||v.sessions||[];
+ const box=document.getElementById('sessions'); box.innerHTML='';
+ for(const s of list){const b=document.createElement('button');b.textContent=s.id||s.sessionID||'?';if(b.textContent===current)b.className='active';b.onclick=()=>{current=b.textContent;document.getElementById('current').textContent=current;loadSessions()};box.appendChild(b)}
+ if(!current&&list.length){current=list[0].id;document.getElementById('current').textContent=current}
+}
+document.getElementById('new').onclick=async()=>{const id='web-'+Date.now();await fetch('/api/session',{method:'POST',headers:H,body:JSON.stringify({id})});current=id;document.getElementById('current').textContent=id;loadSessions()};
+document.getElementById('send').onsubmit=async e=>{e.preventDefault();const inp=document.getElementById('msg');if(!current||!inp.value)return;await fetch('/api/session/'+encodeURIComponent(current)+'/message',{method:'POST',headers:H,body:JSON.stringify({role:'user',content:inp.value})});inp.value=''};
+loadSessions().catch(()=>{});
 fetch('/dashboard/ws?token='+encodeURIComponent(token)).then(r=>r.json()).then(info=>{
  const ws=new WebSocket(info.url+'?token='+encodeURIComponent(token)+'&since='+info.since);
  ws.onmessage=e=>{const n=document.getElementById('events');n.textContent+=e.data+'\n';n.scrollTop=n.scrollHeight};
@@ -161,6 +179,7 @@ mod tests {
     fn pagina_y_info_ws_tienen_token() {
         assert!(HTML.contains("fetch('/dashboard/ws?token='"));
         assert!(HTML.contains("onmessage"));
+        assert!(HTML.contains("/api/session"));
     }
 
     #[test]
