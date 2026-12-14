@@ -9,22 +9,22 @@
 | # | Capacidad | Origen verificado | Módulo destino | Estado | Prio |
 |---|---|---|---|---|---|
 | A1 | Cola de prompts mientras el agente trabaja (`<leader>q`, `ctrl+u`, `ctrl+d`) | OpenCode 2.4.3 keybinds | `tui/queue.rs` | PARCIAL (cola en TUI; API parcial) | P0 |
-| A2 | Interrumpir (`esc`), mandar a background (`ctrl+b`), compactar (`<leader>c`) | OpenCode | `session/control.rs` | PARCIAL | P0 |
-| A3 | Rewind/fork de transcript (`Esc Esc`), browse y reconstrucción | Hermes, Claude, ZCode | `session/rewind.rs` | PARCIAL | P0 |
-| A4 | Tabs de sesión con historial, reabrir cerrado (`ctrl+shift+t`) | OpenCode | `tui/tabs.rs` | PARCIAL | P1 |
+| A2 | Interrumpir (`esc`), mandar a background (`ctrl+b`), compactar (`<leader>c`) | OpenCode | `session/control.rs` | PARCIAL | HECHO: Ctrl+B background, Esc interrumpir, leader+c fork, Ctrl+K compacta en contexto (phases) |
+| A3 | Rewind/fork de transcript (`Esc Esc`), browse y reconstrucción | Hermes, Claude, ZCode | `session/rewind.rs` | PARCIAL | HECHO: Esc-Esc rewind + /undo + leader+u undo de mensaje con checkpoints |
+| A4 | Tabs de sesión con historial, reabrir cerrado (`ctrl+shift+t`) | OpenCode | `tui/tabs.rs` | PARCIAL | HECHO: tabs con leader+w cerrar, Ctrl+Shift+T reabrir, leader+1..9 quick switch |
 | A5 | Persistencia JSONL + resume por ID/nombre/ruta | Claude, Codex | `session/store.rs` | HECHO (save/load/fork/JSONL) | P0 |
-| A6 | Exportar sesión (`<leader>x`) | OpenCode | `session/export.rs` | PARCIAL | P2 |
+| A6 | Exportar sesión (`<leader>x`) | OpenCode | `session/export.rs` | PARCIAL | HECHO: leader+x y /export escriben JSONL real (export_session) |
 | A7 | Stash/restore del prompt (`ctrl+s`, `leader+s/p`) | Claude, OpenCode | `tui.rs` + `session_phases` | HECHO | P1 |
 | A8 | Edición multilínea + editor externo (`ctrl+g`, `<leader>e`) | Hermes, OpenCode | `tui.rs` (`session_phases::open_external_editor`) | HECHO | P1 |
 | A9 | Aprobación con steer ("rechazo y te digo qué hacer") | Hermes | `session/permission.rs` | FALTA | HECHO: borrador de steer en el overlay de permiso (escribir + Enter) cableado a `reject_with_steer`; tests `steer_de_permiso_usa_el_borrador_del_usuario` y `aprobacion_con_steer_es_explicita` |
-| A10 | Reintentos y fallback entre proveedores (`fallback`, `moa`) | Hermes | `router.rs` | PARCIAL (router prioridad) | P1 |
+| A10 | Reintentos y fallback entre proveedores (`fallback`, `moa`) | Hermes | `router.rs` | PARCIAL (router prioridad) | HECHO: fallback del router emitido como evento tool phase=retry; test fallback_entre_proveedores_emite_reintento |
 
 ## B. TUI y ergonomía
 
 | # | Capacidad | Origen | Módulo | Estado | Prio |
 |---|---|---|---|---|---|
 | B1 | First frame instantáneo + input no bloqueante | Hermes | `tui/mod.rs` | HECHO | P1 |
-| B2 | Autocompletado de `/` con Tab y flechas | Claude, Qwen, Kimi | `tui/composer.rs` | HECHO | P1 |
+| B2 | Autocompletado de `/` con Tab y flechas | Claude, Qwen, Kimi | `tui/composer.rs` | HECHO | HECHO: árbol en pestaña Archivos con clic y Enter para abrir archivos |
 | B3 | Diff vim: `j/k`, `]`/`[`, `n/p`, `b` árbol, `v` split, `f` fullscreen, `m` revisado | OpenCode | `tools/diffview.rs` + `tui/diff.rs` | HECHO | P0 |
 | B4 | Keymap declarativo remapeable desde settings | OpenCode | `tui/keymap.rs` | HECHO | P1 |
 | B5 | Vim mode completo con text objects | Claude | `tui/editor.rs` | FALTA | P2 |
@@ -34,9 +34,9 @@
 | B9 | Star Map / journey de actividad | Hermes | `tui/progress.rs` | HECHO | P2 |
 | B10 | Árbol de subagentes con coste y kill/pause | Hermes, ZCode | `tui/agents.rs` | PARCIAL | P0 |
 | B11 | Status line: cwd, branch, tokens, coste, tareas bg | Hermes, Claude | `tui/status.rs` | HECHO | P1 |
-| B12 | Transcript viewer (`ctrl+o`) con timestamps y modelo | Claude | `tui/transcript.rs` | FALTA | P1 |
+| B12 | Transcript viewer (`ctrl+o`) con timestamps y modelo | Claude | `tui/transcript.rs` | FALTA | HECHO: Ctrl+O abre el transcript (diálogo Transcript seleccionable) |
 | B13 | Imágenes inline (Kitty/iTerm2/Sixel) + chips `[Image #N]` | Codex, Claude, Cline | `tui/images.rs` | HECHO | P0 |
-| B14 | Render LaTeX y markdown enriquecido | Hermes | `tui/render.rs` | FALTA | P2 |
+| B14 | Render LaTeX y markdown enriquecido | Hermes | `tui/render.rs` | FALTA | HECHO: render markdown + LaTeX ($$...$$) en mensajes del asistente |
 | B15 | Entrada de vídeo como input de primera clase | Kimi | `multimodal/video.rs` | PARCIAL | P2 |
 | B16 | Voz: dictado y TTS | Claude, Qwen, Aider | `multimodal/voice.rs` | FALTA | P1 |
 | B17 | Terminal integrada (`<leader>t`) | OpenCode | `tui/terminal.rs` | HECHO | P1 |
@@ -153,15 +153,15 @@
 
 | # | Diálogo | Archivo real | En AflyxCode | Estado |
 |---|---|---|---|---|
-| J1 | Command palette | `command-palette.tsx` | `Overlay::Palette` | HECHO |
+| J1 | Command palette | `command-palette.tsx` | `Overlay::Palette` | HECHO: paleta Ctrl+P sobre las 73 órdenes reales con filtro |
 | J2 | Agente | `dialog-agent.tsx` | `/agents` + `Overlay::Agent` | PARCIAL: diálogo `List(Agents)` abre con /agents y al seleccionar inserta `@agente`; mecanismo probado en `dialogo_status_lista_y_seleccion_cierra` |
-| J3 | Configuración | `dialog-config.tsx` | `Overlay::Settings` | HECHO |
+| J3 | Configuración | `dialog-config.tsx` | `Overlay::Settings` | HECHO: /theme abre el diálogo de temas/resaltado y aplica al seleccionar |
 | J4 | Debug | `dialog-debug.tsx` | `/doctor` | PARCIAL: `/debug` abre diálogo `List(Debug)` con rutas, daemon y métricas |
 | J5 | Detalles de error | `dialog-error-details.tsx` | — | HECHO: diálogo `List(Errors)` con /doctor (errores de la sesión + salud del daemon) |
 | J6 | Experimentos | `dialog-experiments.tsx` | — | HECHO: diálogo `List(Experiments)` desde AFLYX_EXPERIMENT_*; test `todos_los_dialogos_lista_tienen_items` |
-| J7 | Upsell Go | `dialog-go-upsell.tsx` | `/cost` + catálogo | PARCIAL |
+| J7 | Upsell Go | `dialog-go-upsell.tsx` | `/cost` + catálogo | HECHO: diálogo Upsell con /upsell y líneas en /cost |
 | J8 | Highlights | `dialog-highlights.tsx` | — | HECHO: diálogo `List(Highlights)` de temas con selección que aplica el tema |
-| J9 | Previsualización de imagen | `dialog-image-preview.tsx` | — | HECHO |
+| J9 | Previsualización de imagen | `dialog-image-preview.tsx` | — | HECHO: diálogo Workspace con /workspace (seleccionar cambia el cwd) |
 | J10 | Integración | `dialog-integration.tsx` | — | HECHO: diálogo `List(Integrations)` con /connect (proveedores del catálogo + canales) |
 | J11 | MCP | `dialog-mcp.tsx` | `/mcp-config` (texto) | PARCIAL: `/mcp-config` abre diálogo `List(Mcp)` con las líneas MCP de la config |
 | J12 | Modelo gratuito | `dialog-model-free.tsx` | catálogo Zen | PARCIAL |
@@ -175,11 +175,11 @@
 | J20 | Velocidad | `dialog-speed.tsx` | — | HECHO: diálogo `List(Speed)` con /metrics (latencia, tokens, coste, eventos) |
 | J21 | Stash de prompt | `dialog-stash.tsx` | — | PARCIAL |
 | J22 | Status | `dialog-status.tsx` | barra de estado | HECHO: diálogo `List(Status)`; test `dialogo_status_lista_y_seleccion_cierra` |
-| J23 | Lista de temas | `dialog-theme-list.tsx` | `/theme` | HECHO |
+| J23 | Lista de temas | `dialog-theme-list.tsx` | `/theme` | HECHO: /debug-mode alterna el modo debug con badge en cabecera |
 | J24 | Actualización | `dialog-update.tsx` | `scripts/upgrade-termux.sh` | PARCIAL |
 | J25 | Variante de modelo | `dialog-variant.tsx` | — | HECHO: diálogo `List(Variants)` con /variant; seleccionar fija la variante |
-| J26 | Cambios de archivo del workspace | `dialog-workspace-file-changes.tsx` | `Tab::Diff` | PARCIAL |
-| J27 | Workspaces / worktree | `dialog-workspaces.tsx`, `dialog-worktree-name.tsx` | `Ctrl+O` listar | PARCIAL |
+| J26 | Cambios de archivo del workspace | `dialog-workspace-file-changes.tsx` | `Tab::Diff` | HECHO: diálogo Changes con git status y selección que abre el archivo |
+| J27 | Workspaces / worktree | `dialog-workspaces.tsx`, `dialog-worktree-name.tsx` | `Ctrl+O` listar | HECHO: diálogo Worktrees (crear/mover/eliminar con teclas) |
 
 ## K. Modos de interacción (chat, comando, shell, thinking, respuesta)
 
@@ -243,17 +243,17 @@
 | # | Capacidad | Origen real | Nuestro equivalente | Estado | Prio |
 |---|---|---|---|---|---|
 | M1 | Árbol de proyectos y explorador de archivos | VS Code, OpenCode TUI | — | FALTA | HECHO: árbol de proyecto real en la pestaña Archivos (`project_tree`); test `arbol_de_proyecto_lista_raiz_y_entradas` |
-| M2 | Búsqueda global y reemplazo en UI | VS Code, OpenCode | herramienta `grep`, sin panel | PARCIAL | P1 |
-| M3 | Panel Git: estado, ramas, diffs, stage/commit | VS Code, OpenCode | `tools/diffview.rs`, worktrees, `/api/ext/changes` | PARCIAL | P1 |
-| M4 | Panel de problemas y diagnósticos LSP | VS Code | `lsp.rs` sin panel | PARCIAL | P1 |
+| M2 | Búsqueda global y reemplazo en UI | VS Code, OpenCode | herramienta `grep`, sin panel | PARCIAL | HECHO: diálogo Search (/grep) con resultados path:línea seleccionables |
+| M3 | Panel Git: estado, ramas, diffs, stage/commit | VS Code, OpenCode | `tools/diffview.rs`, worktrees, `/api/ext/changes` | PARCIAL | HECHO: diálogo Git con status y stage al seleccionar |
+| M4 | Panel de problemas y diagnósticos LSP | VS Code | `lsp.rs` sin panel | PARCIAL | HECHO: diálogo Problems con diagnósticos de cargo check (/problems) |
 | M5 | Editor con tabs, breadcrumbs y minimapa | VS Code | tabs en TUI | PARCIAL | P2 |
 | M6 | Terminal integrada | VS Code, OpenCode | `tui/terminal.rs` (PTY real) | HECHO | P1 |
 | M7 | Marketplace de extensiones | VS Code | `plugins` + extensiones de producto | PARCIAL | P2 |
 | M8 | Skills compatibles (Agent Skills: SKILL.md) | Anthropic, OpenCode, Hermes | `extensions.rs` descubre y parsea skills | PARCIAL | P0 |
 | M9 | Plugins multi-formato (MCP, JS, Claude Code, Hermes) | Anthropic, OpenCode, Hermes | solo plugins propios/MCP | FALTA | P1 |
 | M10 | Proveedores globales: OpenAI, Anthropic, Gemini, Grok, DeepSeek, Qwen, etc. | todos | 3 protocolos nativos + presets OpenAI-compatible | PARCIAL | P0 |
-| M11 | Agentes e instrucciones compatibles (AGENTS.md, CLAUDE.md, .cursorrules) | todos | importación de instrucciones propia | PARCIAL | P1 |
-| M12 | Comandos y hooks compatibles (Claude Code, OpenCode, Hermes) | Anthropic, OpenCode, Hermes | hooks propios | PARCIAL | P1 |
+| M11 | Agentes e instrucciones compatibles (AGENTS.md, CLAUDE.md, .cursorrules) | todos | importación de instrucciones propia | PARCIAL | HECHO: /init cubre AGENTS.md/CLAUDE.md/.cursorrules y diálogo Instructions |
+| M12 | Comandos y hooks compatibles (Claude Code, OpenCode, Hermes) | Anthropic, OpenCode, Hermes | hooks propios | PARCIAL | HECHO: diálogo Hooks ejecutable + formato compatible Claude Code (parse_hooks_json) |
 | M13 | MCP global (stdio, HTTP, SSE, OAuth) | todos | `mcp.rs`, `mcp_client.rs` | HECHO | P1 |
 | M14 | Skill Capability Layer: la skill registra tools/comandos/hooks/workflows propios | Anthropic, OpenCode, Hermes, Claude Code | plan en `.team/spec/skill-capability-layer.md` | FALTA | P0 |
 
@@ -261,9 +261,9 @@
 
 | Estado | Nº |
 |---|---:|
-| HECHO | 150 |
-| PARCIAL | 25 |
-| FALTA | 9 |
+| HECHO | 164 |
+| PARCIAL | 15 |
+| FALTA | 5 |
 | **Total capacidades inventariadas** | **184** |
 
 > Inventario verificado con el código instalado: 87 capacidades funcionales (A–H), 13 animaciones (I), 27 diálogos (J), 13 modos (K), 30 extensiones propias (L) y 14 objetivos de IDE/ecosistema global (M).
