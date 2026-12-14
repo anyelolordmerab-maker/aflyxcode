@@ -8319,4 +8319,41 @@ mod tests {
             let _ = (green, red);
         }
     }
+
+    #[test]
+    fn golden_del_dock_coincide_con_el_rival() -> Result<()> {
+        let backend = TestBackend::new(80, 24);
+        let mut terminal = Terminal::new(backend)?;
+        let mut app = App::new()?;
+        app.phases.agent = None;
+        app.model = "(auto)".into();
+        app.provider = "gpt-5".into();
+        terminal.draw(|frame| draw(frame, &mut app))?;
+        let joined = buffer_lines(&terminal).join("\n");
+        assert!(joined.contains('┃'), "rail del prompt: {joined}");
+        assert!(
+            joined.contains("Build · gpt-5 · ctrl+p menu"),
+            "estado del dock: {joined}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn golden_del_dialogo_de_modelos() -> Result<()> {
+        let backend = TestBackend::new(100, 30);
+        let mut terminal = Terminal::new(backend)?;
+        let mut app = App::new()?;
+        if let Some(provider) = crate::settings_catalog::all().first() {
+            app.provider = provider.id.clone();
+            if let Some(model) = provider.models.first() {
+                app.model = model.id.clone();
+            }
+        }
+        app.open(Overlay::Model);
+        terminal.draw(|frame| draw(frame, &mut app))?;
+        let joined = buffer_lines(&terminal).join("\n");
+        assert!(joined.contains("Select model"), "título: {joined}");
+        assert!(joined.contains('●'), "marcador del modelo actual: {joined}");
+        Ok(())
+    }
 }

@@ -453,7 +453,7 @@ fn api_207_operaciones_coinciden_en_forma_con_el_rival() {
     let _ = own.wait();
     assert!(
         mismatches.is_empty(),
-        "{} de 195 operaciones difieren (primeras 15): {:#?}",
+        "{} de 207 operaciones difieren (primeras 15): {:#?}",
         mismatches.len(),
         mismatches.iter().take(15).collect::<Vec<_>>()
     );
