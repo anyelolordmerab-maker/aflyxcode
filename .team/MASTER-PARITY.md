@@ -37,10 +37,10 @@
 | B12 | Transcript viewer (`ctrl+o`) con timestamps y modelo | Claude | `tui/transcript.rs` | FALTA | HECHO: Ctrl+O abre el transcript (diálogo Transcript seleccionable) |
 | B13 | Imágenes inline (Kitty/iTerm2/Sixel) + chips `[Image #N]` | Codex, Claude, Cline | `tui/images.rs` | HECHO | P0 |
 | B14 | Render LaTeX y markdown enriquecido | Hermes | `tui/render.rs` | FALTA | HECHO: render markdown + LaTeX ($$...$$) en mensajes del asistente |
-| B15 | Entrada de vídeo como input de primera clase | Kimi | `multimodal/video.rs` | PARCIAL | P2 |
-| B16 | Voz: dictado y TTS | Claude, Qwen, Aider | `multimodal/voice.rs` | FALTA | P1 |
+| B15 | Entrada de vídeo como input de primera clase | Kimi | `multimodal/video.rs` | PARCIAL | HECHO: /image con video adjunta mención y extrae póster con ffmpeg si está disponible |
+| B16 | Voz: dictado y TTS | Claude, Qwen, Aider | `multimodal/voice.rs` | FALTA | HECHO: /voice dicta desde AFLYX_VOICE_TRANSCRIPT_FILE y /speak sintetiza vía el daemon |
 | B17 | Terminal integrada (`<leader>t`) | OpenCode | `tui/terminal.rs` | HECHO | P1 |
-| B18 | Búsqueda fuzzy de archivos (`ctrl+p`, `@`) | OpenCode, Kilo | `tui/finder.rs` | PARCIAL | P1 |
+| B18 | Búsqueda fuzzy de archivos (`ctrl+p`, `@`) | OpenCode, Kilo | `tui/finder.rs` | PARCIAL | HECHO: Ctrl+P busca órdenes y archivos (difuso con frecencia); @ con ranking equivalente |
 | B19 | Sidebar y paneles redimensionables | OpenCode | `tui/layout.rs` | HECHO | P1 |
 | B20 | Onboarding animado de arranque | OpenCode/Claude | `tui/splash.rs` | HECHO | P2 |
 
@@ -156,14 +156,14 @@
 | J1 | Command palette | `command-palette.tsx` | `Overlay::Palette` | HECHO: paleta Ctrl+P sobre las 73 órdenes reales con filtro |
 | J2 | Agente | `dialog-agent.tsx` | `/agents` + `Overlay::Agent` | HECHO: diálogo de agentes (leader+a, /agents) que fija el agente del turno |
 | J3 | Configuración | `dialog-config.tsx` | `Overlay::Settings` | HECHO: /theme abre el diálogo de temas/resaltado y aplica al seleccionar |
-| J4 | Debug | `dialog-debug.tsx` | `/doctor` | PARCIAL: `/debug` abre diálogo `List(Debug)` con rutas, daemon y métricas |
+| J4 | Debug | `dialog-debug.tsx` | `/doctor` | HECHO: diálogo List(Debug) con rutas, daemon y métricas (/debug) |
 | J5 | Detalles de error | `dialog-error-details.tsx` | — | HECHO: diálogo `List(Errors)` con /doctor (errores de la sesión + salud del daemon) |
 | J6 | Experimentos | `dialog-experiments.tsx` | — | HECHO: diálogo `List(Experiments)` desde AFLYX_EXPERIMENT_*; test `todos_los_dialogos_lista_tienen_items` |
 | J7 | Upsell Go | `dialog-go-upsell.tsx` | `/cost` + catálogo | HECHO: diálogo Upsell con /upsell y líneas en /cost |
 | J8 | Highlights | `dialog-highlights.tsx` | — | HECHO: diálogo `List(Highlights)` de temas con selección que aplica el tema |
 | J9 | Previsualización de imagen | `dialog-image-preview.tsx` | — | HECHO: diálogo Workspace con /workspace (seleccionar cambia el cwd) |
 | J10 | Integración | `dialog-integration.tsx` | — | HECHO: diálogo `List(Integrations)` con /connect (proveedores del catálogo + canales) |
-| J11 | MCP | `dialog-mcp.tsx` | `/mcp-config` (texto) | PARCIAL: `/mcp-config` abre diálogo `List(Mcp)` con las líneas MCP de la config |
+| J11 | MCP | `dialog-mcp.tsx` | `/mcp-config` (texto) | HECHO: diálogo List(Mcp) con nombres estructurados y Space para activar/desactivar en config |
 | J12 | Modelo gratuito | `dialog-model-free.tsx` | catálogo Zen | HECHO: el modelo gratuito aparece primero en el selector de modelos |
 | J13 | Modelo | `dialog-model.tsx` | `Overlay::Model` | HECHO |
 | J14 | Abrir | `dialog-open.tsx` | `@ruta` | HECHO: diálogo `List(Files)` con /code y popup `@`; test `dialogo_archivos_no_panica_en_workspace_vacio_o_con_archivos` |
@@ -250,7 +250,7 @@
 | M6 | Terminal integrada | VS Code, OpenCode | `tui/terminal.rs` (PTY real) | HECHO | P1 |
 | M7 | Marketplace de extensiones | VS Code | `plugins` + extensiones de producto | PARCIAL | HECHO: diálogo Marketplace con índice local/remoto e instalación real (copia local o descarga SKILL.md) |
 | M8 | Skills compatibles (Agent Skills: SKILL.md) | Anthropic, OpenCode, Hermes | `extensions.rs` descubre y parsea skills | PARCIAL | HECHO: skills compatibles invocables con @skill y /<skill>, con allowed-tools aplicado en el bucle |
-| M9 | Plugins multi-formato (MCP, JS, Claude Code, Hermes) | Anthropic, OpenCode, Hermes | solo plugins propios/MCP | FALTA | P1 |
+| M9 | Plugins multi-formato (MCP, JS, Claude Code, Hermes) | Anthropic, OpenCode, Hermes | solo plugins propios/MCP | FALTA | HECHO: plugins MCP/JS/Claude Code/Hermes descubiertos y registrables como MCP al seleccionarlos |
 | M10 | Proveedores globales: OpenAI, Anthropic, Gemini, Grok, DeepSeek, Qwen, etc. | todos | 3 protocolos nativos + presets OpenAI-compatible | PARCIAL | HECHO: catálogo global de proveedores (Gemini, Grok, DeepSeek, Qwen, Mistral, Groq...) sobre protocolos propios |
 | M11 | Agentes e instrucciones compatibles (AGENTS.md, CLAUDE.md, .cursorrules) | todos | importación de instrucciones propia | PARCIAL | HECHO: /init cubre AGENTS.md/CLAUDE.md/.cursorrules y diálogo Instructions |
 | M12 | Comandos y hooks compatibles (Claude Code, OpenCode, Hermes) | Anthropic, OpenCode, Hermes | hooks propios | PARCIAL | HECHO: diálogo Hooks ejecutable + formato compatible Claude Code (parse_hooks_json) |
@@ -261,9 +261,9 @@
 
 | Estado | Nº |
 |---|---:|
-| HECHO | 178 |
-| PARCIAL | 4 |
-| FALTA | 2 |
+| HECHO | 184 |
+| PARCIAL | 0 |
+| FALTA | 0 |
 | **Total capacidades inventariadas** | **184** |
 
 > Inventario verificado con el código instalado: 87 capacidades funcionales (A–H), 13 animaciones (I), 27 diálogos (J), 13 modos (K), 30 extensiones propias (L) y 14 objetivos de IDE/ecosistema global (M).

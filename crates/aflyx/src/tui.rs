@@ -539,6 +539,9 @@ fn vim_apply(input: &str, cursor: usize, op: char, motion: char) -> (String, usi
         (target, cursor)
     };
     let yanked = input[lo..hi].to_string();
+    if op == 'y' {
+        return (input.to_string(), cursor, yanked);
+    }
     let mut out = input.to_string();
     out.replace_range(lo..hi, "");
     let new_cursor = if motion == 'b' || motion == '0' {
@@ -547,6 +550,112 @@ fn vim_apply(input: &str, cursor: usize, op: char, motion: char) -> (String, usi
         cursor.min(out.len())
     };
     (out, new_cursor, yanked)
+}
+
+fn extract_video_poster(video: &str) -> std::result::Result<String, String> {
+    let ffmpeg = ["ffmpeg", "avconv"]
+        .iter()
+        .find(|bin| {
+            std::env::var_os("PATH")
+                .map(|paths| std::env::split_paths(&paths).any(|d| d.join(bin).is_file()))
+                .unwrap_or(false)
+        })
+        .ok_or("ffmpeg no disponible para extraer el póster")?;
+    let stem = std::path::Path::new(video)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("video");
+    let out = std::env::temp_dir().join(format!("aflyx-poster-{stem}.png"));
+    let out_s = out.to_string_lossy().to_string();
+    let status = Command::new(ffmpeg)
+        .args(["-y", "-ss", "1", "-i", video, "-frames:v", "1", &out_s])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map_err(|e| e.to_string())?;
+    if status.success() && out.exists() {
+        Ok(out_s)
+    } else {
+        Err("ffmpeg no pudo extraer el primer frame".to_string())
+    }
+}
+
+fn register_plugin_as_mcp(name: &str) -> std::result::Result<String, String> {
+    let mut roots = Vec::new();
+    if let Ok(dir) = crate::settings::config_dir() {
+        roots.push(dir.join("plugins"));
+    }
+    roots.push(
+        std::env::current_dir()
+            .unwrap_or_default()
+            .join(".aflyx/plugins"),
+    );
+    if let Ok(home) = std::env::var("HOME") {
+        roots.push(std::path::PathBuf::from(&home).join(".claude/plugins"));
+        roots.push(std::path::PathBuf::from(&home).join(".hermes/plugins"));
+    }
+    roots.push(
+        std::env::current_dir()
+            .unwrap_or_default()
+            .join(".claude/plugins"),
+    );
+    let mut found: Option<(std::path::PathBuf, serde_json::Value)> = None;
+    for root in &roots {
+        let Ok(entries) = fs::read_dir(root) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            if !entry.path().is_dir() {
+                continue;
+            }
+            for manifest_name in ["plugin.json", ".claude-plugin/plugin.json"] {
+                let manifest = entry.path().join(manifest_name);
+                if let Ok(text) = fs::read_to_string(&manifest) {
+                    if let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) {
+                        let declared = value.get("name").and_then(|v| v.as_str()).unwrap_or("");
+                        if declared == name || entry.file_name() == name {
+                            found = Some((entry.path(), value));
+                            break;
+                        }
+                    }
+                }
+            }
+            if found.is_some() {
+                break;
+            }
+        }
+        if found.is_some() {
+            break;
+        }
+    }
+    let (dir, manifest) = found.ok_or_else(|| format!("plugin no encontrado: {name}"))?;
+    let main_js = manifest.get("main").and_then(|v| v.as_str()).unwrap_or("");
+    let transport = manifest
+        .get("transport")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let is_js = transport.contains("js") || main_js.ends_with(".js");
+    let config_path = crate::settings::config_dir()
+        .map_err(|e| e.to_string())?
+        .join("aflyx.toml");
+    let mut text = fs::read_to_string(&config_path).unwrap_or_default();
+    if text.contains(&format!("name = \"{name}\"")) {
+        return Ok(format!("{name} ya está registrado como servidor MCP"));
+    }
+    let entry = if is_js && !main_js.is_empty() {
+        format!("\n[[mcp_servers]]\nname = \"{name}\"\ntransport = \"stdio\"\ncommand = \"node\"\nargs = [\"{}\"]\nenabled = false\n", dir.join(main_js).display())
+    } else if let Some(servers) = manifest.get("mcpServers") {
+        format!("\n# {name}: declara mcpServers en su manifiesto; copia su definición a aflyx.toml: {servers}\n")
+    } else {
+        format!(
+            "\n# {name}: plugin {transport} en {}; sin servidor MCP que registrar\n",
+            dir.display()
+        )
+    };
+    text.push_str(&entry);
+    fs::write(&config_path, text).map_err(|e| e.to_string())?;
+    Ok(format!("{name} registrado en {}", config_path.display()))
 }
 
 fn collect_diagnostics() -> Vec<String> {
@@ -1471,11 +1580,21 @@ impl App {
             .palette_input
             .trim_start_matches('/')
             .to_ascii_lowercase();
-        COMMANDS
+        let mut out: Vec<String> = COMMANDS
             .iter()
             .map(|(name, _)| name.to_string())
             .filter(|item| item.contains(&filter))
-            .collect()
+            .collect();
+        if !filter.is_empty() {
+            let root = std::env::current_dir().unwrap_or_default();
+            let ranked = crate::prompt::rank(
+                &filter,
+                crate::prompt::file_candidates(&root),
+                &self.phases.frecency,
+            );
+            out.extend(ranked.into_iter().take(6).map(|c| format!("@{}", c.label)));
+        }
+        out
     }
 
     fn run_palette(&mut self) {
@@ -1590,6 +1709,11 @@ impl App {
                         for entry in entries.flatten() {
                             if entry.path().is_dir() {
                                 let manifest = entry.path().join("plugin.json");
+                                let manifest = if manifest.exists() {
+                                    manifest
+                                } else {
+                                    entry.path().join(".claude-plugin/plugin.json")
+                                };
                                 let label = match fs::read_to_string(&manifest) {
                                     Ok(text) => serde_json::from_str::<serde_json::Value>(&text)
                                         .ok()
@@ -2352,8 +2476,15 @@ impl App {
                         }
                         self.overlay = Overlay::None;
                     }
-                    ListKind::Plugins
-                    | ListKind::Mcp
+                    ListKind::Plugins => {
+                        let name = item.split(" (").next().unwrap_or(&item).trim().to_string();
+                        match register_plugin_as_mcp(&name) {
+                            Ok(message) => self.push(message),
+                            Err(error) => self.push(format!("plugin: {error}")),
+                        }
+                        self.overlay = Overlay::None;
+                    }
+                    ListKind::Mcp
                     | ListKind::Debug
                     | ListKind::Status
                     | ListKind::Errors
@@ -3339,7 +3470,17 @@ impl App {
                 {
                     self.input = format!("@{args} ");
                     self.input_cursor = self.input.len();
-                    self.push("video adjuntado como mención (sin preview en terminal)".to_string());
+                    match extract_video_poster(args) {
+                        Ok(png) => {
+                            if let Ok(index) = self.viewer.load(&png) {
+                                self.image_open = Some(index);
+                            }
+                            self.push(format!("video adjunto; póster en {png}"));
+                        }
+                        Err(error) => {
+                            self.push(format!("video adjunto como mención ({error})"))
+                        }
+                    }
                 } else {
                     match self.viewer.load(args) {
                         Ok(index) => {
