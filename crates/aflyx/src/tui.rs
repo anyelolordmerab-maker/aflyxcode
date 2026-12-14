@@ -854,6 +854,7 @@ struct App {
     popup_dismissed: bool,
     steer_draft: String,
     steer_mode: bool,
+    permission_full: bool,
     diagnostics: Vec<String>,
     current_file: Option<String>,
     diff_lines: Vec<String>,
@@ -982,6 +983,7 @@ impl App {
             popup_dismissed: false,
             steer_draft: String::new(),
             steer_mode: false,
+            permission_full: false,
             diagnostics: Vec::new(),
             current_file: None,
             diff_lines: Vec::new(),
@@ -3874,6 +3876,10 @@ impl App {
                     });
                 }
             }
+            "/speed" => match self.phases.cycle_variant() {
+                Some(variant) => self.push(format!("velocidad/variante: {variant}")),
+                None => self.push("sin variantes".to_string()),
+            },
             "/doctor" => self.open(Overlay::List(ListKind::Errors)),
             "/goal" => {
                 if args.is_empty() {
@@ -4755,6 +4761,32 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                             {
                                 if app.phases.delete_queued(app.overlay_index) {
                                     app.push("prompt encolado eliminado".to_string());
+                                }
+                            }
+                            KeyCode::Char('f')
+                                if app.overlay == Overlay::Permission
+                                    && key.modifiers.contains(KeyModifiers::CONTROL) =>
+                            {
+                                app.permission_full = !app.permission_full;
+                            }
+                            KeyCode::Char('d')
+                                if app.overlay == Overlay::List(ListKind::Stash)
+                                    && key.modifiers.contains(KeyModifiers::CONTROL) =>
+                            {
+                                let index = app
+                                    .overlay_index
+                                    .min(app.phases.stashed.len().saturating_sub(1));
+                                if app.phases.stashed.len() > index {
+                                    app.phases.stashed.remove(index);
+                                    app.push("stash eliminado".to_string());
+                                }
+                            }
+                            KeyCode::Char('u')
+                                if app.overlay == Overlay::List(ListKind::Queue)
+                                    && key.modifiers.contains(KeyModifiers::CONTROL) =>
+                            {
+                                if app.phases.undo_queued() {
+                                    app.push("prompt encolado deshecho".to_string());
                                 }
                             }
                             KeyCode::Char('a')
@@ -6037,7 +6069,11 @@ fn draw(frame: &mut Frame, app: &mut App) {
         } else {
             app.overlay_items()
         };
-        let area = centered_rect(70, 60, frame.area());
+        let area = if matches!(app.overlay, Overlay::Permission) && app.permission_full {
+            frame.area()
+        } else {
+            centered_rect(70, 60, frame.area())
+        };
         frame.render_widget(Clear, area);
         let list = List::new(
             items

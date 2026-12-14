@@ -355,6 +355,7 @@ pub fn canonical_command(name: &str) -> Option<&'static str> {
         "/debug" | "/audit" | "/cd" => "/doctor",
         "/update" => "/update-dialog",
         "/speak" => "/speak",
+        "/speed" => "/speed",
         "/clear" | "/fork" => "/new",
         "/init" | "/rename" | "/reload" => "/session.save",
         "/review" => "/diff",

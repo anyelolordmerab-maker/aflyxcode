@@ -434,7 +434,7 @@ pub async fn execute_skill_tool(
                 "sh".to_string(),
                 vec![
                     "-c".to_string(),
-                    format!("exec {}", shell_quote(&handler.to_string_lossy())),
+                    format!("exec sh {}", shell_quote(&handler.to_string_lossy())),
                 ],
             ),
         };
@@ -539,7 +539,7 @@ pub async fn execute_command(
         let mut child = std::process::Command::new("sh")
             .arg("-c")
             .arg(format!(
-                "exec {} {}",
+                "exec sh {} {}",
                 shell_quote(&handler.to_string_lossy()),
                 args_text
             ))
@@ -623,7 +623,7 @@ pub fn run_handler_blocking(
     command
         .arg("-c")
         .arg(format!(
-            "exec {} {}",
+            "exec sh {} {}",
             shell_quote(&handler.to_string_lossy()),
             args_text
         ))
