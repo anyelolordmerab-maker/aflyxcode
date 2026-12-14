@@ -947,6 +947,7 @@ struct App {
     which_key_layout: u8,
     which_key_pending: bool,
     tab_unread: Vec<bool>,
+    info_panel: bool,
 }
 
 impl App {
@@ -1087,6 +1088,7 @@ impl App {
             which_key_layout: 0,
             which_key_pending: false,
             tab_unread: Vec::new(),
+            info_panel: true,
         })
     }
 
@@ -2143,11 +2145,13 @@ impl App {
             }
             "pane.focus.left" => {
                 self.pane_right = false;
+                self.info_panel = false;
                 self.push("foco: panel izquierdo");
                 true
             }
             "pane.focus.right" => {
                 self.pane_right = true;
+                self.info_panel = true;
                 self.push("foco: panel derecho");
                 true
             }
@@ -6791,6 +6795,146 @@ fn theme_colors(name: &str) -> (Color, Color, Color) {
             Color::Rgb(166, 218, 149),
             Color::Rgb(237, 135, 150),
         ),
+        "aura" => (
+            Color::Rgb(97, 255, 202),
+            Color::Rgb(157, 255, 101),
+            Color::Rgb(255, 103, 103),
+        ),
+        "ayu" => (
+            Color::Rgb(136, 192, 208),
+            Color::Rgb(163, 190, 140),
+            Color::Rgb(191, 97, 106),
+        ),
+        "carbonfox" => (
+            Color::Rgb(51, 177, 255),
+            Color::Rgb(37, 190, 106),
+            Color::Rgb(238, 83, 150),
+        ),
+        "catppuccin" => (
+            Color::Rgb(136, 192, 208),
+            Color::Rgb(163, 190, 140),
+            Color::Rgb(191, 97, 106),
+        ),
+        "cobalt2" => (
+            Color::Rgb(136, 192, 208),
+            Color::Rgb(158, 255, 128),
+            Color::Rgb(255, 0, 136),
+        ),
+        "cursor" => (
+            Color::Rgb(136, 192, 208),
+            Color::Rgb(163, 190, 140),
+            Color::Rgb(191, 97, 106),
+        ),
+        "dracula" => (
+            Color::Rgb(139, 233, 253),
+            Color::Rgb(80, 250, 123),
+            Color::Rgb(255, 85, 85),
+        ),
+        "everforest" => (
+            Color::Rgb(136, 192, 208),
+            Color::Rgb(163, 190, 140),
+            Color::Rgb(191, 97, 106),
+        ),
+        "flexoki" => (
+            Color::Rgb(136, 192, 208),
+            Color::Rgb(163, 190, 140),
+            Color::Rgb(191, 97, 106),
+        ),
+        "github" => (
+            Color::Rgb(136, 192, 208),
+            Color::Rgb(163, 190, 140),
+            Color::Rgb(191, 97, 106),
+        ),
+        "gruvbox" => (
+            Color::Rgb(136, 192, 208),
+            Color::Rgb(163, 190, 140),
+            Color::Rgb(191, 97, 106),
+        ),
+        "kanagawa" => (
+            Color::Rgb(136, 192, 208),
+            Color::Rgb(163, 190, 140),
+            Color::Rgb(191, 97, 106),
+        ),
+        "lucent-orng" => (
+            Color::Rgb(136, 192, 208),
+            Color::Rgb(163, 190, 140),
+            Color::Rgb(191, 97, 106),
+        ),
+        "material" => (
+            Color::Rgb(136, 192, 208),
+            Color::Rgb(163, 190, 140),
+            Color::Rgb(191, 97, 106),
+        ),
+        "matrix" => (
+            Color::Rgb(136, 192, 208),
+            Color::Rgb(163, 190, 140),
+            Color::Rgb(191, 97, 106),
+        ),
+        "mercury" => (
+            Color::Rgb(136, 192, 208),
+            Color::Rgb(163, 190, 140),
+            Color::Rgb(191, 97, 106),
+        ),
+        "monokai" => (
+            Color::Rgb(102, 217, 239),
+            Color::Rgb(166, 226, 46),
+            Color::Rgb(249, 38, 114),
+        ),
+        "nightowl" => (
+            Color::Rgb(136, 192, 208),
+            Color::Rgb(163, 190, 140),
+            Color::Rgb(191, 97, 106),
+        ),
+        "one-dark" => (
+            Color::Rgb(136, 192, 208),
+            Color::Rgb(163, 190, 140),
+            Color::Rgb(191, 97, 106),
+        ),
+        "orng" => (
+            Color::Rgb(136, 192, 208),
+            Color::Rgb(163, 190, 140),
+            Color::Rgb(191, 97, 106),
+        ),
+        "osaka-jade" => (
+            Color::Rgb(136, 192, 208),
+            Color::Rgb(163, 190, 140),
+            Color::Rgb(191, 97, 106),
+        ),
+        "palenight" => (
+            Color::Rgb(137, 221, 255),
+            Color::Rgb(195, 232, 141),
+            Color::Rgb(240, 113, 120),
+        ),
+        "rosepine" => (
+            Color::Rgb(136, 192, 208),
+            Color::Rgb(163, 190, 140),
+            Color::Rgb(191, 97, 106),
+        ),
+        "synthwave84" => (
+            Color::Rgb(54, 249, 246),
+            Color::Rgb(114, 241, 184),
+            Color::Rgb(254, 68, 80),
+        ),
+        "tokyonight" => (
+            Color::Rgb(136, 192, 208),
+            Color::Rgb(163, 190, 140),
+            Color::Rgb(191, 97, 106),
+        ),
+        "vercel" => (
+            Color::Rgb(80, 227, 194),
+            Color::Rgb(163, 190, 140),
+            Color::Rgb(191, 97, 106),
+        ),
+        "vesper" => (
+            Color::Rgb(136, 192, 208),
+            Color::Rgb(163, 190, 140),
+            Color::Rgb(191, 97, 106),
+        ),
+        "zenburn" => (
+            Color::Rgb(147, 224, 227),
+            Color::Rgb(127, 159, 127),
+            Color::Rgb(204, 147, 147),
+        ),
         _ => (Color::Cyan, Color::Green, Color::Red),
     }
 }
@@ -7034,18 +7178,36 @@ fn draw(frame: &mut Frame, app: &mut App) {
         frame.render_widget(Paragraph::new(Line::from(spans)), toolbar);
     }
 
-    let (sidebar_area, body_area) = if app.sidebar_open && area.width >= 70 {
-        let [left, right] = ratatui::layout::Layout::horizontal([
-            Constraint::Length(sidebar::SESSION_SIDEBAR_WIDTH),
-            Constraint::Min(20),
-        ])
-        .areas(body);
-        (Some(left), right)
+    let (sidebar_area, body_area, info_area) = if app.sidebar_open && area.width >= 70 {
+        if app.info_panel && area.width >= 110 {
+            let [left, center, right] = ratatui::layout::Layout::horizontal([
+                Constraint::Length(sidebar::SESSION_SIDEBAR_WIDTH),
+                Constraint::Min(20),
+                Constraint::Length(24),
+            ])
+            .areas(body);
+            (Some(left), center, Some(right))
+        } else {
+            let [left, center] = ratatui::layout::Layout::horizontal([
+                Constraint::Length(sidebar::SESSION_SIDEBAR_WIDTH),
+                Constraint::Min(20),
+            ])
+            .areas(body);
+            (Some(left), center, None)
+        }
+    } else if app.info_panel && area.width >= 110 {
+        let [center, right] =
+            ratatui::layout::Layout::horizontal([Constraint::Min(20), Constraint::Length(24)])
+                .areas(body);
+        (None, center, Some(right))
     } else {
-        (None, body)
+        (None, body, None)
     };
     if let Some(sidebar_area) = sidebar_area {
         sidebar::render(frame, app, sidebar_area, app.chat.frame);
+    }
+    if let Some(info_area) = info_area {
+        render_info_panel(frame, app, info_area, accent);
     }
     let body = body_area;
 
@@ -7310,6 +7472,49 @@ fn draw(frame: &mut Frame, app: &mut App) {
         frame.render_stateful_widget(list, area, &mut state);
     }
     draw_which_key(frame, app, accent);
+}
+
+fn render_info_panel(frame: &mut Frame, app: &App, area: Rect, accent: Color) {
+    let model = if app.model == "(auto)" {
+        app.provider.clone()
+    } else {
+        app.model.clone()
+    };
+    let tokens = app.metrics.tokens.clone();
+    let lines = vec![
+        Line::from(Span::styled(
+            " proveedor ",
+            Style::new().fg(accent).add_modifier(Modifier::BOLD),
+        )),
+        Line::from(format!("  {}", app.provider)),
+        Line::from(Span::styled(
+            " modelo ",
+            Style::new().fg(accent).add_modifier(Modifier::BOLD),
+        )),
+        Line::from(format!("  {}", model)),
+        Line::from(Span::styled(
+            " contexto ",
+            Style::new().fg(accent).add_modifier(Modifier::BOLD),
+        )),
+        Line::from(format!("  {tokens} tokens")),
+        Line::from(Span::styled(
+            " conexiones ",
+            Style::new().fg(accent).add_modifier(Modifier::BOLD),
+        )),
+        Line::from(format!("  MCP {}", app.metrics.mcp)),
+        Line::from(format!("  diff {} archivos", app.diff_lines.len())),
+        Line::from(format!("  revisados {}", app.phases.reviewed_files.len())),
+        Line::from(Span::styled(
+            " archivo ",
+            Style::new().fg(accent).add_modifier(Modifier::BOLD),
+        )),
+        Line::from(format!("  {}", app.session_path.display())),
+    ];
+    frame.render_widget(
+        List::new(lines.into_iter().map(ListItem::new).collect::<Vec<_>>())
+            .block(Block::bordered().title("info")),
+        area,
+    );
 }
 
 fn draw_which_key(frame: &mut Frame, app: &App, accent: ratatui::style::Color) {

@@ -13,7 +13,7 @@ use std::{
 };
 
 pub const VERSION: u32 = 1;
-pub const BUNDLED_THEMES: [&str; 8] = [
+pub const BUNDLED_THEMES: [&str; 36] = [
     "aflyx-dark",
     "aflyx-light",
     "solarized",
@@ -22,6 +22,34 @@ pub const BUNDLED_THEMES: [&str; 8] = [
     "opencode-classic",
     "catppuccin-frappe",
     "catppuccin-macchiato",
+    "aura",
+    "ayu",
+    "carbonfox",
+    "catppuccin",
+    "cobalt2",
+    "cursor",
+    "dracula",
+    "everforest",
+    "flexoki",
+    "github",
+    "gruvbox",
+    "kanagawa",
+    "lucent-orng",
+    "material",
+    "matrix",
+    "mercury",
+    "monokai",
+    "nightowl",
+    "one-dark",
+    "orng",
+    "osaka-jade",
+    "palenight",
+    "rosepine",
+    "synthwave84",
+    "tokyonight",
+    "vercel",
+    "vesper",
+    "zenburn",
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
