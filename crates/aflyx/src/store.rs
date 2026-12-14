@@ -1599,6 +1599,31 @@ impl Store {
         })?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
+    pub fn get_job(&self, id: &str) -> anyhow::Result<Option<StoredJob>> {
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        let mut q = c.prepare("SELECT id,spec FROM automations WHERE id=?1")?;
+        let mut rows = q.query_map([id], |r| {
+            let raw: String = r.get(1)?;
+            let spec = serde_json::from_str(&raw).map_err(|e| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    1,
+                    rusqlite::types::Type::Text,
+                    Box::new(e),
+                )
+            })?;
+            Ok(StoredJob {
+                id: r.get(0)?,
+                spec,
+            })
+        })?;
+        match rows.next() {
+            Some(row) => Ok(Some(row?)),
+            None => Ok(None),
+        }
+    }
     pub fn begin_run(&self, id: &str) -> anyhow::Result<String> {
         let run = Uuid::new_v4().to_string();
         let mut c = self

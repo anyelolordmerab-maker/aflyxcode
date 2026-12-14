@@ -1,5 +1,5 @@
 // Generado desde contracts/compat-2.4.3.json. No editar a mano.
-pub const OPERATIONS: [(&str, &str, &str); 195] = [
+pub const OPERATIONS: [(&str, &str, &str); 207] = [
     ("GET", "/api/info", "server.info"),
     ("POST", "/api/pair", "server.pair"),
     ("GET", "/auth/connect/{code}", "server.connect"),
@@ -658,5 +658,57 @@ pub const OPERATIONS: [(&str, &str, &str); 195] = [
         "PATCH",
         "/api/experimental/config",
         "experimental.config.update",
+    ),
+    (
+        "POST",
+        "/api/experimental/automation/{automationID}/run",
+        "experimental.automation.run",
+    ),
+    (
+        "GET",
+        "/api/experimental/blob/{blobID}/content",
+        "experimental.blob.content",
+    ),
+    ("POST", "/api/experimental/blob", "experimental.blob.create"),
+    ("GET", "/api/experimental/blob", "experimental.blob.list"),
+    (
+        "DELETE",
+        "/api/experimental/blob/{blobID}",
+        "experimental.blob.remove",
+    ),
+    (
+        "PATCH",
+        "/api/experimental/blob/{blobID}",
+        "experimental.blob.update",
+    ),
+    (
+        "GET",
+        "/api/experimental/machine/file/list",
+        "experimental.machine.file.list",
+    ),
+    (
+        "GET",
+        "/api/experimental/machine/file/read",
+        "experimental.machine.file.read",
+    ),
+    (
+        "POST",
+        "/api/experimental/machine/file/ticket",
+        "experimental.machine.file.ticket",
+    ),
+    (
+        "POST",
+        "/api/experimental/machine/{name}/update",
+        "experimental.machine.update",
+    ),
+    (
+        "GET",
+        "/api/experimental/session/{sessionID}/context/raw",
+        "experimental.session.contextRaw",
+    ),
+    (
+        "GET",
+        "/api/experimental/session/{sessionID}/context/usage",
+        "experimental.session.contextUsage",
     ),
 ];

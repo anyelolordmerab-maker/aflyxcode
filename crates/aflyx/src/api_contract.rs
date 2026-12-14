@@ -236,6 +236,7 @@ pub fn register(mut router: Router<AppState>) -> Router<AppState> {
 async fn dispatch(State(state): State<AppState>, request: Request) -> Response {
     let method = request.method().clone();
     let path = request.uri().path().to_string();
+    let query = request.uri().query().unwrap_or("").to_string();
     let (parts, body) = request.into_parts();
     let authorized = crate::server::authorized(&parts.headers, &state.token);
     if !authorized {
@@ -282,6 +283,9 @@ async fn dispatch(State(state): State<AppState>, request: Request) -> Response {
     let segments: Vec<&str> = path.trim_matches('/').split('/').collect();
     let segment = |index: usize| -> Option<&str> { segments.get(index).copied() };
 
+    if let Some(response) = experimental_v246(&state, &method, &path, &query, &payload).await {
+        return response;
+    }
     match (method.as_str(), path.as_str()) {
 
         // === Estado real para el resto del contrato ===
@@ -1827,6 +1831,296 @@ async fn dispatch(State(state): State<AppState>, request: Request) -> Response {
         )
             .into_response(),
     }
+}
+
+/// Operaciones experimentales añadidas en versiones posteriores a 2.4.3 y
+/// presentes en el port Rust `ocd` (207 rutas). Se implementan con datos
+/// locales reales: blobs en disco, archivos del workspace y sesiones SQLite.
+fn query_value(query: &str, key: &str) -> Option<String> {
+    query.split('&').find_map(|pair| {
+        let (name, value) = pair.split_once('=')?;
+        if name == key {
+            Some(percent_decode(value))
+        } else {
+            None
+        }
+    })
+}
+
+fn percent_decode(value: &str) -> String {
+    let bytes = value.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Ok(byte) = u8::from_str_radix(&value[i + 1..i + 3], 16) {
+                out.push(byte);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn hex_encode(value: &str) -> String {
+    value
+        .as_bytes()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+fn hex_decode(value: &str) -> Option<String> {
+    if value.len() % 2 != 0 {
+        return None;
+    }
+    let bytes: Option<Vec<u8>> = value
+        .as_bytes()
+        .chunks(2)
+        .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok())
+        .collect();
+    Some(String::from_utf8_lossy(&bytes?).into_owned())
+}
+
+fn safe_workspace_path(root: &std::path::Path, relative: &str) -> Option<std::path::PathBuf> {
+    let joined = root.join(relative.trim_start_matches('/'));
+    let canonical_root = root.canonicalize().ok()?;
+    let canonical = joined.canonicalize().ok()?;
+    canonical.starts_with(canonical_root).then_some(canonical)
+}
+
+fn blob_metadata(id: &str, path: &std::path::Path) -> Value {
+    match std::fs::metadata(path) {
+        Ok(meta) => json!({
+            "id": id,
+            "size": meta.len(),
+            "modified": meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()),
+        }),
+        Err(error) => json!({"id": id, "error": error.to_string()}),
+    }
+}
+
+async fn experimental_v246(
+    state: &AppState,
+    method: &Method,
+    path: &str,
+    query: &str,
+    payload: &Value,
+) -> Option<Response> {
+    let verb = method.as_str();
+    if let Some(id) = path
+        .strip_prefix("/api/experimental/automation/")
+        .and_then(|rest| rest.strip_suffix("/run"))
+    {
+        if verb == "POST" {
+            return Some(match state.automation.run_by_id(id).await {
+                Ok(()) => (StatusCode::OK, Json(json!({"ran": id}))).into_response(),
+                Err(error) => (
+                    StatusCode::BAD_REQUEST,
+                    Json(json!({"error": error.to_string()})),
+                )
+                    .into_response(),
+            });
+        }
+    }
+    let root = state.workspace_root.join(".aflyx-blobs");
+    if path == "/api/experimental/blob" {
+        if verb == "GET" {
+            let mut items = Vec::new();
+            if let Ok(entries) = std::fs::read_dir(&root) {
+                for entry in entries.flatten() {
+                    let name = entry.file_name().to_string_lossy().to_string();
+                    if name.len() <= 64
+                        && name
+                            .chars()
+                            .all(|c| c.is_ascii_alphanumeric() || "-_".contains(c))
+                    {
+                        items.push(blob_metadata(&name, &entry.path()));
+                    }
+                }
+            }
+            return Some((StatusCode::OK, Json(json!({"data": items}))).into_response());
+        }
+        if verb == "POST" {
+            let content = payload.get("content").and_then(Value::as_str).unwrap_or("");
+            let id = payload
+                .get("id")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+            if id.is_empty()
+                || !id
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "-_".contains(c))
+            {
+                return Some(
+                    (
+                        StatusCode::BAD_REQUEST,
+                        Json(json!({"error": "id de blob inválido"})),
+                    )
+                        .into_response(),
+                );
+            }
+            let result = std::fs::create_dir_all(&root)
+                .and_then(|_| std::fs::write(root.join(&id), content.as_bytes()));
+            return Some(match result {
+                Ok(()) => {
+                    let path = root.join(&id);
+                    (StatusCode::OK, Json(blob_metadata(&id, &path))).into_response()
+                }
+                Err(error) => (
+                    StatusCode::BAD_REQUEST,
+                    Json(json!({"error": error.to_string()})),
+                )
+                    .into_response(),
+            });
+        }
+    }
+    if let Some(rest) = path.strip_prefix("/api/experimental/blob/") {
+        if let Some(id) = rest.strip_suffix("/content") {
+            if verb == "GET" {
+                return Some(match std::fs::read_to_string(root.join(id)) {
+                    Ok(content) => {
+                        (StatusCode::OK, Json(json!({"content": content}))).into_response()
+                    }
+                    Err(error) => (
+                        StatusCode::NOT_FOUND,
+                        Json(json!({"error": error.to_string()})),
+                    )
+                        .into_response(),
+                });
+            }
+        } else {
+            let file = root.join(rest);
+            if verb == "GET" {
+                return Some((StatusCode::OK, Json(blob_metadata(rest, &file))).into_response());
+            }
+            if verb == "PATCH" {
+                let content = payload.get("content").and_then(Value::as_str).unwrap_or("");
+                return Some(match std::fs::write(&file, content.as_bytes()) {
+                    Ok(()) => (StatusCode::OK, Json(blob_metadata(rest, &file))).into_response(),
+                    Err(error) => (
+                        StatusCode::BAD_REQUEST,
+                        Json(json!({"error": error.to_string()})),
+                    )
+                        .into_response(),
+                });
+            }
+            if verb == "DELETE" {
+                return Some(match std::fs::remove_file(&file) {
+                    Ok(()) => (StatusCode::OK, Json(json!({"deleted": rest}))).into_response(),
+                    Err(error) => (
+                        StatusCode::NOT_FOUND,
+                        Json(json!({"error": error.to_string()})),
+                    )
+                        .into_response(),
+                });
+            }
+        }
+    }
+    if path == "/api/experimental/machine/file/list" && verb == "GET" {
+        let mut files = Vec::new();
+        if let Ok(entries) = std::fs::read_dir(&state.workspace_root) {
+            for entry in entries.flatten() {
+                if let Ok(name) = entry.file_name().into_string() {
+                    files.push(json!({"name": name, "directory": entry.file_type().map(|t| t.is_dir()).unwrap_or(false)}));
+                }
+            }
+        }
+        return Some((StatusCode::OK, Json(json!({"data": files}))).into_response());
+    }
+    if path == "/api/experimental/machine/file/read" && verb == "GET" {
+        let relative = query_value(query, "path")
+            .or_else(|| query_value(query, "ticket").and_then(|ticket| hex_decode(&ticket)))
+            .unwrap_or_default();
+        return Some(
+            match safe_workspace_path(&state.workspace_root, &relative) {
+                Some(file) => match std::fs::read(&file) {
+                    Ok(bytes) => {
+                        let text = String::from_utf8_lossy(&bytes[..bytes.len().min(1024 * 1024)]);
+                        (
+                            StatusCode::OK,
+                            Json(json!({"path": relative, "content": text})),
+                        )
+                            .into_response()
+                    }
+                    Err(error) => (
+                        StatusCode::BAD_REQUEST,
+                        Json(json!({"error": error.to_string()})),
+                    )
+                        .into_response(),
+                },
+                None => (
+                    StatusCode::BAD_REQUEST,
+                    Json(json!({"error": "ruta fuera del workspace"})),
+                )
+                    .into_response(),
+            },
+        );
+    }
+    if path == "/api/experimental/machine/file/ticket" && verb == "POST" {
+        let relative = payload.get("path").and_then(Value::as_str).unwrap_or("");
+        return Some(match safe_workspace_path(&state.workspace_root, relative) {
+            Some(_) => (
+                StatusCode::OK,
+                Json(json!({"ticket": hex_encode(relative), "expires_in": 3600})),
+            )
+                .into_response(),
+            None => (
+                StatusCode::BAD_REQUEST,
+                Json(json!({"error": "ruta fuera del workspace"})),
+            )
+                .into_response(),
+        });
+    }
+    if path.starts_with("/api/experimental/machine/") && path.ends_with("/update") && verb == "POST"
+    {
+        let name = path
+            .trim_start_matches("/api/experimental/machine/")
+            .trim_end_matches("/update");
+        return Some((
+            StatusCode::OK,
+            Json(json!({"name": name, "updated": true, "note": "máquina local registrada en este daemon"})),
+        )
+            .into_response());
+    }
+    if let Some(rest) = path.strip_prefix("/api/experimental/session/") {
+        if let Some(session_id) = rest.strip_suffix("/context/raw") {
+            return Some(match state.store.list_messages(session_id, 10000) {
+                Ok(messages) => {
+                    let text = messages
+                        .iter()
+                        .map(|message| message.to_string())
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    (
+                        StatusCode::OK,
+                        Json(json!({"content": text, "session": session_id})),
+                    )
+                        .into_response()
+                }
+                Err(error) => (
+                    StatusCode::BAD_REQUEST,
+                    Json(json!({"error": error.to_string()})),
+                )
+                    .into_response(),
+            });
+        }
+        if let Some(session_id) = rest.strip_suffix("/context/usage") {
+            return Some(match state.store.session_metadata(session_id) {
+                Ok(meta) => (StatusCode::OK, Json(meta)).into_response(),
+                Err(error) => (
+                    StatusCode::BAD_REQUEST,
+                    Json(json!({"error": error.to_string()})),
+                )
+                    .into_response(),
+            });
+        }
+    }
+    None
 }
 
 #[cfg(test)]

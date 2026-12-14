@@ -65,6 +65,14 @@ impl AutomationEngine {
         }
         Ok(())
     }
+    /// Ejecuta una automatización por id (endpoint experimental v2.4.6+).
+    pub async fn run_by_id(&self, id: &str) -> anyhow::Result<()> {
+        let job = self
+            .store
+            .get_job(id)?
+            .ok_or_else(|| anyhow::anyhow!("automatización '{id}' no existe"))?;
+        self.run_one(job).await
+    }
     pub async fn run_due(&self) {
         let now = chrono::Utc::now().timestamp();
         let jobs = match self.store.due_jobs(now) {
