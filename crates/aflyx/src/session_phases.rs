@@ -25,6 +25,8 @@ pub struct SessionPhases {
     pub fallback_chain: Vec<String>,
     pub frecency: std::collections::BTreeMap<String, u64>,
     pub goal: Option<String>,
+    pub search_query: String,
+    pub debug_mode: bool,
     pub variants: Vec<String>,
     pub variant_index: usize,
 }

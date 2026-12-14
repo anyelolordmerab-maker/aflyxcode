@@ -194,3 +194,35 @@
 | SQLite | `drizzle`, `@effect/sql-sqlite` | Ya tenemos rusqlite: mantener. |
 | MCP | `@modelcontextprotocol/*` | Ya tenemos `rmcp`: mantener. |
 | AI SDK | `@ai-sdk/*`, Claude SDK | Ya tenemos reqwest + protocolos propios: mantener. |
+
+## Estado real en nuestro código (auditoría 2026-12-13, sin compilar)
+
+Cada dependencia rival tiene su equivalente **implementado** en Rust; esto es lo que hay hoy en `Cargo.toml` y dónde vive:
+
+| Rival (JS/TS) | Nuestro crate real | Dónde se usa |
+|---|---|---|
+| `@opentui` + Solid | `ratatui 0.30` + `crossterm 0.29` | `tui.rs`, `tui/render.rs`, `tui/sidebar.rs`, `tui/terminal.rs` |
+| `bun`/`node-pty`/`bun-pty` | `portable-pty 0.9` + `libc` | `tui/terminal.rs`, `pty_pool.rs` |
+| `@ai-sdk/*` (proveedores) | `reqwest` + protocolos propios (OpenAI/Anthropic/Gemini + tool calls) | `providers.rs`, `router.rs` |
+| `effect` | `tokio 1` + `thiserror`/`anyhow` | todo el runtime async |
+| `hono` (servidor HTTP) | `axum 0.8` | `server.rs`, `api_contract.rs`, `ext_compat.rs` |
+| `drizzle` + SQLite | `rusqlite 0.32` (bundled) + FTS5 | `store.rs` |
+| MCP SDKs | `rmcp 3.12` + cliente propio | `mcp.rs`, `mcp_client.rs`, `mcp_auth.rs` |
+| ACP SDK | `agent-client-protocol 5.7` | `acp.rs`, `acp_server.rs` |
+| `web-tree-sitter` | repo map nativo (sin crate tree-sitter) | `repo_map.rs` |
+| `photon` (imagen) | `image 0.25` + `ratatui-image 10` | `tui/images.rs` |
+| `zod` | `serde` + `serde_json` + validación propia | `models.rs`, `agent_tools.rs` |
+| `jose`/crypto | `ed25519-dalek 2` + `hmac`/`sha2`/`sha1` | `monetization.rs` (Ed25519), `mcp_auth.rs` (PKCE), `dashboard.rs` (WS) |
+| `fuzzysort` | difuso propio | `prompt.rs`, `ext_compat.rs` (búsqueda difusa) |
+| `minimatch` | glob propio | `tools/codemode.rs::glob_files` |
+| `marked` | render/strip propio | `agent_tools.rs::strip_html`, `tools/diffview.rs` |
+| `iroh` (P2P) | **no incluido aún**: pairing vía HTTP del daemon (`/api/ext/remote`) | `ext_compat.rs` (remote pair), `platform.rs` (backends) |
+| `@parcel/watcher` | **no incluido aún**: sin watcher; skills se descubren al arrancar | `extensions.rs` |
+| `ghostty`/`xterm` | terminal propia sobre PTY real | `tui/terminal.rs` |
+| `sentry`/analytics | **no incluido por decisión** (sin telemetría) | — |
+| `ws`/`undici` | SSE + WebSocket crudo propio | `server.rs` (SSE), `dashboard.rs` (WS handshake manual) |
+| `qrcode` | **no incluido**: el pairing muestra URL de texto | `ext_compat.rs` (pair), diálogo Pairing |
+| `git` (CLI) | comandos `git` del sistema vía `std::process` | worktrees, `changes`, checkpoints |
+| `openssl`/paytheword | Ed25519 + HMAC propios; cobro QvaPay por HTTPS | `monetization.rs` |
+
+Regla: si un tercero rival no tiene equivalente arriba, queda como brecha explícita (watcher, iroh, QR), no como silencio.

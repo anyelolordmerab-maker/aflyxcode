@@ -41,6 +41,7 @@ mod secrets;
 mod server;
 mod session_phases;
 mod settings;
+mod skill_layer;
 mod settings_catalog;
 mod store;
 mod supervisor;

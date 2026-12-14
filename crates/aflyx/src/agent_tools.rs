@@ -64,10 +64,24 @@ impl ToolContext {
         self
     }
 
+    pub fn with_skills(mut self, skills: Vec<crate::extensions::SkillEntry>) -> Self {
+        self.skills = skills;
+        self
+    }
+
     pub fn with_allowed_domains(mut self, domains: Vec<String>) -> Self {
         self.allowed_domains = domains;
         self
     }
+}
+
+pub fn discover_skills_for(root: &Path) -> Vec<crate::extensions::SkillEntry> {
+    let mut roots = Vec::new();
+    if let Ok(dir) = crate::settings::config_dir() {
+        roots.push(dir.join("skills"));
+    }
+    roots.push(root.join(".aflyx/skills"));
+    crate::extensions::discover_skills(&roots)
 }
 
 pub fn specs() -> Vec<ToolSpec> {
@@ -212,6 +226,9 @@ fn spec(name: &str, description: &str, parameters: Value) -> ToolSpec {
 }
 
 pub async fn execute(ctx: &ToolContext, name: &str, args: &Value) -> anyhow::Result<Value> {
+    if name.starts_with("skill__") {
+        return crate::skill_layer::execute_skill_tool(&ctx.skills, name, args, &ctx.root).await;
+    }
     match name {
         "read" => read(ctx, args),
         "write" => commit_after(ctx, "write", write(ctx, args)?),

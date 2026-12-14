@@ -356,6 +356,15 @@ pub fn canonical_command(name: &str) -> Option<&'static str> {
         "/effort" | "/variants" => "/variant-cycle",
         "/variant" => "/variant-dialog",
         "/experiments" => "/experiments",
+        "/grep" => "/search-dialog",
+        "/git" => "/git-panel",
+        "/problems" => "/problems-dialog",
+        "/workspace" => "/workspace-dialog",
+        "/debug-mode" => "/debug-mode",
+        "/upsell" => "/upsell-dialog",
+        "/marketplace" => "/marketplace-dialog",
+        "/hooks" => "/hooks-dialog",
+        "/keybinds" => "/keybinds-dialog",
         other if KNOWN_COMMANDS.contains(&other) => KNOWN_COMMANDS
             .iter()
             .copied()

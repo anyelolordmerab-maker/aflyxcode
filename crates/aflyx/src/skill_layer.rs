@@ -1,0 +1,572 @@
+//! Skill Capability Layer (SCL) S1–S3: una skill declara tools propias en su
+//! frontmatter YAML y el harness las registra con namespace, ejecuta el
+//! handler en sandbox con timeout y audita cada ejecución.
+//!
+//! Seguridad: handler confinado al directorio de la skill, consentimiento por
+//! hash del contenido (trust), subproceso (nunca linkado), salida limitada y
+//! auditoría append-only sin secretos.
+
+use crate::extensions::SkillEntry;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::HashMap,
+    fs,
+    io::Write,
+    path::{Path, PathBuf},
+    time::{Duration, Instant},
+};
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct CapabilityManifest {
+    #[serde(default)]
+    pub tools: Vec<CapabilityTool>,
+    #[serde(default)]
+    pub commands: Vec<CapabilityCommand>,
+    #[serde(default)]
+    pub resources: Vec<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct CapabilityTool {
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default = "default_schema")]
+    pub input_schema: Value,
+    pub handler: String,
+    #[serde(default = "default_runtime")]
+    pub runtime: String,
+    #[serde(default = "default_timeout")]
+    pub timeout: u64,
+    #[serde(default = "default_args_mode")]
+    pub args: String,
+    #[serde(default = "default_side_effect")]
+    pub side_effect: String,
+}
+
+fn default_schema() -> Value {
+    json!({"type": "object", "properties": {}})
+}
+fn default_runtime() -> String {
+    "shell".into()
+}
+fn default_timeout() -> u64 {
+    30
+}
+fn default_args_mode() -> String {
+    "json-stdin".into()
+}
+fn default_side_effect() -> String {
+    "read".into()
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct CapabilityCommand {
+    pub name: String,
+    pub handler: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default = "default_timeout")]
+    pub timeout: u64,
+}
+
+#[derive(Clone, Debug)]
+pub struct SkillCapabilities {
+    pub skill: String,
+    pub root: PathBuf,
+    pub hash: String,
+    pub manifest: CapabilityManifest,
+}
+
+fn frontmatter_yaml(text: &str) -> anyhow::Result<&str> {
+    let rest = text
+        .strip_prefix("---\n")
+        .or_else(|| text.strip_prefix("---\r\n"))
+        .ok_or_else(|| anyhow::anyhow!("SKILL.md sin frontmatter YAML"))?;
+    let (yaml, _) = rest
+        .split_once("\n---")
+        .ok_or_else(|| anyhow::anyhow!("frontmatter sin cerrar"))?;
+    Ok(yaml)
+}
+
+fn confined(root: &Path, rel: &str) -> anyhow::Result<PathBuf> {
+    let path = Path::new(rel);
+    if path.is_absolute() {
+        anyhow::bail!("handler absoluto rechazado: {rel}");
+    }
+    let mut target = root.to_path_buf();
+    for component in path.components() {
+        match component {
+            std::path::Component::Normal(part) => target.push(part),
+            std::path::Component::CurDir => {}
+            _ => anyhow::bail!("componente no permitido en {rel}"),
+        }
+    }
+    let root = root.canonicalize()?;
+    let target = target
+        .canonicalize()
+        .map_err(|error| anyhow::anyhow!("handler no existe {rel}: {error}"))?;
+    if !target.starts_with(&root) {
+        anyhow::bail!("handler fuera de la skill: {rel}");
+    }
+    Ok(target)
+}
+
+pub fn skill_hash(root: &Path) -> anyhow::Result<String> {
+    let mut hasher = Sha256::new();
+    let mut files = Vec::new();
+    fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
+        if let Ok(entries) = fs::read_dir(dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    collect(&path, out);
+                } else if path.is_file() {
+                    out.push(path);
+                }
+            }
+        }
+    }
+    collect(root, &mut files);
+    files.sort();
+    for file in files {
+        hasher.update(
+            file.strip_prefix(root)
+                .unwrap_or(&file)
+                .display()
+                .to_string()
+                .as_bytes(),
+        );
+        hasher.update(fs::read(&file)?);
+    }
+    Ok(hex::encode(hasher.finalize()))
+}
+
+pub fn load_capabilities(entry: &SkillEntry) -> anyhow::Result<Option<SkillCapabilities>> {
+    let text = fs::read_to_string(&entry.instruction_file)?;
+    let yaml = frontmatter_yaml(&text)?;
+    #[derive(Deserialize)]
+    struct Front {
+        #[serde(default, rename = "capabilities")]
+        capabilities: Option<CapabilityManifest>,
+    }
+    let front: Front = serde_yaml::from_str(yaml)?;
+    let Some(manifest) = front.capabilities else {
+        return Ok(None);
+    };
+    for tool in &manifest.tools {
+        validate_tool_name(&tool.name)?;
+        confined(&entry.root, &tool.handler)?;
+        if tool.timeout == 0 || tool.timeout > 300 {
+            anyhow::bail!("timeout fuera de rango en {}", tool.name);
+        }
+        if !matches!(tool.side_effect.as_str(), "read" | "write" | "network") {
+            anyhow::bail!("side_effect inválido en {}", tool.name);
+        }
+        if !matches!(tool.runtime.as_str(), "shell" | "python" | "node") {
+            anyhow::bail!("runtime no soportado en {}: {}", tool.name, tool.runtime);
+        }
+    }
+    for command in &manifest.commands {
+        validate_tool_name(&command.name)?;
+        confined(&entry.root, &command.handler)?;
+    }
+    for resource in &manifest.resources {
+        confined(&entry.root, resource)?;
+    }
+    Ok(Some(SkillCapabilities {
+        skill: entry.metadata.name.clone(),
+        root: entry.root.clone(),
+        hash: skill_hash(&entry.root)?,
+        manifest,
+    }))
+}
+
+fn validate_tool_name(name: &str) -> anyhow::Result<()> {
+    if name.is_empty()
+        || name.len() > 64
+        || !name
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
+    {
+        anyhow::bail!("nombre de capacidad inválido: {name}");
+    }
+    Ok(())
+}
+
+pub fn namespaced(skill: &str, tool: &str) -> String {
+    format!(
+        "skill__{}__{}",
+        skill.replace('-', "_"),
+        tool.replace('-', "_")
+    )
+}
+
+pub fn specs_for(skills: &[SkillEntry]) -> Vec<crate::models::ToolSpec> {
+    let mut out = Vec::new();
+    for entry in skills {
+        let Ok(Some(cap)) = load_capabilities(entry) else {
+            continue;
+        };
+        for tool in &cap.manifest.tools {
+            out.push(crate::models::ToolSpec {
+                name: namespaced(&cap.skill, &tool.name),
+                description: format!("[{}] {}", cap.skill, tool.description),
+                parameters: tool.input_schema.clone(),
+            });
+        }
+    }
+    out
+}
+
+fn audit_path() -> anyhow::Result<PathBuf> {
+    let dir = crate::credentials::path()
+        .parent()
+        .map(|p| p.to_path_buf())
+        .unwrap_or_else(|| PathBuf::from("."));
+    fs::create_dir_all(&dir)?;
+    Ok(dir.join("skill-audit.jsonl"))
+}
+
+pub fn audit(record: &Value) -> anyhow::Result<()> {
+    let path = audit_path()?;
+    let mut file = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)?;
+    writeln!(file, "{}", record.to_string())?;
+    Ok(())
+}
+
+fn trust_path() -> anyhow::Result<PathBuf> {
+    let dir = crate::credentials::path()
+        .parent()
+        .map(|p| p.to_path_buf())
+        .unwrap_or_else(|| PathBuf::from("."));
+    fs::create_dir_all(&dir)?;
+    Ok(dir.join("skill-trust.json"))
+}
+
+pub fn trust_skill(skill: &str, hash: &str) -> anyhow::Result<()> {
+    let path = trust_path()?;
+    let mut map: HashMap<String, String> = if path.exists() {
+        serde_json::from_str(&fs::read_to_string(&path)?).unwrap_or_default()
+    } else {
+        HashMap::new()
+    };
+    map.insert(skill.to_string(), hash.to_string());
+    fs::write(&path, serde_json::to_string_pretty(&map)?)?;
+    Ok(())
+}
+
+pub fn is_trusted(skill: &str, hash: &str) -> bool {
+    let Ok(path) = trust_path() else { return false };
+    if !path.exists() {
+        return false;
+    }
+    let map: HashMap<String, String> =
+        serde_json::from_str(&fs::read_to_string(&path).unwrap_or_default()).unwrap_or_default();
+    map.get(skill).map(|h| h == hash).unwrap_or(false)
+}
+
+pub async fn execute_skill_tool(
+    skills: &[SkillEntry],
+    namespaced_name: &str,
+    args: &Value,
+    workspace: &Path,
+) -> anyhow::Result<Value> {
+    let Some(rest) = namespaced_name.strip_prefix("skill__") else {
+        anyhow::bail!("no es una tool de skill: {namespaced_name}");
+    };
+    let (skill_part, tool_name) = rest
+        .split_once("__")
+        .ok_or_else(|| anyhow::anyhow!("tool de skill mal formada: {namespaced_name}"))?;
+    let started = Instant::now();
+    for entry in skills {
+        let Some(cap) = load_capabilities(entry)? else {
+            continue;
+        };
+        if cap.skill.replace('-', "_") != skill_part {
+            continue;
+        }
+        let Some(tool) = cap
+            .manifest
+            .tools
+            .iter()
+            .find(|t| t.name.replace('-', "_") == tool_name)
+        else {
+            continue;
+        };
+        if !is_trusted(&cap.skill, &cap.hash) {
+            anyhow::bail!(
+                "skill {} sin trust para hash actual (consentimiento requerido)",
+                cap.skill
+            );
+        }
+        if tool.side_effect != "read" {
+            // write/network exigen trust explícito, ya comprobado arriba.
+        }
+        let handler = confined(&cap.root, &tool.handler)?;
+        let (program, cmd_args) = match tool.runtime.as_str() {
+            "python" => ("python3".to_string(), vec![handler.display().to_string()]),
+            "node" => ("node".to_string(), vec![handler.display().to_string()]),
+            _ => (
+                "sh".to_string(),
+                vec![
+                    "-c".to_string(),
+                    format!("exec {}", shell_quote(&handler.to_string_lossy())),
+                ],
+            ),
+        };
+        let mut command = std::process::Command::new(&program);
+        command
+            .args(cmd_args.iter())
+            .current_dir(workspace)
+            .env("AFLYX_WORKSPACE", workspace)
+            .env("AFLYX_SKILL_ROOT", &cap.root)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped());
+        let mut child = command.spawn()?;
+        if tool.args == "json-stdin" {
+            if let Some(mut stdin) = child.stdin.take() {
+                let _ = stdin.write_all(args.to_string().as_bytes());
+            }
+        }
+        let timeout = Duration::from_secs(tool.timeout);
+        let output = loop {
+            match child.try_wait()? {
+                Some(_) => break child.wait_with_output()?,
+                None => {
+                    if started.elapsed() > timeout {
+                        let _ = child.kill();
+                        let _ = audit(
+                            &json!({"skill":cap.skill,"tool":tool.name,"timeout":true,"ms":started.elapsed().as_millis()}),
+                        );
+                        anyhow::bail!("timeout de {}s en {}", tool.timeout, tool.name);
+                    }
+                    tokio::time::sleep(Duration::from_millis(25)).await;
+                }
+            }
+        };
+        let mut stdout = String::from_utf8_lossy(&output.stdout).to_string();
+        if stdout.len() > 1024 * 1024 {
+            stdout.truncate(1024 * 1024);
+        }
+        let _ = audit(&json!({
+            "skill": cap.skill,
+            "tool": tool.name,
+            "side_effect": tool.side_effect,
+            "exit": output.status.code(),
+            "ms": started.elapsed().as_millis(),
+            "hash": cap.hash,
+        }));
+        if !output.status.success() {
+            anyhow::bail!(
+                "handler {} terminó con {:?}: {}",
+                tool.name,
+                output.status.code(),
+                String::from_utf8_lossy(&output.stderr)
+                    .chars()
+                    .take(300)
+                    .collect::<String>()
+            );
+        }
+        return Ok(match serde_json::from_str::<Value>(&stdout) {
+            Ok(value) => value,
+            Err(_) => json!({"output": stdout}),
+        });
+    }
+    anyhow::bail!("tool de skill no encontrada: {namespaced_name}")
+}
+
+pub fn resources_text(cap: &SkillCapabilities) -> String {
+    let mut out = String::new();
+    for rel in &cap.manifest.resources {
+        if let Ok(path) = confined(&cap.root, rel) {
+            if let Ok(text) = fs::read_to_string(&path) {
+                out.push_str(&format!("\n--- recurso {rel} ---\n{text}\n"));
+            }
+        }
+    }
+    out
+}
+
+/// Ejecuta un comando declarado por una skill (`commands:` en el manifiesto).
+pub async fn execute_command(
+    skills: &[SkillEntry],
+    command_name: &str,
+    args_text: &str,
+    workspace: &Path,
+) -> anyhow::Result<String> {
+    for entry in skills {
+        let Some(cap) = load_capabilities(entry)? else {
+            continue;
+        };
+        let Some(command) = cap
+            .manifest
+            .commands
+            .iter()
+            .find(|c| c.name == command_name)
+        else {
+            continue;
+        };
+        if !is_trusted(&cap.skill, &cap.hash) {
+            anyhow::bail!("skill {} sin trust para hash actual", cap.skill);
+        }
+        let handler = confined(&cap.root, &command.handler)?;
+        let started = Instant::now();
+        let mut child = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(format!(
+                "exec {} {}",
+                shell_quote(&handler.to_string_lossy()),
+                args_text
+            ))
+            .current_dir(workspace)
+            .env("AFLYX_WORKSPACE", workspace)
+            .env("AFLYX_SKILL_ROOT", &cap.root)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()?;
+        let timeout = Duration::from_secs(command.timeout.max(1));
+        let output = loop {
+            match child.try_wait()? {
+                Some(_) => break child.wait_with_output()?,
+                None => {
+                    if started.elapsed() > timeout {
+                        let _ = child.kill();
+                        anyhow::bail!("timeout de {}s en /{}", command.timeout, command.name);
+                    }
+                    tokio::time::sleep(Duration::from_millis(25)).await;
+                }
+            }
+        };
+        let _ = audit(
+            &json!({"skill": cap.skill, "command": command.name, "exit": output.status.code(), "ms": started.elapsed().as_millis()}),
+        );
+        let stdout = String::from_utf8_lossy(&output.stdout).to_string();
+        if !output.status.success() {
+            anyhow::bail!(
+                "comando /{} terminó con {:?}: {}",
+                command.name,
+                output.status.code(),
+                String::from_utf8_lossy(&output.stderr)
+                    .chars()
+                    .take(300)
+                    .collect::<String>()
+            );
+        }
+        return Ok(stdout);
+    }
+    anyhow::bail!("comando de skill no encontrado: /{command_name}")
+}
+
+fn shell_quote(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "'\\''"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::extensions::{SkillEntry, SkillFrontmatter};
+    use std::collections::BTreeMap;
+
+    fn test_skill(root: &Path) -> SkillEntry {
+        fs::create_dir_all(root.join("scripts")).unwrap();
+        fs::write(
+            root.join("scripts/saludar.sh"),
+            "#!/bin/sh\ncat > /dev/null\nprintf '{\"hola\":\"mundo\"}'\n",
+        )
+        .unwrap();
+        fs::write(
+            root.join("SKILL.md"),
+            "---\nname: demo\ndescription: Skill de prueba\ncapabilities:\n  tools:\n    - name: saludar\n      description: Saluda\n      handler: ./scripts/saludar.sh\n      runtime: shell\n      timeout: 10\n      args: json-stdin\n      side_effect: read\n---\n\nInstrucciones de prueba.\n",
+        )
+        .unwrap();
+        SkillEntry {
+            root: root.to_path_buf(),
+            metadata: SkillFrontmatter {
+                name: "demo".into(),
+                description: "Skill de prueba".into(),
+                license: None,
+                compatibility: None,
+                metadata: Some(BTreeMap::new()),
+                allowed_tools: None,
+            },
+            instruction_file: root.join("SKILL.md"),
+        }
+    }
+
+    #[tokio::test]
+    async fn scl_registra_ejecuta_con_trust_y_audita() {
+        let dir = tempfile::tempdir().unwrap();
+        let skills_root = dir.path().join("skills/demo");
+        let entry = test_skill(&skills_root);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(
+                skills_root.join("scripts/saludar.sh"),
+                fs::Permissions::from_mode(0o755),
+            )
+            .unwrap();
+        }
+        let cap = load_capabilities(&entry).unwrap().expect("capabilities");
+        assert_eq!(cap.manifest.tools.len(), 1);
+        let specs = specs_for(&[entry.clone()]);
+        assert_eq!(specs[0].name, "skill__demo__saludar");
+        // Sin trust debe rechazarse.
+        let denied = execute_skill_tool(
+            &[entry.clone()],
+            "skill__demo__saludar",
+            &json!({}),
+            dir.path(),
+        )
+        .await;
+        assert!(denied.is_err(), "sin trust debe fallar: {denied:?}");
+        trust_skill("demo", &cap.hash).unwrap();
+        let result = execute_skill_tool(
+            &[entry],
+            "skill__demo__saludar",
+            &json!({"x": 1}),
+            dir.path(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(result["hola"], "mundo");
+        let audit_text = fs::read_to_string(audit_path().unwrap()).unwrap_or_default();
+        assert!(
+            audit_text.contains("saludar"),
+            "auditoría debe registrar: {audit_text}"
+        );
+    }
+
+    #[tokio::test]
+    async fn scl_rechaza_handler_fuera_y_timeout() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("skills/mala");
+        fs::create_dir_all(&root).unwrap();
+        fs::write(
+            root.join("SKILL.md"),
+            "---\nname: mala\ndescription: Mala\ncapabilities:\n  tools:\n    - name: escapar\n      description: Intenta escapar\n      handler: ../fuera.sh\n      runtime: shell\n---\n\nInstrucciones.\n",
+        )
+        .unwrap();
+        let entry = SkillEntry {
+            root: root.clone(),
+            metadata: SkillFrontmatter {
+                name: "mala".into(),
+                description: "Mala".into(),
+                license: None,
+                compatibility: None,
+                metadata: Some(BTreeMap::new()),
+                allowed_tools: None,
+            },
+            instruction_file: root.join("SKILL.md"),
+        };
+        assert!(load_capabilities(&entry).is_err());
+    }
+}

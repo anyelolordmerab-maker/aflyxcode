@@ -277,6 +277,68 @@ fn copy_text_to_clipboard(text: &str) -> std::result::Result<(), String> {
     Err("no hay herramienta de portapapeles disponible (termux-clipboard-set/pbcopy/wl-copy/xclip/xsel/clip)".into())
 }
 
+fn install_marketplace_entry(name: &str) -> std::result::Result<String, String> {
+    let index_path = std::env::var("AFLYX_MARKETPLACE_INDEX")
+        .map_err(|_| "AFLYX_MARKETPLACE_INDEX no definida".to_string())?;
+    let text = fs::read_to_string(&index_path).map_err(|e| e.to_string())?;
+    let value: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    let entries = value.as_array().ok_or("índice inválido")?;
+    let entry = entries
+        .iter()
+        .find(|e| e.get("name").and_then(|v| v.as_str()) == Some(name))
+        .ok_or_else(|| format!("{name} no está en el índice"))?;
+    let source = entry
+        .get("path")
+        .and_then(|v| v.as_str())
+        .ok_or("la entrada no tiene ruta local instalable")?;
+    let source_path = Path::new(source);
+    if !source_path.is_dir() {
+        return Err(format!("ruta local no encontrada: {source}"));
+    }
+    let dest_base = crate::settings::config_dir()
+        .map_err(|e| e.to_string())?
+        .join("skills");
+    let dest = dest_base.join(name);
+    copy_dir_recursive(source_path, &dest)?;
+    Ok(format!("instalado {name} en {}", dest.display()))
+}
+
+fn copy_dir_recursive(src: &Path, dst: &Path) -> std::result::Result<(), String> {
+    fs::create_dir_all(dst).map_err(|e| e.to_string())?;
+    for entry in fs::read_dir(src).map_err(|e| e.to_string())?.flatten() {
+        let from = entry.path();
+        let to = dst.join(entry.file_name());
+        if from.is_dir() {
+            copy_dir_recursive(&from, &to)?;
+        } else {
+            fs::copy(&from, &to).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+
+fn collect_diagnostics() -> Vec<String> {
+    let out = Command::new("cargo")
+        .args(["check", "--message-format", "short"])
+        .output();
+    match out {
+        Ok(out) => {
+            let text = String::from_utf8_lossy(&out.stderr).to_string();
+            let lines: Vec<String> = text
+                .lines()
+                .filter(|l| l.contains("error") || l.contains("warning"))
+                .map(str::to_string)
+                .collect();
+            if lines.is_empty() {
+                vec!["sin errores ni warnings".to_string()]
+            } else {
+                lines
+            }
+        }
+        Err(error) => vec![format!("cargo no disponible: {error}")],
+    }
+}
+
 fn collect_metrics() -> Metrics {
     Metrics {
         ram: ram_usage(),
@@ -350,6 +412,16 @@ enum ListKind {
     ShellOut,
     Speed,
     Variants,
+    Search,
+    Git,
+    Problems,
+    Upsell,
+    Workspaces,
+    NewSession,
+    Worktrees,
+    Marketplace,
+    Hooks,
+    Keybinds,
 }
 
 impl ListKind {
@@ -372,6 +444,16 @@ impl ListKind {
             ListKind::ShellOut => "Salida de shell",
             ListKind::Speed => "Velocidad y métricas",
             ListKind::Variants => "Variante de modelo (Enter selecciona)",
+            ListKind::Search => "Búsqueda global (Enter inserta @archivo:línea)",
+            ListKind::Git => "Git (Enter stagea el archivo)",
+            ListKind::Problems => "Problemas / diagnósticos",
+            ListKind::Upsell => "AflyxCode Pro",
+            ListKind::Workspaces => "Workspace (Enter inserta @ruta)",
+            ListKind::NewSession => "Nueva sesión",
+            ListKind::Worktrees => "Worktrees (Enter abre la ruta)",
+            ListKind::Marketplace => "Marketplace (Enter instala si es local)",
+            ListKind::Hooks => "Hooks (Enter ejecuta y muestra el resultado)",
+            ListKind::Keybinds => "Keybinds (Enter prepara el comando)",
         }
     }
 }
@@ -417,6 +499,9 @@ struct App {
     popup_dismissed: bool,
     steer_draft: String,
     steer_mode: bool,
+    diagnostics: Vec<String>,
+    current_file: Option<String>,
+    diff_lines: Vec<String>,
 }
 
 impl App {
@@ -528,6 +613,9 @@ impl App {
             popup_dismissed: false,
             steer_draft: String::new(),
             steer_mode: false,
+            diagnostics: Vec::new(),
+            current_file: None,
+            diff_lines: Vec::new(),
         })
     }
 
@@ -796,7 +884,10 @@ impl App {
         }
         let mut skills = std::collections::HashMap::new();
         for skill in self.skill_entries() {
-            if let Ok(text) = fs::read_to_string(&skill.instruction_file) {
+            if let Ok(mut text) = fs::read_to_string(&skill.instruction_file) {
+                if let Ok(Some(cap)) = crate::skill_layer::load_capabilities(&skill) {
+                    text.push_str(&crate::skill_layer::resources_text(&cap));
+                }
                 skills.insert(skill.metadata.name.clone(), text);
             }
         }
@@ -841,6 +932,24 @@ impl App {
                 }
                 for name in crate::prompt::known_commands() {
                     push(name, "", &mut scored, &mut seen);
+                }
+                for skill in self.skill_entries() {
+                    push(
+                        &format!("/{}", skill.metadata.name),
+                        &skill.metadata.description,
+                        &mut scored,
+                        &mut seen,
+                    );
+                    if let Ok(Some(cap)) = crate::skill_layer::load_capabilities(&skill) {
+                        for command in &cap.manifest.commands {
+                            push(
+                                &format!("/{}", command.name),
+                                &command.description,
+                                &mut scored,
+                                &mut seen,
+                            );
+                        }
+                    }
                 }
                 scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
                 scored
@@ -996,6 +1105,7 @@ impl App {
     }
 
     fn open_file_range(&mut self, spec: &str) {
+        self.current_file = Some(spec.to_string());
         let (path, range) = match spec.split_once(':') {
             Some((path, range)) => (path, Some(range)),
             None => (spec, None),
@@ -1137,7 +1247,27 @@ impl App {
                     if let Ok(entries) = fs::read_dir(&root) {
                         for entry in entries.flatten() {
                             if entry.path().is_dir() {
-                                out.push(entry.file_name().to_string_lossy().to_string());
+                                let manifest = entry.path().join("plugin.json");
+                                let label = match fs::read_to_string(&manifest) {
+                                    Ok(text) => serde_json::from_str::<serde_json::Value>(&text)
+                                        .ok()
+                                        .map(|v| {
+                                            format!(
+                                                "{} ({})",
+                                                v.get("name")
+                                                    .and_then(|n| n.as_str())
+                                                    .unwrap_or("plugin"),
+                                                v.get("transport")
+                                                    .and_then(|n| n.as_str())
+                                                    .unwrap_or("?")
+                                            )
+                                        })
+                                        .unwrap_or_else(|| {
+                                            entry.file_name().to_string_lossy().to_string()
+                                        }),
+                                    Err(_) => entry.file_name().to_string_lossy().to_string(),
+                                };
+                                out.push(label);
                             }
                         }
                     }
@@ -1314,6 +1444,149 @@ impl App {
                     format!("automatizaciones {}", m.automations),
                 ]
             }
+            ListKind::Search => {
+                let query = self.phases.search_query.trim().to_string();
+                if query.is_empty() {
+                    vec!["uso: /grep <texto>".to_string()]
+                } else {
+                    let root = std::env::current_dir().unwrap_or_default();
+                    let needle = query.to_lowercase();
+                    let mut out = Vec::new();
+                    for (rel, kind) in crate::prompt::file_candidates(&root) {
+                        if kind != "file" || out.len() >= 50 {
+                            continue;
+                        }
+                        let path = root.join(&rel);
+                        let Ok(text) = fs::read_to_string(&path) else {
+                            continue;
+                        };
+                        for (index, line) in text.lines().enumerate() {
+                            if line.to_lowercase().contains(&needle) {
+                                out.push(format!("{rel}:{}: {}", index + 1, line.trim()));
+                                break;
+                            }
+                        }
+                    }
+                    if out.is_empty() {
+                        vec![format!("sin resultados para '{query}'")]
+                    } else {
+                        out
+                    }
+                }
+            }
+            ListKind::Git => match Command::new("git").args(["status", "--porcelain"]).output() {
+                Ok(out) if out.status.success() => {
+                    let text = String::from_utf8_lossy(&out.stdout).to_string();
+                    let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+                    if lines.is_empty() {
+                        lines.push("workspace limpio".to_string());
+                    }
+                    lines
+                }
+                Ok(out) => vec![format!(
+                    "git: {}",
+                    String::from_utf8_lossy(&out.stderr).trim()
+                )],
+                Err(error) => vec![format!("git no disponible: {error}")],
+            },
+            ListKind::Problems => {
+                if self.diagnostics.is_empty() {
+                    vec!["sin diagnósticos (ejecuta /problems)".to_string()]
+                } else {
+                    self.diagnostics.clone()
+                }
+            }
+            ListKind::Upsell => anim::upsell_lines(),
+            ListKind::Workspaces => {
+                let root = std::env::current_dir().unwrap_or_default();
+                let mut out = vec![format!("● {}", root.display())];
+                if let Ok(cfg) = crate::settings::config_dir() {
+                    out.push(format!("config {}", cfg.display()));
+                }
+                out
+            }
+            ListKind::NewSession => vec![
+                "nueva sesión vacía".to_string(),
+                "sesión desde el transcript actual (fork)".to_string(),
+            ],
+            ListKind::Worktrees => match Command::new("git").args(["worktree", "list"]).output() {
+                Ok(out) if out.status.success() => {
+                    let text = String::from_utf8_lossy(&out.stdout).to_string();
+                    let lines: Vec<String> = text.lines().map(str::to_string).collect();
+                    if lines.is_empty() {
+                        vec!["sin worktrees (no es un repo git)".to_string()]
+                    } else {
+                        lines
+                    }
+                }
+                Ok(out) => vec![format!(
+                    "git: {}",
+                    String::from_utf8_lossy(&out.stderr).trim()
+                )],
+                Err(error) => vec![format!("git no disponible: {error}")],
+            },
+            ListKind::Marketplace => {
+                if let Ok(index_path) = std::env::var("AFLYX_MARKETPLACE_INDEX") {
+                    match fs::read_to_string(&index_path) {
+                        Ok(text) => match serde_json::from_str::<serde_json::Value>(&text) {
+                            Ok(serde_json::Value::Array(entries)) => entries
+                                .iter()
+                                .map(|e| {
+                                    format!(
+                                        "{}@{} — {}",
+                                        e.get("name").and_then(|v| v.as_str()).unwrap_or("?"),
+                                        e.get("version").and_then(|v| v.as_str()).unwrap_or("?"),
+                                        e.get("description").and_then(|v| v.as_str()).unwrap_or("")
+                                    )
+                                })
+                                .collect(),
+                            _ => vec![format!("índice inválido: {index_path}")],
+                        },
+                        Err(error) => vec![format!("marketplace: {error}")],
+                    }
+                } else {
+                    let mut out: Vec<String> = self
+                        .skill_entries()
+                        .iter()
+                        .map(|s| format!("{} (instalada)", s.metadata.name))
+                        .collect();
+                    if out.is_empty() {
+                        out.push("sin índice (define AFLYX_MARKETPLACE_INDEX)".to_string());
+                    }
+                    out
+                }
+            }
+            ListKind::Hooks => {
+                let mut roots = vec![std::env::current_dir().unwrap_or_default()];
+                if let Ok(dir) = crate::settings::config_dir() {
+                    roots.push(dir);
+                }
+                match crate::hooks::load(&roots) {
+                    Ok(hooks) if hooks.is_empty() => vec!["sin hooks (hooks.json)".to_string()],
+                    Ok(hooks) => hooks
+                        .iter()
+                        .map(|h| {
+                            format!(
+                                "{} · {} {} ({} ms)",
+                                h.phase.label(),
+                                h.command,
+                                h.args.join(" "),
+                                h.timeout_ms
+                            )
+                        })
+                        .collect(),
+                    Err(error) => vec![format!("hooks: {error}")],
+                }
+            }
+            ListKind::Keybinds => match crate::settings::load() {
+                Ok((settings, _)) if !settings.keybinds.is_empty() => settings
+                    .keybinds
+                    .iter()
+                    .map(|(action, key)| format!("{action} = {key}"))
+                    .collect(),
+                Ok(_) => vec!["sin keybinds personalizados".to_string()],
+                Err(error) => vec![format!("keybinds: {error}")],
+            },
             ListKind::Variants => {
                 if self.phases.variants.is_empty() {
                     vec!["sin variantes configuradas".to_string()]
@@ -1456,6 +1729,113 @@ impl App {
                         self.overlay = Overlay::None;
                         self.start_pair();
                     }
+                    ListKind::Search => {
+                        // item: ruta:línea: texto
+                        let target = item.split(':').take(2).collect::<Vec<_>>().join(":");
+                        self.input = format!("@{target} ");
+                        self.overlay = Overlay::None;
+                    }
+                    ListKind::Git => {
+                        let target = item.trim().trim_start_matches("?? ").trim();
+                        let file = target.split_whitespace().last().unwrap_or(target);
+                        match Command::new("git").args(["add", "--", file]).status() {
+                            Ok(status) if status.success() => {
+                                self.push(format!("stageado: {file}"));
+                            }
+                            Ok(status) => self.push(format!("git add terminó con {status}")),
+                            Err(error) => self.push(format!("git: {error}")),
+                        }
+                        self.overlay = Overlay::None;
+                    }
+                    ListKind::Workspaces => {
+                        let path = item.trim().trim_start_matches('●').trim();
+                        if std::path::Path::new(path).is_dir() && path.starts_with('/') {
+                            let _ = std::env::set_current_dir(path);
+                            self.push(format!("workspace: {path}"));
+                        }
+                        self.overlay = Overlay::None;
+                    }
+                    ListKind::NewSession => {
+                        if item.contains("fork") {
+                            let old = self.session_id.clone();
+                            self.session_id =
+                                format!("{old}-fork-{}", chrono::Utc::now().timestamp());
+                            self.push(format!("fork creado desde {old}"));
+                        } else {
+                            self.session_id = format!("session-{}", chrono::Utc::now().timestamp());
+                            self.chat.messages.clear();
+                            self.lines.clear();
+                            self.push(format!("nueva sesión: {}", self.session_id));
+                        }
+                        self.overlay = Overlay::None;
+                    }
+                    ListKind::Worktrees => {
+                        let path = item.split_whitespace().next().unwrap_or("").to_string();
+                        if std::path::Path::new(&path).is_dir() {
+                            let _ = std::env::set_current_dir(&path);
+                            self.push(format!("worktree: {path}"));
+                        }
+                        self.overlay = Overlay::None;
+                    }
+                    ListKind::Upsell => {
+                        self.push(
+                            "AflyxCode Pro: SCL + auditoría (hoja de ruta en el mapa)".to_string(),
+                        );
+                        self.overlay = Overlay::None;
+                    }
+                    ListKind::Problems => {
+                        self.push(item.clone());
+                        self.overlay = Overlay::None;
+                    }
+                    ListKind::Marketplace => {
+                        let name = item.split('@').next().unwrap_or("").trim().to_string();
+                        match install_marketplace_entry(&name) {
+                            Ok(message) => self.push(message),
+                            Err(error) => self.push(format!("marketplace: {error}")),
+                        }
+                        self.overlay = Overlay::None;
+                    }
+                    ListKind::Hooks => {
+                        let mut roots = vec![std::env::current_dir().unwrap_or_default()];
+                        if let Ok(dir) = crate::settings::config_dir() {
+                            roots.push(dir);
+                        }
+                        match crate::hooks::load(&roots) {
+                            Ok(mut hooks) => {
+                                let index = self.overlay_index.min(hooks.len().saturating_sub(1));
+                                if let Some(hook) = hooks.get(index).cloned() {
+                                    let cwd = std::env::current_dir().unwrap_or_default();
+                                    match hook.run(&cwd) {
+                                        Ok(result) => {
+                                            self.push(format!(
+                                                "hook {} -> permitido={} exit={}",
+                                                result.command, result.allowed, result.exit_code
+                                            ));
+                                            if !result.stdout.trim().is_empty() {
+                                                self.push(result.stdout.trim().to_string());
+                                            }
+                                            if !result.stderr.trim().is_empty() {
+                                                self.push(format!(
+                                                    "stderr: {}",
+                                                    result.stderr.trim()
+                                                ));
+                                            }
+                                        }
+                                        Err(error) => self.push(format!("hook: {error}")),
+                                    }
+                                }
+                            }
+                            Err(error) => self.push(format!("hooks: {error}")),
+                        }
+                        self.overlay = Overlay::None;
+                    }
+                    ListKind::Keybinds => {
+                        let action = item.split('=').next().unwrap_or("").trim();
+                        if !action.is_empty() && action != "sin" {
+                            self.input = format!("!aflyx settings set keybinds.{action} ");
+                        }
+                        self.overlay = Overlay::None;
+                    }
                     ListKind::Plugins
                     | ListKind::Mcp
                     | ListKind::Debug
@@ -1543,6 +1923,15 @@ impl App {
         }
         if out.len() == 1 {
             out.push("(workspace vacío)".to_string());
+        }
+        out.push("─ mapa ─".to_string());
+        for (rel, _) in crate::prompt::file_candidates(&root)
+            .into_iter()
+            .filter(|(_, k)| *k == "file")
+            .take(24)
+        {
+            let short: String = rel.chars().take(28).collect();
+            out.push(format!("▮ {short}"));
         }
         out
     }
@@ -1973,6 +2362,11 @@ impl App {
             "/init" => {
                 let cwd = std::env::current_dir().unwrap_or_default();
                 let agents = cwd.join("AGENTS.md");
+                for extra in ["CLAUDE.md", ".cursorrules"] {
+                    if cwd.join(extra).exists() {
+                        self.push(format!("{extra} presente (se respeta como contexto)"));
+                    }
+                }
                 if agents.exists() {
                     self.push(format!("AGENTS.md ya existe: {}", agents.display()));
                     if let Ok(text) = fs::read_to_string(&agents) {
@@ -2141,6 +2535,78 @@ impl App {
             _ => {
                 let canonical =
                     crate::prompt::canonical_command(&slash_name).unwrap_or("/__unknown");
+                if canonical == "/__unknown" {
+                    let wanted = slash_name.trim_start_matches('/');
+                    // Comandos declarados por skills (SCL): se ejecutan en un hilo.
+                    let skill_entries = self.skill_entries();
+                    let is_skill_command = skill_entries.iter().any(|entry| {
+                        crate::skill_layer::load_capabilities(entry)
+                            .ok()
+                            .flatten()
+                            .map(|cap| cap.manifest.commands.iter().any(|c| c.name == wanted))
+                            .unwrap_or(false)
+                    });
+                    if is_skill_command {
+                        let (tx, rx) = std::sync::mpsc::channel();
+                        self.rx = Some(rx);
+                        self.chat.pending = true;
+                        self.chat.messages.push(("assistant".into(), String::new()));
+                        let args_owned = slash_args.to_string();
+                        let workspace = std::env::current_dir().unwrap_or_default();
+                        std::thread::spawn(move || {
+                            let runtime = match tokio::runtime::Builder::new_current_thread()
+                                .enable_all()
+                                .build()
+                            {
+                                Ok(r) => r,
+                                Err(e) => {
+                                    let _ = tx.send(ChatEvent::Error(e.to_string()));
+                                    return;
+                                }
+                            };
+                            runtime.block_on(async move {
+                                match crate::skill_layer::execute_command(
+                                    &skill_entries,
+                                    wanted,
+                                    &args_owned,
+                                    &workspace,
+                                )
+                                .await
+                                {
+                                    Ok(out) => {
+                                        let _ = tx.send(ChatEvent::Token(out));
+                                        let _ = tx.send(ChatEvent::Done(String::new()));
+                                    }
+                                    Err(e) => {
+                                        let _ = tx.send(ChatEvent::Error(e.to_string()));
+                                    }
+                                }
+                            });
+                        });
+                        return;
+                    }
+                    if let Some(skill) = self
+                        .skill_entries()
+                        .into_iter()
+                        .find(|s| s.metadata.name == wanted)
+                    {
+                        match fs::read_to_string(&skill.instruction_file) {
+                            Ok(instructions) => {
+                                let prompt_text = if slash_args.is_empty() {
+                                    instructions
+                                } else {
+                                    format!("{instructions}\n\n{slash_args}")
+                                };
+                                self.start_chat(prompt_text);
+                                return;
+                            }
+                            Err(error) => {
+                                self.push(format!("skill: {error}"));
+                                return;
+                            }
+                        }
+                    }
+                }
                 self.execute_canonical(canonical, &slash_args, &slash_name);
             }
         }
@@ -2158,10 +2624,7 @@ impl App {
                 self.open(Overlay::List(ListKind::Agents));
             }
             "/new" => {
-                self.session_id = format!("session-{}", chrono::Utc::now().timestamp());
-                self.chat.messages.clear();
-                self.lines.clear();
-                self.push(format!("nueva sesión: {}", self.session_id));
+                self.open(Overlay::List(ListKind::NewSession));
             }
             "/compact" => {
                 self.phases.compact("resumen de contexto de la sesión");
@@ -2235,7 +2698,7 @@ impl App {
                 }
             }
             "/worktree" => {
-                self.list_worktrees();
+                self.open(Overlay::List(ListKind::Worktrees));
                 self.tab = Tab::Tools;
             }
             "/sidebar" => {
@@ -2544,6 +3007,31 @@ impl App {
                 Err(error) => self.push(format!("save-session: {error}")),
             },
             "/variant-dialog" => self.open(Overlay::List(ListKind::Variants)),
+            "/search-dialog" => {
+                self.phases.search_query = args.to_string();
+                self.open(Overlay::List(ListKind::Search));
+            }
+            "/git-panel" => self.open(Overlay::List(ListKind::Git)),
+            "/workspace-dialog" => self.open(Overlay::List(ListKind::Workspaces)),
+            "/debug-mode" => {
+                self.phases.debug_mode = !self.phases.debug_mode;
+                self.push(format!(
+                    "modo debug {}",
+                    if self.phases.debug_mode {
+                        "activado"
+                    } else {
+                        "desactivado"
+                    }
+                ));
+            }
+            "/upsell-dialog" => self.open(Overlay::List(ListKind::Upsell)),
+            "/marketplace-dialog" => self.open(Overlay::List(ListKind::Marketplace)),
+            "/hooks-dialog" => self.open(Overlay::List(ListKind::Hooks)),
+            "/keybinds-dialog" => self.open(Overlay::List(ListKind::Keybinds)),
+            "/problems-dialog" => {
+                self.diagnostics = collect_diagnostics();
+                self.open(Overlay::List(ListKind::Problems));
+            }
             "/experiments" => self.open(Overlay::List(ListKind::Experiments)),
             "/doctor" => self.open(Overlay::List(ListKind::Errors)),
             "/goal" => {
@@ -3039,6 +3527,23 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                             let max = app.suggestions().len().saturating_sub(1);
                             app.overlay_index = (app.overlay_index + 1).min(max);
                         }
+                        KeyCode::Char('y') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                            match app
+                                .chat
+                                .messages
+                                .iter()
+                                .rev()
+                                .find(|(role, _)| role == "assistant")
+                            {
+                                Some((_, content)) => match copy_text_to_clipboard(content) {
+                                    Ok(()) => app.push("último mensaje copiado".to_string()),
+                                    Err(error) => app.push(format!("portapapeles: {error}")),
+                                },
+                                None => {
+                                    app.push("sin mensaje del asistente para copiar".to_string())
+                                }
+                            }
+                        }
                         KeyCode::Char(ch) => {
                             app.popup_dismissed = false;
                             app.input.push(ch);
@@ -3058,6 +3563,18 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                             app.phases.add_line(&app.input);
                             app.input.clear();
                             app.push("línea añadida al editor multilínea");
+                        }
+                        KeyCode::Enter if app.tab == Tab::Files && app.overlay == Overlay::None => {
+                            let tree = app.project_tree();
+                            if let Some(line) = tree.get(app.scroll) {
+                                let path = line.trim().trim_end_matches('/');
+                                if !path.is_empty()
+                                    && !path.starts_with('─')
+                                    && !path.starts_with('▮')
+                                {
+                                    app.open_file_range(path);
+                                }
+                            }
                         }
                         KeyCode::Enter => {
                             let trigger = crate::prompt::current_trigger(&app.input);
@@ -3436,6 +3953,8 @@ fn draw(frame: &mut Frame, app: &mut App) {
             &progress
         } else if app.tab == Tab::Progress {
             &journey
+        } else if app.tab == Tab::Diff {
+            &app.diff_lines
         } else if app.tab == Tab::Files {
             &tree
         } else if app.tab == Tab::Agents {
@@ -3655,6 +4174,16 @@ mod tests {
             ListKind::ShellOut,
             ListKind::Speed,
             ListKind::Variants,
+            ListKind::Search,
+            ListKind::Git,
+            ListKind::Problems,
+            ListKind::Upsell,
+            ListKind::Workspaces,
+            ListKind::NewSession,
+            ListKind::Worktrees,
+            ListKind::Marketplace,
+            ListKind::Hooks,
+            ListKind::Keybinds,
         ] {
             assert!(!app.list_dialog_items(kind).is_empty(), "{kind:?}");
         }

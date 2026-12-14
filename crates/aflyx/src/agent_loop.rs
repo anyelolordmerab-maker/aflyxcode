@@ -47,6 +47,7 @@ pub async fn run_with_progress(
             crate::tool_registry::DEFAULT_MAX_SCHEMA_BYTES,
         )
         .model_specs();
+        req.tools.extend(crate::skill_layer::specs_for(&ctx.skills));
     }
     let mut last_fallback = 0usize;
     let mut input_tokens = 0u64;

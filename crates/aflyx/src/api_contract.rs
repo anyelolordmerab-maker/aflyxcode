@@ -186,6 +186,9 @@ async fn complete_from_payload(
         Ok("1" | "true" | "yes")
     );
     let tools_ctx = crate::agent_tools::ToolContext::new(state.workspace_root.clone())
+        .with_skills(crate::agent_tools::discover_skills_for(
+            &state.workspace_root,
+        ))
         .with_permissions(
             state.cfg.tools.allow_write || auto,
             state.cfg.tools.allow_shell || auto,
