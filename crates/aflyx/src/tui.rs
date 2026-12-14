@@ -7318,7 +7318,7 @@ fn draw_which_key(frame: &mut Frame, app: &App, accent: ratatui::style::Color) {
     }
     let lines = app.which_key_lines();
     let height = (lines.len() as u16 + 2).min(frame.area().height.saturating_sub(2));
-    let width = frame.area().width.min(46).max(20);
+    let width = frame.area().width.clamp(20, 46);
     let area = Rect {
         x: frame.area().right().saturating_sub(width + 1),
         y: frame.area().bottom().saturating_sub(height + 1),
