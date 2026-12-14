@@ -220,13 +220,34 @@ async fn complete_from_payload(
     Ok(response)
 }
 
-/// Registra las 195 operaciones del contrato sin duplicar rutas propias.
+/// Registra las 207 operaciones del contrato sin duplicar rutas propias.
+/// Dos operaciones pueden usar el mismo patrón con distinto nombre de
+/// parámetro (`{id}` vs `{blobID}`); axum sólo permite registrar uno.
+fn normalize_pattern(path: &str) -> String {
+    let mut out = String::new();
+    let mut rest = path;
+    while let Some(start) = rest.find('{') {
+        out.push_str(&rest[..start]);
+        let tail = &rest[start + 1..];
+        match tail.find('}') {
+            Some(end) => {
+                out.push_str("{}");
+                rest = &tail[end + 1..];
+            }
+            None => {
+                out.push('{');
+                rest = tail;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 pub fn register(mut router: Router<AppState>) -> Router<AppState> {
     let mut seen = std::collections::HashSet::new();
     for (_method, path, _operation) in crate::api_contract_generated::OPERATIONS {
-        // axum no permite registrar dos veces la misma ruta: una sola ruta por path
-        // y el método se valida dentro de `dispatch` contra el contrato.
-        if seen.insert(path) {
+        if seen.insert(normalize_pattern(path)) {
             router = router.route(&axum_path(path), axum::routing::any(dispatch));
         }
     }
@@ -2125,6 +2146,18 @@ async fn experimental_v246(
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn rutas_con_distinto_nombre_de_parametro_no_colisionan() {
+        assert_eq!(
+            crate::api_contract::normalize_pattern("/api/experimental/blob/{blobID}"),
+            "/api/experimental/blob/{}"
+        );
+        assert_eq!(
+            crate::api_contract::normalize_pattern("/api/experimental/blob/{id}"),
+            "/api/experimental/blob/{}"
+        );
+    }
 
     #[test]
     fn contrato_tiene_207_operaciones() {

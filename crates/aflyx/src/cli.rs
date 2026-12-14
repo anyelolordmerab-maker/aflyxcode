@@ -61,6 +61,23 @@ pub enum DebugAction {
 }
 
 #[derive(Subcommand)]
+pub enum McpAction {
+    /// Lista los servidores MCP registrados.
+    List,
+    /// Registra un servidor MCP stdio en la configuración nativa.
+    Add {
+        name: String,
+        command: String,
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
+    /// Muestra la URL de autorización OAuth del servidor.
+    Auth { name: String },
+    /// Muestra herramientas y estado de un servidor.
+    Debug { name: String },
+}
+
+#[derive(Subcommand)]
 pub enum MachineAction {
     List,
     Add {
@@ -70,6 +87,7 @@ pub enum MachineAction {
         #[arg(long)]
         replace: bool,
     },
+    #[command(alias = "rm")]
     Remove {
         name: String,
     },
@@ -572,7 +590,10 @@ enum Command {
         id: String,
     },
     #[command(name = "mcp")]
-    McpServers,
+    Mcp {
+        #[command(subcommand)]
+        action: McpAction,
+    },
     McpTools {
         name: String,
         #[arg(long)]
@@ -1335,7 +1356,57 @@ pub async fn run() -> anyhow::Result<()> {
                 ))
                 .await?,
         )?,
-        Command::McpServers => print_json(&client.get("/v1/mcp/servers").await?)?,
+        Command::Mcp { action } => match action {
+            McpAction::List => print_json(&client.get("/v1/mcp/servers").await?)?,
+            McpAction::Add {
+                name,
+                command,
+                args,
+            } => {
+                let config = crate::settings::config_dir()?.join("aflyx.toml");
+                let mut text = std::fs::read_to_string(&config).unwrap_or_default();
+                text.push_str(&format!(
+                    "\n[[mcp_servers]]\nname = \"{}\"\ntransport = \"stdio\"\ncommand = \"{}\"\nargs = [{}]\nenabled = true\n",
+                    name,
+                    command,
+                    args.iter()
+                        .map(|arg| format!("\"{}\"", arg.replace('"', "\\\"")))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ));
+                std::fs::write(&config, text)?;
+                print_json(&serde_json::json!({"name": name, "added": true}))?
+            }
+            McpAction::Auth { name } => {
+                let config = crate::settings::config_dir()?.join("aflyx.toml");
+                let text = std::fs::read_to_string(&config).unwrap_or_default();
+                let block = text
+                    .split("[[mcp_servers]]")
+                    .skip(1)
+                    .find(|block| block.contains(&format!("name = \"{name}\"")));
+                let authorization_url = block.and_then(|block| {
+                    block.lines().find_map(|line| {
+                        line.trim()
+                            .strip_prefix("oauth_authorization_url")
+                            .and_then(|v| v.split_once('='))
+                            .map(|(_, v)| v.trim().trim_matches('"').to_string())
+                    })
+                });
+                match authorization_url {
+                    Some(url) => {
+                        print_json(&serde_json::json!({"name": name, "authorization_url": url}))?
+                    }
+                    None => {
+                        anyhow::bail!("el servidor MCP '{name}' no declara oauth_authorization_url")
+                    }
+                }
+            }
+            McpAction::Debug { name } => print_json(
+                &client
+                    .get(&format!("/v1/mcp/{}/tools", segment(name)?))
+                    .await?,
+            )?,
+        },
         Command::McpTools { name, cursor } => {
             let suffix = cursor
                 .map(|v| format!("?cursor={}", percent_encode_query(&v)))

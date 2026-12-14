@@ -2,6 +2,7 @@
 //! estados persistidos, no solo códigos de respuesta.
 
 use serde_json::{json, Value};
+use std::io::Read as _;
 use std::{
     fs,
     net::TcpListener,
@@ -79,7 +80,11 @@ impl Daemon {
         let started = Instant::now();
         while started.elapsed() < Duration::from_secs(120) {
             if let Ok(Some(status)) = self.child.try_wait() {
-                panic!("aflyxd terminó antes de responder: {status}");
+                let mut stderr = String::new();
+                if let Some(mut pipe) = self.child.stderr.take() {
+                    let _ = std::io::Read::read_to_string(&mut pipe, &mut stderr);
+                }
+                panic!("aflyxd terminó antes de responder: {status}; stderr={stderr}");
             }
             if let Ok(response) = client
                 .get(format!("{}/api/info", self.base))
