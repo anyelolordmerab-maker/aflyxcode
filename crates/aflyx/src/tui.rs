@@ -8503,20 +8503,25 @@ fn chat_view(app: &App, width: usize) -> Vec<Line<'static>> {
 
 /// Dibujo responsive: 40/50 columnas (móvil), 70 (compacto) y 95+ (escritorio).
 /// Layout mini del rival: mensajes y dock de prompt, sin header ni métricas.
-fn draw_mini(frame: &mut Frame, app: &App, accent: Color) {
-    let [body, footer] =
-        Layout::vertical([Constraint::Min(1), Constraint::Length(4)]).areas(frame.area());
-    let width = (body.width.saturating_sub(2) as usize).max(8);
-    let mut lines = chat_view(app, width);
-    let viewport = (body.height.saturating_sub(2) as usize).max(1);
-    let max_start = lines.len().saturating_sub(viewport);
-    let start = app.scroll.min(max_start);
-    let visible: Vec<Line<'static>> = lines.drain(..).skip(start).take(viewport).collect();
-    frame.render_widget(
-        Paragraph::new(visible).block(Block::bordered().title(" mini ")),
-        body,
-    );
-    let mut prompt_spans = vec![Span::styled("┃ ", Style::new().fg(accent))];
+/// Paleta exacta del dock del rival: acento, gris, blanco y fondo negro.
+fn dock_palette() -> (Color, Color, Color, Color) {
+    (
+        Color::Rgb(92, 156, 245),
+        Color::Rgb(128, 128, 128),
+        Color::Rgb(238, 238, 238),
+        Color::Rgb(0, 0, 0),
+    )
+}
+
+/// Dock de 4 filas, sin bordes, con rail y línea de estado; idéntico al
+/// golden del rival (80 columnas).
+fn render_prompt_dock(frame: &mut Frame, app: &App, area: Rect, prefix: &str) {
+    if area.height < 4 {
+        return;
+    }
+    let (accent, muted, foreground, background) = dock_palette();
+    frame.render_widget(Block::default().style(Style::new().bg(background)), area);
+    let mut prompt_spans = vec![Span::styled(prefix, Style::new().fg(accent))];
     prompt_spans.extend(input_spans(&app.input, accent));
     let agent = app
         .phases
@@ -8530,17 +8535,33 @@ fn draw_mini(frame: &mut Frame, app: &App, accent: Color) {
     };
     let status = Line::from(vec![
         Span::styled(agent, Style::new().fg(accent)),
-        Span::styled(" · ", Style::new().fg(Color::DarkGray)),
-        Span::styled(model, Style::new().fg(Color::White)),
-        Span::styled(" · ", Style::new().fg(Color::DarkGray)),
-        Span::styled("ctrl+p", Style::new().fg(Color::White)),
-        Span::styled(" menu", Style::new().fg(Color::DarkGray)),
+        Span::styled(" · ", Style::new().fg(muted)),
+        Span::styled(model, Style::new().fg(foreground)),
+        Span::styled(" · ", Style::new().fg(muted)),
+        Span::styled("ctrl+p", Style::new().fg(foreground)),
+        Span::styled(" menu", Style::new().fg(muted)),
     ]);
-    frame.render_widget(
-        Paragraph::new(vec![Line::from(prompt_spans), status])
-            .block(Block::bordered().title(" prompt ")),
-        footer,
-    );
+    let lines = vec![
+        Line::from(prompt_spans),
+        status,
+        Line::from(""),
+        Line::from(""),
+    ];
+    frame.render_widget(Paragraph::new(lines), area);
+}
+
+fn draw_mini(frame: &mut Frame, app: &App, accent: Color) {
+    let [body, footer] =
+        Layout::vertical([Constraint::Min(1), Constraint::Length(4)]).areas(frame.area());
+    let width = (body.width.saturating_sub(2) as usize).max(8);
+    let mut lines = chat_view(app, width);
+    let viewport = (body.height.saturating_sub(2) as usize).max(1);
+    let max_start = lines.len().saturating_sub(viewport);
+    let start = app.scroll.min(max_start);
+    let visible: Vec<Line<'static>> = lines.drain(..).skip(start).take(viewport).collect();
+    frame.render_widget(Paragraph::new(visible), body);
+    let _ = accent;
+    render_prompt_dock(frame, app, footer, "┃ ");
 }
 
 fn draw(frame: &mut Frame, app: &mut App) {
@@ -9844,5 +9865,81 @@ mod tests {
             app.chat.messages.len().saturating_sub(1),
             "sí debe seguir si estaba al final"
         );
+    }
+
+    #[test]
+    fn dock_mini_coincide_con_el_golden_del_repo_rust() -> Result<()> {
+        const GOLDEN: &str = include_str!("../../../tests/goldens/rust-compat/prompt-dock-w80.txt");
+        let golden = GOLDEN.split("---ANSI---").next().unwrap_or(GOLDEN);
+        let expected: Vec<&str> = golden.lines().collect();
+        let backend = TestBackend::new(80, 24);
+        let mut terminal = Terminal::new(backend)?;
+        let mut app = App::new()?;
+        apply_mini_options(
+            &mut app,
+            &MiniOptions {
+                mini: true,
+                model: Some("gpt-5".into()),
+                ..MiniOptions::default()
+            },
+        );
+        terminal.draw(|frame| draw(frame, &mut app))?;
+        let lines = buffer_lines(&terminal);
+        let actual: Vec<&str> = lines
+            .iter()
+            .rev()
+            .take(4)
+            .map(String::as_str)
+            .collect::<Vec<_>>();
+        let actual: Vec<&str> = actual.into_iter().rev().collect();
+        assert_eq!(actual, expected);
+        Ok(())
+    }
+
+    fn golden_dock(file: &str, prefix: &str, draft: &str) -> Result<()> {
+        let golden = file.split("---ANSI---").next().unwrap_or(file);
+        let expected: Vec<String> = golden.lines().map(str::to_string).collect();
+        let backend = TestBackend::new(80, 24);
+        let mut terminal = Terminal::new(backend)?;
+        let mut app = App::new()?;
+        apply_mini_options(
+            &mut app,
+            &MiniOptions {
+                mini: true,
+                model: Some("gpt-5".into()),
+                prompt: if draft.is_empty() {
+                    None
+                } else {
+                    Some(draft.to_string())
+                },
+                ..MiniOptions::default()
+            },
+        );
+        let area = Rect {
+            x: 0,
+            y: 20,
+            width: 80,
+            height: 4,
+        };
+        terminal.draw(|frame| render_prompt_dock(frame, &app, area, prefix))?;
+        let lines = buffer_lines(&terminal);
+        let actual: Vec<String> = lines.iter().skip(20).take(4).cloned().collect();
+        assert_eq!(actual, expected);
+        Ok(())
+    }
+
+    #[test]
+    fn goldens_de_dock_del_repo_rust() -> Result<()> {
+        let plain = include_str!("../../../tests/goldens/rust-compat/prompt-dock-w80.txt");
+        golden_dock(plain, "┃ ", "")?;
+        let draft = include_str!("../../../tests/goldens/rust-compat/prompt-dock-draft-w80.txt");
+        golden_dock(draft, "┃ ", "list files")?;
+        let permission = include_str!("../../../tests/goldens/rust-compat/permission-dock-w80.txt");
+        golden_dock(permission, "  ◆ Permission required", "")?;
+        let form = include_str!("../../../tests/goldens/rust-compat/form-dock-w80.txt");
+        golden_dock(form, "  ❏ Question 1/1", "")?;
+        let splash = include_str!("../../../tests/goldens/rust-compat/exit-splash-colored-w80.txt");
+        assert!(splash.contains("Session"), "splash de salida");
+        Ok(())
     }
 }
