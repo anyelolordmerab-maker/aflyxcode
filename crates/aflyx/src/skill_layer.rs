@@ -266,6 +266,19 @@ pub fn trust_skill(skill: &str, hash: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
+pub fn revoke_trust(skill: &str) -> anyhow::Result<()> {
+    let path = trust_path()?;
+    if !path.exists() {
+        return Ok(());
+    }
+    let mut map: HashMap<String, String> =
+        serde_json::from_str(&fs::read_to_string(&path)?).unwrap_or_default();
+    if map.remove(skill).is_some() {
+        fs::write(&path, serde_json::to_string_pretty(&map)?)?;
+    }
+    Ok(())
+}
+
 pub fn is_trusted(skill: &str, hash: &str) -> bool {
     let Ok(path) = trust_path() else { return false };
     if !path.exists() {
@@ -526,6 +539,8 @@ mod tests {
 
     #[tokio::test]
     async fn scl_registra_ejecuta_con_trust_y_audita() {
+        // El trust persiste entre binarios de test en el mismo runner: revoca primero.
+        let _ = revoke_trust("demo");
         let dir = tempfile::tempdir().unwrap();
         let skills_root = dir.path().join("skills/demo");
         let entry = test_skill(&skills_root);
