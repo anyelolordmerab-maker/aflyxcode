@@ -4838,9 +4838,34 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                             app.input_cursor = 0;
                         }
                         KeyCode::Char('d') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                            let last = app.phases.queue.len().saturating_sub(1);
-                            if app.phases.delete_queued(last) {
-                                app.push("prompt encolado eliminado".to_string());
+                            if app.tab == Tab::Agents {
+                                let ids = app.pool.running_ids();
+                                match ids.first().copied() {
+                                    Some(id) => match app.pool.stop(id) {
+                                        Ok(()) => app.push(format!("subagente {id} detenido")),
+                                        Err(error) => app.push(format!("subagente: {error}")),
+                                    },
+                                    None => {
+                                        app.phases.interrupt();
+                                        app.push("sin subagentes; turno interrumpido".to_string());
+                                    }
+                                }
+                            } else if app.input.is_empty() && !app.phases.queue.is_empty() {
+                                let last = app.phases.queue.len().saturating_sub(1);
+                                if app.phases.delete_queued(last) {
+                                    app.push("prompt encolado eliminado".to_string());
+                                }
+                            } else {
+                                app.snapshot_input();
+                                let pos = app.input_cursor.min(app.input.len());
+                                if pos < app.input.len() {
+                                    let next = app.input[pos..]
+                                        .char_indices()
+                                        .nth(1)
+                                        .map(|(i, _)| pos + i)
+                                        .unwrap_or(app.input.len());
+                                    app.input.replace_range(pos..next, "");
+                                }
                             }
                         }
                         KeyCode::Char('T')
