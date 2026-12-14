@@ -1403,7 +1403,7 @@ pub async fn run() -> anyhow::Result<()> {
             }
             McpAction::Debug { name } => print_json(
                 &client
-                    .get(&format!("/v1/mcp/{}/tools", segment(name)?))
+                    .get(&format!("/v1/mcp/{}/tools", segment(&name)?))
                     .await?,
             )?,
         },
