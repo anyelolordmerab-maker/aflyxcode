@@ -1902,7 +1902,7 @@ impl App {
                             roots.push(dir);
                         }
                         match crate::hooks::load(&roots) {
-                            Ok(mut hooks) => {
+                            Ok(hooks) => {
                                 let index = self.overlay_index.min(hooks.len().saturating_sub(1));
                                 if let Some(hook) = hooks.get(index).cloned() {
                                     let cwd = std::env::current_dir().unwrap_or_default();
@@ -2664,7 +2664,8 @@ impl App {
                 let canonical =
                     crate::prompt::canonical_command(&slash_name).unwrap_or("/__unknown");
                 if canonical == "/__unknown" {
-                    let wanted = slash_name.trim_start_matches('/');
+                    let wanted_owned = slash_name.trim_start_matches('/').to_string();
+                    let wanted = wanted_owned.as_str();
                     // Workflows declarados por skills: se validan y se crean en el store.
                     let workflow_hit = self.skill_entries().iter().find_map(|entry| {
                         crate::skill_layer::load_workflows(entry)
@@ -3103,6 +3104,23 @@ impl App {
                         }
                         Err(error) => self.push(format!("code: {error}")),
                     }
+                }
+            }
+            "/skill-trust" => {
+                let name = args.trim();
+                if name.is_empty() {
+                    self.push("uso: /skill-trust <skill>".to_string());
+                } else if let Some(entry) = self.skill_entries().into_iter().find(|s| s.metadata.name == name) {
+                    match crate::skill_layer::load_capabilities(&entry) {
+                        Ok(Some(cap)) => match crate::skill_layer::trust_skill(&cap.skill, &cap.hash) {
+                            Ok(()) => self.push(format!("trust guardado: {} ({})", cap.skill, &cap.hash[..12])),
+                            Err(error) => self.push(format!("skill-trust: {error}")),
+                        },
+                        Ok(None) => self.push(format!("{name} no declara capabilities")),
+                        Err(error) => self.push(format!("skill-trust: {error}")),
+                    }
+                } else {
+                    self.push(format!("skill no encontrada: {name}"));
                 }
             }
             "/skill-list" => {

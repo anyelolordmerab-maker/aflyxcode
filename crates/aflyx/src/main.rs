@@ -38,6 +38,7 @@ mod server;
 mod session_phases;
 mod settings;
 mod settings_catalog;
+#[allow(dead_code)]
 mod skill_layer;
 mod store;
 mod supervisor;

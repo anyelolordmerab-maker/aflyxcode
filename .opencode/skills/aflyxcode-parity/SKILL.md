@@ -169,3 +169,11 @@ Antes de marcar HECHO: una sola verificación del bloque (`cargo test --all-targ
 2. **Comportamiento exacto**: para cada subcomando leer el handler real (`cli/src/commands/handlers/*.ts`) y reproducir: mensajes, errores, persistencia, salida JSON/texto, flags y alias. Nunca “poner el nombre”.
 3. **Tests cambiantes**: help diferencial + effects reales + mutantes (flag ausente, modo inválido, archivo malo) + semilla impresa al fallar.
 4. **Mapa**: actualizar K1–K13 con evidencia de los tests ejecutados. Solo entonces pasar a I/J/M.
+
+## 10. Builds en background (GitHub Actions, nunca en el teléfono)
+
+- Prohibido lanzar `cargo build/test/clippy` en Termux salvo que el usuario lo pida expresamente: consumen RAM y llenan el almacenamiento.
+- Aquí solo se escribe código, se revisa el binario instalado y se formatea con `rustfmt`.
+- La verificación va en GitHub Actions (solo Ubuntu/Linux; Termux por su pipeline): push → run en background → descargar log del job por la API de GitHub → corregir leyendo el log → reempujar.
+- Los tests deben ser de rigor (comportamiento real, mutantes, oráculo del rival), pero se ejecutan allí, no en el teléfono.
+- CI con caché y `concurrency: cancel-in-progress` para no encolar runs viejos.
