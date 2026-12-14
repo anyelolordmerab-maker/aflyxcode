@@ -1300,7 +1300,17 @@ impl App {
                         .iter()
                         .map(|row| {
                             format!(
-                                "{}  {}",
+                                "{}{}  {}",
+                                if self.phases.pinned.contains(
+                                    &row.get("id")
+                                        .and_then(|v| v.as_str())
+                                        .unwrap_or("")
+                                        .to_string()
+                                ) {
+                                    "📌 "
+                                } else {
+                                    ""
+                                },
                                 row.get("id").and_then(|v| v.as_str()).unwrap_or("?"),
                                 row.get("title").and_then(|v| v.as_str()).unwrap_or("")
                             )
@@ -1846,7 +1856,12 @@ impl App {
                         self.overlay = Overlay::None;
                     }
                     ListKind::Sessions => {
-                        let id = item.split_whitespace().next().unwrap_or("").to_string();
+                        let id = item
+                            .trim_start_matches("📌 ")
+                            .split_whitespace()
+                            .next()
+                            .unwrap_or("")
+                            .to_string();
                         if !id.is_empty() && id != "sin" {
                             self.session_id = id.clone();
                             self.push(format!("sesión abierta: {id}"));
@@ -2521,6 +2536,10 @@ impl App {
                 self.push(format!("mención: {error}"));
                 return;
             }
+        };
+        let expanded = match &self.phases.agent {
+            Some(agent) => format!("Actúa como {agent}:\n{expanded}"),
+            None => expanded,
         };
         if self.chat.pending {
             self.phases.queue_prompt(&expanded);
@@ -3569,9 +3588,8 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                             continue;
                         }
                         KeyCode::Char('u') => {
-                            if app.phases.undo_queued() {
-                                app.push("prompt encolado deshecho".to_string());
-                            }
+                            app.phases.rewind();
+                            app.rewind();
                             continue;
                         }
                         KeyCode::Char('i') => {
@@ -3586,6 +3604,21 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                                 }
                             } else {
                                 app.push("sin imágenes; usa /image <ruta>".to_string());
+                            }
+                            continue;
+                        }
+                        KeyCode::Char(digit)
+                            if digit.is_ascii_digit() && app.phases.tabs.len() > 1 =>
+                        {
+                            let index = digit.to_digit(10).unwrap_or(1) as usize;
+                            let index = if index == 0 { 9 } else { index - 1 };
+                            if index < app.phases.tabs.len() {
+                                app.phases.active_tab = index;
+                                app.push(format!(
+                                    "pestaña {}: {}",
+                                    index + 1,
+                                    app.phases.tabs[index]
+                                ));
                             }
                             continue;
                         }
@@ -3783,6 +3816,42 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                                     app.select_overlay_item();
                                 }
                             }
+                            KeyCode::PageDown => {
+                                let len = app.overlay_items().len();
+                                app.overlay_index =
+                                    (app.overlay_index + 10).min(len.saturating_sub(1));
+                            }
+                            KeyCode::PageUp => {
+                                app.overlay_index = app.overlay_index.saturating_sub(10);
+                            }
+                            KeyCode::Home if app.overlay != Overlay::Palette => {
+                                app.overlay_index = 0;
+                            }
+                            KeyCode::End if app.overlay != Overlay::Palette => {
+                                let len = app.overlay_items().len();
+                                app.overlay_index = len.saturating_sub(1);
+                            }
+                            KeyCode::Char('d')
+                                if app.overlay == Overlay::List(ListKind::Sessions)
+                                    && key.modifiers.contains(KeyModifiers::CONTROL) =>
+                            {
+                                let items = app.overlay_items();
+                                if let Some(item) = items.get(app.overlay_index) {
+                                    let id = item
+                                        .trim_start_matches("📌 ")
+                                        .split_whitespace()
+                                        .next()
+                                        .unwrap_or("")
+                                        .to_string();
+                                    if let Some(store) = app.open_local_store() {
+                                        let _ = store.update_session(
+                                            &id,
+                                            &serde_json::json!({"archived": true}),
+                                        );
+                                        app.push(format!("sesión eliminada (archivada): {id}"));
+                                    }
+                                }
+                            }
                             KeyCode::Char('a')
                                 if app.overlay == Overlay::Permission && !app.steer_mode =>
                             {
@@ -3925,6 +3994,74 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                                 None => app.push("sin pestañas cerradas".to_string()),
                             }
                         }
+                        KeyCode::Char('r') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                            app.input = "/rename ".to_string();
+                            app.input_cursor = app.input.len();
+                        }
+                        KeyCode::Char('f') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                            let pinned = app.phases.toggle_pin(&app.session_id.clone());
+                            app.push(format!(
+                                "sesión {}: {}",
+                                if pinned { "fijada" } else { "desfijada" },
+                                app.session_id
+                            ));
+                        }
+                        KeyCode::Char('t') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                            match app.phases.cycle_variant() {
+                                Some(variant) => app.push(format!("variante activa: {variant}")),
+                                None => app.push("sin variantes".to_string()),
+                            }
+                        }
+                        KeyCode::Char('y')
+                            if key.modifiers.contains(KeyModifiers::ALT)
+                                && key.modifiers.contains(KeyModifiers::CONTROL) =>
+                        {
+                            app.scroll_by(-1);
+                        }
+                        KeyCode::Char('e')
+                            if key.modifiers.contains(KeyModifiers::ALT)
+                                && key.modifiers.contains(KeyModifiers::CONTROL) =>
+                        {
+                            app.scroll_by(1);
+                        }
+                        KeyCode::Char('u')
+                            if key.modifiers.contains(KeyModifiers::ALT)
+                                && key.modifiers.contains(KeyModifiers::CONTROL) =>
+                        {
+                            app.scroll_by(-5);
+                        }
+                        KeyCode::Char('d')
+                            if key.modifiers.contains(KeyModifiers::ALT)
+                                && key.modifiers.contains(KeyModifiers::CONTROL) =>
+                        {
+                            app.scroll_by(5);
+                        }
+                        KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                            if app.input.trim().is_empty() {
+                                app.running = false;
+                            } else if let Some(trigger) =
+                                crate::prompt::current_trigger_at(&app.input, app.input_cursor)
+                            {
+                                let end = trigger.end;
+                                let start = trigger.start;
+                                app.input.replace_range(start..end, "");
+                                app.input_cursor = start;
+                                app.popup_dismissed = true;
+                            } else {
+                                app.input.clear();
+                                app.input_cursor = 0;
+                            }
+                        }
+                        KeyCode::F(2) => {
+                            app.open(Overlay::Model);
+                        }
+                        KeyCode::BackTab => {
+                            let names = app.agent_names();
+                            match app.phases.cycle_agent(&names) {
+                                Some(agent) => app.push(format!("agente: {agent}")),
+                                None => app.push("agente: ninguno (por defecto)".to_string()),
+                            }
+                        }
                         KeyCode::Char('a') if key.modifiers.contains(KeyModifiers::CONTROL) => {
                             app.input_cursor = 0;
                         }
@@ -4008,10 +4145,10 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                             }
                         }
                         KeyCode::Home if app.overlay == Overlay::None => {
-                            app.input_cursor = 0;
+                            app.scroll = 0;
                         }
                         KeyCode::End if app.overlay == Overlay::None => {
-                            app.input_cursor = app.input.len();
+                            app.scroll = app.lines.len().saturating_sub(1);
                         }
                         KeyCode::Char(ch) => {
                             if app.vim_normal && app.overlay == Overlay::None {
@@ -4117,7 +4254,7 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                                 app.overlay_index = 0;
                             }
                         }
-                        KeyCode::Down | KeyCode::PageDown => {
+                        KeyCode::Down => {
                             if !app.suggestions().is_empty() {
                                 let len = app.suggestions().len().saturating_sub(1);
                                 app.overlay_index = app.overlay_index.saturating_add(1).min(len);
@@ -4125,11 +4262,26 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                                 app.scroll_by(1);
                             }
                         }
-                        KeyCode::Up | KeyCode::PageUp => {
+                        KeyCode::PageDown => {
+                            if !app.suggestions().is_empty() {
+                                let len = app.suggestions().len().saturating_sub(1);
+                                app.overlay_index = (app.overlay_index + 10).min(len);
+                            } else {
+                                app.scroll_by(10);
+                            }
+                        }
+                        KeyCode::Up => {
                             if !app.suggestions().is_empty() {
                                 app.overlay_index = app.overlay_index.saturating_sub(1);
                             } else {
                                 app.scroll_by(-1);
+                            }
+                        }
+                        KeyCode::PageUp => {
+                            if !app.suggestions().is_empty() {
+                                app.overlay_index = app.overlay_index.saturating_sub(10);
+                            } else {
+                                app.scroll_by(-10);
                             }
                         }
                         _ => {}

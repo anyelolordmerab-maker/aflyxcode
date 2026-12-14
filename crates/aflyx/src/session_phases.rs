@@ -27,6 +27,9 @@ pub struct SessionPhases {
     pub goal: Option<String>,
     pub search_query: String,
     pub debug_mode: bool,
+    pub pinned: Vec<String>,
+    pub agent: Option<String>,
+    pub agent_cursor: usize,
     pub variants: Vec<String>,
     pub variant_index: usize,
 }
@@ -205,6 +208,30 @@ impl SessionPhases {
     pub fn bump_frecency(&mut self, label: &str) {
         let value = self.frecency.entry(label.to_string()).or_insert(0);
         *value = value.saturating_add(1);
+    }
+
+    pub fn toggle_pin(&mut self, id: &str) -> bool {
+        if let Some(index) = self.pinned.iter().position(|p| p == id) {
+            self.pinned.remove(index);
+            false
+        } else {
+            self.pinned.push(id.to_string());
+            true
+        }
+    }
+
+    pub fn cycle_agent(&mut self, names: &[String]) -> Option<String> {
+        if names.is_empty() {
+            self.agent = None;
+            return None;
+        }
+        self.agent_cursor = (self.agent_cursor + 1) % (names.len() + 1);
+        self.agent = if self.agent_cursor == 0 {
+            None
+        } else {
+            Some(names[self.agent_cursor - 1].clone())
+        };
+        self.agent.clone()
     }
 
     pub fn set_goal(&mut self, goal: &str) {

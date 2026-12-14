@@ -1132,3 +1132,26 @@ Nuestro catálogo (`settings_catalog::all()`) debe cubrir al menos los protocolo
 - Sin telemetría ni analytics: decisión de producto; el rival los menciona débilmente y no los emulamos.
 - Sin runtime JS: todo Rust nativo; los plugins JS de terceros no se ejecutan (MCP y skills declarativas sí).
 - Termux primero: PTY, rutas y sandbox con degradación explícita en Android.
+
+## 10. Extracción profunda del runtime (2026-12-13, sin cargo)
+
+### 10.1 Imports con scope en el bundle
+
+`@radix-ui/react-{label,slot,select}`, `@/components/ui/{card,button,input,label,select,textarea}`, `@aws-sdk/signature-v4-crt` — son de la superficie **web** embebida, no de la TUI de terminal. Conclusión: la web del rival usa React+Radix; nuestro dashboard es HTML propio sin framework (decisión: no portar React).
+
+### 10.2 Eventos por dominio (literales `dominio.accion`)
+
+- `session.*`: 89 · `prompt.*`: 10 · `dialog.*`: 12 · `mcp.*`: 8 · `config.*`: 5 · `agent.*`: 2 · `server.*`: 2 · `model.*`: 2 · `plugin.*`: 1 · `terminal.*`: 1.
+- La lista completa de `session.*` está en §8.1; `prompt.*` son los del composer (`prompt.autocomplete.*`, `prompt.submit`, `prompt.queue`, `prompt.stash`, `prompt.clear`, `prompt.paste`, `prompt.history.*`, `prompt.editor`, `prompt.images.view`, `prompt.skills`, `prompt.editor_context.clear`).
+
+### 10.3 Temas
+
+Literales de tema detectados: familia `nord` (nord0–nord15), `catppuccin-frappe`, `catppuccin-macchiato`, `one-dark`. Nuestros temas viven en `settings::list_themes()`; añadir nord/catppuccin/one-dark como temas propios es trabajo pendiente (M5/temas).
+
+### 10.4 Lenguajes con presencia alta en el binario
+
+`go` (9232, en gran parte el runtime Go embebido), `rust` (3355), `cpp` (1238), `zig` (1827), `markdown` (1995), `json` (3194), `lua` (734), `typescript` (268), `java` (243), `yaml` (171), `bash` (173). No son conteos de soporte LSP: son ocurrencias de texto en todo el binario. El soporte LSP real se declara por servidor en config, no por estos conteos.
+
+### 10.5 Hosts externos únicos: 669
+
+El top está en §9. La mayoría son gateways de IA del catálogo de proveedores. Nuestro protocolo OpenAI-compatible cubre la clase completa; los presets por host viven en `settings_catalog`.
