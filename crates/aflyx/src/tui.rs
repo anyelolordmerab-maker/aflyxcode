@@ -279,6 +279,45 @@ fn copy_text_to_clipboard(text: &str) -> std::result::Result<(), String> {
     Err("no hay herramienta de portapapeles disponible (termux-clipboard-set/pbcopy/wl-copy/xclip/xsel/clip)".into())
 }
 
+/// Abre una URL con el abridor del sistema; devuelve el primero que funciona
+/// o un error accionable si no hay ninguno.
+fn open_external_url(url: &str) -> std::result::Result<(), String> {
+    let candidates: Vec<Vec<&str>> = vec![
+        vec!["termux-open-url"],
+        vec!["termux-open"],
+        vec!["xdg-open"],
+        vec!["open"],
+    ];
+    let mut last_error = None;
+    for cmd in candidates {
+        match std::process::Command::new(cmd[0])
+            .args(&cmd[1..])
+            .arg(url)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+        {
+            Ok(status) if status.success() => return Ok(()),
+            Ok(status) => last_error = Some(format!("{} terminó con {status}", cmd[0])),
+            Err(error) => last_error = Some(format!("{}: {error}", cmd[0])),
+        }
+    }
+    Err(last_error.unwrap_or_else(|| "no hay abridor de URLs disponible".into()))
+}
+
+/// Cita un argumento para pasarlo por el shell del terminal embebido.
+fn shell_quote(value: &str) -> String {
+    if value
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || "/._-".contains(c))
+    {
+        value.to_string()
+    } else {
+        format!("'{}'", value.replace('\'', r"'\''"))
+    }
+}
+
 fn install_marketplace_entry(name: &str) -> std::result::Result<String, String> {
     let index_path = std::env::var("AFLYX_MARKETPLACE_INDEX")
         .map_err(|_| "AFLYX_MARKETPLACE_INDEX no definida".to_string())?;
@@ -898,6 +937,10 @@ struct App {
     input_cursor: usize,
     input_undo: Vec<String>,
     input_redo: Vec<String>,
+    pane_right: bool,
+    theme_locked: bool,
+    scrollbar: bool,
+    terminal_title: bool,
 }
 
 impl App {
@@ -1028,6 +1071,10 @@ impl App {
             input_cursor: 0,
             input_undo: Vec::new(),
             input_redo: Vec::new(),
+            pane_right: false,
+            theme_locked: false,
+            scrollbar: true,
+            terminal_title: true,
         })
     }
 
@@ -1606,6 +1653,675 @@ impl App {
         }
     }
 
+    /// Ejecuta una acción del catálogo por su nombre canónico. Devuelve `true`
+    /// si la acción existe y tuvo efecto (o un error accionable mostrado al
+    /// usuario); `false` sólo si el nombre no pertenece al catálogo.
+    fn execute_action(&mut self, action: &str) -> bool {
+        if let Some(number) = action
+            .strip_prefix("session.quick_switch.")
+            .and_then(|rest| rest.parse::<usize>().ok())
+        {
+            self.open(Overlay::List(ListKind::Sessions));
+            self.overlay_index = number.saturating_sub(1);
+            self.push(format!("quick switch: sesión {number}"));
+            return true;
+        }
+        if let Some(number) = action
+            .strip_prefix("session.tab.select.")
+            .and_then(|rest| rest.parse::<usize>().ok())
+        {
+            let index = if number == 10 {
+                9
+            } else {
+                number.saturating_sub(1)
+            };
+            if index < self.phases.tabs.len() {
+                self.phases.active_tab = index;
+                self.push(format!(
+                    "pestaña {}: {}",
+                    index + 1,
+                    self.phases.tabs[index]
+                ));
+            } else {
+                self.push(format!("la pestaña {number} no existe"));
+            }
+            return true;
+        }
+        match action {
+            "app.exit" => {
+                self.running = false;
+                true
+            }
+            "help.show" => {
+                self.open(Overlay::Help);
+                true
+            }
+            "docs.open" => {
+                match open_external_url("https://github.com/anyelolordmerab-maker/aflyxcode") {
+                    Ok(()) => self.push("documentación abierta en el navegador".into()),
+                    Err(error) => self.push(format!("docs: {error}")),
+                }
+                true
+            }
+            "opencode.settings" => {
+                self.open(Overlay::Settings);
+                true
+            }
+            "app.console" => {
+                self.open(Overlay::List(ListKind::Debug));
+                true
+            }
+            "app.scrap" => {
+                self.open(Overlay::List(ListKind::Transcript));
+                true
+            }
+            "service.restart" => {
+                let exe = std::env::current_exe().unwrap_or_else(|_| "aflyx".into());
+                match std::process::Command::new(exe)
+                    .args(["service", "restart"])
+                    .status()
+                {
+                    Ok(status) if status.success() => self.push("servicio reiniciado".into()),
+                    Ok(status) => self.push(format!("service restart terminó con {status}")),
+                    Err(error) => self.push(format!("service restart: {error}")),
+                }
+                true
+            }
+            "app.toggle.animations" => {
+                self.phases.animations_enabled = !self.phases.animations_enabled;
+                self.push(format!(
+                    "animaciones: {}",
+                    if self.phases.animations_enabled {
+                        "activadas"
+                    } else {
+                        "desactivadas"
+                    }
+                ));
+                true
+            }
+            "app.toggle.diffwrap" => {
+                self.phases.diff_wrap = !self.phases.diff_wrap;
+                self.push(format!(
+                    "ajuste de línea del diff: {}",
+                    if self.phases.diff_wrap {
+                        "activado"
+                    } else {
+                        "desactivado"
+                    }
+                ));
+                true
+            }
+            "app.toggle.paste_summary" => {
+                self.phases.paste_summary = !self.phases.paste_summary;
+                self.push(format!(
+                    "resumen de pegado: {}",
+                    if self.phases.paste_summary {
+                        "activado"
+                    } else {
+                        "desactivado"
+                    }
+                ));
+                true
+            }
+            "app.toggle.file_context" => {
+                self.phases.file_context = !self.phases.file_context;
+                self.push(format!(
+                    "contexto de archivos: {}",
+                    if self.phases.file_context {
+                        "activado"
+                    } else {
+                        "desactivado"
+                    }
+                ));
+                true
+            }
+            "app.toggle.grouping" => {
+                self.chat.grouping = !self.chat.grouping;
+                self.push(format!(
+                    "agrupación: {}",
+                    if self.chat.grouping {
+                        "activada"
+                    } else {
+                        "desactivada"
+                    }
+                ));
+                true
+            }
+            "session.toggle.exploration_grouping" => {
+                self.phases.exploration_grouping = !self.phases.exploration_grouping;
+                self.push(format!(
+                    "agrupación de exploración: {}",
+                    if self.phases.exploration_grouping {
+                        "activada"
+                    } else {
+                        "desactivada"
+                    }
+                ));
+                true
+            }
+            "session.toggle.thinking" | "app.toggle.thinking" => {
+                self.chat.show_thinking = !self.chat.show_thinking;
+                self.push(format!(
+                    "thinking: {}",
+                    if self.chat.show_thinking {
+                        "visible"
+                    } else {
+                        "oculto"
+                    }
+                ));
+                true
+            }
+            "session.toggle.scrollbar" => {
+                self.scrollbar = !self.scrollbar;
+                self.push(format!(
+                    "barra de desplazamiento: {}",
+                    if self.scrollbar { "visible" } else { "oculta" }
+                ));
+                true
+            }
+            "session.verbosity.cycle" => {
+                self.phases.verbosity = (self.phases.verbosity + 1) % 3;
+                self.chat.verbosity = self.phases.verbosity;
+                self.push(format!(
+                    "verbosidad: {}",
+                    ["mínima", "normal", "detallada"][self.phases.verbosity as usize]
+                ));
+                true
+            }
+            "theme.switch" => {
+                if self.theme_locked {
+                    self.push("tema bloqueado (theme.mode.lock)".into());
+                } else {
+                    self.open(Overlay::List(ListKind::Highlights));
+                }
+                true
+            }
+            "theme.switch_mode" => {
+                if self.theme_locked {
+                    self.push("tema bloqueado (theme.mode.lock)".into());
+                } else {
+                    let next = if let Some(base) = self.theme.strip_suffix("-light") {
+                        format!("{base}-dark")
+                    } else if let Some(base) = self.theme.strip_suffix("-dark") {
+                        format!("{base}-light")
+                    } else {
+                        "aflyx-light".to_string()
+                    };
+                    self.theme = next.clone();
+                    let _ = crate::settings::set_theme(&next);
+                    self.push(format!("tema: {next}"));
+                }
+                true
+            }
+            "theme.mode.lock" => {
+                self.theme_locked = !self.theme_locked;
+                self.push(format!(
+                    "bloqueo de tema: {}",
+                    if self.theme_locked {
+                        "activado"
+                    } else {
+                        "desactivado"
+                    }
+                ));
+                true
+            }
+            "pane.focus.left" => {
+                self.pane_right = false;
+                self.push("foco: panel izquierdo".into());
+                true
+            }
+            "pane.focus.right" => {
+                self.pane_right = true;
+                self.push("foco: panel derecho".into());
+                true
+            }
+            "terminal.toggle" => {
+                self.toggle_terminal();
+                true
+            }
+            "terminal.select" => {
+                self.next_terminal();
+                true
+            }
+            "terminal.close" => {
+                self.prev_terminal();
+                true
+            }
+            "terminal.title.toggle" => {
+                self.terminal_title = !self.terminal_title;
+                self.push(format!(
+                    "título del terminal: {}",
+                    if self.terminal_title {
+                        "visible"
+                    } else {
+                        "oculto"
+                    }
+                ));
+                true
+            }
+            "terminal.new" => {
+                self.toggle_terminal();
+                true
+            }
+            "session.sidebar.toggle" => {
+                self.toggle_sidebar();
+                true
+            }
+            "session.new" => {
+                self.open(Overlay::List(ListKind::NewSession));
+                true
+            }
+            "session.list" => {
+                self.open(Overlay::List(ListKind::Sessions));
+                true
+            }
+            "session.tab.close" => {
+                if self.phases.close_tab().is_some() {
+                    self.push("pestaña cerrada".into());
+                } else {
+                    self.push("no hay pestañas abiertas".into());
+                }
+                true
+            }
+            "session.tab.history.back" => {
+                if self.phases.reopen_tab().is_some() {
+                    self.push("pestaña reabierta".into());
+                } else {
+                    self.push("no hay pestañas cerradas".into());
+                }
+                true
+            }
+            "session.timeline" => {
+                self.open(Overlay::List(ListKind::Transcript));
+                true
+            }
+            "session.find" => {
+                self.execute_slash("/grep");
+                true
+            }
+            "session.compact" => {
+                self.execute_slash("/compact");
+                true
+            }
+            "session.queued_prompts" => {
+                self.execute_slash("/queue");
+                true
+            }
+            "session.undo" => {
+                self.execute_slash("/undo");
+                true
+            }
+            "session.redo" => {
+                self.execute_slash("/redo");
+                true
+            }
+            "session.copy" => {
+                self.execute_slash("/copy");
+                true
+            }
+            "session.copy.id" => {
+                match copy_text_to_clipboard(&self.session_id) {
+                    Ok(()) => self.push("id de sesión copiado".into()),
+                    Err(error) => self.push(format!("copiar id: {error}")),
+                }
+                true
+            }
+            "session.export" => {
+                self.execute_slash("/export");
+                true
+            }
+            "session.unshare" => {
+                self.push(
+                    "session.unshare es obsoleto en el rival: no hay sesión compartida".into(),
+                );
+                true
+            }
+            "session.aside" => {
+                self.execute_slash("/btw");
+                true
+            }
+            "session.cd" => {
+                self.execute_slash("/cd");
+                true
+            }
+            "messages.copy" => {
+                self.execute_slash("/copy");
+                true
+            }
+            "model.list" => {
+                self.open(Overlay::Model);
+                true
+            }
+            "agent.list" => {
+                self.open(Overlay::List(ListKind::Agents));
+                true
+            }
+            "agent.cycle.reverse" => {
+                let names = self.agent_names();
+                self.phases.cycle_agent_reverse(&names);
+                self.push(format!(
+                    "agente: {}",
+                    self.phases
+                        .agent
+                        .clone()
+                        .unwrap_or_else(|| "por defecto".into())
+                ));
+                true
+            }
+            "variant.list" => {
+                self.open(Overlay::List(ListKind::Variants));
+                true
+            }
+            "speed.list" => {
+                self.open(Overlay::List(ListKind::Speed));
+                true
+            }
+            "speed.cycle" => {
+                self.execute_slash("/speed");
+                true
+            }
+            "usage.show" => {
+                self.open(Overlay::List(ListKind::Status));
+                true
+            }
+            "provider.connect" => {
+                self.open(Overlay::Provider);
+                true
+            }
+            "plugins.list" => {
+                self.open(Overlay::List(ListKind::Plugins));
+                true
+            }
+            "prompt.queue" => {
+                if self.input.trim().is_empty() {
+                    self.push("no hay prompt para encolar".into());
+                } else {
+                    self.phases.queue_prompt(&self.input.clone());
+                    self.input.clear();
+                    self.input_cursor = 0;
+                    self.push("prompt en cola".into());
+                }
+                true
+            }
+            "prompt.editor" => {
+                self.open_input_in_editor();
+                true
+            }
+            "prompt.images.view" => {
+                let images = self.viewer.list();
+                if let Some(first) = images.first() {
+                    match self.viewer.load(first) {
+                        Ok(index) => {
+                            self.image_open = Some(index);
+                            self.push(format!("imagen: {first}"));
+                        }
+                        Err(error) => self.push(format!("imagen: {error}")),
+                    }
+                } else {
+                    self.push("sin imágenes; usa /image <ruta>".into());
+                }
+                true
+            }
+            "prompt.stash.pop" => {
+                match self.phases.pop_stash() {
+                    Some(text) => {
+                        self.input = text;
+                        self.input_cursor = self.input.len();
+                        self.push("stash restaurado en el prompt".into());
+                    }
+                    None => self.push("el stash está vacío".into()),
+                }
+                true
+            }
+            "prompt.stash.list" => {
+                self.open(Overlay::List(ListKind::Stash));
+                true
+            }
+            "prompt.editor_context.clear" => {
+                self.viewer.clear();
+                self.push("contexto del editor limpiado".into());
+                true
+            }
+            "input.buffer.home" => {
+                self.input_cursor = 0;
+                true
+            }
+            "input.buffer.end" => {
+                self.input_cursor = self.input.len();
+                true
+            }
+            "session.message.next" => {
+                if self.chat.messages.is_empty() {
+                    self.push("no hay mensajes".into());
+                } else {
+                    self.trajectory_cursor =
+                        (self.trajectory_cursor + 1).min(self.chat.messages.len() - 1);
+                    self.push(format!(
+                        "mensaje {}/{}",
+                        self.trajectory_cursor + 1,
+                        self.chat.messages.len()
+                    ));
+                }
+                true
+            }
+            "session.message.previous" => {
+                if self.chat.messages.is_empty() {
+                    self.push("no hay mensajes".into());
+                } else {
+                    self.trajectory_cursor = self.trajectory_cursor.saturating_sub(1);
+                    self.push(format!(
+                        "mensaje {}/{}",
+                        self.trajectory_cursor + 1,
+                        self.chat.messages.len()
+                    ));
+                }
+                true
+            }
+            "session.message.user.next" => {
+                let start = (self.trajectory_cursor + 1).min(self.chat.messages.len());
+                match self.chat.messages[start..]
+                    .iter()
+                    .position(|(role, _)| role == "user")
+                {
+                    Some(offset) => {
+                        self.trajectory_cursor = start + offset;
+                        self.push(format!("mensaje de usuario {}", self.trajectory_cursor + 1));
+                    }
+                    None => self.push("no hay más mensajes de usuario".into()),
+                }
+                true
+            }
+            "session.message.user.previous" => {
+                let end = self.trajectory_cursor.min(self.chat.messages.len());
+                match self.chat.messages[..end]
+                    .iter()
+                    .rposition(|(role, _)| role == "user")
+                {
+                    Some(index) => {
+                        self.trajectory_cursor = index;
+                        self.push(format!("mensaje de usuario {}", index + 1));
+                    }
+                    None => self.push("no hay mensajes de usuario anteriores".into()),
+                }
+                true
+            }
+            "session.messages_last_user" => {
+                match self
+                    .chat
+                    .messages
+                    .iter()
+                    .rposition(|(role, _)| role == "user")
+                {
+                    Some(index) => {
+                        self.trajectory_cursor = index;
+                        self.push(format!("último mensaje de usuario: {}", index + 1));
+                    }
+                    None => self.push("no hay mensajes de usuario".into()),
+                }
+                true
+            }
+            "diff.open" => {
+                self.tab = Tab::Diff;
+                self.refresh_diff();
+                self.push("visor de diff abierto".into());
+                true
+            }
+            "diff.close" => {
+                self.tab = Tab::Session;
+                true
+            }
+            "diff.down" => {
+                self.scroll_by(1);
+                true
+            }
+            "diff.up" => {
+                self.scroll_by(-1);
+                true
+            }
+            "diff.page.down" => {
+                self.scroll_by(10);
+                true
+            }
+            "diff.page.up" => {
+                self.scroll_by(-10);
+                true
+            }
+            "diff.half_page.down" => {
+                self.scroll_by(5);
+                true
+            }
+            "diff.half_page.up" => {
+                self.scroll_by(-5);
+                true
+            }
+            "diff.first" => {
+                self.scroll = 0;
+                self.push("diff: inicio".into());
+                true
+            }
+            "diff.last" => {
+                self.scroll = self.diff_lines.len().saturating_sub(1);
+                self.push("diff: final".into());
+                true
+            }
+            "diff.toggle" | "diff.expand" | "diff.expand_all" | "diff.collapse"
+            | "diff.switch_focus" => {
+                self.push(
+                    "obsoleto en el rival: el árbol del diff se controla con el ratón".into(),
+                );
+                true
+            }
+            "diff.next_hunk" | "diff.previous_hunk" => {
+                self.scroll_by(if action == "diff.next_hunk" { 3 } else { -3 });
+                true
+            }
+            "diff.next_file" | "diff.previous_file" => {
+                self.scroll_by(if action == "diff.next_file" { 10 } else { -10 });
+                true
+            }
+            "diff.toggle_file_tree" => {
+                self.diff_tree = !self.diff_tree;
+                self.push(format!(
+                    "árbol del diff: {}",
+                    if self.diff_tree { "visible" } else { "oculto" }
+                ));
+                true
+            }
+            "diff.single_patch" => {
+                self.diff_single = !self.diff_single;
+                self.push(format!(
+                    "parche único: {}",
+                    if self.diff_single {
+                        "activado"
+                    } else {
+                        "desactivado"
+                    }
+                ));
+                true
+            }
+            "diff.switch_source" => {
+                self.diff_staged = !self.diff_staged;
+                self.refresh_diff();
+                self.push(format!(
+                    "fuente del diff: {}",
+                    if self.diff_staged {
+                        "staged"
+                    } else {
+                        "working tree"
+                    }
+                ));
+                true
+            }
+            "diff.toggle_view" => {
+                self.diff_split = !self.diff_split;
+                self.push(format!(
+                    "vista del diff: {}",
+                    if self.diff_split {
+                        "split"
+                    } else {
+                        "unificada"
+                    }
+                ));
+                true
+            }
+            "diff.toggle_fullscreen" => {
+                self.diff_full = !self.diff_full;
+                self.push(format!(
+                    "pantalla completa del diff: {}",
+                    if self.diff_full { "sí" } else { "no" }
+                ));
+                true
+            }
+            "diff.mark_reviewed" => {
+                if let Some(file) = self.current_file.clone() {
+                    if let Some(index) = self.phases.reviewed_files.iter().position(|f| f == &file)
+                    {
+                        self.phases.reviewed_files.remove(index);
+                        self.push(format!("{file}: sin revisar"));
+                    } else {
+                        self.phases.reviewed_files.push(file.clone());
+                        self.push(format!("{file}: revisado"));
+                    }
+                } else {
+                    self.push("no hay archivo seleccionado en el diff".into());
+                }
+                true
+            }
+            "diff.help" => {
+                self.open(Overlay::Help);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Abre el prompt actual en `$EDITOR` dentro de una sesión de terminal,
+    /// para no suspender la TUI.
+    fn open_input_in_editor(&mut self) {
+        let editor = std::env::var("EDITOR")
+            .or_else(|_| std::env::var("VISUAL"))
+            .unwrap_or_else(|_| "vi".to_string());
+        let path = std::env::temp_dir().join(format!("aflyx-prompt-{}.txt", std::process::id()));
+        if let Err(error) = std::fs::write(&path, &self.input) {
+            self.push(format!(
+                "editor: no se pudo escribir {}: {error}",
+                path.display()
+            ));
+            return;
+        }
+        if self.terminals.is_empty() {
+            self.toggle_terminal();
+        }
+        if let Some(session) = self.terminals.last_mut() {
+            let command = format!("{} {}\r", editor, shell_quote(&path.display().to_string()));
+            if let Err(error) = session.send(command.as_bytes()) {
+                self.push(format!("editor: {error}"));
+                return;
+            }
+            self.push(format!("editor abierto en el terminal: {editor}"));
+        }
+    }
+
     fn palette_items(&self) -> Vec<String> {
         let filter = self
             .palette_input
@@ -1625,6 +2341,13 @@ impl App {
             );
             out.extend(ranked.into_iter().take(6).map(|c| format!("@{}", c.label)));
         }
+        for entry in crate::keymap::ACTIONS.iter() {
+            if entry.keys.eq_ignore_ascii_case("none")
+                && (filter.is_empty() || entry.name.to_ascii_lowercase().contains(&filter))
+            {
+                out.push(format!("acción: {}", entry.name));
+            }
+        }
         out
     }
 
@@ -1633,6 +2356,12 @@ impl App {
         if let Some(action) = items.get(self.overlay_index).cloned() {
             self.overlay = Overlay::None;
             self.palette_input.clear();
+            if let Some(name) = action.strip_prefix("acción: ") {
+                if !self.execute_action(name) {
+                    self.push(format!("acción sin cablear: {name}"));
+                }
+                return;
+            }
             self.input = action.to_string();
             self.execute();
         }
@@ -4045,6 +4774,9 @@ fn matches_binding(
     key.code == configured.0 && key.modifiers.contains(configured.1)
 }
 
+/// Traduce una tecla pulsada en modo leader a la tecla por defecto de la
+/// acción correspondiente, leyendo los remapeos del usuario desde la tabla
+/// del catálogo (sin listas hardcodeadas).
 fn translate_leader_code(
     keybinds: &std::collections::BTreeMap<String, String>,
     key: &crossterm::event::KeyEvent,
@@ -4052,34 +4784,23 @@ fn translate_leader_code(
     let KeyCode::Char(ch) = key.code else {
         return key.code;
     };
-    const LEADER_ACTIONS: &[(&str, char)] = &[
-        ("session.new", 'n'),
-        ("session.list", 'l'),
-        ("session.share", 'y'),
-        ("session.fork", 'c'),
-        ("session.duplicate", 'd'),
-        ("terminal.toggle", 't'),
-        ("prompt.stash", 's'),
-        ("session.timeline", 'g'),
-        ("session.export", 'x'),
-        ("prompt.skills", '.'),
-        ("agent.list", 'a'),
-        ("model.list", 'm'),
-        ("session.editor", 'e'),
-        ("prompt.images.view", 'i'),
-        ("session.undo", 'u'),
-        ("session.sidebar.toggle", 'b'),
-    ];
-    for (action, default_char) in LEADER_ACTIONS {
-        if let Some(spec) = keybinds.get(*action) {
-            let spec = spec.trim();
-            let custom = spec
-                .strip_prefix("ctrl+x ")
-                .or_else(|| spec.strip_prefix("<leader>"))
-                .or_else(|| spec.strip_prefix("leader+"));
-            if custom == Some(&ch.to_string()) {
-                return KeyCode::Char(*default_char);
-            }
+    for entry in crate::keymap::ACTIONS.iter() {
+        let Some((default_code, default_mods)) = crate::keymap::leader_binding(entry.name) else {
+            continue;
+        };
+        let Some(spec) = keybinds.get(entry.name) else {
+            continue;
+        };
+        let spec = spec.trim();
+        let custom = spec
+            .strip_prefix("ctrl+x ")
+            .or_else(|| spec.strip_prefix("<leader>"))
+            .or_else(|| spec.strip_prefix("leader+"))
+            .and_then(|tail| crate::keymap::parse_key(tail.trim()));
+        if custom == Some((KeyCode::Char(ch), KeyModifiers::NONE))
+            && default_mods == KeyModifiers::NONE
+        {
+            return default_code;
         }
     }
     key.code
@@ -4433,6 +5154,13 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                 if app.leader {
                     app.leader = false;
                     let leader_code = translate_leader_code(&app.keybinds, &key);
+                    if let Some(action) =
+                        crate::keymap::action_for_leader(leader_code, KeyModifiers::NONE)
+                    {
+                        if app.execute_action(action) {
+                            continue;
+                        }
+                    }
                     match leader_code {
                         KeyCode::Enter => {
                             if !app.input.trim().is_empty() {
@@ -6569,5 +7297,72 @@ mod tests {
         assert!(lines.iter().any(|line| line.contains("Imagen #0")));
         let _ = std::fs::remove_file(&png);
         Ok(())
+    }
+
+    #[test]
+    fn catalogo_completo_esta_cableado() {
+        let source = include_str!("tui.rs");
+        for entry in crate::keymap::ACTIONS.iter() {
+            let named = format!("\"{}\"", entry.name);
+            let numeric = entry.name.starts_with("session.quick_switch.")
+                || entry.name.starts_with("session.tab.select.");
+            assert!(
+                numeric || source.contains(&named),
+                "acción del catálogo sin rama en execute_action: {}",
+                entry.name
+            );
+        }
+    }
+
+    #[test]
+    fn acciones_cambian_estado_real() {
+        let mut app = App::new().unwrap();
+        let before = app.phases.animations_enabled;
+        assert!(app.execute_action("app.toggle.animations"));
+        assert_eq!(app.phases.animations_enabled, !before);
+
+        assert!(app.execute_action("diff.open"));
+        assert_eq!(app.tab, Tab::Diff);
+        assert!(app.execute_action("diff.close"));
+        assert_eq!(app.tab, Tab::Session);
+
+        app.theme = "aflyx-dark".to_string();
+        assert!(app.execute_action("theme.switch_mode"));
+        assert_eq!(app.theme, "aflyx-light");
+        assert!(app.execute_action("theme.mode.lock"));
+        assert!(app.theme_locked);
+        assert!(app.execute_action("theme.switch"));
+        assert_eq!(app.theme, "aflyx-light");
+
+        assert!(app.execute_action("pane.focus.right"));
+        assert!(app.pane_right);
+        assert!(app.execute_action("input.buffer.home"));
+        assert_eq!(app.input_cursor, 0);
+        assert!(app.execute_action("input.buffer.end"));
+        assert_eq!(app.input_cursor, app.input.len());
+
+        assert!(app.execute_action("session.timeline"));
+        assert_eq!(app.overlay, Overlay::List(ListKind::Transcript));
+        assert!(app.execute_action("model.list"));
+        assert_eq!(app.overlay, Overlay::Model);
+    }
+
+    #[test]
+    fn leader_del_registro_resuelve_a_acciones_reales() {
+        assert_eq!(
+            crate::keymap::action_for_leader(KeyCode::Char('s'), KeyModifiers::NONE),
+            Some("opencode.status")
+        );
+        assert_eq!(
+            crate::keymap::action_for_leader(KeyCode::Char('y'), KeyModifiers::NONE),
+            Some("messages.copy")
+        );
+        assert_eq!(
+            crate::keymap::action_for_leader(KeyCode::Char('1'), KeyModifiers::NONE),
+            Some("session.tab.select.1")
+        );
+        let mut app = App::new().unwrap();
+        assert!(app.execute_action("opencode.status"));
+        assert_eq!(app.overlay, Overlay::List(ListKind::Status));
     }
 }

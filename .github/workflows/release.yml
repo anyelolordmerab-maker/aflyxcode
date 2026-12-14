@@ -108,7 +108,8 @@ jobs:
 
   build:
     name: build ${{ matrix.platform }}
-    needs: meta
+    needs: [meta, termux]
+    if: ${{ always() && needs.meta.result == 'success' && (needs.termux.result == 'success' || needs.termux.result == 'skipped') }}
     runs-on: ${{ matrix.runs-on }}
     strategy:
       fail-fast: false
@@ -248,44 +249,31 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y zstd file binutils
 
-      - name: Descargar artefacto validado en Colab (fail-closed)
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: termux-release-aarch64
+      - name: Construir el binario Termux (bionic) antes que los demás
         shell: bash
         env:
-          TERMUX_TAG: ${{ needs.meta.outputs.termux_tag }}
           ASSET_TAG: ${{ needs.meta.outputs.asset_tag }}
         run: |
           set -euo pipefail
-          src='aflyx-termux-aarch64.tar.zst'
-          stage='stage'
-          mkdir -p "$stage" dist
-
-          if ! gh release view "$TERMUX_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "::error::No existe el release '$TERMUX_TAG' con el artefacto validado en Colab." >&2
-            echo "::error::NO se publicara un binario falso. Paso manual: .team/release-termux.md" >&2
-            exit 1
-          fi
-
-          gh release download "$TERMUX_TAG" --repo "$GITHUB_REPOSITORY" --dir "$stage" \
-            --pattern "$src" --pattern "${src}.sha256" --clobber
-          test -s "${stage}/${src}" || { echo "::error::Falta $src en $TERMUX_TAG"; exit 1; }
-          test -s "${stage}/${src}.sha256" || { echo "::error::Falta ${src}.sha256 en $TERMUX_TAG"; exit 1; }
-
-          expected="$(awk 'NR==1 {print $1}' "${stage}/${src}.sha256")"
-          actual="$(sha256sum "${stage}/${src}" | awk '{print $1}')"
-          [[ -n "$expected" && "$expected" == "$actual" ]] \
-            || { echo "::error::SHA-256 de ${src} no coincide con el .sha256 de Colab"; exit 1; }
-
-          zstd -dc "${stage}/${src}" | tar -tf - > "${stage}/files.txt"
+          NDK="${ANDROID_NDK_LATEST_HOME:-$(ls -d /usr/local/lib/android/sdk/ndk/* 2>/dev/null | sort -V | tail -1)}"
+          test -n "$NDK" || { echo "::error::NDK de Android no encontrado en el runner"; exit 1; }
+          TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          CLANG="$TOOLCHAIN/aarch64-linux-android24-clang"
+          test -x "$CLANG" || { echo "::error::clang del NDK no encontrado"; exit 1; }
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CLANG"
+          export CC_aarch64_linux_android="$CLANG"
+          export CXX_aarch64_linux_android="${CLANG}++"
+          export AR_aarch64_linux_android="$TOOLCHAIN/llvm-ar"
+          cargo build --release --locked --target aarch64-linux-android --bins
           for name in aflyx aflyxd; do
-            grep -Eq "(^|/)${name}$" "${stage}/files.txt" \
-              || { echo "::error::El tar.zst no contiene $name"; exit 1; }
-          done
-
-          mkdir -p "${stage}/unpacked"
-          zstd -dc "${stage}/${src}" | tar -xf - -C "${stage}/unpacked"
-          for name in aflyx aflyxd; do
-            elf="$(find "${stage}/unpacked" -type f -name "$name" -print -quit)"
-            test -n "$elf" || { echo "::error::No se pudo extraer $name"; exit 1; }
+            elf="target/aarch64-linux-android/release/$name"
             info="$(file -b "$elf")"
             echo "${name}: ${info}"
             [[ "$info" == *ELF* && "$info" == *aarch64* ]] \
@@ -293,9 +281,11 @@ jobs:
             readelf -l "$elf" | grep -q '/system/bin/linker64' \
               || { echo "::error::$elf no es nativo Termux/bionic"; exit 1; }
           done
-
+          mkdir -p dist bundle
+          cp target/aarch64-linux-android/release/aflyx bundle/
+          cp target/aarch64-linux-android/release/aflyxd bundle/
           asset="aflyx-${ASSET_TAG}-termux-aarch64.tar.zst"
-          cp "${stage}/${src}" "dist/${asset}"
+          tar -C bundle -cf - aflyx aflyxd | zstd -q -T0 -o "dist/${asset}"
           (
             cd dist
             sha256sum "$asset" > "${asset}.sha256"

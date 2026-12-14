@@ -251,6 +251,22 @@ impl SessionPhases {
         self.agent.clone()
     }
 
+    pub fn cycle_agent_reverse(&mut self, names: &[String]) -> Option<String> {
+        if names.is_empty() {
+            self.agent = None;
+            self.agent_cursor = 0;
+            return None;
+        }
+        let modulo = names.len() + 1;
+        self.agent_cursor = (self.agent_cursor + modulo - 1) % modulo;
+        self.agent = if self.agent_cursor == 0 {
+            None
+        } else {
+            Some(names[self.agent_cursor - 1].clone())
+        };
+        self.agent.clone()
+    }
+
     pub fn set_goal(&mut self, goal: &str) {
         self.goal = Some(goal.into());
     }
@@ -404,5 +420,16 @@ mod tests {
             }
             assert!(phases.next_fallback().is_none());
         }
+    }
+
+    #[test]
+    fn agent_cycle_reverse_es_simétrico_al_directo() {
+        let mut phases = SessionPhases::default();
+        let names: Vec<String> = vec!["build".into(), "plan".into(), "review".into()];
+        assert_eq!(phases.cycle_agent(&names).as_deref(), Some("build"));
+        assert_eq!(phases.cycle_agent(&names).as_deref(), Some("plan"));
+        assert_eq!(phases.cycle_agent_reverse(&names).as_deref(), Some("build"));
+        assert_eq!(phases.cycle_agent_reverse(&names).as_deref(), None);
+        assert!(phases.agent.is_none());
     }
 }

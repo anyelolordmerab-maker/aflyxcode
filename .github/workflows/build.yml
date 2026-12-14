@@ -13,6 +13,7 @@ concurrency:
 jobs:
   test:
     name: test ${{ matrix.os }}
+    needs: termux
     runs-on: ${{ matrix.os }}
     timeout-minutes: 180
     strategy:
@@ -63,9 +64,19 @@ jobs:
             readelf -l "target/aarch64-linux-android/release/$bin" | grep -q '/system/bin/linker64' \
               || { echo "::error::$bin no es un ELF bionic (falta /system/bin/linker64)"; exit 1; }
           done
+      - name: Publicar binario Termux como artefacto
+        uses: actions/upload-artifact@v7
+        with:
+          name: aflyx-termux-aarch64
+          path: |
+            target/aarch64-linux-android/release/aflyx
+            target/aarch64-linux-android/release/aflyxd
+          if-no-files-found: error
+          retention-days: 30
 
   termux-qemu:
     name: termux aarch64 (tests con qemu)
+    needs: termux
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:

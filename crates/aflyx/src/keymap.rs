@@ -150,9 +150,11 @@ pub fn leader_binding(action: &str) -> Option<(KeyCode, KeyModifiers)> {
     })
 }
 
-/// Acción asociada a una tecla dentro del modo leader.
+/// Acción asociada a una tecla dentro del modo leader. Si dos acciones
+/// comparten la misma tecla gana la última del registro (el mismo criterio de
+/// resolución que aplica el rival al cargar el keymap).
 pub fn action_for_leader(code: KeyCode, modifiers: KeyModifiers) -> Option<&'static str> {
-    ACTIONS.iter().find_map(|entry| {
+    ACTIONS.iter().rev().find_map(|entry| {
         let (leader_code, leader_mods) = leader_binding(entry.name)?;
         if leader_code == code && leader_mods == modifiers {
             Some(entry.name)

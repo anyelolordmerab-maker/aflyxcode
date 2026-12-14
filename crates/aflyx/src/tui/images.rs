@@ -10,6 +10,11 @@ pub struct ImageViewer {
 }
 
 impl ImageViewer {
+    /// Vacía las imágenes adjuntas (contexto del editor).
+    pub fn clear(&mut self) {
+        self.images.clear();
+    }
+
     /// Detecta la capability del terminal; si no responde, usa halfblocks.
     pub fn new() -> Self {
         let picker = Picker::from_query_stdio().unwrap_or_else(|_| Picker::halfblocks());
