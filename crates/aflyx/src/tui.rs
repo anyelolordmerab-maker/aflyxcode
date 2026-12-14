@@ -4039,6 +4039,46 @@ fn matches_binding(
     key.code == configured.0 && key.modifiers.contains(configured.1)
 }
 
+fn translate_leader_code(
+    keybinds: &std::collections::BTreeMap<String, String>,
+    key: &crossterm::event::KeyEvent,
+) -> KeyCode {
+    let KeyCode::Char(ch) = key.code else {
+        return key.code;
+    };
+    const LEADER_ACTIONS: &[(&str, char)] = &[
+        ("session.new", 'n'),
+        ("session.list", 'l'),
+        ("session.share", 'y'),
+        ("session.fork", 'c'),
+        ("session.duplicate", 'd'),
+        ("terminal.toggle", 't'),
+        ("prompt.stash", 's'),
+        ("session.timeline", 'g'),
+        ("session.export", 'x'),
+        ("prompt.skills", '.'),
+        ("agent.list", 'a'),
+        ("model.list", 'm'),
+        ("session.editor", 'e'),
+        ("prompt.images.view", 'i'),
+        ("session.undo", 'u'),
+        ("session.sidebar.toggle", 'b'),
+    ];
+    for (action, default_char) in LEADER_ACTIONS {
+        if let Some(spec) = keybinds.get(*action) {
+            let spec = spec.trim();
+            let custom = spec
+                .strip_prefix("ctrl+x ")
+                .or_else(|| spec.strip_prefix("<leader>"))
+                .or_else(|| spec.strip_prefix("leader+"));
+            if custom == Some(&ch.to_string()) {
+                return KeyCode::Char(*default_char);
+            }
+        }
+    }
+    key.code
+}
+
 fn default_binding(action: &str) -> (KeyCode, KeyModifiers) {
     match action {
         "app.palette" => (KeyCode::Char('p'), KeyModifiers::CONTROL),
@@ -4386,7 +4426,8 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
             Event::Key(key) if key.kind == KeyEventKind::Press => {
                 if app.leader {
                     app.leader = false;
-                    match key.code {
+                    let leader_code = translate_leader_code(&app.keybinds, &key);
+                    match leader_code {
                         KeyCode::Enter => {
                             if !app.input.trim().is_empty() {
                                 app.phases.queue_prompt(&app.input.clone());
@@ -6204,6 +6245,19 @@ pub fn run_mini() -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn leader_personalizado_traduce_a_la_defecto() {
+        use crossterm::event::{KeyEvent, KeyModifiers as KM};
+        let mut binds = std::collections::BTreeMap::new();
+        binds.insert("session.new".to_string(), "ctrl+x o".to_string());
+        let key = KeyEvent::new(KeyCode::Char('o'), KM::NONE);
+        assert_eq!(translate_leader_code(&binds, &key), KeyCode::Char('n'));
+        let plain = KeyEvent::new(KeyCode::Char('x'), KM::NONE);
+        assert_eq!(translate_leader_code(&binds, &plain), KeyCode::Char('x'));
+        let empty = std::collections::BTreeMap::new();
+        assert_eq!(translate_leader_code(&empty, &key), KeyCode::Char('o'));
+    }
 
     #[test]
     fn chips_de_mencion_se_estilan_distinto() {
