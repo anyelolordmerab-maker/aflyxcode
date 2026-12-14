@@ -2709,7 +2709,7 @@ impl App {
                         crate::skill_layer::load_workflows(entry)
                             .ok()
                             .and_then(|list| {
-                                list.into_iter().find(|(name, _)| name == wanted_owned)
+                                list.into_iter().find(|(name, _)| *name == wanted_owned)
                             })
                     });
                     if let Some((_, spec)) = workflow_hit {
@@ -2756,7 +2756,7 @@ impl App {
                             runtime.block_on(async move {
                                 match crate::skill_layer::execute_command(
                                     &skill_entries,
-                                    wanted,
+                                    &wanted_owned,
                                     &args_owned,
                                     &workspace,
                                 )
@@ -2777,7 +2777,7 @@ impl App {
                     if let Some(skill) = self
                         .skill_entries()
                         .into_iter()
-                        .find(|s| s.metadata.name == wanted)
+                        .find(|s| s.metadata.name == wanted_owned)
                     {
                         match fs::read_to_string(&skill.instruction_file) {
                             Ok(instructions) => {
@@ -4443,10 +4443,7 @@ fn draw(frame: &mut Frame, app: &mut App) {
             Overlay::None => "",
         };
         let items = if app.overlay == Overlay::Palette {
-            app.palette_items()
-                .into_iter()
-                .map(str::to_string)
-                .collect::<Vec<_>>()
+            app.palette_items().into_iter().collect::<Vec<_>>()
         } else {
             app.overlay_items()
         };
