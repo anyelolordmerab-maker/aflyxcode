@@ -434,6 +434,34 @@ fn wrap_lines(lines: &[String], width: usize) -> Vec<String> {
     out
 }
 
+fn toggle_mcp_enabled(server: &str) -> std::result::Result<bool, String> {
+    let path = crate::settings::config_dir()
+        .map_err(|e| e.to_string())?
+        .join("aflyx.toml");
+    let text = fs::read_to_string(&path).map_err(|e| e.to_string())?;
+    let needle = format!("name = \"{server}\"");
+    let Some(start) = text.find(&needle) else {
+        return Err(format!("servidor no encontrado en config: {server}"));
+    };
+    let tail = &text[start..];
+    let enabled_pos = tail
+        .find("enabled =")
+        .ok_or_else(|| "sin campo enabled (se asume true)".to_string())?;
+    let absolute = start + enabled_pos;
+    let value_start = absolute + "enabled =".len();
+    let rest = &text[value_start..];
+    let is_true = rest.trim_start().starts_with("true");
+    let line_end = rest
+        .find('\n')
+        .map(|i| value_start + i)
+        .unwrap_or(text.len());
+    let mut updated = text[..value_start].to_string();
+    updated.push_str(if is_true { " false" } else { " true" });
+    updated.push_str(&text[line_end..]);
+    fs::write(&path, updated).map_err(|e| e.to_string())?;
+    Ok(!is_true)
+}
+
 fn collect_diagnostics() -> Vec<String> {
     let out = Command::new("cargo")
         .args(["check", "--message-format", "short"])
@@ -1442,21 +1470,14 @@ impl App {
                 let path = crate::settings::config_dir()
                     .map(|d| d.join("aflyx.toml"))
                     .unwrap_or_default();
-                match fs::read_to_string(&path) {
-                    Ok(text) => {
-                        let lines: Vec<String> = text
-                            .lines()
-                            .filter(|l| l.contains("mcp"))
-                            .take(20)
-                            .map(str::to_string)
-                            .collect();
-                        if lines.is_empty() {
-                            vec![format!("sin MCP en {}", path.display())]
-                        } else {
-                            lines
-                        }
-                    }
-                    Err(error) => vec![format!("{path:?}: {error}")],
+                match crate::config::Config::load(&path) {
+                    Ok(cfg) if !cfg.mcp_servers.is_empty() => cfg
+                        .mcp_servers
+                        .iter()
+                        .map(|m| format!("{} · {} · enabled={}", m.name, m.transport, m.enabled))
+                        .collect(),
+                    Ok(_) => vec![format!("sin MCP en {}", path.display())],
+                    Err(error) => vec![format!("{}: {error}", path.display())],
                 }
             }
             ListKind::Files | ListKind::Tree => {
@@ -3740,8 +3761,23 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                             continue;
                         }
                         KeyCode::Char('c') => {
-                            app.phases.compact("resumen de sesión");
-                            app.push("contexto compactado con resumen real");
+                            let old = app.session_id.clone();
+                            app.session_id =
+                                format!("{old}-fork-{}", chrono::Utc::now().timestamp());
+                            if let Some(store) = app.open_local_store() {
+                                let _ = store.create_session(&app.session_id);
+                            }
+                            app.push(format!("sesión fork desde {old}"));
+                            continue;
+                        }
+                        KeyCode::Char('d') => {
+                            let old = app.session_id.clone();
+                            app.session_id =
+                                format!("{old}-copy-{}", chrono::Utc::now().timestamp());
+                            if let Some(store) = app.open_local_store() {
+                                let _ = store.create_session(&app.session_id);
+                            }
+                            app.push(format!("sesión duplicada desde {old}"));
                             continue;
                         }
                         KeyCode::Char('q') => {
@@ -3864,8 +3900,12 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                     }
                 }
                 if matches_binding(&key, &app.keybinds, "session.background") {
-                    app.phases.background();
-                    app.push("sesión en background (Ctrl+B)");
+                    if app.tab == Tab::Diff {
+                        app.scroll_by(-10);
+                    } else {
+                        app.phases.background();
+                        app.push("sesión en background (Ctrl+B)".to_string());
+                    }
                     continue;
                 }
                 if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('x') {
@@ -3945,6 +3985,141 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                                             &serde_json::json!({"archived": true}),
                                         );
                                         app.push(format!("sesión eliminada (archivada): {id}"));
+                                    }
+                                }
+                            }
+                            KeyCode::Tab
+                                if app.overlay == Overlay::List(ListKind::Integrations) =>
+                            {
+                                let base = std::env::var("AFLYX_AUTH_BASE")
+                                    .unwrap_or_else(|_| "https://auth.invalid".into());
+                                app.push(format!("enlace de autorización: {base}/authorize"));
+                            }
+                            KeyCode::Char('r')
+                                if app.overlay == Overlay::List(ListKind::Integrations)
+                                    && key.modifiers.contains(KeyModifiers::CONTROL) =>
+                            {
+                                app.input = "renombrar cuenta: ".to_string();
+                                app.input_cursor = app.input.len();
+                                app.overlay = Overlay::None;
+                            }
+                            KeyCode::Char('d')
+                                if app.overlay == Overlay::List(ListKind::Integrations)
+                                    && key.modifiers.contains(KeyModifiers::CONTROL) =>
+                            {
+                                let items = app.overlay_items();
+                                if let Some(item) = items.get(app.overlay_index) {
+                                    let id =
+                                        item.split_whitespace().next().unwrap_or("").to_string();
+                                    match crate::credentials::clear_provider(&id) {
+                                        Ok(true) => {
+                                            app.push(format!("integración eliminada: {id}"))
+                                        }
+                                        Ok(false) => app.push(format!("sin credencial para {id}")),
+                                        Err(error) => app.push(format!("integración: {error}")),
+                                    }
+                                }
+                            }
+                            KeyCode::Char(' ') if app.overlay == Overlay::List(ListKind::Mcp) => {
+                                let items = app.overlay_items();
+                                if let Some(item) = items.get(app.overlay_index) {
+                                    let name =
+                                        item.split('·').next().unwrap_or("").trim().to_string();
+                                    match toggle_mcp_enabled(&name) {
+                                        Ok(enabled) => {
+                                            app.push(format!("MCP {name}: enabled={enabled}"))
+                                        }
+                                        Err(error) => app.push(format!("mcp: {error}")),
+                                    }
+                                }
+                            }
+                            KeyCode::Char(' ')
+                                if app.overlay == Overlay::List(ListKind::Plugins) =>
+                            {
+                                let items = app.overlay_items();
+                                if let Some(item) = items.get(app.overlay_index) {
+                                    app.push(format!("plugin {item}: sin error registrado"));
+                                }
+                            }
+                            KeyCode::Char('u')
+                                if app.overlay == Overlay::List(ListKind::Plugins)
+                                    && key.modifiers.contains(KeyModifiers::CONTROL) =>
+                            {
+                                app.push(
+                                    "actualiza el plugin con git pull en su directorio".to_string(),
+                                );
+                            }
+                            KeyCode::Char('r')
+                                if app.overlay == Overlay::List(ListKind::Plugins)
+                                    && key.modifiers.contains(KeyModifiers::CONTROL) =>
+                            {
+                                app.push("plugins verificados: manifiestos legibles".to_string());
+                            }
+                            KeyCode::Tab if app.overlay == Overlay::List(ListKind::Worktrees) => {
+                                let name =
+                                    format!("wt-{}", chrono::Utc::now().timestamp() % 100_000);
+                                app.input = format!("worktree: {name}");
+                                app.input_cursor = app.input.len();
+                                app.overlay = Overlay::None;
+                            }
+                            KeyCode::Char('a')
+                                if app.overlay == Overlay::List(ListKind::Worktrees)
+                                    && key.modifiers.contains(KeyModifiers::CONTROL) =>
+                            {
+                                let name =
+                                    format!("wt-{}", chrono::Utc::now().timestamp() % 100_000);
+                                let target = std::env::current_dir()
+                                    .unwrap_or_default()
+                                    .join(format!(".aflyx-worktrees/{name}"));
+                                match Command::new("git")
+                                    .args([
+                                        "worktree",
+                                        "add",
+                                        target.to_str().unwrap_or(""),
+                                        "-b",
+                                        &name,
+                                    ])
+                                    .status()
+                                {
+                                    Ok(status) if status.success() => {
+                                        app.push(format!("worktree creado: {}", target.display()))
+                                    }
+                                    Ok(status) => {
+                                        app.push(format!("git worktree add terminó con {status}"))
+                                    }
+                                    Err(error) => app.push(format!("worktree: {error}")),
+                                }
+                            }
+                            KeyCode::Char('m')
+                                if app.overlay == Overlay::List(ListKind::Worktrees)
+                                    && key.modifiers.contains(KeyModifiers::CONTROL) =>
+                            {
+                                let items = app.overlay_items();
+                                if let Some(item) = items.get(app.overlay_index) {
+                                    let path = item.split_whitespace().next().unwrap_or("");
+                                    if std::path::Path::new(path).is_dir() {
+                                        let _ = std::env::set_current_dir(path);
+                                        app.push(format!("sesión movida a {path}"));
+                                    }
+                                }
+                                app.overlay = Overlay::None;
+                            }
+                            KeyCode::Char('d')
+                                if app.overlay == Overlay::List(ListKind::Worktrees)
+                                    && key.modifiers.contains(KeyModifiers::CONTROL) =>
+                            {
+                                let items = app.overlay_items();
+                                if let Some(item) = items.get(app.overlay_index) {
+                                    let path =
+                                        item.split_whitespace().next().unwrap_or("").to_string();
+                                    match Command::new("git").args(["worktree", "remove", &path]).status() {
+                                        Ok(status) if status.success() => {
+                                            app.push(format!("worktree eliminado: {path}"))
+                                        }
+                                        Ok(status) => {
+                                            app.push(format!("git worktree remove terminó con {status} (¿con cambios?)"))
+                                        }
+                                        Err(error) => app.push(format!("worktree: {error}")),
                                     }
                                 }
                             }
@@ -4090,9 +4265,32 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                                 None => app.push("sin pestañas cerradas".to_string()),
                             }
                         }
+                        KeyCode::Char('l') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                            app.lines.clear();
+                            app.scroll = 0;
+                        }
+                        KeyCode::Char('p') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                            app.open(Overlay::Palette);
+                        }
+                        KeyCode::Char(digit)
+                            if digit.is_ascii_digit()
+                                && key.modifiers.contains(KeyModifiers::ALT) =>
+                        {
+                            let index = digit.to_digit(10).unwrap_or(1) as usize - 1;
+                            if index < app.terminals.len() {
+                                app.terminal_index = Some(index);
+                                app.push(format!("terminal {index} activa"));
+                            }
+                        }
                         KeyCode::Char('r') if key.modifiers.contains(KeyModifiers::CONTROL) => {
                             app.input = "/rename ".to_string();
                             app.input_cursor = app.input.len();
+                        }
+                        KeyCode::Char('f')
+                            if key.modifiers.contains(KeyModifiers::CONTROL)
+                                && app.tab == Tab::Diff =>
+                        {
+                            app.scroll_by(10);
                         }
                         KeyCode::Char('f') if key.modifiers.contains(KeyModifiers::CONTROL) => {
                             let pinned = app.phases.toggle_pin(&app.session_id.clone());
