@@ -485,9 +485,17 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
 
         let dir = tmp();
+        let shell = [
+            "/bin/sh".to_string(),
+            format!("{}/bin/sh", std::env::var("PREFIX").unwrap_or_default()),
+            "/usr/bin/sh".to_string(),
+        ]
+        .into_iter()
+        .find(|candidate| std::path::Path::new(candidate).exists())
+        .unwrap_or_else(|| "/bin/sh".to_string());
         let stub = dir.path().join("rust-anything");
         let script = format!(
-            "#!/bin/sh\n\
+            "#!{shell}\n\
              if [ \"$1\" = \"analyze\" ]; then\n\
              \tif [ \"$3\" = \"--json\" ]; then\n\
              \t\tif [ \"$4\" = \"-o\" ]; then printf '%s' '{FIXTURE}' > \"$5\"; fi\n\

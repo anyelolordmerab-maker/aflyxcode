@@ -1,0 +1,59 @@
+name: termux-tests
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 6 * * *"
+  workflow_run:
+    workflows: ["build"]
+    types: [completed]
+    branches: [master]
+
+# Sin cancel-in-progress: una ejecución qemu completa calienta la caché;
+# cancelarla a mitad la deja siempre fría.
+concurrency:
+  group: termux-tests
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  termux-qemu:
+    name: termux aarch64 (tests con qemu)
+    needs: termux
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - name: Registrar emulador qemu en binfmt
+        run: docker run --rm --privileged aptman/qus -s -- -p aarch64 arm
+      - name: Cache de cargo y target para Termux
+        uses: actions/cache@v4
+        with:
+          path: |
+            .cargo-termux
+            target-termux
+          key: termux-qemu-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            termux-qemu-
+      - name: Ejecutar la suite dentro de Termux (aarch64/bionic)
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod -R a+rwX "$PWD"
+          docker run --rm --privileged --security-opt seccomp:unconfined \
+            --platform linux/arm64 \
+            -v "$PWD:/work" -w /work \
+            -e CARGO_HOME=/work/.cargo-termux \
+            -e CARGO_TARGET_DIR=/work/target-termux \
+            termux/termux-docker:aarch64 bash -lc '
+              set -euo pipefail
+              pkg update -y
+              pkg install -y rust git clang make pkg-config
+              rustc --version
+              cargo --version
+              cargo test --locked --all-targets
+            '

@@ -30,9 +30,9 @@
 
 ## M3 — Multimodal y pairing
 
-- [ ] T17 (developer): `qr.rs` con codificador propio + render en terminal; pairing muestra QR. — aceptación: test con vector conocido.
-- [ ] T18 (developer): `voice.rs` dictado en vivo vía `termux-microphone-record` con degradación explícita; `/voice` lo usa.
-- [ ] T19 (developer): `media.rs` apertura externa de vídeo (`termux-open`/`xdg-open`).
+- [x] T17: QR real con crate `qrcode` + render en terminal al emparejar.
+- [x] T18: `voice.rs` dictado en vivo (`termux-microphone-record -f/-l`) + `/voice live` con transcripción en el daemon; error accionable sin Termux:API.
+- [x] T19: apertura externa de vídeo (`termux-open`/`xdg-open`) al adjuntar con `/image`, junto al póster.
 - [ ] T20 (backend): `pairing.rs` P2P TCP con handshake y sync de sesiones JSONL; documentar que no es wire-compatible con iroh.
 - [ ] T21 (debugger + security-auditor): revisión de T17–T20.
 

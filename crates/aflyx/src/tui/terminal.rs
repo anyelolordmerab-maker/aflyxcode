@@ -20,6 +20,30 @@ pub struct TerminalSession {
     exited: bool,
 }
 
+/// Shell por defecto: `$SHELL`/`$COMSPEC` si existe; en Unix, el primer
+/// `/bin/sh` o `$PREFIX/bin/sh` (Termux) que exista, y si no, `sh` por PATH.
+fn default_shell() -> String {
+    if cfg!(windows) {
+        return std::env::var("COMSPEC").unwrap_or_else(|_| "cmd.exe".to_string());
+    }
+    if let Ok(shell) = std::env::var("SHELL") {
+        if !shell.is_empty() && std::path::Path::new(&shell).exists() {
+            return shell;
+        }
+    }
+    let mut candidates = vec!["/bin/sh".to_string()];
+    if let Ok(prefix) = std::env::var("PREFIX") {
+        if !prefix.is_empty() {
+            candidates.push(format!("{prefix}/bin/sh"));
+        }
+    }
+    candidates.push("/usr/bin/sh".to_string());
+    candidates
+        .into_iter()
+        .find(|candidate| std::path::Path::new(candidate).exists())
+        .unwrap_or_else(|| "sh".to_string())
+}
+
 impl TerminalSession {
     pub fn new(rows: u16, cols: u16) -> Result<Self> {
         let size = PtySize {
@@ -32,15 +56,7 @@ impl TerminalSession {
         let pair = system
             .openpty(size)
             .context("abriendo PTY (portable-pty)")?;
-        let shell = std::env::var("SHELL")
-            .or_else(|_| std::env::var("COMSPEC"))
-            .unwrap_or_else(|_| {
-                if cfg!(windows) {
-                    "cmd.exe".to_string()
-                } else {
-                    "/bin/sh".to_string()
-                }
-            });
+        let shell = default_shell();
         let child = pair
             .slave
             .spawn_command(CommandBuilder::new(&shell))

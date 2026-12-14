@@ -52,6 +52,7 @@ mod telemetry;
 mod tool_registry;
 mod tools;
 mod tui;
+mod voice;
 mod workflow_authoring;
 mod workflows_io;
 mod workspace;

@@ -172,7 +172,7 @@ form.composer input{flex:1}
 <div id="sessions" style="margin-top:.5rem"></div></div></section>
 <section class="panel"><h2>Conversación</h2><div class="body" id="messages">(sin mensajes)</div>
 <form class="composer" id="send"><input id="msg" placeholder="Mensaje para el agente" autocomplete="off"><button>Enviar</button></form></section>
-<section class="panel"><h2>Estado en vivo</h2><div class="body"><div id="info"></div><h2 style="padding:.6rem 0;border:0">Eventos</h2><div id="events">Conectando…</div></div></section>
+<section class="panel"><h2>Estado en vivo</h2><div class="body"><div id="info"></div><h2 style="padding:.6rem 0;border:0">Proveedores</h2><div id="providers">Cargando…</div><h2 style="padding:.6rem 0;border:0">Configuración</h2><div id="settings">Cargando…</div><h2 style="padding:.6rem 0;border:0">Eventos</h2><div id="events">Conectando…</div></div></section>
 </main>
 <script>
 const token=new URLSearchParams(location.search).get('token')||'';
@@ -196,7 +196,21 @@ async function loadMessages(){
 document.getElementById('filter').oninput=loadSessions;
 document.getElementById('new').onclick=async()=>{const id='web-'+Date.now();await fetch('/api/session',{method:'POST',headers:H,body:JSON.stringify({id})});select(id)};
 document.getElementById('send').onsubmit=async e=>{e.preventDefault();const inp=document.getElementById('msg');if(!current||!inp.value)return;await fetch('/api/session/'+encodeURIComponent(current)+'/message',{method:'POST',headers:H,body:JSON.stringify({role:'user',content:inp.value})});inp.value='';loadMessages()};
-loadSessions().catch(()=>{});
+async function loadProviders(){
+ const box=document.getElementById('providers');try{
+ const r=await fetch('/api/provider',{headers:H});const v=await r.json();const list=v.data||v.providers||[];
+ box.innerHTML=list.length?'':'<div class="kv"><span>sin proveedores</span><span></span></div>';
+ for(const prov of list){const id=prov.id||prov.name||'?';const models=Array.isArray(prov.models)?prov.models.length:'?';const d=document.createElement('div');d.className='kv';d.innerHTML='<span>'+esc(id)+'</span><span>'+esc(models)+' modelos</span>';box.appendChild(d)}
+ }catch(_){box.textContent='no disponible'}
+}
+async function loadSettings(){
+ const box=document.getElementById('settings');try{
+ const r=await fetch('/api/config',{headers:H});const v=await r.json();const cfg=v.data||v;
+ box.innerHTML='';
+ for(const [k,val] of Object.entries(cfg).slice(0,12)){if(typeof val==='object')continue;const d=document.createElement('div');d.className='kv';d.innerHTML='<span>'+esc(k)+'</span><span>'+esc(val)+'</span>';box.appendChild(d)}
+ }catch(_){box.textContent='no disponible'}
+}
+loadSessions().catch(()=>{});loadProviders();loadSettings();
 fetch('/dashboard/ws?token='+encodeURIComponent(token)).then(r=>r.json()).then(info=>{
  const ws=new WebSocket(info.url+'?token='+encodeURIComponent(token)+'&since='+info.since);
  ws.onopen=()=>{document.getElementById('status').textContent='en vivo'};

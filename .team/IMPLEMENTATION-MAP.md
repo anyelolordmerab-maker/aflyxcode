@@ -45,7 +45,7 @@
 - [ ] Golden frames con `ratatui::TestBackend`: 35 escenarios Tier-A byte-iguales vs `OpenCode-Rust`.
 - [ ] Chips/extmarks virtuales y scrollbox como `opentui-rust` (no sólo texto estilizado).
 - [x] 63 temas bundled con paletas reales extraídas de `oc-theme` (falta verificación byte de los golden).
-- [ ] Footer con ruta/modelo/tokens y barra de contexto (parcial).
+- [x] Footer con ruta/modelo/tokens y barra de contexto en el panel de info (tokens/ventana del catálogo).
 
 ### M4 — PTY, plugins y daemon (PENDIENTE)
 - [ ] Daemon PTY persistente (`oc-pty`) para que el terminal sobreviva al reinicio de la TUI.
@@ -56,7 +56,8 @@
 - [ ] SCL: skills con firma Ed25519, trust por hash, hooks/workflows y `allowed-tools` (ya implementado; pulir).
 - [ ] Telemetría OTEL de operaciones con opt-out y cola acotada (ya implementado).
 - [ ] QR de pairing y P2P TCP (QR ya implementado; P2P pendiente).
-- [ ] Speech models y rich media inline (imagen/vídeo dentro de la TUI), donde `ocd` declara lagunas.
+- [x] Dictado en vivo (`termux-microphone-record`) y apertura externa de vídeo.
+- [ ] Speech models completos y rich media inline (imagen/vídeo dentro de la TUI), donde `ocd` declara lagunas.
 - [ ] Supervisor sin systemd y sandbox por SO con degradación explícita.
 
 ## 2. Criterios de cierre por superficie

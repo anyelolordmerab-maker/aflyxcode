@@ -89,6 +89,9 @@ pub struct Settings {
     pub output: OutputSettings,
     #[serde(default)]
     pub keybinds: BTreeMap<String, String>,
+    /// Valores genéricos de ajustes (claves con punto); retrocompatible.
+    #[serde(default)]
+    pub values: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -130,6 +133,7 @@ impl Default for Settings {
                 format: default_format(),
             },
             keybinds: BTreeMap::new(),
+            values: BTreeMap::new(),
         }
     }
 }
@@ -390,6 +394,13 @@ pub fn set(key: &str, value: &str) -> Result<PathBuf> {
                 bail!("keybinds requiere una acción, p. ej. keybinds.app.exit");
             }
             settings.keybinds.insert(action, value.to_string());
+        }
+        _ if key.contains('.')
+            && key
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c)) =>
+        {
+            settings.values.insert(key.to_string(), value.to_string());
         }
         _ => bail!(
             "clave desconocida: {key} (usa ui.theme, ui.color, output.format o keybinds.<acción>)"

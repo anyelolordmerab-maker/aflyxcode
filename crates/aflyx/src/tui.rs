@@ -16,7 +16,10 @@ use ratatui::{
     layout::{Alignment, Constraint, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Clear, List, ListItem, ListState, Paragraph},
+    widgets::{
+        Block, Clear, List, ListItem, ListState, Paragraph, Scrollbar, ScrollbarOrientation,
+        ScrollbarState,
+    },
     DefaultTerminal, Frame,
 };
 mod anim;
@@ -128,11 +131,148 @@ const COMMANDS: [(&str, &str); 73] = [
     ("/quit", "salir"),
 ];
 
-const SETTING_KEYS: [&str; 4] = [
-    "ui.theme",
-    "ui.color",
-    "output.format",
-    "keybinds.app.palette",
+/// Tabla completa de ajustes (34 filas con categoría), espejo de la
+/// `DialogConfig` del rival: título, categoría, clave y valores del ciclo.
+const SETTING_ROWS: [(&str, &str, &str, &[&str]); 34] = [
+    ("Theme", "Appearance", "ui.theme", &[]),
+    ("Color mode", "Appearance", "ui.color", &["true", "false"]),
+    (
+        "Animations",
+        "Appearance",
+        "ui.animations",
+        &["true", "false"],
+    ),
+    ("Sidebar", "Appearance", "ui.sidebar", &["true", "false"]),
+    (
+        "Thinking",
+        "Appearance",
+        "session.thinking",
+        &["true", "false"],
+    ),
+    ("Markdown", "Appearance", "ui.markdown", &["true", "false"]),
+    (
+        "Tool grouping",
+        "Session",
+        "session.grouping",
+        &["true", "false"],
+    ),
+    (
+        "Verbosity",
+        "Session",
+        "session.verbosity",
+        &["low", "medium", "high"],
+    ),
+    (
+        "Transcript images",
+        "Session",
+        "session.transcript_images",
+        &["true", "false"],
+    ),
+    ("TPS", "Session", "session.tps", &["true", "false"]),
+    (
+        "New session location",
+        "Session",
+        "session.new_location",
+        &["workspace", "home"],
+    ),
+    (
+        "Permissions",
+        "System",
+        "permissions.mode",
+        &["ask", "auto", "deny"],
+    ),
+    ("Mode", "System", "agent.mode", &["build", "plan", "review"]),
+    ("Scope", "System", "scope.default", &["project", "global"]),
+    ("Layout", "Appearance", "ui.layout", &["full", "mini"]),
+    (
+        "Indicators",
+        "Appearance",
+        "ui.indicators",
+        &["true", "false"],
+    ),
+    ("Layout", "Diff", "diff.layout", &["split", "unified"]),
+    ("Wrapping", "Diff", "diff.wrapping", &["true", "false"]),
+    ("File tree", "Diff", "diff.file_tree", &["true", "false"]),
+    (
+        "Single patch",
+        "Diff",
+        "diff.single_patch",
+        &["true", "false"],
+    ),
+    (
+        "Scroll speed",
+        "Input",
+        "input.scroll_speed",
+        &["1", "2", "3", "5"],
+    ),
+    (
+        "Acceleration",
+        "Input",
+        "input.acceleration",
+        &["true", "false"],
+    ),
+    ("Mouse", "Input", "input.mouse", &["true", "false"]),
+    (
+        "Keybinds",
+        "Input",
+        "keybinds.app.palette",
+        &["ctrl+p", "meta+p"],
+    ),
+    (
+        "Editor context",
+        "Prompt",
+        "prompt.editor_context",
+        &["true", "false"],
+    ),
+    (
+        "Large pastes",
+        "Prompt",
+        "prompt.paste",
+        &["compact", "full"],
+    ),
+    (
+        "Image previews",
+        "Prompt",
+        "prompt.image_previews",
+        &["true", "false"],
+    ),
+    (
+        "Leader timeout",
+        "Leader",
+        "leader.timeout",
+        &["2000", "2250", "2500", "3000"],
+    ),
+    (
+        "Notifications",
+        "System",
+        "notifications.enabled",
+        &["true", "false"],
+    ),
+    ("Sounds", "System", "sounds.enabled", &["true", "false"]),
+    (
+        "Volume",
+        "System",
+        "sounds.volume",
+        &["0", "25", "50", "75", "100"],
+    ),
+    (
+        "Window title",
+        "Appearance",
+        "ui.window_title",
+        &["true", "false"],
+    ),
+    (
+        "Copy behavior",
+        "System",
+        "clipboard.behavior",
+        &["copy", "osc52"],
+    ),
+    (
+        "Developer tools",
+        "System",
+        "devtools.enabled",
+        &["true", "false"],
+    ),
 ];
 
 #[derive(Debug)]
@@ -142,6 +282,7 @@ enum ChatEvent {
     Tool(String, String, String),
     Done(#[allow(dead_code)] String),
     Error(String),
+    Voice(String),
 }
 
 #[derive(Debug, Clone, Default)]
@@ -304,6 +445,28 @@ fn open_external_url(url: &str) -> std::result::Result<(), String> {
         }
     }
     Err(last_error.unwrap_or_else(|| "no hay abridor de URLs disponible".into()))
+}
+
+/// Abre un archivo (vídeo) con el reproductor del sistema; error accionable
+/// si no hay ninguno disponible.
+fn open_external_path(path: &str) -> std::result::Result<(), String> {
+    let candidates: Vec<Vec<&str>> = vec![vec!["termux-open"], vec!["xdg-open"], vec!["open"]];
+    let mut last_error = None;
+    for cmd in candidates {
+        match std::process::Command::new(cmd[0])
+            .args(&cmd[1..])
+            .arg(path)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+        {
+            Ok(status) if status.success() => return Ok(()),
+            Ok(status) => last_error = Some(format!("{} terminó con {status}", cmd[0])),
+            Err(error) => last_error = Some(format!("{}: {error}", cmd[0])),
+        }
+    }
+    Err(last_error.unwrap_or_else(|| "no hay reproductor externo disponible".into()))
 }
 
 /// Cita un argumento para pasarlo por el shell del terminal embebido.
@@ -710,7 +873,10 @@ fn input_spans(input: &str, accent: Color) -> Vec<Span<'static>> {
             let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
             spans.push(Span::styled(
                 rest[..end].to_string(),
-                Style::new().fg(accent).add_modifier(Modifier::BOLD),
+                Style::new()
+                    .fg(Color::Black)
+                    .bg(accent)
+                    .add_modifier(Modifier::BOLD),
             ));
             rest = &rest[end..];
         } else {
@@ -798,6 +964,9 @@ enum Overlay {
     Provider,
     Permission,
     List(ListKind),
+    ErrorDetails,
+    Alert,
+    Confirm,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -879,6 +1048,16 @@ impl ListKind {
     }
 }
 
+#[derive(Debug, Clone)]
+struct ConfirmDialog {
+    title: String,
+    message: String,
+    confirm_label: String,
+    cancel_label: String,
+    action: String,
+    active_confirm: bool,
+}
+
 struct App {
     tab: Tab,
     title: String,
@@ -948,6 +1127,10 @@ struct App {
     which_key_pending: bool,
     tab_unread: Vec<bool>,
     info_panel: bool,
+    mini_mode: bool,
+    error_detail: Option<(String, String, String)>,
+    alert_dialog: Option<(String, String)>,
+    confirm_dialog: Option<ConfirmDialog>,
 }
 
 impl App {
@@ -1089,6 +1272,10 @@ impl App {
             which_key_pending: false,
             tab_unread: Vec::new(),
             info_panel: true,
+            mini_mode: false,
+            error_detail: None,
+            alert_dialog: None,
+            confirm_dialog: None,
         })
     }
 
@@ -1266,6 +1453,17 @@ impl App {
                         content.push_str(&text);
                     }
                     self.scroll = self.chat.messages.len().saturating_sub(1);
+                }
+                ChatEvent::Voice(text) => {
+                    self.chat.pending = false;
+                    self.rx = None;
+                    let text = text.trim().to_string();
+                    if text.is_empty() {
+                        self.push("voz: transcripción vacía".to_string());
+                    } else {
+                        self.push(format!("voz: {text}"));
+                        self.start_chat(text);
+                    }
                 }
                 ChatEvent::Done(_) => {
                     self.chat.pending = false;
@@ -2681,7 +2879,13 @@ impl App {
                 .iter()
                 .map(|(cmd, desc)| format!("{cmd:<16} {desc}"))
                 .collect(),
-            Overlay::Settings => SETTING_KEYS.iter().map(|key| key.to_string()).collect(),
+            Overlay::Settings => {
+                let (settings, _) = crate::settings::load().unwrap_or_default();
+                SETTING_ROWS
+                    .iter()
+                    .map(|row| format!("{} — {}", row.0, self.setting_label(&settings, row)))
+                    .collect()
+            }
             Overlay::Model => {
                 let mut models = crate::settings_catalog::lookup(&self.provider)
                     .map(|p| p.models)
@@ -2707,6 +2911,34 @@ impl App {
                 "r) rechazar".to_string(),
                 "d) rechazar siempre".to_string(),
             ],
+            Overlay::ErrorDetails => match &self.error_detail {
+                Some((_, source, body)) => {
+                    let mut items = vec![source.clone(), String::new()];
+                    items.extend(body.lines().map(str::to_string));
+                    items.push(String::new());
+                    items.push("i investigar · c copiar detalles · esc volver".to_string());
+                    items
+                }
+                None => vec!["sin detalles de error".to_string()],
+            },
+            Overlay::Alert => match &self.alert_dialog {
+                Some((_, message)) => {
+                    vec![message.clone(), String::new(), "ok (Enter)".to_string()]
+                }
+                None => vec![" ".to_string()],
+            },
+            Overlay::Confirm => match &self.confirm_dialog {
+                Some(dialog) => vec![
+                    dialog.message.clone(),
+                    String::new(),
+                    if dialog.active_confirm {
+                        format!("{}   › {}", dialog.cancel_label, dialog.confirm_label)
+                    } else {
+                        format!("› {}   {}", dialog.cancel_label, dialog.confirm_label)
+                    },
+                ],
+                None => vec![" ".to_string()],
+            },
             Overlay::List(kind) => self.list_dialog_items(kind),
             Overlay::None | Overlay::Palette => Vec::new(),
         }
@@ -3238,51 +3470,103 @@ impl App {
         }
     }
 
-    fn cycle_setting(&mut self, key: &str) {
-        let result: Result<String> = (|| match key {
-            "ui.theme" => {
-                let themes = crate::settings::list_themes()?;
-                if themes.is_empty() {
-                    anyhow::bail!("no hay temas disponibles");
-                }
-                let index = themes.iter().position(|t| t == &self.theme).unwrap_or(0);
-                let next = themes[(index + 1) % themes.len()].clone();
-                self.theme = next.clone();
-                crate::settings::set(key, &next)?;
-                Ok(next)
+    fn setting_label(
+        &self,
+        settings: &crate::settings::Settings,
+        row: &(&str, &str, &str, &[&str]),
+    ) -> String {
+        let boolean = |value: bool| if value { "true" } else { "false" };
+        match row.2 {
+            "ui.theme" => self.theme.clone(),
+            "ui.color" => boolean(settings.ui.color),
+            "ui.animations" => boolean(self.phases.animations_enabled),
+            "ui.sidebar" => boolean(self.sidebar_open),
+            "session.thinking" => boolean(self.chat.show_thinking),
+            "session.grouping" => boolean(self.chat.grouping),
+            "session.verbosity" => {
+                ["low", "medium", "high"][self.phases.verbosity as usize].to_string()
             }
-            "ui.color" => {
-                let (settings, _) = crate::settings::load()?;
-                let next = if settings.ui.color { "false" } else { "true" };
-                crate::settings::set(key, next)?;
-                Ok(next.to_string())
-            }
-            "output.format" => {
-                let (settings, _) = crate::settings::load()?;
-                let next = if settings.output.format == "json" {
-                    "text"
-                } else {
-                    "json"
+            "diff.layout" => if self.diff_split { "split" } else { "unified" }.to_string(),
+            "diff.wrapping" => boolean(self.phases.diff_wrap),
+            "diff.file_tree" => boolean(self.diff_tree),
+            "diff.single_patch" => boolean(self.diff_single),
+            "keybinds.app.palette" => self
+                .keybinds
+                .get("app.palette")
+                .cloned()
+                .unwrap_or_else(|| "ctrl+p".to_string()),
+            key => settings
+                .values
+                .get(key)
+                .cloned()
+                .or_else(|| row.3.first().map(|value| value.to_string()))
+                .unwrap_or_else(|| "-".to_string()),
+        }
+    }
+
+    fn apply_setting_live(&mut self, key: &str, value: &str) {
+        let on = value == "true";
+        match key {
+            "ui.animations" => self.phases.animations_enabled = on,
+            "ui.sidebar" => self.sidebar_open = on,
+            "session.thinking" => self.chat.show_thinking = on,
+            "session.grouping" => self.chat.grouping = on,
+            "session.verbosity" => {
+                self.phases.verbosity = match value {
+                    "low" => 0,
+                    "high" => 2,
+                    _ => 1,
                 };
-                crate::settings::set(key, next)?;
-                Ok(next.to_string())
+                self.chat.verbosity = self.phases.verbosity;
             }
+            "diff.layout" => self.diff_split = value == "split",
+            "diff.wrapping" => self.phases.diff_wrap = on,
+            "diff.file_tree" => self.diff_tree = on,
+            "diff.single_patch" => self.diff_single = on,
             "keybinds.app.palette" => {
-                let next = if self.keybinds.get("app.palette").map(String::as_str) == Some("meta+p")
-                {
-                    "ctrl+p"
-                } else {
-                    "meta+p"
-                };
                 self.keybinds
-                    .insert("app.palette".to_string(), next.to_string());
-                crate::settings::set(key, next)?;
-                Ok(next.to_string())
+                    .insert("app.palette".to_string(), value.to_string());
             }
-            _ => Ok(key.to_string()),
-        })();
-        match result {
-            Ok(value) => self.push(format!("{key} = {value}")),
+            _ => {}
+        }
+    }
+
+    fn cycle_setting(&mut self, key: &str) {
+        let Some(row) = SETTING_ROWS.iter().find(|entry| entry.2 == key) else {
+            self.push(format!("ajuste desconocido: {key}"));
+            return;
+        };
+        let (settings, _) = crate::settings::load().unwrap_or_default();
+        let current = self.setting_label(&settings, row);
+        let next: String = if row.2 == "ui.theme" {
+            match crate::settings::list_themes() {
+                Ok(themes) if !themes.is_empty() => {
+                    let index = themes.iter().position(|t| t == &self.theme).unwrap_or(0);
+                    let next = themes[(index + 1) % themes.len()].clone();
+                    self.theme = next.clone();
+                    next
+                }
+                _ => {
+                    self.push("no se pudo cambiar ui.theme: sin temas".to_string());
+                    return;
+                }
+            }
+        } else if row.3.is_empty() {
+            self.push(format!("{} no tiene valores configurables", row.0));
+            return;
+        } else {
+            let index = row
+                .3
+                .iter()
+                .position(|value| *value == current)
+                .unwrap_or(0);
+            row.3[(index + 1) % row.3.len()].to_string()
+        };
+        match crate::settings::set(key, &next) {
+            Ok(_) => {
+                self.apply_setting_live(key, &next);
+                self.push(format!("{} = {next}", row.0));
+            }
             Err(error) => self.push(format!("no se pudo cambiar {key}: {error:#}")),
         }
     }
@@ -3290,7 +3574,7 @@ impl App {
     fn select_overlay_item(&mut self) {
         match self.overlay {
             Overlay::Settings => {
-                let key = SETTING_KEYS[self.overlay_index.min(SETTING_KEYS.len() - 1)];
+                let key = SETTING_ROWS[self.overlay_index.min(SETTING_ROWS.len() - 1)].2;
                 self.cycle_setting(key);
             }
             Overlay::Provider => {
@@ -3568,10 +3852,18 @@ impl App {
                         }
                         self.overlay = Overlay::None;
                     }
+                    ListKind::Errors => {
+                        let title = if item.starts_with("daemon:") {
+                            "Estado del daemon"
+                        } else {
+                            "Error registrado"
+                        };
+                        let body = item.clone();
+                        self.open_error_details(title, &body, &body);
+                    }
                     ListKind::Mcp
                     | ListKind::Debug
                     | ListKind::Status
-                    | ListKind::Errors
                     | ListKind::Experiments
                     | ListKind::Integrations
                     | ListKind::ShellOut
@@ -3581,6 +3873,19 @@ impl App {
                     }
                 }
             }
+            Overlay::ErrorDetails => {
+                if let Some((title, source, body)) = self.error_detail.clone() {
+                    match copy_text_to_clipboard(&format!("{title}\n{source}\n{body}")) {
+                        Ok(()) => self.push("detalles de error copiados".to_string()),
+                        Err(error) => self.push(format!("copiar detalles: {error}")),
+                    }
+                }
+                self.overlay = Overlay::None;
+            }
+            Overlay::Alert => {
+                self.overlay = Overlay::None;
+            }
+            Overlay::Confirm => self.resolve_confirm(),
             Overlay::Permission => self.resolve_permission(self.overlay_index == 0),
             Overlay::Help | Overlay::None | Overlay::Palette => self.overlay = Overlay::None,
         }
@@ -3594,6 +3899,55 @@ impl App {
     fn open(&mut self, overlay: Overlay) {
         self.overlay = overlay;
         self.overlay_index = 0;
+    }
+
+    fn open_error_details(&mut self, title: &str, source: &str, body: &str) {
+        self.error_detail = Some((title.to_string(), source.to_string(), body.to_string()));
+        self.open(Overlay::ErrorDetails);
+    }
+
+    fn open_alert(&mut self, title: &str, message: &str) {
+        self.alert_dialog = Some((title.to_string(), message.to_string()));
+        self.open(Overlay::Alert);
+    }
+
+    fn open_confirm(
+        &mut self,
+        title: &str,
+        message: &str,
+        confirm_label: &str,
+        cancel_label: &str,
+        action: &str,
+    ) {
+        self.confirm_dialog = Some(ConfirmDialog {
+            title: title.to_string(),
+            message: message.to_string(),
+            confirm_label: confirm_label.to_string(),
+            cancel_label: cancel_label.to_string(),
+            action: action.to_string(),
+            active_confirm: true,
+        });
+        self.open(Overlay::Confirm);
+    }
+
+    fn resolve_confirm(&mut self) {
+        let Some(dialog) = self.confirm_dialog.take() else {
+            self.overlay = Overlay::None;
+            return;
+        };
+        self.overlay = Overlay::None;
+        if dialog.active_confirm {
+            if dialog.action.starts_with('/') {
+                let action = dialog.action.clone();
+                self.execute_slash(&action);
+            } else if !dialog.action.is_empty() && self.execute_action(&dialog.action) {
+                // acción ejecutada por nombre
+            } else if !dialog.action.is_empty() {
+                self.push(dialog.action.clone());
+            }
+        } else {
+            self.push("cancelado".to_string());
+        }
     }
 
     fn next_tab(&mut self) {
@@ -4573,8 +4927,14 @@ impl App {
                             }
                             self.push(format!("video adjunto; póster en {png}"));
                         }
+                        Err(error) => self.push(format!("video adjunto como mención ({error})")),
+                    }
+                    match open_external_path(args) {
+                        Ok(()) => {
+                            self.push("video abierto en el reproductor del sistema".to_string())
+                        }
                         Err(error) => {
-                            self.push(format!("video adjunto como mención ({error})"))
+                            self.push(format!("reproductor externo: {error}"));
                         }
                     }
                 } else {
@@ -4790,12 +5150,22 @@ impl App {
                 let name = args.trim();
                 if name.is_empty() {
                     self.push("uso: /skill-trust <skill>".to_string());
-                } else if let Some(entry) = self.skill_entries().into_iter().find(|s| s.metadata.name == name) {
+                } else if let Some(entry) = self
+                    .skill_entries()
+                    .into_iter()
+                    .find(|s| s.metadata.name == name)
+                {
                     match crate::skill_layer::load_capabilities(&entry) {
-                        Ok(Some(cap)) => match crate::skill_layer::trust_skill(&cap.skill, &cap.hash) {
-                            Ok(()) => self.push(format!("trust guardado: {} ({})", cap.skill, &cap.hash[..12])),
-                            Err(error) => self.push(format!("skill-trust: {error}")),
-                        },
+                        Ok(Some(cap)) => {
+                            match crate::skill_layer::trust_skill(&cap.skill, &cap.hash) {
+                                Ok(()) => self.push(format!(
+                                    "trust guardado: {} ({})",
+                                    cap.skill,
+                                    &cap.hash[..12]
+                                )),
+                                Err(error) => self.push(format!("skill-trust: {error}")),
+                            }
+                        }
                         Ok(None) => self.push(format!("{name} no declara capabilities")),
                         Err(error) => self.push(format!("skill-trust: {error}")),
                     }
@@ -4879,7 +5249,91 @@ impl App {
             "/changes-dialog" => self.open(Overlay::List(ListKind::Changes)),
             "/instructions-dialog" => self.open(Overlay::List(ListKind::Instructions)),
             "/voice" => {
-                match std::env::var("AFLYX_VOICE_TRANSCRIPT_FILE") {
+                if args.trim().eq_ignore_ascii_case("live") {
+                    self.push("dictado en vivo (5 s)…".to_string());
+                    let (tx, rx) = std::sync::mpsc::channel();
+                    self.rx = Some(rx);
+                    self.chat.pending = true;
+                    let server =
+                        env::var("AFLYX_SERVER").unwrap_or_else(|_| "http://127.0.0.1:8787".into());
+                    let token = env::var("AFLYX_API_TOKEN").unwrap_or_default();
+                    std::thread::spawn(move || {
+                        let path = match crate::voice::record_live(5) {
+                            Ok(path) => path,
+                            Err(error) => {
+                                let _ = tx.send(ChatEvent::Error(format!("voz: {error}")));
+                                return;
+                            }
+                        };
+                        let bytes = match std::fs::read(&path) {
+                            Ok(bytes) => bytes,
+                            Err(error) => {
+                                let _ = tx.send(ChatEvent::Error(format!("voz: {error}")));
+                                return;
+                            }
+                        };
+                        let runtime = match tokio::runtime::Builder::new_current_thread()
+                            .enable_all()
+                            .build()
+                        {
+                            Ok(runtime) => runtime,
+                            Err(error) => {
+                                let _ = tx.send(ChatEvent::Error(error.to_string()));
+                                return;
+                            }
+                        };
+                        runtime.block_on(async move {
+                            let client = match reqwest::Client::builder()
+                                .timeout(std::time::Duration::from_secs(60))
+                                .build()
+                            {
+                                Ok(client) => client,
+                                Err(error) => {
+                                    let _ = tx.send(ChatEvent::Error(error.to_string()));
+                                    return;
+                                }
+                            };
+                            let payload = serde_json::json!({
+                                "audio_base64": crate::voice::base64_encode(&bytes),
+                                "mime": "audio/wav",
+                                "language": "es",
+                            });
+                            match client
+                                .post(format!("{server}/api/ext/voice/transcribe"))
+                                .bearer_auth(&token)
+                                .json(&payload)
+                                .send()
+                                .await
+                            {
+                                Ok(response) if response.status().is_success() => {
+                                    match response.json::<serde_json::Value>().await {
+                                        Ok(value) => {
+                                            let text = value
+                                                .get("data")
+                                                .and_then(|data| data.get("text"))
+                                                .and_then(|text| text.as_str())
+                                                .unwrap_or("")
+                                                .to_string();
+                                            let _ = tx.send(ChatEvent::Voice(text));
+                                        }
+                                        Err(error) => {
+                                            let _ = tx.send(ChatEvent::Error(error.to_string()));
+                                        }
+                                    }
+                                }
+                                Ok(response) => {
+                                    let status = response.status();
+                                    let _ =
+                                        tx.send(ChatEvent::Error(format!("voz: HTTP {status}")));
+                                }
+                                Err(error) => {
+                                    let _ = tx.send(ChatEvent::Error(error.to_string()));
+                                }
+                            }
+                        });
+                    });
+                } else {
+                    match std::env::var("AFLYX_VOICE_TRANSCRIPT_FILE") {
                     Ok(file) => match fs::read_to_string(&file) {
                         Ok(text) if !text.trim().is_empty() => {
                             let text = text.trim().to_string();
@@ -4894,6 +5348,7 @@ impl App {
                             .to_string(),
                     ),
                 }
+                }
             }
             "/problems-dialog" => {
                 self.diagnostics = collect_diagnostics();
@@ -4902,29 +5357,67 @@ impl App {
             "/experiments" => self.open(Overlay::List(ListKind::Experiments)),
             "/toggle-animations" => {
                 self.phases.animations_enabled = !self.phases.animations_enabled;
-                self.push(format!("animaciones {}", if self.phases.animations_enabled { "activadas" } else { "desactivadas" }));
+                self.push(format!(
+                    "animaciones {}",
+                    if self.phases.animations_enabled {
+                        "activadas"
+                    } else {
+                        "desactivadas"
+                    }
+                ));
             }
             "/toggle-diffwrap" => {
                 self.phases.diff_wrap = !self.phases.diff_wrap;
-                self.push(format!("diff wrap {}", if self.phases.diff_wrap { "activado" } else { "desactivado" }));
+                self.push(format!(
+                    "diff wrap {}",
+                    if self.phases.diff_wrap {
+                        "activado"
+                    } else {
+                        "desactivado"
+                    }
+                ));
             }
             "/toggle-paste-summary" => {
                 self.phases.paste_summary = !self.phases.paste_summary;
-                self.push(format!("resumen de pegado {}", if self.phases.paste_summary { "activado" } else { "desactivado" }));
+                self.push(format!(
+                    "resumen de pegado {}",
+                    if self.phases.paste_summary {
+                        "activado"
+                    } else {
+                        "desactivado"
+                    }
+                ));
             }
             "/toggle-file-context" => {
                 self.phases.file_context = !self.phases.file_context;
-                self.push(format!("contexto de archivos {}", if self.phases.file_context { "activado" } else { "desactivado" }));
+                self.push(format!(
+                    "contexto de archivos {}",
+                    if self.phases.file_context {
+                        "activado"
+                    } else {
+                        "desactivado"
+                    }
+                ));
             }
             "/toggle-grouping" => {
                 self.phases.exploration_grouping = !self.phases.exploration_grouping;
                 self.chat.grouping = self.phases.exploration_grouping;
-                self.push(format!("agrupación de herramientas {}", if self.phases.exploration_grouping { "activada" } else { "desactivada" }));
+                self.push(format!(
+                    "agrupación de herramientas {}",
+                    if self.phases.exploration_grouping {
+                        "activada"
+                    } else {
+                        "desactivada"
+                    }
+                ));
             }
             "/verbosity" => {
                 self.phases.verbosity = (self.phases.verbosity + 1) % 3;
                 self.chat.verbosity = self.phases.verbosity;
-                self.push(format!("verbosidad: {}", ["mínima", "normal", "detallada"][self.phases.verbosity as usize]));
+                self.push(format!(
+                    "verbosidad: {}",
+                    ["mínima", "normal", "detallada"][self.phases.verbosity as usize]
+                ));
             }
             "/speak" => {
                 if args.trim().is_empty() {
@@ -4936,21 +5429,36 @@ impl App {
                     self.rx = Some(rx);
                     self.chat.pending = true;
                     self.chat.messages.push(("assistant".into(), String::new()));
-                    let server = env::var("AFLYX_SERVER")
-                        .unwrap_or_else(|_| "http://127.0.0.1:8787".into());
+                    let server =
+                        env::var("AFLYX_SERVER").unwrap_or_else(|_| "http://127.0.0.1:8787".into());
                     let token = env::var("AFLYX_API_TOKEN").unwrap_or_default();
                     std::thread::spawn(move || {
-                        let runtime = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
+                        let runtime = match tokio::runtime::Builder::new_current_thread()
+                            .enable_all()
+                            .build()
+                        {
                             Ok(r) => r,
-                            Err(e) => { let _ = tx.send(ChatEvent::Error(e.to_string())); return; }
+                            Err(e) => {
+                                let _ = tx.send(ChatEvent::Error(e.to_string()));
+                                return;
+                            }
                         };
                         runtime.block_on(async move {
-                            let client = match reqwest::Client::builder().timeout(std::time::Duration::from_secs(60)).build() {
+                            let client = match reqwest::Client::builder()
+                                .timeout(std::time::Duration::from_secs(60))
+                                .build()
+                            {
                                 Ok(c) => c,
-                                Err(e) => { let _ = tx.send(ChatEvent::Error(e.to_string())); return; }
+                                Err(e) => {
+                                    let _ = tx.send(ChatEvent::Error(e.to_string()));
+                                    return;
+                                }
                             };
                             match client
-                                .post(format!("{}/api/ext/voice/speech", server.trim_end_matches('/')))
+                                .post(format!(
+                                    "{}/api/ext/voice/speech",
+                                    server.trim_end_matches('/')
+                                ))
                                 .bearer_auth(&token)
                                 .json(&serde_json::json!({"text": text, "voice": "alloy"}))
                                 .send()
@@ -4958,13 +5466,22 @@ impl App {
                             {
                                 Ok(resp) => match resp.json::<serde_json::Value>().await {
                                     Ok(value) => {
-                                        let bytes = value.pointer("/data/bytes").and_then(|v| v.as_u64()).unwrap_or(0);
-                                        let _ = tx.send(ChatEvent::Token(format!("TTS: {bytes} bytes de audio")));
+                                        let bytes = value
+                                            .pointer("/data/bytes")
+                                            .and_then(|v| v.as_u64())
+                                            .unwrap_or(0);
+                                        let _ = tx.send(ChatEvent::Token(format!(
+                                            "TTS: {bytes} bytes de audio"
+                                        )));
                                         let _ = tx.send(ChatEvent::Done(String::new()));
                                     }
-                                    Err(e) => { let _ = tx.send(ChatEvent::Error(e.to_string())); }
+                                    Err(e) => {
+                                        let _ = tx.send(ChatEvent::Error(e.to_string()));
+                                    }
                                 },
-                                Err(e) => { let _ = tx.send(ChatEvent::Error(e.to_string())); }
+                                Err(e) => {
+                                    let _ = tx.send(ChatEvent::Error(e.to_string()));
+                                }
                             }
                         });
                     });
@@ -5382,6 +5899,7 @@ pub struct MiniOptions {
 fn apply_mini_options(app: &mut App, options: &MiniOptions) {
     app.info_panel = false;
     app.sidebar_open = false;
+    app.mini_mode = true;
     if let Some(model) = &options.model {
         if let Some((provider, rest)) = model.split_once('/') {
             app.provider = provider.to_string();
@@ -5442,7 +5960,30 @@ fn apply_mini_options(app: &mut App, options: &MiniOptions) {
 }
 
 pub fn run() -> Result<()> {
-    run_inner(&MiniOptions::default())
+    run_inner(&MiniOptions::default()).map(|_| ())
+}
+
+/// Líneas del splash de salida del modo mini (scrollback): marca +
+/// `Session <prompt>` + `Continue aflyx mini -s <sesión>`, como el golden
+/// del rival pero con nuestra marca y binario.
+fn exit_splash_lines(session: &str, prompt: &str) -> Vec<String> {
+    let gray = "\x1b[90m";
+    let bold = "\x1b[1;38;5;255m";
+    let shade = "\x1b[48;5;233m";
+    let reset = "\x1b[0m";
+    vec![
+        format!("{gray}█▀  ▀█{reset}              {gray}Session {reset}{bold}{prompt}{reset}"),
+        format!(
+            "{gray}█{reset}{shade}    {reset}{gray}█{reset}              {gray}Continue {reset}{bold}aflyx mini -s {session}{reset}"
+        ),
+        format!("{gray}▀▀▀▀▀▀{reset}"),
+    ]
+}
+
+fn print_exit_splash(session: &str, prompt: &str) {
+    for line in exit_splash_lines(session, prompt) {
+        println!("{line}");
+    }
 }
 
 /// Interfaz preguntar en modo mini: la misma TUI, sin panel lateral y con
@@ -5452,10 +5993,13 @@ pub fn run_mini() -> Result<()> {
 }
 
 pub fn run_mini_with(options: MiniOptions) -> Result<()> {
-    run_inner(&options)
+    let prompt = options.prompt.clone().unwrap_or_default();
+    let session = run_inner(&options)?;
+    print_exit_splash(&session, &prompt);
+    Ok(())
 }
 
-fn run_inner(options: &MiniOptions) -> Result<()> {
+fn run_inner(options: &MiniOptions) -> Result<String> {
     let mut stdout = io::stdout();
     execute!(stdout, EnableMouseCapture)?;
     ratatui::run(splash)?;
@@ -5482,7 +6026,8 @@ fn run_inner(options: &MiniOptions) -> Result<()> {
     }
     let result = ratatui::run(|terminal| event_loop(terminal, &mut app));
     let cleanup = execute!(stdout, DisableMouseCapture);
-    result.and(cleanup.map_err(Into::into))
+    result.and(cleanup.map_err(Into::into))?;
+    Ok(app.session_id.clone())
 }
 
 /// Pantalla de arranque animada con marca AflyxCode.
@@ -6100,7 +6645,44 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                             {
                                 app.steer_draft.pop();
                             }
-                            KeyCode::Esc => app.overlay = Overlay::None,
+                            KeyCode::Char('i') if app.overlay == Overlay::ErrorDetails => {
+                                if let Some((_, _, body)) = app.error_detail.clone() {
+                                    app.overlay = Overlay::None;
+                                    app.input = format!("Investiga este error: {body}");
+                                    app.input_cursor = app.input.len();
+                                    app.push("detalles de error en el prompt".to_string());
+                                }
+                            }
+                            KeyCode::Char('c') if app.overlay == Overlay::ErrorDetails => {
+                                if let Some((title, source, body)) = app.error_detail.clone() {
+                                    match copy_text_to_clipboard(&format!(
+                                        "{title}\n{source}\n{body}"
+                                    )) {
+                                        Ok(()) => {
+                                            app.push("detalles de error copiados".to_string())
+                                        }
+                                        Err(error) => app.push(format!("copiar detalles: {error}")),
+                                    }
+                                }
+                            }
+                            KeyCode::Left
+                            | KeyCode::Right
+                            | KeyCode::Char('h')
+                            | KeyCode::Char('l')
+                            | KeyCode::Tab
+                                if app.overlay == Overlay::Confirm =>
+                            {
+                                if let Some(dialog) = &mut app.confirm_dialog {
+                                    dialog.active_confirm = !dialog.active_confirm;
+                                }
+                            }
+                            KeyCode::Esc => {
+                                if app.overlay == Overlay::ErrorDetails {
+                                    app.open(Overlay::List(ListKind::Errors));
+                                } else {
+                                    app.overlay = Overlay::None;
+                                }
+                            }
                             _ => {}
                         }
                     }
@@ -7466,9 +8048,54 @@ fn chat_view(app: &App, width: usize) -> Vec<Line<'static>> {
 }
 
 /// Dibujo responsive: 40/50 columnas (móvil), 70 (compacto) y 95+ (escritorio).
+/// Layout mini del rival: mensajes y dock de prompt, sin header ni métricas.
+fn draw_mini(frame: &mut Frame, app: &App, accent: Color) {
+    let [body, footer] =
+        Layout::vertical([Constraint::Min(1), Constraint::Length(3)]).areas(frame.area());
+    let width = (body.width.saturating_sub(2) as usize).max(8);
+    let mut lines = chat_view(app, width);
+    let viewport = (body.height.saturating_sub(2) as usize).max(1);
+    let max_start = lines.len().saturating_sub(viewport);
+    let start = app.scroll.min(max_start);
+    let visible: Vec<Line<'static>> = lines.drain(..).skip(start).take(viewport).collect();
+    frame.render_widget(
+        Paragraph::new(visible).block(Block::bordered().title(" mini ")),
+        body,
+    );
+    let mut prompt_spans = vec![Span::styled("┃ ", Style::new().fg(accent))];
+    prompt_spans.extend(input_spans(&app.input, accent));
+    let agent = app
+        .phases
+        .agent
+        .clone()
+        .unwrap_or_else(|| "Build".to_string());
+    let model = if app.model == "(auto)" {
+        app.provider.clone()
+    } else {
+        app.model.clone()
+    };
+    let status = Line::from(vec![
+        Span::styled(agent, Style::new().fg(accent)),
+        Span::styled(" · ", Style::new().fg(Color::DarkGray)),
+        Span::styled(model, Style::new().fg(Color::White)),
+        Span::styled(" · ", Style::new().fg(Color::DarkGray)),
+        Span::styled("ctrl+p", Style::new().fg(Color::White)),
+        Span::styled(" menu", Style::new().fg(Color::DarkGray)),
+    ]);
+    frame.render_widget(
+        Paragraph::new(vec![Line::from(prompt_spans), status])
+            .block(Block::bordered().title(" prompt ")),
+        footer,
+    );
+}
+
 fn draw(frame: &mut Frame, app: &mut App) {
     let (accent, good, bad) = theme_colors(&app.theme);
     let area = frame.area();
+    if app.mini_mode && app.overlay == Overlay::None {
+        draw_mini(frame, app, accent);
+        return;
+    }
     let fx_frame = if app.phases.animations_enabled {
         app.chat.frame
     } else {
@@ -7695,6 +8322,7 @@ fn draw(frame: &mut Frame, app: &mut App) {
             })
             .collect()
     };
+    let total_lines = document.len();
     let viewport = body.height.saturating_sub(2) as usize;
     let max_start = document.len().saturating_sub(viewport.max(1));
     let start = app.scroll.min(max_start);
@@ -7707,6 +8335,16 @@ fn draw(frame: &mut Frame, app: &mut App) {
         Paragraph::new(visible).block(Block::bordered().title(app.tab.name())),
         body,
     );
+    if app.scrollbar && total_lines > viewport.max(1) {
+        let mut scrollbar_state = ScrollbarState::new(total_lines)
+            .viewport_content_length(viewport.max(1))
+            .position(start);
+        frame.render_stateful_widget(
+            Scrollbar::new(ScrollbarOrientation::VerticalRight),
+            body,
+            &mut scrollbar_state,
+        );
+    }
 
     if !compact {
         let mut metrics = format!(
@@ -7802,6 +8440,17 @@ fn draw(frame: &mut Frame, app: &mut App) {
         status_parts.push(app.theme.clone());
     }
     if area.width >= 90 {
+        status_parts.push(format!("tokens {}", app.metrics.tokens));
+        let full_path = app.session_path.display().to_string();
+        let short_path: String = full_path
+            .chars()
+            .rev()
+            .take(24)
+            .collect::<String>()
+            .chars()
+            .rev()
+            .collect();
+        status_parts.push(format!("ruta {short_path}"));
         status_parts.push(format!("img {}", app.viewer.count()));
         if let Some(label) = &app.last_checkpoint {
             status_parts.push(format!("ckpt {}", &label[..label.len().min(19)]));
@@ -7828,15 +8477,30 @@ fn draw(frame: &mut Frame, app: &mut App) {
     }
 
     if app.overlay != Overlay::None {
-        let title = match app.overlay {
-            Overlay::Help => "Ayuda / comandos",
-            Overlay::Settings => "Settings (Enter cambia el valor)",
-            Overlay::Model => "Select model · View all integrations ctrl+a",
-            Overlay::Provider => "Proveedores (Enter selecciona)",
-            Overlay::Permission => "Permiso para ejecutar (a/r/d)",
-            Overlay::Palette => "Command palette",
-            Overlay::List(kind) => kind.title(),
-            Overlay::None => "",
+        let title: String = match app.overlay {
+            Overlay::Help => "Ayuda / comandos".to_string(),
+            Overlay::Settings => "Settings (Enter cambia el valor)".to_string(),
+            Overlay::Model => "Select model · View all integrations ctrl+a".to_string(),
+            Overlay::Provider => "Proveedores (Enter selecciona)".to_string(),
+            Overlay::Permission => "Permiso para ejecutar (a/r/d)".to_string(),
+            Overlay::Palette => "Command palette".to_string(),
+            Overlay::ErrorDetails => app
+                .error_detail
+                .as_ref()
+                .map(|(title, _, _)| title.clone())
+                .unwrap_or_else(|| "Detalles de error".to_string()),
+            Overlay::Alert => app
+                .alert_dialog
+                .as_ref()
+                .map(|(title, _)| title.clone())
+                .unwrap_or_else(|| "Aviso".to_string()),
+            Overlay::Confirm => app
+                .confirm_dialog
+                .as_ref()
+                .map(|dialog| dialog.title.clone())
+                .unwrap_or_else(|| "Confirmar".to_string()),
+            Overlay::List(kind) => kind.title().to_string(),
+            Overlay::None => String::new(),
         };
         let items = if app.overlay == Overlay::Palette {
             app.palette_items().into_iter().collect::<Vec<_>>()
@@ -7863,6 +8527,34 @@ fn draw(frame: &mut Frame, app: &mut App) {
     draw_which_key(frame, app, accent);
 }
 
+fn context_bar(app: &App) -> Option<String> {
+    let digits: String = app
+        .metrics
+        .tokens
+        .chars()
+        .take_while(|ch| ch.is_ascii_digit())
+        .collect();
+    let used: u64 = digits.parse().ok()?;
+    let entry = crate::settings_catalog::lookup(&app.provider).ok()?;
+    let window = entry
+        .models
+        .iter()
+        .find(|model| model.id == app.model)
+        .map(|model| model.context_window)
+        .or_else(|| entry.models.first().map(|model| model.context_window))?;
+    if window == 0 {
+        return None;
+    }
+    let percent = (used.saturating_mul(100) / window).min(100);
+    let filled = ((percent as usize) * 10 / 100).min(10);
+    Some(format!(
+        "{}{} {}%",
+        "█".repeat(filled),
+        "░".repeat(10 - filled),
+        percent
+    ))
+}
+
 fn render_info_panel(frame: &mut Frame, app: &App, area: Rect, accent: Color) {
     let model = if app.model == "(auto)" {
         app.provider.clone()
@@ -7870,7 +8562,7 @@ fn render_info_panel(frame: &mut Frame, app: &App, area: Rect, accent: Color) {
         app.model.clone()
     };
     let tokens = app.metrics.tokens.clone();
-    let lines = vec![
+    let mut lines = vec![
         Line::from(Span::styled(
             " proveedor ",
             Style::new().fg(accent).add_modifier(Modifier::BOLD),
@@ -7899,6 +8591,9 @@ fn render_info_panel(frame: &mut Frame, app: &App, area: Rect, accent: Color) {
         )),
         Line::from(format!("  {}", app.session_path.display())),
     ];
+    if let Some(bar) = context_bar(app) {
+        lines.insert(6, Line::from(format!("  {bar}")));
+    }
     frame.render_widget(
         List::new(lines.into_iter().map(ListItem::new).collect::<Vec<_>>())
             .block(Block::bordered().title("info")),
@@ -8455,5 +9150,137 @@ mod tests {
         assert_eq!(app.input, "hola mini");
         assert!(!app.info_panel);
         assert!(!app.sidebar_open);
+    }
+
+    #[test]
+    fn golden_del_panel_which_key() -> Result<()> {
+        let backend = TestBackend::new(100, 30);
+        let mut terminal = Terminal::new(backend)?;
+        let mut app = App::new()?;
+        assert!(app.execute_action("which-key.toggle"));
+        terminal.draw(|frame| draw(frame, &mut app))?;
+        let joined = buffer_lines(&terminal).join("\n");
+        assert!(joined.contains("which-key"), "panel: {joined}");
+        assert!(joined.contains("agent."), "grupo inicial: {joined}");
+        Ok(())
+    }
+
+    #[test]
+    fn footer_muestra_tokens_y_ruta() -> Result<()> {
+        let backend = TestBackend::new(120, 30);
+        let mut terminal = Terminal::new(backend)?;
+        let mut app = App::new()?;
+        app.metrics.tokens = "12345".into();
+        terminal.draw(|frame| draw(frame, &mut app))?;
+        let joined = buffer_lines(&terminal).join("\n");
+        assert!(joined.contains("tokens 12345"), "footer: {joined}");
+        assert!(joined.contains("ruta "), "ruta en footer: {joined}");
+        Ok(())
+    }
+
+    #[test]
+    fn barra_de_contexto_calcula_porcentaje() {
+        let mut app = App::new().unwrap();
+        let entry = crate::settings_catalog::lookup("opencode").unwrap();
+        let model = entry.models.first().unwrap();
+        app.provider = "opencode".into();
+        app.model = model.id.clone();
+        app.metrics.tokens = (model.context_window / 2).to_string();
+        let bar = context_bar(&app).unwrap();
+        assert!(bar.contains('█'), "{bar}");
+        assert!(bar.ends_with("50%"), "{bar}");
+    }
+
+    #[test]
+    fn golden_mini_dock_80x20() -> Result<()> {
+        let backend = TestBackend::new(80, 20);
+        let mut terminal = Terminal::new(backend)?;
+        let mut app = App::new()?;
+        apply_mini_options(
+            &mut app,
+            &MiniOptions {
+                model: Some("gpt-5".into()),
+                ..MiniOptions::default()
+            },
+        );
+        terminal.draw(|frame| draw(frame, &mut app))?;
+        let joined = buffer_lines(&terminal).join("\n");
+        assert!(joined.contains('┃'), "rail mini: {joined}");
+        assert!(
+            joined.contains("Build · gpt-5 · ctrl+p menu"),
+            "dock mini: {joined}"
+        );
+        assert!(joined.contains("mini"), "título mini: {joined}");
+        Ok(())
+    }
+
+    #[test]
+    fn splash_de_salida_mini_trae_sesion_y_continue() {
+        let lines = exit_splash_lines("ses_123", "fix parser");
+        let joined = lines.join("\n");
+        assert!(joined.contains("Session"));
+        assert!(joined.contains("fix parser"));
+        assert!(joined.contains("Continue"));
+        assert!(joined.contains("aflyx mini -s ses_123"));
+    }
+
+    #[test]
+    fn settings_tiene_la_tabla_completa_de_34_filas() {
+        assert_eq!(SETTING_ROWS.len(), 34);
+        assert!(SETTING_ROWS.iter().all(|row| !row.1.is_empty()));
+        assert!(SETTING_ROWS.iter().any(|row| row.0 == "Verbosity"));
+        assert!(SETTING_ROWS.iter().any(|row| row.0 == "Leader timeout"));
+        let mut app = App::new().unwrap();
+        app.phases.verbosity = 1;
+        app.cycle_setting("session.verbosity");
+        assert_eq!(app.phases.verbosity, 2);
+    }
+
+    #[test]
+    fn error_details_alert_y_confirm_siguen_el_repo() {
+        let mut app = App::new().unwrap();
+        app.open_error_details(
+            "TUI plugin error",
+            "/plugins/demo.ts",
+            "boom is not defined",
+        );
+        assert_eq!(app.overlay, Overlay::ErrorDetails);
+        let items = app.overlay_items();
+        assert!(items
+            .iter()
+            .any(|item| item.contains("boom is not defined")));
+        assert!(items.iter().any(|item| item.contains("investigar")));
+
+        app.open_alert("Delete preset", "This cannot be undone");
+        assert_eq!(app.overlay, Overlay::Alert);
+        app.select_overlay_item();
+        assert_eq!(app.overlay, Overlay::None);
+
+        let before = app.phases.animations_enabled;
+        app.open_confirm(
+            "Sure?",
+            "really",
+            "confirm",
+            "cancel",
+            "app.toggle.animations",
+        );
+        assert!(app.confirm_dialog.as_ref().unwrap().active_confirm);
+        if let Some(dialog) = &mut app.confirm_dialog {
+            dialog.active_confirm = false;
+        }
+        app.resolve_confirm();
+        assert_eq!(app.phases.animations_enabled, before, "cancelar no ejecuta");
+        app.open_confirm(
+            "Sure?",
+            "really",
+            "confirm",
+            "cancel",
+            "app.toggle.animations",
+        );
+        app.resolve_confirm();
+        assert_eq!(
+            app.phases.animations_enabled, !before,
+            "confirmar ejecuta la acción"
+        );
     }
 }

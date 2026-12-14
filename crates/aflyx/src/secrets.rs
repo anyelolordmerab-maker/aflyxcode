@@ -86,9 +86,17 @@ mod tests {
 
     #[test]
     fn consulta_almacen_externo_y_cachea() {
+        let shell = [
+            "/bin/sh".to_string(),
+            format!("{}/bin/sh", std::env::var("PREFIX").unwrap_or_default()),
+            "/usr/bin/sh".to_string(),
+        ]
+        .into_iter()
+        .find(|candidate| std::path::Path::new(candidate).exists())
+        .unwrap_or_else(|| "/bin/sh".to_string());
         let dir = tempfile::tempdir().unwrap();
         let script = dir.path().join("bw");
-        std::fs::write(&script, "#!/bin/sh\nprintf 'secreto-real'\n").unwrap();
+        std::fs::write(&script, format!("#!{shell}\nprintf 'secreto-real'\n")).unwrap();
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -108,7 +116,7 @@ mod tests {
         ];
         let value = fetch("bitwarden", "demo", &args, Duration::from_secs(30)).unwrap();
         assert_eq!(value, "secreto-real");
-        std::fs::write(&script, "#!/bin/sh\nprintf 'otro'\n").unwrap();
+        std::fs::write(&script, format!("#!{shell}\nprintf 'otro'\n")).unwrap();
         assert_eq!(
             fetch("bitwarden", "demo", &args, Duration::from_secs(30)).unwrap(),
             "secreto-real",

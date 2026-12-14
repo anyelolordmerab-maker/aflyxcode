@@ -96,6 +96,35 @@ fn interfaz_cli_cubre_las_banderas_reales_del_rival() {
             flags(&our_run)
         );
     }
+    for subcommand in [
+        "upgrade",
+        "uninstall",
+        "acp",
+        "api",
+        "debug",
+        "auth",
+        "mcp",
+        "plugin",
+        "models",
+        "stats",
+        "mini",
+        "run",
+        "session",
+        "service",
+        "reload",
+        "machine",
+        "pair",
+        "serve",
+    ] {
+        let rival_sub = flags(&output(&competitor, &[subcommand, "--help"]));
+        let our_sub = flags(&output(ours, &[subcommand, "--help"]));
+        for flag in rival_sub.iter().filter(|flag| *flag != "--help") {
+            assert!(
+                our_sub.contains(flag),
+                "falta {flag} en aflyx {subcommand} --help; banderas: {our_sub:?}"
+            );
+        }
+    }
     eprintln!(
         "DIFERENCIAL seed=cli-help rival_flags={} our_flags={}",
         rival_flags.len(),
