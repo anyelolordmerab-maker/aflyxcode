@@ -24,6 +24,7 @@ mod models;
 mod monetization;
 mod orchestrator;
 mod platform;
+mod plugin_bridge;
 mod policy;
 #[allow(dead_code)]
 mod prompt;

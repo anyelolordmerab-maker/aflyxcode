@@ -2127,8 +2127,8 @@ async fn experimental_v246(
 mod tests {
 
     #[test]
-    fn contrato_tiene_195_operaciones() {
-        assert_eq!(crate::api_contract_generated::OPERATIONS.len(), 195);
+    fn contrato_tiene_207_operaciones() {
+        assert_eq!(crate::api_contract_generated::OPERATIONS.len(), 207);
     }
 
     #[test]

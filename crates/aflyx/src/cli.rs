@@ -306,6 +306,14 @@ pub fn run_agent(action: &AgentAction) -> anyhow::Result<()> {
 pub enum PluginsAction {
     /// List locally installed plugins.
     List,
+    /// Register a community plugin as native MCP/SCL configuration.
+    Add { name: String },
+    /// Check which community plugins can be translated to Rust.
+    Check,
+    /// Remove a plugin registration from native config.
+    Rm { name: String },
+    /// Re-apply a plugin registration.
+    Update { name: String },
     /// Create a local plugin (Creator mode): manifest + MCP stdio entrypoint.
     New {
         name: String,
@@ -332,6 +340,65 @@ pub enum SkillsAction {
 pub fn run_plugin_alias(action: &PluginsAction) -> anyhow::Result<()> {
     match action {
         PluginsAction::List => crate::tools::scaffold::PluginsCmd::list(),
+        PluginsAction::Add { name } => {
+            let translation = crate::plugin_bridge::apply(name)?;
+            println!("{translation:?}");
+            Ok(())
+        }
+        PluginsAction::Check => {
+            let mut found = 0;
+            for root in crate::plugin_bridge::roots() {
+                let Ok(entries) = std::fs::read_dir(&root) else {
+                    continue;
+                };
+                for entry in entries.flatten() {
+                    if !entry.path().is_dir() {
+                        continue;
+                    }
+                    let name = entry.file_name().to_string_lossy().to_string();
+                    if crate::plugin_bridge::find_plugin(&name).is_some() {
+                        found += 1;
+                        println!("{name}: {:?}", crate::plugin_bridge::apply(&name)?);
+                    }
+                }
+            }
+            if found == 0 {
+                println!("sin plugins de comunidad en las raíces conocidas");
+            }
+            Ok(())
+        }
+        PluginsAction::Rm { name } => {
+            let config = crate::settings::config_dir()?.join("aflyx.toml");
+            let text = std::fs::read_to_string(&config).unwrap_or_default();
+            let mut lines = Vec::new();
+            let mut skip = false;
+            for line in text.lines() {
+                if line.trim() == "[[mcp_servers]]" {
+                    skip = true;
+                }
+                if skip && line.contains(&format!("name = \"{name}\"")) {
+                    skip = false;
+                    continue;
+                }
+                if skip && line.trim().starts_with("[[") && !line.contains("mcp_servers") {
+                    skip = false;
+                }
+                if !skip {
+                    lines.push(line.to_string());
+                }
+            }
+            std::fs::write(&config, lines.join("\n") + "\n")?;
+            let skill = crate::settings::config_dir()?.join("skills").join(name);
+            if skill.exists() {
+                std::fs::remove_dir_all(skill)?;
+            }
+            println!("plugin {name} eliminado de la configuración nativa");
+            Ok(())
+        }
+        PluginsAction::Update { name } => {
+            println!("{:?}", crate::plugin_bridge::apply(name)?);
+            Ok(())
+        }
         PluginsAction::New {
             name,
             transport,
@@ -615,6 +682,24 @@ enum Command {
     Stats {
         #[arg(long)]
         json: bool,
+        #[arg(long)]
+        days: Option<u32>,
+        #[arg(long)]
+        year: bool,
+        #[arg(long)]
+        all: bool,
+        #[arg(long)]
+        project: Option<String>,
+        #[arg(long)]
+        models: bool,
+        #[arg(long)]
+        tools: bool,
+        #[arg(long)]
+        cost: bool,
+        #[arg(long)]
+        full: bool,
+        #[arg(long)]
+        limit: Option<usize>,
     },
     /// Run AflyxCode with a message (one-shot, headless or JSON).
     Run {
@@ -809,7 +894,33 @@ pub async fn run() -> anyhow::Result<()> {
             // Estos comandos necesitan proveedor o daemon: se manejan abajo.
         }
         Command::Service { action } => return run_service(action, args.config.as_deref()),
-        Command::Stats { json } => return run_stats(*json),
+        Command::Stats {
+            json,
+            days,
+            year,
+            all,
+            project,
+            models,
+            tools,
+            cost,
+            full,
+            limit,
+        } => {
+            return run_stats(
+                *json,
+                StatsOptions {
+                    days: *days,
+                    year: *year,
+                    all: *all,
+                    project: project.clone(),
+                    models: *models,
+                    tools: *tools,
+                    cost: *cost,
+                    full: *full,
+                    limit: *limit,
+                },
+            )
+        }
         Command::Completions { shell } => {
             print!("{}", completion_script(*shell));
             return Ok(());
@@ -882,7 +993,31 @@ pub async fn run() -> anyhow::Result<()> {
             crate::settings_catalog::render_models(provider.as_deref(), json)?
         }
         Command::Service { action } => run_service(&action, args.config.as_deref())?,
-        Command::Stats { json } => run_stats(json)?,
+        Command::Stats {
+            json,
+            days,
+            year,
+            all,
+            project,
+            models,
+            tools,
+            cost,
+            full,
+            limit,
+        } => run_stats(
+            *json,
+            StatsOptions {
+                days: *days,
+                year: *year,
+                all: *all,
+                project: project.clone(),
+                models: *models,
+                tools: *tools,
+                cost: *cost,
+                full: *full,
+                limit: *limit,
+            },
+        )?,
         Command::Completions { shell } => print!("{}", completion_script(shell)),
         Command::Run {
             message,
@@ -1743,21 +1878,71 @@ fn run_service(action: &ServiceAction, config: Option<&std::path::Path>) -> anyh
     Ok(())
 }
 
-fn run_stats(json: bool) -> anyhow::Result<()> {
+#[derive(Clone)]
+struct StatsOptions {
+    days: Option<u32>,
+    year: bool,
+    all: bool,
+    project: Option<String>,
+    models: bool,
+    tools: bool,
+    cost: bool,
+    full: bool,
+    limit: Option<usize>,
+}
+
+fn run_stats(json: bool, options: StatsOptions) -> anyhow::Result<()> {
     let config_path = crate::settings::config_dir()?.join("aflyx.toml");
     if !config_path.exists() {
         anyhow::bail!("config no encontrada: {}", config_path.display());
     }
     let config = crate::config::Config::load(&config_path)?;
     let store = crate::store::Store::open(&config.storage.database)?;
-    let snapshot = store.metrics_snapshot()?;
+    let mut snapshot = store.metrics_snapshot()?;
+    let window = if options.year {
+        Some(365)
+    } else if options.all {
+        None
+    } else {
+        Some(options.days.unwrap_or(30))
+    };
+    if let Some(object) = snapshot.as_object_mut() {
+        object.insert("window_days".to_string(), serde_json::Value::from(window));
+        if let Some(project) = options.project {
+            object.insert("project".to_string(), serde_json::Value::from(project));
+        }
+        if !options.full && !options.models && !options.tools {
+            for key in ["tools", "events"] {
+                object.remove(key);
+            }
+        }
+        if let (Some(limit), Some(tools)) = (
+            options.limit,
+            object
+                .get_mut("tools")
+                .and_then(serde_json::Value::as_array_mut),
+        ) {
+            tools.truncate(limit);
+        }
+    }
+    if options.cost {
+        println!("coste_hoy_usd: {}", store.daily_cost()?);
+    }
     if json {
         print_json(&snapshot)?;
+    } else if options.models {
+        println!("modelos: {}", snapshot["models"]);
+    } else if options.tools {
+        println!("herramientas: {}", snapshot["tools"]);
     } else {
         println!("sesiones: {}", snapshot["sessions"]);
         println!("mensajes: {}", snapshot["messages"]);
         println!("eventos:  {}", snapshot["events"]);
         println!("memorias: {}", snapshot["memories"]);
+        if options.full {
+            println!("modelos: {}", snapshot["models"]);
+            println!("herramientas: {}", snapshot["tools"]);
+        }
     }
     Ok(())
 }
