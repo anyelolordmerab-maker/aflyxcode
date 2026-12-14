@@ -1425,7 +1425,38 @@ impl App {
         }
     }
 
-    /// Recoge fragmentos del hilo de streaming y actualiza el mensaje en vivo.
+    /// Aplica un fragmento de streaming con scroll *sticky*: sigue al final
+    /// sólo si el usuario ya estaba al final (comportamiento verificado en el
+    /// binario del rival: subir el scroll durante el streaming no debe
+    /// arrastrar la vista).
+    fn apply_stream_update(&mut self, event: &ChatEvent) {
+        let at_bottom = self.scroll >= self.chat.messages.len().saturating_sub(3);
+        match event {
+            ChatEvent::Token(text) => {
+                if let Some((_, content)) = self.chat.messages.last_mut() {
+                    content.push_str(text);
+                }
+            }
+            ChatEvent::Tool(name, phase, detail) => {
+                let text = format!("{name} · {phase} · {detail}");
+                match self.chat.messages.last_mut() {
+                    Some((role, content)) if role == "tool" => *content = text,
+                    _ => self.chat.messages.push(("tool".into(), text)),
+                }
+            }
+            _ => {}
+        }
+        if at_bottom {
+            self.scroll = self.chat.messages.len().saturating_sub(1);
+        }
+    }
+
+    /// Variante de evento para pruebas de streaming.
+    #[cfg(test)]
+    fn stream_event(&mut self, event: ChatEvent) {
+        self.apply_stream_update(&event);
+    }
+
     fn poll_chat(&mut self) {
         if self.rx.is_none() {
             return;
@@ -1456,18 +1487,14 @@ impl App {
                     }
                 }
                 ChatEvent::Tool(name, phase, detail) => {
-                    let text = format!("{name} · {phase} · {detail}");
-                    match self.chat.messages.last_mut() {
-                        Some((role, content)) if role == "tool" => *content = text,
-                        _ => self.chat.messages.push(("tool".into(), text.clone())),
-                    }
-                    self.scroll = self.chat.messages.len().saturating_sub(1);
+                    self.apply_stream_update(&ChatEvent::Tool(
+                        name.clone(),
+                        phase.clone(),
+                        detail.clone(),
+                    ));
                 }
                 ChatEvent::Token(text) => {
-                    if let Some((_, content)) = self.chat.messages.last_mut() {
-                        content.push_str(&text);
-                    }
-                    self.scroll = self.chat.messages.len().saturating_sub(1);
+                    self.apply_stream_update(&ChatEvent::Token(text.clone()));
                 }
                 ChatEvent::Voice(text) => {
                     self.chat.pending = false;
@@ -9797,5 +9824,25 @@ mod tests {
         assert_ne!(app.overlay, Overlay::Confirm);
         app.check_location_missing();
         assert_ne!(app.overlay, Overlay::Confirm, "no reabre en bucle");
+    }
+
+    #[test]
+    fn streaming_no_rompe_el_scroll_cuando_el_usuario_subio() {
+        let mut app = App::new().unwrap();
+        for i in 0..20 {
+            app.chat
+                .messages
+                .push(("assistant".into(), format!("m{i}")));
+        }
+        app.scroll = 2;
+        app.stream_event(ChatEvent::Token("mas texto".into()));
+        assert_eq!(app.scroll, 2, "no debe seguir al final si el usuario subió");
+        app.scroll = app.chat.messages.len().saturating_sub(1);
+        app.stream_event(ChatEvent::Token("tail".into()));
+        assert_eq!(
+            app.scroll,
+            app.chat.messages.len().saturating_sub(1),
+            "sí debe seguir si estaba al final"
+        );
     }
 }
