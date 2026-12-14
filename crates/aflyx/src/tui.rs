@@ -9608,6 +9608,7 @@ mod tests {
         apply_mini_options(
             &mut app,
             &MiniOptions {
+                mini: true,
                 model: Some("gpt-5".into()),
                 ..MiniOptions::default()
             },
