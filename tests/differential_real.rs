@@ -116,7 +116,7 @@ fn todos_los_subcomandos_del_rival_existen_en_aflyx() {
             continue;
         }
         if in_subs {
-            let name = line.trim().split_whitespace().next().unwrap_or("");
+            let name = line.split_whitespace().next().unwrap_or("");
             if name.is_empty() {
                 if !subcommands.is_empty() {
                     break;

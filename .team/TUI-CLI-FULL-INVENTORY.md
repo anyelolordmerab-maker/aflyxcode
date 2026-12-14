@@ -1155,3 +1155,15 @@ Literales de tema detectados: familia `nord` (nord0–nord15), `catppuccin-frapp
 ### 10.5 Hosts externos únicos: 669
 
 El top está en §9. La mayoría son gateways de IA del catálogo de proveedores. Nuestro protocolo OpenAI-compatible cubre la clase completa; los presets por host viven en `settings_catalog`.
+
+## 11. Tercera pasada profunda (2026-12-14)
+
+- **Analytics**: 0 llamadas `track("...")` en el binario; la telemetría del rival no usa ese patrón en este chunk. Decisión propia: sin telemetría.
+- **Servidores LSP por nombre**: `pyright` 81 ocurrencias (menciones en código), `typescript-language-server` 3, `rust-analyzer` 1, `clangd` 1, `zls` 1; `gopls`, `lua-language-server`, `intelephense`, `jdtls`, `kotlin-language-server`, `terraform-ls`, `yaml/bash-language-server` 0. Conclusión: los LSP se configuran por usuario/proyecto, no vienen cableados por nombre en la TUI. Nuestro `lsp.rs` sigue el mismo modelo (configurable).
+- **Temas por nombre**: `opencode`, `opencode-classic`, `catppuccin-frappe`, `catppuccin-macchiato` y la paleta `nord0..nord15`. Pendiente nuestro: añadir temas `opencode`, `opencode-classic`, `catppuccin-frappe`, `catppuccin-macchiato`, `nord` como archivos de tema propios.
+- **Descripciones de comandos**: el chunk de comandos slash usa registros con `name`/`description`/`slash` separados; la lista completa observable sigue siendo la de la nota del usuario (52) más los builtins del runtime (`editor`, `settings`, `new`, `compact`, `exit/quit`).
+
+### Pendiente derivado de esta pasada
+
+1. Temas con nombre propio del rival (`opencode`, `opencode-classic`, `catppuccin-*`, `nord`) en `settings::list_themes()`.
+2. Nada más que extraer de literales: el resto de la paridad es semántica (195 ops) y comportamiento de la TUI ya cableado.
