@@ -347,6 +347,34 @@ fn split_diff_lines(lines: &[String]) -> Vec<String> {
     out
 }
 
+fn prev_word_boundary(text: &str, pos: usize) -> usize {
+    let pos = pos.min(text.len());
+    let chars: Vec<(usize, char)> = text[..pos].char_indices().collect();
+    let mut i = chars.len();
+    while i > 0 && chars[i - 1].1.is_whitespace() {
+        i -= 1;
+    }
+    while i > 0 && (chars[i - 1].1.is_alphanumeric() || chars[i - 1].1 == '_') {
+        i -= 1;
+    }
+    if i < chars.len() {
+        chars[i].0
+    } else {
+        pos
+    }
+}
+
+fn next_word_boundary(text: &str, pos: usize) -> usize {
+    let pos = pos.min(text.len());
+    let rest = &text[pos..];
+    let trimmed = rest.trim_start();
+    let skipped = rest.len() - trimmed.len();
+    let word_len = trimmed
+        .find(|c: char| !c.is_alphanumeric() && c != '_')
+        .unwrap_or(trimmed.len());
+    (pos + skipped + word_len).min(text.len())
+}
+
 fn collect_diagnostics() -> Vec<String> {
     let out = Command::new("cargo")
         .args(["check", "--message-format", "short"])
@@ -545,6 +573,8 @@ struct App {
     diff_split: bool,
     diff_full: bool,
     input_cursor: usize,
+    input_undo: Vec<String>,
+    input_redo: Vec<String>,
 }
 
 impl App {
@@ -664,6 +694,8 @@ impl App {
             diff_split: true,
             diff_full: false,
             input_cursor: 0,
+            input_undo: Vec::new(),
+            input_redo: Vec::new(),
         })
     }
 
@@ -3311,6 +3343,16 @@ impl App {
         }
     }
 
+    fn snapshot_input(&mut self) {
+        if self.input_undo.last() != Some(&self.input) {
+            self.input_undo.push(self.input.clone());
+            if self.input_undo.len() > 100 {
+                self.input_undo.remove(0);
+            }
+        }
+        self.input_redo.clear();
+    }
+
     fn resolve_permission(&mut self, allow: bool) {
         if let Some(command) = self.pending_shell.take() {
             if allow {
@@ -3517,6 +3559,36 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                 if app.leader {
                     app.leader = false;
                     match key.code {
+                        KeyCode::Enter => {
+                            if !app.input.trim().is_empty() {
+                                app.phases.queue_prompt(&app.input.clone());
+                                app.input.clear();
+                                app.input_cursor = 0;
+                                app.push("prompt en cola".to_string());
+                            }
+                            continue;
+                        }
+                        KeyCode::Char('u') => {
+                            if app.phases.undo_queued() {
+                                app.push("prompt encolado deshecho".to_string());
+                            }
+                            continue;
+                        }
+                        KeyCode::Char('i') => {
+                            let images = app.viewer.list();
+                            if let Some(first) = images.first() {
+                                match app.viewer.load(first) {
+                                    Ok(index) => {
+                                        app.image_open = Some(index);
+                                        app.push(format!("imagen: {first}"));
+                                    }
+                                    Err(error) => app.push(format!("imagen: {error}")),
+                                }
+                            } else {
+                                app.push("sin imágenes; usa /image <ruta>".to_string());
+                            }
+                            continue;
+                        }
                         KeyCode::Char('t') => {
                             app.toggle_terminal();
                             continue;
@@ -3539,32 +3611,6 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                                 app.push("terminal cerrada");
                             }
                             continue;
-                        }
-                        KeyCode::Left if app.overlay == Overlay::None => {
-                            let pos = app.input_cursor.min(app.input.len());
-                            if pos > 0 {
-                                app.input_cursor = app.input[..pos]
-                                    .char_indices()
-                                    .last()
-                                    .map(|(i, _)| i)
-                                    .unwrap_or(0);
-                            }
-                        }
-                        KeyCode::Right if app.overlay == Overlay::None => {
-                            let pos = app.input_cursor.min(app.input.len());
-                            if pos < app.input.len() {
-                                app.input_cursor = app.input[pos..]
-                                    .char_indices()
-                                    .nth(1)
-                                    .map(|(i, _)| pos + i)
-                                    .unwrap_or(app.input.len());
-                            }
-                        }
-                        KeyCode::Home if app.overlay == Overlay::None => {
-                            app.input_cursor = 0;
-                        }
-                        KeyCode::End if app.overlay == Overlay::None => {
-                            app.input_cursor = app.input.len();
                         }
                         KeyCode::Down => {
                             app.next_terminal();
@@ -3879,6 +3925,94 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                                 None => app.push("sin pestañas cerradas".to_string()),
                             }
                         }
+                        KeyCode::Char('a') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                            app.input_cursor = 0;
+                        }
+                        KeyCode::Char('e') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                            app.input_cursor = app.input.len();
+                        }
+                        KeyCode::Char('k') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                            app.snapshot_input();
+                            let pos = app.input_cursor.min(app.input.len());
+                            app.input.truncate(pos);
+                        }
+                        KeyCode::Char('f') if key.modifiers.contains(KeyModifiers::ALT) => {
+                            let pos = app.input_cursor.min(app.input.len());
+                            app.input_cursor = next_word_boundary(&app.input, pos);
+                        }
+                        KeyCode::Char('b') if key.modifiers.contains(KeyModifiers::ALT) => {
+                            let pos = app.input_cursor.min(app.input.len());
+                            app.input_cursor = prev_word_boundary(&app.input, pos);
+                        }
+                        KeyCode::Char('d') if key.modifiers.contains(KeyModifiers::ALT) => {
+                            app.snapshot_input();
+                            let pos = app.input_cursor.min(app.input.len());
+                            let end = next_word_boundary(&app.input, pos);
+                            app.input.replace_range(pos..end, "");
+                        }
+                        KeyCode::Char('w') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                            app.snapshot_input();
+                            let pos = app.input_cursor.min(app.input.len());
+                            let start = prev_word_boundary(&app.input, pos);
+                            app.input.replace_range(start..pos, "");
+                            app.input_cursor = start;
+                        }
+                        KeyCode::Char('-' | '_')
+                            if key.modifiers.contains(KeyModifiers::CONTROL) =>
+                        {
+                            if let Some(prev) = app.input_undo.pop() {
+                                app.input_redo.push(app.input.clone());
+                                app.input = prev;
+                                app.input_cursor = app.input.len();
+                            }
+                        }
+                        KeyCode::Char('.') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                            if let Some(next) = app.input_redo.pop() {
+                                app.input_undo.push(app.input.clone());
+                                app.input = next;
+                                app.input_cursor = app.input.len();
+                            }
+                        }
+                        KeyCode::Left
+                            if key.modifiers.contains(KeyModifiers::ALT)
+                                || key.modifiers.contains(KeyModifiers::CONTROL) =>
+                        {
+                            let pos = app.input_cursor.min(app.input.len());
+                            app.input_cursor = prev_word_boundary(&app.input, pos);
+                        }
+                        KeyCode::Right
+                            if key.modifiers.contains(KeyModifiers::ALT)
+                                || key.modifiers.contains(KeyModifiers::CONTROL) =>
+                        {
+                            let pos = app.input_cursor.min(app.input.len());
+                            app.input_cursor = next_word_boundary(&app.input, pos);
+                        }
+                        KeyCode::Left if app.overlay == Overlay::None => {
+                            let pos = app.input_cursor.min(app.input.len());
+                            if pos > 0 {
+                                app.input_cursor = app.input[..pos]
+                                    .char_indices()
+                                    .last()
+                                    .map(|(i, _)| i)
+                                    .unwrap_or(0);
+                            }
+                        }
+                        KeyCode::Right if app.overlay == Overlay::None => {
+                            let pos = app.input_cursor.min(app.input.len());
+                            if pos < app.input.len() {
+                                app.input_cursor = app.input[pos..]
+                                    .char_indices()
+                                    .nth(1)
+                                    .map(|(i, _)| pos + i)
+                                    .unwrap_or(app.input.len());
+                            }
+                        }
+                        KeyCode::Home if app.overlay == Overlay::None => {
+                            app.input_cursor = 0;
+                        }
+                        KeyCode::End if app.overlay == Overlay::None => {
+                            app.input_cursor = app.input.len();
+                        }
                         KeyCode::Char(ch) => {
                             if app.vim_normal && app.overlay == Overlay::None {
                                 match ch {
@@ -3889,6 +4023,7 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                                     _ => {}
                                 }
                             } else {
+                                app.snapshot_input();
                                 app.popup_dismissed = false;
                                 let pos = app.input_cursor.min(app.input.len());
                                 app.input.insert(pos, ch);
@@ -3897,6 +4032,7 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                             app.overlay_index = 0;
                         }
                         KeyCode::Backspace => {
+                            app.snapshot_input();
                             app.popup_dismissed = false;
                             let pos = app.input_cursor.min(app.input.len());
                             if pos > 0 {
