@@ -1093,6 +1093,20 @@ async fn dispatch(State(state): State<AppState>, request: Request) -> Response {
                 Err(why) => error(StatusCode::BAD_REQUEST, &why.to_string()),
             }
         }
+        (Method::POST, ["telemetry", "flush"]) => {
+            match std::env::var("OTEL_EXPORTER_OTLP_ENDPOINT") {
+                Ok(endpoint) if !endpoint.is_empty() => {
+                    match crate::telemetry::flush_to_otlp(&endpoint).await {
+                        Ok(count) => data(json!({"flushed": count})),
+                        Err(why) => error(StatusCode::BAD_REQUEST, &why.to_string()),
+                    }
+                }
+                _ => error(
+                    StatusCode::BAD_REQUEST,
+                    "OTEL_EXPORTER_OTLP_ENDPOINT no configurada",
+                ),
+            }
+        }
         (Method::GET, ["memory", "profile"]) => {
             let scope = query_param(&query, "scope").unwrap_or_else(|| "global".into());
             let scope_id = query_param(&query, "scopeId").unwrap_or_else(|| "*".into());
