@@ -3475,7 +3475,13 @@ impl App {
         settings: &crate::settings::Settings,
         row: &(&str, &str, &str, &[&str]),
     ) -> String {
-        let boolean = |value: bool| if value { "true" } else { "false" };
+        let boolean = |value: bool| {
+            if value {
+                "true".to_string()
+            } else {
+                "false".to_string()
+            }
+        };
         match row.2 {
             "ui.theme" => self.theme.clone(),
             "ui.color" => boolean(settings.ui.color),
@@ -3486,7 +3492,13 @@ impl App {
             "session.verbosity" => {
                 ["low", "medium", "high"][self.phases.verbosity as usize].to_string()
             }
-            "diff.layout" => if self.diff_split { "split" } else { "unified" }.to_string(),
+            "diff.layout" => {
+                if self.diff_split {
+                    "split".to_string()
+                } else {
+                    "unified".to_string()
+                }
+            }
             "diff.wrapping" => boolean(self.phases.diff_wrap),
             "diff.file_tree" => boolean(self.diff_tree),
             "diff.single_patch" => boolean(self.diff_single),
