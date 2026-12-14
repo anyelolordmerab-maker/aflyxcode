@@ -202,6 +202,14 @@ impl AgentPool {
     }
 
     /// TaskStop: mata el subagente (marca estado, aborta el hilo lógico).
+    pub fn running_ids(&self) -> Vec<usize> {
+        self.agents
+            .iter()
+            .filter(|(_, agent)| matches!(agent.state, AgentState::Running))
+            .map(|(id, _)| *id)
+            .collect()
+    }
+
     pub fn stop(&mut self, id: usize) -> Result<()> {
         let agent = self
             .agents

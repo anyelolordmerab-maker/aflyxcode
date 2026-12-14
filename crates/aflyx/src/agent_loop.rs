@@ -49,6 +49,7 @@ pub async fn run_with_progress(
         .model_specs();
         req.tools.extend(crate::skill_layer::specs_for(&ctx.skills));
     }
+    crate::skill_layer::run_hooks(&ctx.skills, "session.start", &ctx.root, sink).await;
     let mut last_fallback = 0usize;
     let mut input_tokens = 0u64;
     let mut output_tokens = 0u64;

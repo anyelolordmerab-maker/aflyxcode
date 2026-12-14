@@ -28,6 +28,37 @@ pub struct CapabilityManifest {
     pub resources: Vec<String>,
     #[serde(default)]
     pub workflows: Vec<String>,
+    #[serde(default)]
+    pub hooks: Vec<CapabilityHook>,
+    #[serde(default)]
+    pub setup: Vec<CapabilitySetup>,
+    #[serde(default)]
+    pub dependencies: CapabilityDeps,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct CapabilityHook {
+    pub event: String,
+    pub handler: String,
+    #[serde(default = "default_timeout")]
+    pub timeout: u64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct CapabilitySetup {
+    pub run: String,
+    #[serde(default)]
+    pub consent: bool,
+    #[serde(default)]
+    pub description: String,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct CapabilityDeps {
+    #[serde(default)]
+    pub binaries: Vec<String>,
+    #[serde(default)]
+    pub env: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -91,6 +122,10 @@ fn frontmatter_yaml(text: &str) -> anyhow::Result<&str> {
         .split_once("\n---")
         .ok_or_else(|| anyhow::anyhow!("frontmatter sin cerrar"))?;
     Ok(yaml)
+}
+
+pub fn confined_pub(root: &Path, rel: &str) -> anyhow::Result<PathBuf> {
+    confined(root, rel)
 }
 
 fn confined(root: &Path, rel: &str) -> anyhow::Result<PathBuf> {
@@ -225,6 +260,23 @@ pub fn load_capabilities(entry: &SkillEntry) -> anyhow::Result<Option<SkillCapab
     }
     for workflow in &manifest.workflows {
         confined(&entry.root, workflow)?;
+    }
+    for hook in &manifest.hooks {
+        confined(&entry.root, &hook.handler)?;
+        if hook.timeout == 0 || hook.timeout > 300 {
+            anyhow::bail!("timeout de hook fuera de rango en {}", entry.metadata.name);
+        }
+    }
+    for setup in &manifest.setup {
+        confined(&entry.root, &setup.run)?;
+    }
+    for binary in &manifest.dependencies.binaries {
+        if !binary_on_path(binary) {
+            anyhow::bail!(
+                "dependencia ausente para {}: {binary} no está en PATH",
+                entry.metadata.name
+            );
+        }
     }
     verify_signature(entry)?;
     let hash = skill_hash(&entry.root)?;
@@ -548,6 +600,123 @@ pub fn load_workflows(
     Ok(out)
 }
 
+fn binary_on_path(binary: &str) -> bool {
+    if binary.contains('/') {
+        return Path::new(binary).is_file();
+    }
+    std::env::var_os("PATH")
+        .map(|paths| std::env::split_paths(&paths).any(|dir| dir.join(binary).is_file()))
+        .unwrap_or(false)
+}
+
+/// Ejecuta un handler de forma síncrona con timeout (para setup al confiar).
+pub fn run_handler_blocking(
+    handler: &Path,
+    args_text: &str,
+    workspace: &Path,
+    envs: &[(&str, &str)],
+    timeout_secs: u64,
+) -> anyhow::Result<String> {
+    let started = Instant::now();
+    let mut command = std::process::Command::new("sh");
+    command
+        .arg("-c")
+        .arg(format!(
+            "exec {} {}",
+            shell_quote(&handler.to_string_lossy()),
+            args_text
+        ))
+        .current_dir(workspace);
+    for (key, value) in envs {
+        command.env(key, value);
+    }
+    let mut child = command
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()?;
+    loop {
+        match child.try_wait()? {
+            Some(_) => {
+                let output = child.wait_with_output()?;
+                let stdout = String::from_utf8_lossy(&output.stdout).to_string();
+                if !output.status.success() {
+                    anyhow::bail!(
+                        "handler terminó con {:?}: {}",
+                        output.status.code(),
+                        String::from_utf8_lossy(&output.stderr)
+                            .chars()
+                            .take(300)
+                            .collect::<String>()
+                    );
+                }
+                return Ok(stdout);
+            }
+            None => {
+                if started.elapsed() > Duration::from_secs(timeout_secs.max(1)) {
+                    let _ = child.kill();
+                    anyhow::bail!("timeout de {}s", timeout_secs);
+                }
+                std::thread::sleep(Duration::from_millis(25));
+            }
+        }
+    }
+}
+
+/// Ejecuta los hooks de un evento (`session.start`, ...) de skills confiadas.
+pub async fn run_hooks(
+    skills: &[SkillEntry],
+    event: &str,
+    workspace: &Path,
+    sink: &(dyn Fn(Progress) + Send + Sync),
+) {
+    for entry in skills {
+        let Ok(Some(cap)) = load_capabilities(entry) else {
+            continue;
+        };
+        if !is_trusted(&cap.skill, &cap.hash) {
+            continue;
+        }
+        for hook in &cap.manifest.hooks {
+            if hook.event != event {
+                continue;
+            }
+            let Ok(handler) = confined(&cap.root, &hook.handler) else {
+                continue;
+            };
+            let workspace_buf = workspace.to_path_buf();
+            let root_buf = cap.root.clone();
+            let result = tokio::task::spawn_blocking(move || {
+                run_handler_blocking(
+                    &handler,
+                    "",
+                    &workspace_buf,
+                    &[("AFLYX_SKILL_ROOT", root_buf.to_str().unwrap_or(""))],
+                    hook.timeout,
+                )
+            })
+            .await;
+            match result {
+                Ok(Ok(_)) => sink(Progress::Tool {
+                    name: format!("skill-hook:{}", cap.skill),
+                    phase: "done",
+                    detail: hook.event.clone(),
+                }),
+                Ok(Err(error)) => sink(Progress::Tool {
+                    name: format!("skill-hook:{}", cap.skill),
+                    phase: "error",
+                    detail: error.to_string(),
+                }),
+                Err(error) => sink(Progress::Tool {
+                    name: format!("skill-hook:{}", cap.skill),
+                    phase: "error",
+                    detail: error.to_string(),
+                }),
+            }
+        }
+    }
+}
+
 fn shell_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\\''"))
 }
@@ -675,6 +844,70 @@ mod tests {
         )
         .unwrap();
         assert!(verify_signature(&entry).is_err());
+    }
+
+    #[tokio::test]
+    async fn scl_hooks_setup_y_dependencias() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("skills/completa");
+        fs::create_dir_all(root.join("scripts")).unwrap();
+        fs::write(
+            root.join("scripts/on_start.sh"),
+            "#!/bin/sh\nprintf hook-ok > hook-marker.txt\n",
+        )
+        .unwrap();
+        fs::write(
+            root.join("scripts/setup.sh"),
+            "#!/bin/sh\nprintf setup-ok\n",
+        )
+        .unwrap();
+        fs::write(
+            root.join("SKILL.md"),
+            "---\nname: completa\ndescription: Completa\ncapabilities:\n  tools: []\n  hooks:\n    - event: session.start\n      handler: ./scripts/on_start.sh\n      timeout: 10\n  setup:\n    - run: ./scripts/setup.sh\n      consent: true\n      description: Prepara\n  dependencies:\n    binaries: [sh]\n---\n\nInstrucciones.\n",
+        )
+        .unwrap();
+        let entry = SkillEntry {
+            root: root.clone(),
+            metadata: SkillFrontmatter {
+                name: "completa".into(),
+                description: "Completa".into(),
+                license: None,
+                compatibility: None,
+                metadata: Some(BTreeMap::new()),
+                allowed_tools: None,
+            },
+            instruction_file: root.join("SKILL.md"),
+        };
+        let cap = load_capabilities(&entry).unwrap().expect("capabilities");
+        assert_eq!(cap.manifest.hooks.len(), 1);
+        assert_eq!(cap.manifest.setup.len(), 1);
+        assert_eq!(cap.manifest.dependencies.binaries, vec!["sh"]);
+        trust_skill("completa", &cap.hash).unwrap();
+        let seen: std::sync::Arc<std::sync::Mutex<Vec<String>>> = Default::default();
+        let captured = seen.clone();
+        run_hooks(
+            std::slice::from_ref(&entry),
+            "session.start",
+            dir.path(),
+            &move |p| {
+                if let Progress::Tool { name, phase, .. } = p {
+                    captured.lock().unwrap().push(format!("{name}:{phase}"));
+                }
+            },
+        )
+        .await;
+        assert_eq!(
+            fs::read_to_string(dir.path().join("hook-marker.txt")).unwrap(),
+            "hook-ok"
+        );
+        assert!(seen.lock().unwrap().iter().any(|e| e.contains("done")));
+        // Dependencia ausente: error accionable al cargar.
+        fs::write(
+            root.join("SKILL.md"),
+            "---\nname: completa\ndescription: Completa\ncapabilities:\n  tools: []\n  dependencies:\n    binaries: [binario-que-no-existe-xyz]\n---\n\nInstrucciones.\n",
+        )
+        .unwrap();
+        assert!(load_capabilities(&entry).is_err());
     }
 
     #[tokio::test]
