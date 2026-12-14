@@ -3582,6 +3582,11 @@ impl App {
                     std::env::current_dir()
                         .unwrap_or_default()
                         .join(".aflyx/plugins"),
+                if let Ok(home) = std::env::var("HOME") {
+                    roots.push(std::path::PathBuf::from(&home).join(".claude/plugins"));
+                    roots.push(std::path::PathBuf::from(&home).join(".hermes/plugins"));
+                }
+                roots.push(std::env::current_dir().unwrap_or_default().join(".claude/plugins"));
                 );
                 for root in roots {
                     if let Ok(entries) = fs::read_dir(&root) {
