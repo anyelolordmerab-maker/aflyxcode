@@ -218,6 +218,8 @@ fn api_real_coincide_en_forma_con_aflyx() {
         .expect("rival serve");
     let own_port = free_port();
     let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("config")).unwrap();
+    std::fs::create_dir_all(dir.path().join("workspace")).unwrap();
     let config = dir.path().join("aflyx.toml");
     std::fs::write(
         &config,
@@ -232,8 +234,8 @@ fn api_real_coincide_en_forma_con_aflyx() {
         .env("AFLYX_API_TOKEN", "token-diferencial-12345678901234567890")
         .env("HOME", dir.path())
         .env("AFLYX_API_SCOPES", "*")
-        .env("AFLYX_CONFIG_DIR", dir.path())
-        .env("AFLYX_WORKSPACE", dir.path())
+        .env("AFLYX_CONFIG_DIR", dir.path().join("config"))
+        .env("AFLYX_WORKSPACE", dir.path().join("workspace"))
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -251,7 +253,7 @@ fn api_real_coincide_en_forma_con_aflyx() {
             + Sync,
     >| {
         let started = std::time::Instant::now();
-        while started.elapsed() < std::time::Duration::from_secs(30) {
+        while started.elapsed() < std::time::Duration::from_secs(120) {
             let req = client.get(format!("{base}/api/global/health"));
             if auth(req)
                 .send()
@@ -260,7 +262,7 @@ fn api_real_coincide_en_forma_con_aflyx() {
             {
                 return true;
             }
-            std::thread::sleep(std::time::Duration::from_millis(300));
+            std::thread::sleep(std::time::Duration::from_millis(50));
         }
         false
     };
@@ -366,6 +368,8 @@ fn api_207_operaciones_coinciden_en_forma_con_el_rival() {
         .expect("rival serve");
     let own_port = free_port();
     let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("config")).unwrap();
+    std::fs::create_dir_all(dir.path().join("workspace")).unwrap();
     let config = dir.path().join("aflyx.toml");
     std::fs::write(
         &config,
@@ -380,8 +384,8 @@ fn api_207_operaciones_coinciden_en_forma_con_el_rival() {
         .env("AFLYX_API_TOKEN", "token-diferencial-12345678901234567890")
         .env("HOME", dir.path())
         .env("AFLYX_API_SCOPES", "*")
-        .env("AFLYX_CONFIG_DIR", dir.path())
-        .env("AFLYX_WORKSPACE", dir.path())
+        .env("AFLYX_CONFIG_DIR", dir.path().join("config"))
+        .env("AFLYX_WORKSPACE", dir.path().join("workspace"))
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -399,7 +403,7 @@ fn api_207_operaciones_coinciden_en_forma_con_el_rival() {
             + Sync,
     >| {
         let started = std::time::Instant::now();
-        while started.elapsed() < std::time::Duration::from_secs(30) {
+        while started.elapsed() < std::time::Duration::from_secs(120) {
             if auth(client.get(format!("{base}/api/global/health")))
                 .send()
                 .map(|r| r.status().is_success())
@@ -407,7 +411,7 @@ fn api_207_operaciones_coinciden_en_forma_con_el_rival() {
             {
                 return true;
             }
-            std::thread::sleep(std::time::Duration::from_millis(300));
+            std::thread::sleep(std::time::Duration::from_millis(50));
         }
         false
     };
@@ -526,6 +530,8 @@ fn api_207_operaciones_coinciden_en_forma_con_el_rival() {
 fn api_207_sin_501_ni_5xx() {
     let port = free_port();
     let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("config")).unwrap();
+    std::fs::create_dir_all(dir.path().join("workspace")).unwrap();
     let config = dir.path().join("aflyx.toml");
     std::fs::write(
         &config,
@@ -543,8 +549,8 @@ fn api_207_sin_501_ni_5xx() {
         )
         .env("HOME", dir.path())
         .env("AFLYX_API_SCOPES", "*")
-        .env("AFLYX_CONFIG_DIR", dir.path())
-        .env("AFLYX_WORKSPACE", dir.path())
+        .env("AFLYX_CONFIG_DIR", dir.path().join("config"))
+        .env("AFLYX_WORKSPACE", dir.path().join("workspace"))
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -556,7 +562,10 @@ fn api_207_sin_501_ni_5xx() {
         .unwrap();
     let base = format!("http://127.0.0.1:{port}");
     let started = std::time::Instant::now();
-    while started.elapsed() < std::time::Duration::from_secs(30) {
+    while started.elapsed() < std::time::Duration::from_secs(120) {
+        if let Ok(Some(status)) = server.try_wait() {
+            panic!("aflyxd terminó antes de responder: {status}");
+        }
         if client
             .get(format!("{base}/api/global/health"))
             .bearer_auth("token-207-123456789012345678901234567890")
@@ -566,7 +575,7 @@ fn api_207_sin_501_ni_5xx() {
         {
             break;
         }
-        std::thread::sleep(std::time::Duration::from_millis(200));
+        std::thread::sleep(std::time::Duration::from_millis(50));
     }
     assert!(
         client

@@ -6147,6 +6147,7 @@ fn default_binding(action: &str) -> (KeyCode, KeyModifiers) {
 /// con límite, y fijar modelo/agente/prompt inicial.
 #[derive(Debug, Clone, Default)]
 pub struct MiniOptions {
+    pub mini: bool,
     pub continue_last: bool,
     pub session: Option<String>,
     pub fork: bool,
@@ -6160,7 +6161,7 @@ pub struct MiniOptions {
 fn apply_mini_options(app: &mut App, options: &MiniOptions) {
     app.info_panel = false;
     app.sidebar_open = false;
-    app.mini_mode = true;
+    app.mini_mode = options.mini;
     if let Some(model) = &options.model {
         if let Some((provider, rest)) = model.split_once('/') {
             app.provider = provider.to_string();
@@ -6253,11 +6254,36 @@ pub fn run_mini() -> Result<()> {
     run_mini_with(MiniOptions::default())
 }
 
-pub fn run_mini_with(options: MiniOptions) -> Result<()> {
+pub fn run_mini_with(mut options: MiniOptions) -> Result<()> {
+    options.mini = true;
     let prompt = options.prompt.clone().unwrap_or_default();
     let session = run_inner(&options)?;
     print_exit_splash(&session, &prompt);
     Ok(())
+}
+
+/// Arranque completo con `--prompt/-c/-s` globales: siembra el prompt y lo
+/// auto-envía una vez resuelto el modelo (como el gate del rival).
+pub fn run_with_startup(
+    prompt: Option<String>,
+    session: Option<String>,
+    continue_last: bool,
+) -> Result<()> {
+    run_inner(&MiniOptions {
+        prompt,
+        session,
+        continue_last,
+        ..MiniOptions::default()
+    })
+    .map(|_| ())
+}
+
+/// El modelo actual existe en el catálogo del proveedor (o es `(auto)`).
+fn model_ready(provider: &str, model: &str) -> bool {
+    model == "(auto)"
+        || crate::settings_catalog::lookup(provider)
+            .map(|entry| entry.models.iter().any(|candidate| candidate.id == model))
+            .unwrap_or(false)
 }
 
 fn run_inner(options: &MiniOptions) -> Result<String> {
@@ -6266,6 +6292,14 @@ fn run_inner(options: &MiniOptions) -> Result<String> {
     ratatui::run(splash)?;
     let mut app = App::new()?;
     apply_mini_options(&mut app, options);
+    if let Some(prompt) = &options.prompt {
+        if !prompt.trim().is_empty() && model_ready(&app.provider, &app.model) {
+            let text = app.input.clone();
+            app.input.clear();
+            app.input_cursor = 0;
+            app.start_chat(text);
+        }
+    }
     {
         let (watch_tx, watch_rx) = std::sync::mpsc::channel::<()>();
         use notify::Watcher as _;
@@ -9712,5 +9746,15 @@ mod tests {
             "la resolución restaura el borrador anterior"
         );
         assert_eq!(app.overlay, Overlay::None);
+    }
+    #[test]
+    fn modelo_listo_segun_catalogo() {
+        let entry = crate::settings_catalog::all().into_iter().next().unwrap();
+        let first = entry.models.first().map(|model| model.id.clone());
+        if let Some(model) = first {
+            assert!(model_ready(&entry.id, &model));
+        }
+        assert!(model_ready(&entry.id, "(auto)"));
+        assert!(!model_ready(&entry.id, "modelo-que-no-existe-xyz"));
     }
 }

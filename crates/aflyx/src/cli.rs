@@ -868,7 +868,11 @@ pub async fn run() -> anyhow::Result<()> {
     }
     let Some(command) = args.command else {
         if io::stdin().is_terminal() && io::stdout().is_terminal() {
-            return crate::tui::run();
+            return crate::tui::run_with_startup(
+                args.prompt.clone(),
+                args.session.clone(),
+                args.continue_last,
+            );
         }
         Args::command().print_help()?;
         println!();
@@ -972,7 +976,13 @@ pub async fn run() -> anyhow::Result<()> {
             print!("{}", completion_script(*shell));
             return Ok(());
         }
-        Command::Tui => return crate::tui::run(),
+        Command::Tui => {
+            return crate::tui::run_with_startup(
+                args.prompt.clone(),
+                args.session.clone(),
+                args.continue_last,
+            )
+        }
         Command::Code {
             script,
             file,
@@ -1294,6 +1304,7 @@ pub async fn run() -> anyhow::Result<()> {
             agent,
             prompt,
         } => crate::tui::run_mini_with(crate::tui::MiniOptions {
+            mini: true,
             continue_last,
             session,
             fork,
@@ -1304,7 +1315,11 @@ pub async fn run() -> anyhow::Result<()> {
             prompt,
         })?,
         Command::Acp => crate::acp_server::serve(std::env::current_dir()?)?,
-        Command::Tui => crate::tui::run()?,
+        Command::Tui => crate::tui::run_with_startup(
+            args.prompt.clone(),
+            args.session.clone(),
+            args.continue_last,
+        )?,
         Command::Code {
             script,
             file,
