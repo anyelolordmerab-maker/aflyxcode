@@ -38,22 +38,32 @@ jobs:
       - name: Veredicto único
         if: always()
         shell: bash
+        env:
+          FMT_OUTCOME: ${{ steps.fmt.outcome }}
+          CHECK_OUTCOME: ${{ steps.check.outcome }}
+          CLIPPY_OUTCOME: ${{ steps.clippy.outcome }}
         run: |
           failed=0
-          for step in fmt check clippy; do
-            if [ "${{ steps.$step.outcome }}" != "success" ]; then
-              echo "::group::$step falló"
-              if [ "$step" = "fmt" ]; then
-                cargo fmt --all --check || true
-              else
-                cat "preflight-$step.txt"
-              fi
-              echo "::endgroup::"
-              failed=1
-            fi
-          done
+          if [ "$FMT_OUTCOME" != "success" ]; then
+            echo "::group::fmt falló"
+            cargo fmt --all --check || true
+            echo "::endgroup::"
+            failed=1
+          fi
+          if [ "$CHECK_OUTCOME" != "success" ]; then
+            echo "::group::cargo check falló"
+            cat preflight-check.txt
+            echo "::endgroup::"
+            failed=1
+          fi
+          if [ "$CLIPPY_OUTCOME" != "success" ]; then
+            echo "::group::clippy falló"
+            cat preflight-clippy.txt
+            echo "::endgroup::"
+            failed=1
+          fi
           if [ "$failed" -ne 0 ]; then
-            echo "::error::preflight falló; todos los errores están listados arriba en este mismo run"
+            echo "::error::preflight falló; todos los errores están en este run"
             exit 1
           fi
 
