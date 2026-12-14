@@ -2,6 +2,9 @@
 //! Se ejecuta si AFLYX_COMPETITOR_BIN está disponible; si no, se omite con
 //! mensaje explícito (nunca se finge que se comparó).
 
+#[path = "../crates/aflyx/src/api_contract_generated.rs"]
+mod contract;
+
 use std::{collections::BTreeSet, process::Command};
 
 fn competitor() -> Option<String> {
@@ -287,4 +290,171 @@ fn api_real_coincide_en_forma_con_aflyx() {
     let _ = rival.wait();
     let _ = own.kill();
     let _ = own.wait();
+}
+
+#[test]
+fn api_195_operaciones_coinciden_en_forma_con_el_rival() {
+    let Some(competitor) = competitor() else {
+        eprintln!("OMITIDO: AFLYX_COMPETITOR_BIN no disponible");
+        return;
+    };
+    let rival_port = free_port();
+    let mut rival = Command::new(&competitor)
+        .args([
+            "serve",
+            "--port",
+            &rival_port.to_string(),
+            "--hostname",
+            "127.0.0.1",
+        ])
+        .env("OPENCODE_SERVER_PASSWORD", "testpass123")
+        .env("HOME", std::env::var("HOME").unwrap_or_default())
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .expect("rival serve");
+    let own_port = free_port();
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("aflyx.toml");
+    std::fs::write(
+        &config,
+        format!(
+            "[server]\nbind = \"127.0.0.1:{own_port}\"\napi_token_env = \"AFLYX_API_TOKEN\"\n[storage]\ndatabase = \"{}\"\n[automation]\n[budgets]\ndaily_usd = 10.0\n",
+            dir.path().join("db.sqlite3").display()
+        ),
+    )
+    .unwrap();
+    let mut own = Command::new(env!("CARGO_BIN_EXE_aflyxd"))
+        .args(["--config", config.to_str().unwrap(), "serve"])
+        .env("AFLYX_API_TOKEN", "token-diferencial")
+        .env("HOME", dir.path())
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .expect("aflyxd serve");
+
+    let client = reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(4))
+        .build()
+        .unwrap();
+    let wait_ok = |base: &str,
+                   auth: std::sync::Arc<
+        dyn Fn(reqwest::blocking::RequestBuilder) -> reqwest::blocking::RequestBuilder
+            + Send
+            + Sync,
+    >| {
+        let started = std::time::Instant::now();
+        while started.elapsed() < std::time::Duration::from_secs(30) {
+            if auth(client.get(format!("{base}/api/global/health")))
+                .send()
+                .map(|r| r.status().is_success())
+                .unwrap_or(false)
+            {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(300));
+        }
+        false
+    };
+    let rival_base = format!("http://127.0.0.1:{rival_port}");
+    let own_base = format!("http://127.0.0.1:{own_port}");
+    assert!(wait_ok(
+        &rival_base,
+        std::sync::Arc::new(|req: reqwest::blocking::RequestBuilder| {
+            req.basic_auth("opencode", Some("testpass123"))
+        })
+    ));
+    assert!(wait_ok(
+        &own_base,
+        std::sync::Arc::new(|req: reqwest::blocking::RequestBuilder| {
+            req.bearer_auth("token-diferencial")
+        })
+    ));
+
+    fn fill(template: &str) -> String {
+        let mut result = String::new();
+        let mut rest = template;
+        while let Some(start) = rest.find('{') {
+            result.push_str(&rest[..start]);
+            let tail = &rest[start + 1..];
+            if let Some(end) = tail.find('}') {
+                result.push_str("test");
+                rest = &tail[end + 1..];
+            } else {
+                result.push('{');
+                rest = tail;
+            }
+        }
+        result.push_str(rest);
+        result
+    }
+
+    let mut mismatches = Vec::new();
+    for (method, template, operation) in contract::OPERATIONS.iter() {
+        let path = fill(template);
+        let parsed = match method.parse::<reqwest::Method>() {
+            Ok(parsed) => parsed,
+            Err(error) => {
+                mismatches.push(format!("{operation}: método inválido {method}: {error}"));
+                continue;
+            }
+        };
+        let build = |base: &str| {
+            let builder = client.request(parsed.clone(), format!("{base}{path}"));
+            if matches!(parsed, reqwest::Method::GET | reqwest::Method::HEAD) {
+                builder
+            } else {
+                builder.json(&serde_json::json!({}))
+            }
+        };
+        let rival_resp = build(&rival_base)
+            .basic_auth("opencode", Some("testpass123"))
+            .send();
+        let own_resp = build(&own_base).bearer_auth("token-diferencial").send();
+        let (Ok(rival_resp), Ok(own_resp)) = (rival_resp, own_resp) else {
+            mismatches.push(format!("{operation} ({method} {path}): timeout de red"));
+            continue;
+        };
+        let rival_success = rival_resp.status().is_success();
+        let own_success = own_resp.status().is_success();
+        if rival_success != own_success {
+            mismatches.push(format!(
+                "{operation} ({method} {path}): estado rival {} vs aflyx {}",
+                rival_resp.status(),
+                own_resp.status()
+            ));
+            continue;
+        }
+        if rival_success {
+            let rival_keys: BTreeSet<String> = rival_resp
+                .json::<serde_json::Value>()
+                .unwrap_or(serde_json::Value::Null)
+                .as_object()
+                .map(|object| object.keys().cloned().collect())
+                .unwrap_or_default();
+            let own_keys: BTreeSet<String> = own_resp
+                .json::<serde_json::Value>()
+                .unwrap_or(serde_json::Value::Null)
+                .as_object()
+                .map(|object| object.keys().cloned().collect())
+                .unwrap_or_default();
+            if rival_keys != own_keys {
+                mismatches.push(format!(
+                    "{operation} ({method} {path}): claves rival {rival_keys:?} vs aflyx {own_keys:?}"
+                ));
+            }
+        }
+    }
+    let _ = rival.kill();
+    let _ = rival.wait();
+    let _ = own.kill();
+    let _ = own.wait();
+    assert!(
+        mismatches.is_empty(),
+        "{} de 195 operaciones difieren (primeras 15): {:#?}",
+        mismatches.len(),
+        mismatches.iter().take(15).collect::<Vec<_>>()
+    );
 }

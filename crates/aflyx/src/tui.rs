@@ -1971,9 +1971,7 @@ impl App {
                 true
             }
             "session.unshare" => {
-                self.push(
-                    "session.unshare es obsoleto en el rival: no hay sesión compartida".into(),
-                );
+                self.push("session.unshare es obsoleto en el rival: no hay sesión compartida");
                 true
             }
             "session.aside" => {
@@ -2206,9 +2204,7 @@ impl App {
             }
             "diff.toggle" | "diff.expand" | "diff.expand_all" | "diff.collapse"
             | "diff.switch_focus" => {
-                self.push(
-                    "obsoleto en el rival: el árbol del diff se controla con el ratón".into(),
-                );
+                self.push("obsoleto en el rival: el árbol del diff se controla con el ratón");
                 true
             }
             "diff.next_hunk" | "diff.previous_hunk" => {
