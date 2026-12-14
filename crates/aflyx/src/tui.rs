@@ -967,6 +967,7 @@ enum Overlay {
     ErrorDetails,
     Alert,
     Confirm,
+    Prompt,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -1046,6 +1047,16 @@ impl ListKind {
             ListKind::Update => "Actualización (Enter comprueba)",
         }
     }
+}
+
+#[derive(Debug, Clone)]
+struct PromptDialog {
+    title: String,
+    description: String,
+    placeholder: String,
+    action: String,
+    previous: String,
+    previous_cursor: usize,
 }
 
 #[derive(Debug, Clone)]
@@ -1131,6 +1142,7 @@ struct App {
     error_detail: Option<(String, String, String)>,
     alert_dialog: Option<(String, String)>,
     confirm_dialog: Option<ConfirmDialog>,
+    prompt_dialog: Option<PromptDialog>,
 }
 
 impl App {
@@ -1276,6 +1288,7 @@ impl App {
             error_detail: None,
             alert_dialog: None,
             confirm_dialog: None,
+            prompt_dialog: None,
         })
     }
 
@@ -2956,6 +2969,22 @@ impl App {
                 ],
                 None => vec![" ".to_string()],
             },
+            Overlay::Prompt => match &self.prompt_dialog {
+                Some(dialog) => {
+                    let mut items = Vec::new();
+                    if !dialog.description.is_empty() {
+                        items.push(dialog.description.clone());
+                    }
+                    if self.input.is_empty() {
+                        items.push(dialog.placeholder.clone());
+                    } else {
+                        items.extend(self.input.lines().map(str::to_string));
+                    }
+                    items.push("enter submit · esc".to_string());
+                    items
+                }
+                None => vec![" ".to_string()],
+            },
             Overlay::List(kind) => self.list_dialog_items(kind),
             Overlay::None | Overlay::Palette => Vec::new(),
         }
@@ -3915,6 +3944,7 @@ impl App {
                 self.overlay = Overlay::None;
             }
             Overlay::Confirm => self.resolve_confirm(),
+            Overlay::Prompt => self.resolve_prompt_dialog(),
             Overlay::Permission => self.resolve_permission(self.overlay_index == 0),
             Overlay::Help | Overlay::None | Overlay::Palette => self.overlay = Overlay::None,
         }
@@ -3957,6 +3987,168 @@ impl App {
             active_confirm: true,
         });
         self.open(Overlay::Confirm);
+    }
+
+    fn open_prompt_dialog(
+        &mut self,
+        title: &str,
+        description: &str,
+        placeholder: &str,
+        initial: &str,
+        action: &str,
+    ) {
+        let dialog = PromptDialog {
+            title: title.to_string(),
+            description: description.to_string(),
+            placeholder: placeholder.to_string(),
+            action: action.to_string(),
+            previous: self.input.clone(),
+            previous_cursor: self.input_cursor,
+        };
+        self.prompt_dialog = Some(dialog);
+        self.input = initial.to_string();
+        self.input_cursor = self.input.len();
+        self.open(Overlay::Prompt);
+    }
+
+    fn restore_prompt_previous(&mut self, dialog: &PromptDialog) {
+        self.input = dialog.previous.clone();
+        self.input_cursor = dialog.previous_cursor.min(self.input.len());
+    }
+
+    fn cancel_prompt_dialog(&mut self) {
+        if let Some(dialog) = self.prompt_dialog.take() {
+            self.restore_prompt_previous(&dialog);
+        }
+        self.overlay = Overlay::None;
+    }
+
+    fn resolve_prompt_dialog(&mut self) {
+        let Some(dialog) = self.prompt_dialog.take() else {
+            self.overlay = Overlay::None;
+            return;
+        };
+        let text = self.input.clone();
+        self.restore_prompt_previous(&dialog);
+        self.overlay = Overlay::None;
+        if text.trim().is_empty() {
+            self.push("sin cambios".to_string());
+            return;
+        }
+        if dialog.action.starts_with('/') {
+            let command = format!("{} {text}", dialog.action);
+            self.execute_slash(&command);
+        } else if !dialog.action.is_empty() {
+            if !self.execute_action(&dialog.action) {
+                self.push(dialog.action.clone());
+            }
+        } else {
+            self.start_chat(text);
+        }
+    }
+
+    fn prompt_insert_char(&mut self, ch: char) {
+        self.snapshot_input();
+        let pos = self.input_cursor.min(self.input.len());
+        self.input.insert(pos, ch);
+        self.input_cursor = pos + ch.len_utf8();
+    }
+
+    fn prompt_backspace(&mut self) {
+        if self.input_cursor == 0 {
+            return;
+        }
+        self.snapshot_input();
+        let pos = self.input_cursor.min(self.input.len());
+        let start = self.input[..pos]
+            .char_indices()
+            .next_back()
+            .map(|(index, _)| index)
+            .unwrap_or(0);
+        self.input.replace_range(start..pos, "");
+        self.input_cursor = start;
+    }
+
+    fn prompt_delete_forward(&mut self) {
+        let pos = self.input_cursor.min(self.input.len());
+        if pos >= self.input.len() {
+            return;
+        }
+        self.snapshot_input();
+        let end = self.input[pos..]
+            .char_indices()
+            .nth(1)
+            .map(|(index, _)| pos + index)
+            .unwrap_or_else(|| self.input.len());
+        self.input.replace_range(pos..end, "");
+    }
+
+    fn prompt_word_back_delete(&mut self) {
+        let pos = self.input_cursor.min(self.input.len());
+        let start = word_back_pos(&self.input, pos);
+        if start == pos {
+            return;
+        }
+        self.snapshot_input();
+        self.input.replace_range(start..pos, "");
+        self.input_cursor = start;
+    }
+
+    fn prompt_word_forward_delete(&mut self) {
+        let pos = self.input_cursor.min(self.input.len());
+        let end = word_forward_pos(&self.input, pos);
+        if end == pos {
+            return;
+        }
+        self.snapshot_input();
+        self.input.replace_range(pos..end, "");
+    }
+
+    fn prompt_delete_line_start(&mut self) {
+        let pos = self.input_cursor.min(self.input.len());
+        if pos == 0 {
+            return;
+        }
+        self.snapshot_input();
+        self.input.replace_range(..pos, "");
+        self.input_cursor = 0;
+    }
+
+    fn prompt_delete_line_end(&mut self) {
+        let pos = self.input_cursor.min(self.input.len());
+        if pos >= self.input.len() {
+            return;
+        }
+        self.snapshot_input();
+        self.input.replace_range(pos.., "");
+    }
+
+    fn prompt_move_char(&mut self, forward: bool) {
+        if forward {
+            if self.input_cursor < self.input.len() {
+                let next = self.input[self.input_cursor..]
+                    .chars()
+                    .next()
+                    .map(|ch| ch.len_utf8())
+                    .unwrap_or(0);
+                self.input_cursor += next;
+            }
+        } else if self.input_cursor > 0 {
+            let prev = self.input[..self.input_cursor]
+                .chars()
+                .next_back()
+                .map(|ch| ch.len_utf8())
+                .unwrap_or(0);
+            self.input_cursor -= prev;
+        }
+    }
+
+    fn prompt_word_move(&mut self, forward: bool) {
+        self.input_cursor = if forward {
+            word_forward_pos(&self.input, self.input_cursor)
+        } else {
+            word_back_pos(&self.input, self.input_cursor)
+        };
     }
 
     fn resolve_confirm(&mut self) {
@@ -4520,7 +4712,13 @@ impl App {
             }
             "/rename" => {
                 if slash_args.is_empty() {
-                    self.push("uso: /rename <título>".to_string());
+                    self.open_prompt_dialog(
+                        "Rename session",
+                        "Enter the new session title",
+                        "session title",
+                        "",
+                        "/rename",
+                    );
                 } else {
                     self.title = slash_args.clone();
                     if let Some(store) = self.open_local_store() {
@@ -5638,6 +5836,40 @@ pub fn parse_key(value: &str) -> Option<(KeyCode, KeyModifiers)> {
     Some((code, modifiers))
 }
 
+fn word_back_pos(text: &str, pos: usize) -> usize {
+    let end = pos.min(text.len());
+    let before: Vec<(usize, char)> = text[..end].char_indices().collect();
+    let mut index = before.len();
+    while index > 0 && before[index - 1].1.is_whitespace() {
+        index -= 1;
+    }
+    while index > 0 && !before[index - 1].1.is_whitespace() {
+        index -= 1;
+    }
+    if index >= before.len() {
+        end
+    } else {
+        before[index].0
+    }
+}
+
+fn word_forward_pos(text: &str, pos: usize) -> usize {
+    let start = pos.min(text.len());
+    let after: Vec<(usize, char)> = text[start..].char_indices().collect();
+    let mut index = 0;
+    while index < after.len() && after[index].1.is_whitespace() {
+        index += 1;
+    }
+    while index < after.len() && !after[index].1.is_whitespace() {
+        index += 1;
+    }
+    if index >= after.len() {
+        text.len()
+    } else {
+        start + after[index].0
+    }
+}
+
 fn matches_binding(
     key: &crossterm::event::KeyEvent,
     binds: &BTreeMap<String, String>,
@@ -6431,6 +6663,110 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                         }
                     } else {
                         match key.code {
+                            KeyCode::Char('a')
+                                if app.overlay == Overlay::Prompt
+                                    && key.modifiers.contains(KeyModifiers::CONTROL) =>
+                            {
+                                app.input_cursor = 0;
+                            }
+                            KeyCode::Char('e')
+                                if app.overlay == Overlay::Prompt
+                                    && key.modifiers.contains(KeyModifiers::CONTROL) =>
+                            {
+                                app.input_cursor = app.input.len();
+                            }
+                            KeyCode::Char('f')
+                                if app.overlay == Overlay::Prompt
+                                    && key.modifiers.contains(KeyModifiers::CONTROL) =>
+                            {
+                                app.prompt_move_char(true);
+                            }
+                            KeyCode::Char('b')
+                                if app.overlay == Overlay::Prompt
+                                    && key.modifiers.contains(KeyModifiers::CONTROL) =>
+                            {
+                                app.prompt_move_char(false);
+                            }
+                            KeyCode::Char('u')
+                                if app.overlay == Overlay::Prompt
+                                    && key.modifiers.contains(KeyModifiers::CONTROL) =>
+                            {
+                                app.prompt_delete_line_start();
+                            }
+                            KeyCode::Char('k')
+                                if app.overlay == Overlay::Prompt
+                                    && key.modifiers.contains(KeyModifiers::CONTROL) =>
+                            {
+                                app.prompt_delete_line_end();
+                            }
+                            KeyCode::Char('w')
+                                if app.overlay == Overlay::Prompt
+                                    && key.modifiers.contains(KeyModifiers::CONTROL) =>
+                            {
+                                app.prompt_word_back_delete();
+                            }
+                            KeyCode::Char('d')
+                                if app.overlay == Overlay::Prompt
+                                    && key.modifiers.contains(KeyModifiers::CONTROL) =>
+                            {
+                                app.prompt_delete_forward();
+                            }
+                            KeyCode::Char('j')
+                                if app.overlay == Overlay::Prompt
+                                    && key.modifiers.contains(KeyModifiers::CONTROL) =>
+                            {
+                                app.prompt_insert_char('\n');
+                            }
+                            KeyCode::Char('d')
+                                if app.overlay == Overlay::Prompt
+                                    && key.modifiers.contains(KeyModifiers::ALT) =>
+                            {
+                                app.prompt_word_forward_delete();
+                            }
+                            KeyCode::Char('b')
+                                if app.overlay == Overlay::Prompt
+                                    && key.modifiers.contains(KeyModifiers::ALT) =>
+                            {
+                                app.prompt_word_move(false);
+                            }
+                            KeyCode::Char('f')
+                                if app.overlay == Overlay::Prompt
+                                    && key.modifiers.contains(KeyModifiers::ALT) =>
+                            {
+                                app.prompt_word_move(true);
+                            }
+                            KeyCode::Backspace
+                                if app.overlay == Overlay::Prompt
+                                    && key.modifiers.contains(KeyModifiers::ALT) =>
+                            {
+                                app.prompt_word_back_delete();
+                            }
+                            KeyCode::Backspace if app.overlay == Overlay::Prompt => {
+                                app.prompt_backspace();
+                            }
+                            KeyCode::Delete if app.overlay == Overlay::Prompt => {
+                                app.prompt_delete_forward();
+                            }
+                            KeyCode::Left if app.overlay == Overlay::Prompt => {
+                                app.prompt_move_char(false);
+                            }
+                            KeyCode::Right if app.overlay == Overlay::Prompt => {
+                                app.prompt_move_char(true);
+                            }
+                            KeyCode::Home if app.overlay == Overlay::Prompt => {
+                                app.input_cursor = 0;
+                            }
+                            KeyCode::End if app.overlay == Overlay::Prompt => {
+                                app.input_cursor = app.input.len();
+                            }
+                            KeyCode::Char(ch)
+                                if app.overlay == Overlay::Prompt
+                                    && !key.modifiers.contains(KeyModifiers::CONTROL)
+                                    && !key.modifiers.contains(KeyModifiers::ALT)
+                                    && !key.modifiers.contains(KeyModifiers::SUPER) =>
+                            {
+                                app.prompt_insert_char(ch);
+                            }
                             KeyCode::Up => app.overlay_index = app.overlay_index.saturating_sub(1),
                             KeyCode::Down => {
                                 let len = app.overlay_items().len().saturating_sub(1);
@@ -6706,7 +7042,9 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                                 }
                             }
                             KeyCode::Esc => {
-                                if app.overlay == Overlay::ErrorDetails {
+                                if app.overlay == Overlay::Prompt {
+                                    app.cancel_prompt_dialog();
+                                } else if app.overlay == Overlay::ErrorDetails {
                                     app.open(Overlay::List(ListKind::Errors));
                                 } else {
                                     app.overlay = Overlay::None;
@@ -7433,7 +7771,9 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
             },
             Event::Paste(text) => {
                 app.snapshot_input();
-                let cleaned = if app.phases.paste_summary && text.lines().count() > 3 {
+                let cleaned = if app.overlay == Overlay::Prompt {
+                    text.replace('\r', "")
+                } else if app.phases.paste_summary && text.lines().count() > 3 {
                     format!("[pegado: {} líneas]", text.lines().count())
                 } else {
                     text.chars()
@@ -8528,6 +8868,11 @@ fn draw(frame: &mut Frame, app: &mut App) {
                 .as_ref()
                 .map(|dialog| dialog.title.clone())
                 .unwrap_or_else(|| "Confirmar".to_string()),
+            Overlay::Prompt => app
+                .prompt_dialog
+                .as_ref()
+                .map(|dialog| dialog.title.clone())
+                .unwrap_or_else(|| "Prompt".to_string()),
             Overlay::List(kind) => kind.title().to_string(),
             Overlay::None => String::new(),
         };
@@ -9332,5 +9677,40 @@ mod tests {
             items.iter().any(|item| item == "Verbosity: High"),
             "{items:?}"
         );
+    }
+
+    #[test]
+    fn prompt_generico_cursor_edicion_y_resolucion() {
+        let mut app = App::new().unwrap();
+        app.input = "prev".into();
+        app.input_cursor = 4;
+        app.open_prompt_dialog(
+            "Name",
+            "Desc",
+            "placeholder",
+            "abc",
+            "app.toggle.animations",
+        );
+        assert_eq!(app.overlay, Overlay::Prompt);
+        assert_eq!(app.input_cursor, 3, "el cursor nace al final");
+        app.prompt_insert_char('d');
+        assert_eq!(app.input, "abcd");
+        app.prompt_backspace();
+        assert_eq!(app.input, "abc");
+        app.input = "alpha beta".into();
+        app.input_cursor = app.input.len();
+        app.prompt_word_back_delete();
+        assert_eq!(app.input, "alpha ");
+        let before = app.phases.animations_enabled;
+        app.resolve_prompt_dialog();
+        assert_eq!(
+            app.phases.animations_enabled, !before,
+            "la acción resuelta se ejecuta"
+        );
+        assert_eq!(
+            app.input, "prev",
+            "la resolución restaura el borrador anterior"
+        );
+        assert_eq!(app.overlay, Overlay::None);
     }
 }
