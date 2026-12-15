@@ -3336,7 +3336,9 @@ impl App {
                 if query.is_empty() {
                     vec!["uso: /session-search <texto>".to_string()]
                 } else {
-                    let config_path = crate::settings::config_dir()?.join("aflyx.toml");
+                    let config_path = crate::settings::config_dir()
+                        .unwrap_or_default()
+                        .join("aflyx.toml");
                     let opened = crate::config::Config::load(&config_path)
                         .ok()
                         .and_then(|cfg| crate::store::Store::open(&cfg.storage.database).ok());

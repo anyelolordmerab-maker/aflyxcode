@@ -23,6 +23,7 @@ mod memory;
 mod models;
 mod monetization;
 mod orchestrator;
+#[allow(dead_code)]
 mod pairing;
 mod platform;
 #[allow(dead_code)]

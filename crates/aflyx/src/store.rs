@@ -616,6 +616,7 @@ impl Store {
     /// Búsqueda híbrida de sesiones (FTS5 + LIKE): devuelve los mensajes
     /// que coinciden con el término, con su sesión y角色, ordenados por
     /// cercanía (FTS5 bm25) y fecha.
+    #[allow(dead_code)]
     pub fn search_messages(
         &self,
         term: &str,

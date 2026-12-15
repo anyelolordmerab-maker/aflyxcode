@@ -39,7 +39,7 @@ pub fn push_sessions(address: &str, token: &str, sessions_dir: &Path) -> Result<
         if entry.path().extension().and_then(|ext| ext.to_str()) != Some("jsonl") {
             continue;
         }
-        let bytes = std::fs::read(&entry.path())?;
+        let bytes = std::fs::read(entry.path())?;
         if bytes.len() > MAX_LINE {
             continue;
         }
