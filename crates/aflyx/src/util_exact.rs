@@ -285,20 +285,20 @@ pub fn primitive_input_summary(input: &Map<String, Value>, omit: &[&str]) -> Str
     }
 }
 
-/// `webSearchProviderName`.
+/// Nombre del proveedor de búsqueda web.
 pub fn web_search_provider_name(provider: Option<&Value>) -> String {
     let Some(p) = provider.and_then(|p| p.as_str()).filter(|p| !p.is_empty()) else {
         return String::new();
     };
-    if p == "opencode" {
-        return "OpenCode".into();
+    if p == "aflyx" {
+        return "AflyxCode".into();
     }
     let mut c = p.chars();
     let first = c.next().unwrap();
     format!("{}{}", first.to_uppercase(), c.as_str())
 }
 
-/// `webSearchProviderLabel`.
+/// Etiqueta del proveedor de búsqueda web.
 pub fn web_search_provider_label(provider: Option<&Value>) -> String {
     let name = web_search_provider_name(provider);
     if name.is_empty() {
