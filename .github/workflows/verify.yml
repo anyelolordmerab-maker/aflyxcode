@@ -33,15 +33,19 @@ jobs:
       - id: clippy
         continue-on-error: true
         run: cargo clippy --all-targets --keep-going --message-format=short -- -D warnings 2>&1 | tee verify-clippy.txt
+      - id: test
+        continue-on-error: true
+        run: cargo test --all-targets -- --nocapture 2>&1 | tee verify-test.txt
       - name: Veredicto
         if: always()
         env:
           FMT: ${{ steps.fmt.outcome }}
           CHECK: ${{ steps.check.outcome }}
           CLIPPY: ${{ steps.clippy.outcome }}
+          TEST: ${{ steps.test.outcome }}
         run: |
           failed=0
-          for pair in "fmt:$FMT" "check:$CHECK" "clippy:$CLIPPY"; do
+          for pair in "fmt:$FMT" "check:$CHECK" "clippy:$CLIPPY" "test:$TEST"; do
             name="${pair%%:*}"; outcome="${pair#*:}"
             if [ "$outcome" != success ]; then
               echo "::group::$name"; [ "$name" = fmt ] && cargo fmt --all --check || cat "verify-$name.txt"; echo "::endgroup::"; failed=1
