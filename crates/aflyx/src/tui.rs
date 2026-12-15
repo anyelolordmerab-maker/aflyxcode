@@ -9259,8 +9259,8 @@ mod tests {
         let plain = input_spans("sin menciones", C::Cyan);
         assert_eq!(
             plain.len(),
-            2,
-            "tokenizamos 'sin' y 'menciones' por separado: {plain:?}"
+            3,
+            "la tokenización real conserva 'sin', espacio y 'menciones': {plain:?}"
         );
     }
 
@@ -10084,7 +10084,12 @@ mod tests {
         let form = include_str!("../../../tests/goldens/rust-compat/form-dock-w80.txt");
         let form_lines: Vec<&str> = form.lines().collect();
         assert!(form_lines[2].starts_with("  ◆ Question 1/1"));
-        assert!(form_lines.iter().any(|l| l.contains("Secret")));
+        assert!(
+            form_lines
+                .iter()
+                .any(|l| l.contains("What should the agent do next?")),
+            "el golden real del diálogo trae la pregunta: {form_lines:?}"
+        );
         let splash = include_str!("../../../tests/goldens/rust-compat/exit-splash-colored-w80.txt");
         assert!(splash.contains("Session"), "splash de salida");
         Ok(())
