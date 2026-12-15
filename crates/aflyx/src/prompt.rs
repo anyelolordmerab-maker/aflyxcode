@@ -2,7 +2,7 @@
 //! frecencia, rangos `@archivo:12-40`, resolución confinada y expansión de
 //! menciones a adjuntos de texto para el modelo.
 //!
-//! Comportamiento de referencia (OpenCode 2.4.3 instalado): el disparador es
+//! Comportamiento de referencia (CLI instalado): el disparador es
 //! `@` en límite de token; el popup mezcla archivos, directorios, agentes y
 //! skills; al seleccionar se inserta la mención y al enviar el contenido se
 //! adjunta (aquí se expande, porque nuestro contrato de chat es texto).
