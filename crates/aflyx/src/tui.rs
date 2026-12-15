@@ -3336,15 +3336,16 @@ impl App {
                 if query.is_empty() {
                     vec!["uso: /session-search <texto>".to_string()]
                 } else {
-                    let opened = crate::settings::load()
+                    let config_path = crate::settings::config_dir()?.join("aflyx.toml");
+                    let opened = crate::config::Config::load(&config_path)
                         .ok()
-                        .and_then(|(cfg, _)| crate::store::Store::open(&cfg.storage.database).ok());
+                        .and_then(|cfg| crate::store::Store::open(&cfg.storage.database).ok());
                     match opened {
-                        Ok(store) => match store.search_messages(&query, 50) {
-                            Some(Ok(rows)) if rows.is_empty() => {
+                        Some(store) => match store.search_messages(&query, 50) {
+                            Ok(rows) if rows.is_empty() => {
                                 vec![format!("sin resultados para '{query}'")]
                             }
-                            Some(Ok(rows)) => rows
+                            Ok(rows) => rows
                                 .iter()
                                 .map(|row| {
                                     format!(
@@ -3361,9 +3362,9 @@ impl App {
                                     )
                                 })
                                 .collect(),
-                            Some(Err(error)) => vec![format!("búsqueda: {error}")],
-                            None => vec!["sin base de datos configurada".to_string()],
+                            Err(error) => vec![format!("búsqueda: {error}")],
                         },
+                        None => vec!["sin base de datos configurada".to_string()],
                     }
                 }
             }
