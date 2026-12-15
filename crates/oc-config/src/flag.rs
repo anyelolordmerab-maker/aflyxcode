@@ -1,0 +1,727 @@
+//! Feature flags (`schema/src/config/flag.ts`, `core/src/flag/resolve.ts`, 2.4.3): one registry of experimental
+//! features, each read with [`enabled`]. A flag is on in local and dev builds and off in released ones;
+//! `experimental.<key>` in config and `AFLYX_FLAGS` override that, and `AFLYX_FLAGS=all` or
+//! `experimental.all_flags: true` turn every flag on except the opt-in-only ones ([`OPT_IN_ONLY`]), which must be
+//! named and are off by default on every channel. Local-only flags ([`LOCAL_ONLY`]) stay off outside local and dev
+//! builds whatever the environment or config say; ocd is a release-channel build, so they never turn on.
+//!
+//! 2.4.1 removed the `automations`, `video_generate` and `mcp_events` flags (and the `schedules` alias) because those
+//! features are on by default there: MCP Events are on for every connection, automations read the top-level
+//! `automations` setting (`oc_core::automation::settings_of`), and video generation is on while a connected provider
+//! has a video model (`experimental.video_generate: false` turns the tool off).
+
+use indexmap::IndexMap;
+
+use crate::schema::Entry;
+
+/// The `AFLYX_FLAGS` entry that enables all flags except opt-in-only flags, as in `all,-media_blob`. It is not a
+/// flag key.
+pub const WILDCARD: &str = "all";
+
+/// Every feature flag, by key, with what it turns on (`ConfigFlag.registry`, in its order).
+pub const REGISTRY: &[(&str, &str)] = &[
+    (
+        "todo",
+        "Enable the experimental todowrite tool. Off by default in every build, including local and dev; opt in with AFLYX_FLAGS=todo or experimental.todo: true.",
+    ),
+    (
+        "media_blob",
+        "Store new session media once in a deduplicated blob table instead of inline in every message row.",
+    ),
+    (
+        "artifacts",
+        "Enable experimental artifacts backed by pluggable providers.",
+    ),
+    (
+        "console_watches",
+        "Watch Slack threads, GitHub pull requests, issues, commits and Actions runs, and the workspace's MCP servers' events through OpenCode Console, and wake sessions when they change.",
+    ),
+    (
+        "full_codemode",
+        "Enable the full Code Mode work in progress.",
+    ),
+    (
+        "codemode_repl",
+        "Keep Code Mode top-level declarations alive across execute calls within a session, persisted to SQLite with lazy unloading of cold bindings. Requires full_codemode; opt in explicitly.",
+    ),
+    (
+        "codemode_agents",
+        "Let Code Mode scripts start subagents with agent() and make single model calls with llm(), each optionally returning a value checked against a schema, so one script can fan work out, verify it and combine the results.",
+    ),
+    (
+        "machines",
+        "Let a tool path name a machine, as in gpu:/work/train.py, and act on that machine's files and processes.",
+    ),
+    (
+        "home_memory",
+        "Give sessions a shared global memory/, docs/ and scripts/ workspace the agent can use freely, tidied by a daily maintenance session that reads recent conversations across projects.",
+    ),
+    (
+        "project_overlay",
+        "Load a personal config dir for each project from ~/.config/aflyx/project/<project-id>/, read like an extra .aflyx dir that ranks above the repo's own.",
+    ),
+    (
+        "aflyx_api",
+        "Let Code Mode scripts call the AflyxCode HTTP API with fetch(\"aflyx:///api/...\"), in-process and already signed in, with calls checked as the equivalent aflyx api shell command. On by default in local and dev builds and unavailable in releases.",
+    ),
+    (
+        "mcp_skills",
+        "Load skills from MCP servers that offer them (the io.modelcontextprotocol/skills extension), named <server>:<skill>.",
+    ),
+    (
+        "compaction_jobs",
+        "List a session's subagents, with their session IDs, and its running background jobs in its compaction checkpoints, so the agent can still continue or account for them after compacting.",
+    ),
+    (
+        "sqlite_fts",
+        "Build an SQLite full-text index of session titles and message text in the background, and enable the aflyx.session.search and aflyx.session.read tools. The index covers every session in the database and starts while any loaded location enables it; SQLite keeps it current from then on, also after this is turned off.",
+    ),
+    (
+        "google_ai_plan",
+        "Offer Sign in with Google (AI Ultra), which runs Gemini models on the user's Google AI plan instead of an API key.",
+    ),
+    (
+        "browser_stream_tunnel",
+        "Stream remote desktop browser TCP traffic over one prewarmed, ticket-authenticated binary WebSocket per live browser attachment instead of per-chunk RPC.",
+    ),
+    (
+        "rich_media",
+        "In the TUI, show videos inline, in a fullscreen viewer and in picture-in-picture, and attach videos to prompts.",
+    ),
+];
+
+/// `ConfigFlag.ui`: flags the server reports to clients at `GET /api/experimental/flag`, so they can adapt their UI.
+pub const UI: &[&str] = &["full_codemode"];
+
+/// `ConfigFlag.optInOnly`: flags that `all` and `all_flags` skip, off by default on every channel.
+pub const OPT_IN_ONLY: &[&str] = &["todo", "codemode_repl"];
+
+/// `ConfigFlag.localOnly`: flags that stay off outside local and dev builds, whatever `AFLYX_FLAGS` or config say.
+pub const LOCAL_ONLY: &[&str] = &["aflyx_api", "google_ai_plan"];
+
+/// The description of `experimental.<key>` in the config schema (`ConfigExperimental.Info`): the registry's, with
+/// the build-default note on flags that are neither opt-in-only nor local-only.
+pub fn schema_description(key: &str) -> Option<String> {
+    let (_, description) = REGISTRY.iter().find(|(k, _)| *k == key)?;
+    Some(if OPT_IN_ONLY.contains(&key) || LOCAL_ONLY.contains(&key) {
+        description.to_string()
+    } else {
+        format!("{description} Defaults to on in local and dev builds and off in releases.")
+    })
+}
+
+/// Where a flag's value came from, highest priority first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    Env,
+    Config,
+    Default,
+}
+
+impl Source {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Source::Env => "env",
+            Source::Config => "config",
+            Source::Default => "default",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct State {
+    pub enabled: bool,
+    pub source: Source,
+}
+
+/// Any other channel, such as a release or a branch preview build, keeps flags off so none turns on by accident.
+fn on_by_default(channel: &str) -> bool {
+    channel == "local" || channel == "dev"
+}
+
+/// `AFLYX_FLAGS`, a comma-separated list such as `artifacts,-media_blob`: `key` on, `-key` off.
+fn overrides_of(overrides: Option<&str>) -> IndexMap<&str, bool> {
+    let mut env: IndexMap<&str, bool> = IndexMap::new();
+    for item in overrides
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        match item.strip_prefix('-') {
+            Some(key) => env.insert(key, false),
+            None => env.insert(item, true),
+        };
+    }
+    env
+}
+
+/// One flag's state (see [`resolve`]).
+fn state(entries: &[Entry], channel: &str, env: &IndexMap<&str, bool>, key: &str) -> State {
+    if LOCAL_ONLY.contains(&key) && !on_by_default(channel) {
+        return State {
+            enabled: false,
+            source: Source::Default,
+        };
+    }
+    let all = env.get(WILDCARD) == Some(&true);
+    let experimental = crate::fold::experimental(entries);
+    let all_flags = crate::fold::latest(entries, |i| {
+        i.experimental.as_ref().and_then(|e| e.all_flags.as_ref())
+    }) == Some(&true);
+    let opt_in_only = OPT_IN_ONLY.contains(&key);
+    let override_ = env
+        .get(key)
+        .copied()
+        .or((all && !opt_in_only).then_some(true));
+    let configured = experimental
+        .and_then(|e| e.flag(key))
+        .or((all_flags && !opt_in_only).then_some(true));
+    match (override_, configured) {
+        (Some(enabled), _) => State {
+            enabled,
+            source: Source::Env,
+        },
+        (None, Some(enabled)) => State {
+            enabled,
+            source: Source::Config,
+        },
+        (None, None) => State {
+            enabled: !opt_in_only && on_by_default(channel),
+            source: Source::Default,
+        },
+    }
+}
+
+/// `FlagResolve.resolve`: `AFLYX_FLAGS` (`key` or `-key`, then `all`), then `experimental.<key>` from the
+/// highest-priority document that sets `experimental`, then `all_flags: true` from the highest-priority document that
+/// sets `all_flags` (`false` falls through rather than turning flags off), then on for local and dev builds.
+/// Opt-in-only flags skip both wildcards and default to off; local-only flags are off outside local and dev builds.
+pub fn resolve(
+    entries: &[Entry],
+    channel: &str,
+    overrides: Option<&str>,
+) -> IndexMap<&'static str, State> {
+    let env = overrides_of(overrides);
+    REGISTRY
+        .iter()
+        .map(|(key, _)| (*key, state(entries, channel, &env, key)))
+        .collect()
+}
+
+/// [`resolve`] for one key of the registry; `None` for any other key.
+pub fn resolve_key(
+    entries: &[Entry],
+    channel: &str,
+    overrides: Option<&str>,
+    key: &str,
+) -> Option<State> {
+    let known = REGISTRY.iter().any(|(k, _)| *k == key);
+    known.then(|| state(entries, channel, &overrides_of(overrides), key))
+}
+
+/// `Flag.enabled(key)` with this build's channel and the process's `AFLYX_FLAGS`.
+pub fn enabled(entries: &[Entry], key: &str) -> bool {
+    let overrides = std::env::var("AFLYX_FLAGS").ok();
+    resolve_key(
+        entries,
+        oc_util::version::CHANNEL,
+        overrides.as_deref(),
+        key,
+    )
+    .is_some_and(|s| s.enabled)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn doc(experimental: serde_json::Value) -> Entry {
+        let info = <crate::schema::Info as crate::decode::Decode>::decode(
+            &json!({ "experimental": experimental }),
+        )
+        .expect("config");
+        Entry::Document {
+            path: None,
+            info,
+            integration: None,
+            wellknown: None,
+        }
+    }
+
+    fn empty_doc() -> Entry {
+        let info =
+            <crate::schema::Info as crate::decode::Decode>::decode(&json!({})).expect("config");
+        Entry::Document {
+            path: None,
+            info,
+            integration: None,
+            wellknown: None,
+        }
+    }
+
+    fn get(
+        entries: &[Entry],
+        channel: &str,
+        overrides: Option<&str>,
+        key: &str,
+    ) -> (bool, &'static str) {
+        let s = resolve(entries, channel, overrides)[key];
+        (s.enabled, s.source.as_str())
+    }
+
+    /// `every(state, local)`: every flag in `state`, except `todo` and `codemode_repl`, which are opt-in only, so the
+    /// build defaults and both wildcards leave them off, and the local-only `aflyx_api` and `google_ai_plan`, given separately (off by
+    /// default).
+    fn every_with(enabled: bool, source: Source, api: State) -> IndexMap<&'static str, State> {
+        REGISTRY
+            .iter()
+            .map(|(k, _)| {
+                let state = if OPT_IN_ONLY.contains(k) {
+                    State {
+                        enabled: false,
+                        source: Source::Default,
+                    }
+                } else if LOCAL_ONLY.contains(k) {
+                    api
+                } else {
+                    State { enabled, source }
+                };
+                (*k, state)
+            })
+            .collect()
+    }
+
+    fn every(enabled: bool, source: Source) -> IndexMap<&'static str, State> {
+        every_with(
+            enabled,
+            source,
+            State {
+                enabled: false,
+                source: Source::Default,
+            },
+        )
+    }
+
+    fn with(
+        mut map: IndexMap<&'static str, State>,
+        key: &'static str,
+        enabled: bool,
+        source: Source,
+    ) -> IndexMap<&'static str, State> {
+        map.insert(key, State { enabled, source });
+        map
+    }
+
+    #[test]
+    fn registry_order_and_retired_keys() {
+        assert_eq!(
+            REGISTRY.iter().map(|(k, _)| *k).collect::<Vec<_>>(),
+            [
+                "todo",
+                "media_blob",
+                "artifacts",
+                "console_watches",
+                "full_codemode",
+                "codemode_repl",
+                "codemode_agents",
+                "machines",
+                "home_memory",
+                "project_overlay",
+                "aflyx_api",
+                "mcp_skills",
+                "compaction_jobs",
+                "sqlite_fts",
+                "google_ai_plan",
+                "browser_stream_tunnel",
+                "rich_media"
+            ]
+        );
+        assert_eq!(
+            resolve(&[], "latest", None)
+                .keys()
+                .copied()
+                .collect::<Vec<_>>(),
+            REGISTRY.iter().map(|(k, _)| *k).collect::<Vec<_>>()
+        );
+        // 2.4.6 retires `model_speeds`; 2.4.5 retires `recommended_api` (its behaviour is the default); 2.4.1 retires `automations`, `video_generate`, `mcp_events` and the `schedules` alias; 2.3.1 retired
+        // `background_compaction` and `shell_timeout_background`, 2.3.0 `codemode_vm`.
+        for gone in [
+            "model_speeds",
+            "recommended_api",
+            "automations",
+            "video_generate",
+            "mcp_events",
+            "schedules",
+            "background_compaction",
+            "shell_timeout_background",
+            "codemode_vm",
+        ] {
+            assert!(
+                !resolve(&[], "dev", Some(gone)).contains_key(gone),
+                "{gone}"
+            );
+        }
+        for gone in [
+            "model_speeds",
+            "recommended_api",
+            "automations",
+            "video_generate",
+            "mcp_events",
+            "schedules",
+            "nope",
+        ] {
+            assert_eq!(resolve_key(&[], "dev", Some(gone), gone), None, "{gone}");
+        }
+    }
+
+    /// `ConfigExperimental.Info`'s annotations: opt-in-only and local-only flags keep the registry's text.
+    #[test]
+    fn schema_descriptions() {
+        assert_eq!(
+            schema_description("media_blob").unwrap(),
+            "Store new session media once in a deduplicated blob table instead of inline in every message row. Defaults to on in local and dev builds and off in releases."
+        );
+        assert_eq!(
+            schema_description("full_codemode").unwrap(),
+            "Enable the full Code Mode work in progress. Defaults to on in local and dev builds and off in releases."
+        );
+        assert_eq!(schema_description("todo").unwrap(), REGISTRY[0].1);
+        // 2.4.6: `codemode_repl` is opt-in only, so it keeps the registry's text; `rich_media` gets the note.
+        assert_eq!(
+            schema_description("codemode_repl").unwrap(),
+            "Keep Code Mode top-level declarations alive across execute calls within a session, persisted to SQLite with lazy unloading of cold bindings. Requires full_codemode; opt in explicitly."
+        );
+        assert_eq!(
+            schema_description("rich_media").unwrap(),
+            "In the TUI, show videos inline, in a fullscreen viewer and in picture-in-picture, and attach videos to prompts. Defaults to on in local and dev builds and off in releases."
+        );
+        assert_eq!(schema_description("model_speeds"), None);
+        assert!(
+            schema_description("aflyx_api")
+                .unwrap()
+                .ends_with("unavailable in releases.")
+        );
+        assert!(
+            !schema_description("aflyx_api")
+                .unwrap()
+                .contains("Defaults to")
+        );
+        assert_eq!(
+            schema_description("google_ai_plan").unwrap(),
+            "Offer Sign in with Google (AI Ultra), which runs Gemini models on the user's Google AI plan instead of an API key."
+        );
+        for key in [
+            "codemode_agents",
+            "mcp_skills",
+            "compaction_jobs",
+            "browser_stream_tunnel",
+        ] {
+            assert!(
+                schema_description(key)
+                    .unwrap()
+                    .ends_with(" Defaults to on in local and dev builds and off in releases."),
+                "{key}"
+            );
+        }
+        assert_eq!(schema_description("mcp_events"), None);
+    }
+
+    /// `ConfigFlag.ui`: what `GET /api/experimental/flag` reports.
+    #[test]
+    fn ui_flags() {
+        assert_eq!(UI, ["full_codemode"]);
+        assert!(UI.iter().all(|k| REGISTRY.iter().any(|(r, _)| r == k)));
+    }
+
+    /// `flag.test.ts` (2.4.3), case by case.
+    #[test]
+    fn applies_build_defaults() {
+        for (channel, on) in [
+            ("local", true),
+            ("dev", true),
+            ("beta", false),
+            ("latest", false),
+            ("my-branch", false),
+            ("unknown", false),
+        ] {
+            let api = State {
+                enabled: on,
+                source: Source::Default,
+            };
+            assert_eq!(
+                resolve(&[], channel, None),
+                every_with(on, Source::Default, api),
+                "{channel}"
+            );
+        }
+    }
+
+    /// `flag.test.ts` "%s is opt-in only: on only when named in AFLYX_FLAGS or experimental.%s" (2.4.6: `todo`
+    /// and `codemode_repl`).
+    #[test]
+    fn opt_in_only_flags_are_on_only_when_named() {
+        assert_eq!(OPT_IN_ONLY, ["todo", "codemode_repl"]);
+        for key in ["todo", "codemode_repl"] {
+            assert_eq!(
+                get(&[], "dev", Some("all"), key),
+                (false, "default"),
+                "{key}"
+            );
+            assert_eq!(
+                get(&[doc(json!({"all_flags": true}))], "dev", None, key),
+                (false, "default"),
+                "{key}"
+            );
+            assert_eq!(get(&[], "latest", Some(key), key), (true, "env"), "{key}");
+            assert_eq!(
+                get(&[doc(json!({key: true}))], "latest", None, key),
+                (true, "config"),
+                "{key}"
+            );
+        }
+    }
+
+    #[test]
+    fn aflyx_api_defaults_to_on_in_local_and_dev_builds_and_stays_unavailable_in_releases() {
+        let resolve_api =
+            |channel: &str, overrides: Option<&str>, experimental: Option<serde_json::Value>| {
+                let entries: Vec<Entry> = experimental.map(doc).into_iter().collect();
+                get(&entries, channel, overrides, "aflyx_api")
+            };
+        assert_eq!(resolve_api("local", None, None), (true, "default"));
+        assert_eq!(resolve_api("dev", None, None), (true, "default"));
+        assert_eq!(resolve_api("dev", Some("all"), None), (true, "env"));
+        assert_eq!(resolve_api("dev", Some("-aflyx_api"), None), (false, "env"));
+        assert_eq!(
+            resolve_api("dev", None, Some(json!({"aflyx_api": false}))),
+            (false, "config")
+        );
+        for channel in ["beta", "latest", "my-branch", "unknown"] {
+            assert_eq!(
+                [
+                    resolve_api(channel, None, None),
+                    resolve_api(channel, Some("aflyx_api"), None),
+                    resolve_api(channel, None, Some(json!({"aflyx_api": true})))
+                ],
+                [(false, "default"), (false, "default"), (false, "default")],
+                "{channel}"
+            );
+        }
+    }
+
+    /// 2.4.5's `google_ai_plan` is local-only, like `aflyx_api`: on by default in local and dev builds, never on in
+    /// a release build, whatever the environment or config say.
+    #[test]
+    fn google_ai_plan_is_local_only() {
+        let key = "google_ai_plan";
+        assert_eq!(LOCAL_ONLY, ["aflyx_api", "google_ai_plan"]);
+        assert_eq!(get(&[], "local", None, key), (true, "default"));
+        assert_eq!(
+            get(&[], "dev", Some(&format!("-{key}")), key),
+            (false, "env")
+        );
+        for channel in ["beta", "latest", "my-branch"] {
+            assert_eq!(
+                get(&[], channel, Some(key), key),
+                (false, "default"),
+                "{channel}"
+            );
+            assert_eq!(
+                get(&[], channel, Some("all"), key),
+                (false, "default"),
+                "{channel}"
+            );
+            assert_eq!(
+                get(&[doc(json!({ key: true }))], channel, None, key),
+                (false, "default"),
+                "{channel}"
+            );
+            assert_eq!(
+                get(&[doc(json!({ "all_flags": true }))], channel, None, key),
+                (false, "default"),
+                "{channel}"
+            );
+        }
+    }
+
+    /// The flags 2.4.3 adds are ordinary: off in a release build unless named or turned on by a wildcard.
+    #[test]
+    fn the_2_4_3_flags_are_off_in_releases() {
+        for key in [
+            "codemode_agents",
+            "mcp_skills",
+            "compaction_jobs",
+            "browser_stream_tunnel",
+        ] {
+            assert_eq!(get(&[], "latest", None, key), (false, "default"), "{key}");
+            assert_eq!(get(&[], "dev", None, key), (true, "default"), "{key}");
+            assert_eq!(get(&[], "latest", Some(key), key), (true, "env"), "{key}");
+            assert_eq!(
+                get(&[doc(json!({ key: true }))], "latest", None, key),
+                (true, "config"),
+                "{key}"
+            );
+        }
+    }
+
+    #[test]
+    fn full_codemode_and_sqlite_fts_follow_build_defaults_overrides_and_wildcards() {
+        for key in ["full_codemode", "sqlite_fts"] {
+            assert_eq!(get(&[], "local", None, key), (true, "default"));
+            assert_eq!(get(&[], "dev", None, key), (true, "default"));
+            assert_eq!(get(&[], "latest", None, key), (false, "default"));
+            assert_eq!(get(&[], "latest", Some(key), key), (true, "env"));
+            assert_eq!(
+                get(&[doc(json!({ key: true }))], "latest", None, key),
+                (true, "config")
+            );
+            assert_eq!(
+                get(&[doc(json!({ key: false }))], "dev", None, key),
+                (false, "config")
+            );
+            assert_eq!(
+                get(&[], "dev", Some(&format!("-{key}")), key),
+                (false, "env")
+            );
+            assert_eq!(
+                get(&[doc(json!({ key: false }))], "latest", Some("all"), key),
+                (true, "env")
+            );
+            assert_eq!(
+                get(&[doc(json!({"all_flags": true}))], "latest", None, key),
+                (true, "config")
+            );
+        }
+    }
+
+    #[test]
+    fn config_overrides_the_default_and_aflyx_flags_overrides_config() {
+        let flags = resolve(
+            &[doc(json!({"full_codemode": true, "machines": false}))],
+            "dev",
+            Some(" media_blob , -full_codemode,unknown_flag"),
+        );
+        assert_eq!(
+            ["full_codemode", "machines", "media_blob", "artifacts"]
+                .map(|k| (flags[k].enabled, flags[k].source)),
+            [
+                (false, Source::Env),
+                (false, Source::Config),
+                (true, Source::Env),
+                (true, Source::Default)
+            ]
+        );
+    }
+
+    #[test]
+    fn reads_experimental_from_the_highest_priority_document_that_sets_it() {
+        let shadowed = [
+            doc(json!({"full_codemode": true})),
+            doc(json!({"subagent_depth": 2})),
+            empty_doc(),
+        ];
+        assert_eq!(
+            get(&shadowed, "latest", None, "full_codemode"),
+            (false, "default")
+        );
+        // A document with an empty `experimental` block counts as setting it.
+        let shadowed = [doc(json!({"full_codemode": true})), doc(json!({}))];
+        assert_eq!(
+            get(&shadowed, "latest", None, "full_codemode"),
+            (false, "default")
+        );
+    }
+
+    #[test]
+    fn aflyx_flags_all_turns_every_flag_on_and_a_minus_key_still_wins() {
+        let entries = [doc(json!({"media_blob": false}))];
+        assert_eq!(
+            resolve(&entries, "latest", Some("all")),
+            every(true, Source::Env)
+        );
+        assert_eq!(
+            resolve(&[], "latest", Some(" -media_blob , all, ")),
+            with(every(true, Source::Env), "media_blob", false, Source::Env)
+        );
+        assert_eq!(
+            resolve(&entries, "latest", Some("-all")),
+            resolve(&entries, "latest", None)
+        );
+    }
+
+    #[test]
+    fn all_flags_turns_every_flag_on_below_aflyx_flags_and_a_per_flag_setting() {
+        let entries = [doc(json!({"all_flags": true, "media_blob": false}))];
+        let expected = with(
+            with(
+                every(true, Source::Config),
+                "media_blob",
+                false,
+                Source::Config,
+            ),
+            "artifacts",
+            false,
+            Source::Env,
+        );
+        assert_eq!(resolve(&entries, "latest", Some("-artifacts")), expected);
+    }
+
+    #[test]
+    fn all_flags_false_is_not_a_kill_switch_and_all_flags_in_aflyx_flags_does_nothing() {
+        let api = State {
+            enabled: true,
+            source: Source::Default,
+        };
+        assert_eq!(
+            resolve(&[doc(json!({"all_flags": false}))], "dev", None),
+            every_with(true, Source::Default, api)
+        );
+        assert_eq!(
+            resolve(&[], "latest", Some("all_flags")),
+            resolve(&[], "latest", None)
+        );
+    }
+
+    #[test]
+    fn a_global_all_flags_survives_a_project_block_and_a_project_all_flags_false_stops_it() {
+        let global = doc(json!({"all_flags": true}));
+        assert_eq!(
+            resolve(
+                &[
+                    global.clone(),
+                    doc(json!({"subagent_depth": 2, "full_codemode": false}))
+                ],
+                "latest",
+                None
+            ),
+            with(
+                every(true, Source::Config),
+                "full_codemode",
+                false,
+                Source::Config
+            )
+        );
+        assert_eq!(
+            resolve(&[global, doc(json!({"all_flags": false}))], "latest", None),
+            every(false, Source::Default)
+        );
+    }
+
+    /// 2.4.1 turns MCP Events on for everyone: `mcp_events` is no flag at all, whatever the environment or config say.
+    #[test]
+    fn mcp_events_is_no_longer_a_flag() {
+        let key = "mcp_events";
+        assert_eq!(resolve_key(&[], "dev", Some(key), key), None);
+        assert_eq!(
+            resolve_key(&[doc(json!({ key: true }))], "latest", Some("all"), key),
+            None
+        );
+        assert!(!resolve(&[doc(json!({ key: true }))], "latest", Some(key)).contains_key(key));
+        assert_eq!(
+            resolve_key(&[], "latest", Some("todo"), "todo"),
+            Some(resolve(&[], "latest", Some("todo"))["todo"])
+        );
+    }
+}
