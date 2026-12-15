@@ -368,6 +368,7 @@ pub fn canonical_command(name: &str) -> Option<&'static str> {
         "/variant" => "/variant-dialog",
         "/experiments" => "/experiments",
         "/grep" => "/search-dialog",
+        "/session-search" => "/session-search",
         "/git" => "/git-panel",
         "/problems" => "/problems-dialog",
         "/workspace" => "/workspace-dialog",

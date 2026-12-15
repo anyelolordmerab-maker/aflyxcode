@@ -87,6 +87,10 @@ impl Store {
             CREATE TABLE IF NOT EXISTS memories(id TEXT PRIMARY KEY, scope TEXT NOT NULL, scope_id TEXT NOT NULL, kind TEXT NOT NULL, content TEXT NOT NULL, source TEXT NOT NULL, confidence REAL NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER, superseded_by TEXT, forgotten_at INTEGER);
             CREATE INDEX IF NOT EXISTS idx_memories_scope ON memories(scope,scope_id,created_at DESC);
             CREATE INDEX IF NOT EXISTS idx_memories_expiry ON memories(expires_at);
+            CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(content,session_id,role,content='messages',content_rowid='rowid');
+            CREATE TRIGGER IF NOT EXISTS messages_fts_insert AFTER INSERT ON messages BEGIN INSERT INTO messages_fts(rowid,content,session_id,role) VALUES(new.rowid,new.content,new.session_id,new.role); END;
+            CREATE TRIGGER IF NOT EXISTS messages_fts_delete AFTER DELETE ON messages BEGIN DELETE FROM messages_fts WHERE rowid=old.rowid; END;
+            CREATE TRIGGER IF NOT EXISTS messages_fts_update AFTER UPDATE ON messages BEGIN DELETE FROM messages_fts WHERE rowid=old.rowid; INSERT INTO messages_fts(rowid,content,session_id,role) VALUES(new.rowid,new.content,new.session_id,new.role); END;
             CREATE VIRTUAL TABLE IF NOT EXISTS memories_fts USING fts5(content,scope,scope_id,content='memories',content_rowid='rowid');
             CREATE TRIGGER IF NOT EXISTS memories_fts_insert AFTER INSERT ON memories BEGIN INSERT INTO memories_fts(rowid,content,scope,scope_id) VALUES(new.rowid,new.content,new.scope,new.scope_id); END;
             CREATE TRIGGER IF NOT EXISTS memories_fts_delete AFTER DELETE ON memories BEGIN INSERT INTO memories_fts(memories_fts,rowid,content,scope,scope_id) VALUES('delete',old.rowid,old.content,old.scope,old.scope_id); END;
@@ -607,6 +611,36 @@ impl Store {
             );
         }
         Ok(serde_json::Value::Object(map))
+    }
+
+    /// Búsqueda híbrida de sesiones (FTS5 + LIKE): devuelve los mensajes
+    /// que coinciden con el término, con su sesión y角色, ordenados por
+    /// cercanía (FTS5 bm25) y fecha.
+    pub fn search_messages(
+        &self,
+        term: &str,
+        limit: u32,
+    ) -> anyhow::Result<Vec<serde_json::Value>> {
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("database mutex poisoned"))?;
+        let sql = "SELECT m.session_id, m.role, m.content, m.created_at, bm25(messages_fts) AS rank                    FROM messages_fts JOIN messages m ON m.rowid = messages_fts.rowid                    WHERE messages_fts MATCH ?1 ORDER BY rank, m.created_at DESC LIMIT ?2";
+        let pattern = format!("\"{}\"*", term.replace('"', " "));
+        let mut stmt = c.prepare(sql)?;
+        let rows = stmt.query_map(rusqlite::params![pattern, limit], |row| {
+            Ok(serde_json::json!({
+                "sessionId": row.get::<_, String>(0)?,
+                "role": row.get::<_, String>(1)?,
+                "content": row.get::<_, String>(2)?,
+                "createdAt": row.get::<_, i64>(3)?,
+            }))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
     }
 
     pub fn list_messages(

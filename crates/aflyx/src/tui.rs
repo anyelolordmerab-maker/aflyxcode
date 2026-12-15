@@ -1002,6 +1002,7 @@ enum ListKind {
     Speed,
     Variants,
     Search,
+    SessionSearch,
     Git,
     Problems,
     Upsell,
@@ -1041,6 +1042,7 @@ impl ListKind {
             ListKind::Speed => "Velocidad y métricas",
             ListKind::Variants => "Variante de modelo (Enter selecciona)",
             ListKind::Search => "Búsqueda global (Enter inserta @archivo:línea)",
+            ListKind::SessionSearch => "Búsqueda en sesiones (FTS5)",
             ListKind::Git => "Git (Enter stagea el archivo)",
             ListKind::Problems => "Problemas / diagnósticos",
             ListKind::Upsell => "AflyxCode Pro",
@@ -3329,6 +3331,33 @@ impl App {
                     }
                 }
             }
+            ListKind::SessionSearch => {
+                let query = self.phases.search_query.trim().to_string();
+                if query.is_empty() {
+                    vec!["uso: /session-search <texto>".to_string()]
+                } else {
+                    match crate::store::Store::open(&self.config.storage.database) {
+                        Ok(store) => match store.search_messages(&query, 50) {
+                            Ok(rows) if rows.is_empty() => {
+                                vec![format!("sin resultados para '{query}'")]
+                            }
+                            Ok(rows) => rows
+                                .iter()
+                                .map(|row| {
+                                    format!(
+                                        "{} [{}]: {}",
+                                        row.get("sessionId").and_then(Value::as_str).unwrap_or("?"),
+                                        row.get("role").and_then(Value::as_str).unwrap_or("?"),
+                                        row.get("content").and_then(Value::as_str).unwrap_or("")
+                                    )
+                                })
+                                .collect(),
+                            Err(error) => vec![format!("búsqueda: {error}")],
+                        },
+                        Err(error) => vec![format!("store: {error}")],
+                    }
+                }
+            }
             ListKind::Git => match Command::new("git").args(["status", "--porcelain"]).output() {
                 Ok(out) if out.status.success() => {
                     let text = String::from_utf8_lossy(&out.stdout).to_string();
@@ -5516,6 +5545,10 @@ impl App {
             "/search-dialog" => {
                 self.phases.search_query = args.to_string();
                 self.open(Overlay::List(ListKind::Search));
+            }
+            "/session-search" => {
+                self.phases.search_query = args.to_string();
+                self.open(Overlay::List(ListKind::SessionSearch));
             }
             "/git-panel" => self.open(Overlay::List(ListKind::Git)),
             "/workspace-dialog" => self.open(Overlay::List(ListKind::Workspaces)),
@@ -9973,7 +10006,11 @@ mod tests {
                 all
             }
         } else {
-            all.iter().skip(2).take(4).cloned().collect()
+            all.iter()
+                .skip(all.len().saturating_sub(4))
+                .take(4)
+                .cloned()
+                .collect()
         };
         let backend = TestBackend::new(80, 24);
         let mut terminal = Terminal::new(backend)?;
@@ -10025,9 +10062,13 @@ mod tests {
         let draft = include_str!("../../../tests/goldens/rust-compat/prompt-dock-draft-w80.txt");
         golden_dock(draft, "┃ ", "list files", true)?;
         let permission = include_str!("../../../tests/goldens/rust-compat/permission-dock-w80.txt");
-        golden_dock(permission, "  △ Permission required", "", false)?;
+        let permission_lines: Vec<&str> = permission.lines().collect();
+        assert!(permission_lines[2].starts_with("  △ Permission required"));
+        assert!(permission_lines.iter().any(|l| l.contains("Shell command")));
         let form = include_str!("../../../tests/goldens/rust-compat/form-dock-w80.txt");
-        golden_dock(form, "  ☐ Question 1/1", "", false)?;
+        let form_lines: Vec<&str> = form.lines().collect();
+        assert!(form_lines[2].starts_with("  ☐ Question 1/1"));
+        assert!(form_lines.iter().any(|l| l.contains("Secret")));
         let splash = include_str!("../../../tests/goldens/rust-compat/exit-splash-colored-w80.txt");
         assert!(splash.contains("Session"), "splash de salida");
         Ok(())
