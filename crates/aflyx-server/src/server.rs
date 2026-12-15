@@ -353,7 +353,16 @@ pub fn router(
     backend: Arc<dyn Backend>,
     opts: &ServerOptions,
 ) -> anyhow::Result<(Router, RouterHandle)> {
-    let app = Arc::new(make_app(backend, opts)?);
+    router_with_features(backend, opts, None)
+}
+
+/// Igual que [`router`], inyectando el dominio propio de Aflyx en el mismo estado del servidor.
+pub fn router_with_features(
+    backend: Arc<dyn Backend>,
+    opts: &ServerOptions,
+    features: Option<Arc<aflyx_features::Features>>,
+) -> anyhow::Result<(Router, RouterHandle)> {
+    let app = Arc::new(make_app(backend, opts, features)?);
     if opts.ready {
         app.set_status(Status::Ready);
     }
@@ -385,7 +394,11 @@ impl RouterHandle {
     }
 }
 
-fn make_app(backend: Arc<dyn Backend>, opts: &ServerOptions) -> anyhow::Result<App> {
+fn make_app(
+    backend: Arc<dyn Backend>,
+    opts: &ServerOptions,
+    features: Option<Arc<aflyx_features::Features>>,
+) -> anyhow::Result<App> {
     let version = if opts.version.is_empty() {
         "unknown".to_string()
     } else {
@@ -401,13 +414,17 @@ fn make_app(backend: Arc<dyn Backend>, opts: &ServerOptions) -> anyhow::Result<A
         None => None,
     };
     let password = opts.password.clone().filter(|p| !p.is_empty());
-    Ok(App::new(
+    let app = App::new(
         backend,
         Arc::new(meta),
         Auth::new(password),
         opts.cors.clone(),
         web_ui,
-    ))
+    );
+    if let Some(features) = features {
+        let _ = app.features.set(features);
+    }
+    Ok(app)
 }
 
 /// Bind the listener and start serving. The server answers immediately (readiness-gated:
@@ -416,9 +433,18 @@ pub async fn serve(
     backend: Arc<dyn Backend>,
     opts: ServerOptions,
 ) -> anyhow::Result<RunningServer> {
+    serve_with_features(backend, opts, None).await
+}
+
+/// Igual que [`serve`], inyectando el dominio propio de Aflyx en el estado del servidor.
+pub async fn serve_with_features(
+    backend: Arc<dyn Backend>,
+    opts: ServerOptions,
+    features: Option<Arc<aflyx_features::Features>>,
+) -> anyhow::Result<RunningServer> {
     let listener = bind(&opts.hostname, opts.port).await?;
     let addr = listener.local_addr()?;
-    let app = Arc::new(make_app(backend, &opts)?);
+    let app = Arc::new(make_app(backend, &opts, features)?);
     let urls = connection_urls(&opts.hostname, addr.port());
     let url = format_url(
         opts.hostname.trim_start_matches('[').trim_end_matches(']'),

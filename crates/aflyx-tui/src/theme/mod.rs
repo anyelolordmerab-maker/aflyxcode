@@ -69,7 +69,9 @@ pub const DEFAULT_THEME: &str = "aflyx";
 
 /// Nombres legados de la TUI propia `<tema>-dark`/`<tema>-light` y `opencode*`.
 fn split_legacy_mode(name: &str) -> Option<(&str, Mode)> {
-    let (base, mode) = name.strip_suffix("-dark").map(|b| (b, Mode::Dark))
+    let (base, mode) = name
+        .strip_suffix("-dark")
+        .map(|b| (b, Mode::Dark))
         .or_else(|| name.strip_suffix("-light").map(|b| (b, Mode::Light)))?;
     let base = match base {
         "opencode" => "aflyx",
@@ -356,7 +358,9 @@ impl ThemeManager {
             None => (None, None),
         };
         let mut m = ThemeManager {
-            active: resolved_active.clone().unwrap_or_else(|| DEFAULT_THEME.to_string()),
+            active: resolved_active
+                .clone()
+                .unwrap_or_else(|| DEFAULT_THEME.to_string()),
             requested: resolved_active.unwrap_or_else(|| DEFAULT_THEME.to_string()),
             new_designs: false,
             mode: lock.unwrap_or(resolved_mode.unwrap_or(mode)),

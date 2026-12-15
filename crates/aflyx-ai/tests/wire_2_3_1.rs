@@ -301,10 +301,7 @@ async fn replayed_reasoning_matches_upstream_2_3_1() {
     let mut ours = vec![];
     for case in &cases {
         let mut model = aflyx_ai::providers::language_model(
-            &format!(
-                "@aflyx/ai/providers/{}",
-                case["package"].as_str().unwrap()
-            ),
+            &format!("@aflyx/ai/providers/{}", case["package"].as_str().unwrap()),
             case["model"].as_str().unwrap(),
             case["settings"].as_object().unwrap(),
         )

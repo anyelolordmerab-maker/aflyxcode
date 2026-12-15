@@ -49,7 +49,11 @@ async fn reloads_announce_only_changed_domains() {
     let project = root_path.join("project");
     std::fs::create_dir_all(&project).unwrap();
     let config = project.join("aflyx.json");
-    std::fs::write(&config, r#"{"$schema": "https://aflyxcode.pages.dev/schema/config.json"}"#).unwrap();
+    std::fs::write(
+        &config,
+        r#"{"$schema": "https://aflyxcode.pages.dev/schema/config.json"}"#,
+    )
+    .unwrap();
     let db = aflyx_storage::Database::memory().unwrap();
     let app = aflyx_core::app::App::new(global(&root_path), db, "1.2.3");
     let runner =

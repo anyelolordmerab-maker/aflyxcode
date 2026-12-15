@@ -1025,7 +1025,7 @@ impl App {
             let ok_start = i == 0 || before[..i].ends_with(char::is_whitespace);
             let q = &before[i + 1..];
             if ok_start && !q.contains(char::is_whitespace) {
-                self.open_autocomplete("reference", i, &q.to_string());
+                self.open_autocomplete("reference", i, q);
                 return;
             }
         }
@@ -1114,11 +1114,11 @@ impl App {
                     Some(i) => (q[..=i].to_string(), q[i + 1..].to_string()),
                     None => (String::new(), q.clone()),
                 };
-                let path = if parent.starts_with('~') {
+                let path = if let Some(rest) = parent.strip_prefix('~') {
                     format!(
                         "{}{}",
                         aflyx_util::global::os_home().to_string_lossy(),
-                        &parent[1..]
+                        rest
                     )
                 } else {
                     parent.clone()

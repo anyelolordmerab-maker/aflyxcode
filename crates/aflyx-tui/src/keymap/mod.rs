@@ -176,6 +176,7 @@ pub fn parse_sequence(input: &str) -> Result<Sequence, String> {
         return Ok(vec![Stroke::key("+")]);
     }
     let chars: Vec<char> = s.chars().collect();
+    let f_key_re = regex::Regex::new(r"^f([1-9][0-9]?)").unwrap();
     let mut i = 0;
     let mut out = Vec::new();
     while i < chars.len() {
@@ -234,10 +235,7 @@ pub fn parse_sequence(input: &str) -> Result<Sequence, String> {
         let rest: String = chars[i..].iter().collect::<String>();
         let lower = rest.to_lowercase();
         let mut name: Option<(String, usize)> = None;
-        if let Some(caps) = regex::Regex::new(r"^f([1-9][0-9]?)")
-            .unwrap()
-            .captures(&lower)
-        {
+        if let Some(caps) = f_key_re.captures(&lower) {
             let len = caps[0].len();
             // Only treat as function key when it is not followed by more letters.
             if !lower[len..]

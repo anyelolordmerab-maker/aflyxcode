@@ -119,6 +119,7 @@ dependencies = [
  "aflyx-ai",
  "aflyx-config",
  "aflyx-core",
+ "aflyx-features",
  "aflyx-git",
  "aflyx-machine",
  "aflyx-mcp",
@@ -333,6 +334,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "aflyx-features"
+version = "2.4.6"
+dependencies = [
+ "aflyx-schema",
+ "aflyx-storage",
+ "anyhow",
+ "rusqlite",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "aflyx-git"
 version = "2.4.6"
 dependencies = [
@@ -502,6 +515,7 @@ dependencies = [
 name = "aflyx-server"
 version = "2.4.6"
 dependencies = [
+ "aflyx-features",
  "anyhow",
  "async-trait",
  "axum",

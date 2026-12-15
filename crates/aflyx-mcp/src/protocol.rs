@@ -100,7 +100,7 @@ pub(crate) fn int(value: &Value) -> Option<i64> {
     match value {
         Value::Number(n) => n
             .as_i64()
-            .filter(|n| n.unsigned_abs() <= (1 << 53) - 1)
+            .filter(|n| n.unsigned_abs() < (1 << 53))
             .or_else(|| {
                 let f = n.as_f64()?;
                 (f.is_finite() && f.fract() == 0.0 && f.abs() <= 9_007_199_254_740_991.0)

@@ -541,6 +541,25 @@ pub fn harness(password: Option<&str>) -> Harness {
     }
 }
 
+/// Servidor de pruebas con el dominio propio (`aflyx_features`) inyectado en una DB en memoria.
+pub fn harness_with_features(password: Option<&str>) -> Harness {
+    let dir = tempfile::tempdir().unwrap();
+    let mock = Mock::new();
+    let features = std::sync::Arc::new(aflyx_features::Features::memory().unwrap());
+    let (router, handle) = aflyx_server::router_with_features(
+        mock.clone(),
+        &options(password, dir.path().to_str().unwrap()),
+        Some(features),
+    )
+    .unwrap();
+    Harness {
+        router,
+        handle,
+        mock,
+        dir,
+    }
+}
+
 pub struct Res {
     pub status: StatusCode,
     pub headers: HeaderMap,

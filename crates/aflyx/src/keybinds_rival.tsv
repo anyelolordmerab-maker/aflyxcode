@@ -10,7 +10,7 @@ app.toggle.paste_summary	"none"	Toggle paste summary
 command.palette.show	"ctrl+p"	List available commands
 help.show	"none"	Open help dialog
 docs.open	"none"	Open documentation
-opencode.settings	"none"	Open settings
+aflyx.settings	"none"	Open settings
 server.pair	"none"	Pair device
 service.restart	"none"	Restart service
 location.reload	"none"	Reload configuration
@@ -51,8 +51,8 @@ terminal.select	"<leader>down"	Select terminal
 terminal.toggle	"<leader>t"	Toggle terminal pane
 terminal.close	"<leader>up"	Close terminal pane
 session.toggle.scrollbar	"none"	Toggle session scrollbar
-opencode.status	"<leader>s"	View status
-opencode.debug	"none"	View debug info
+aflyx.status	"<leader>s"	View status
+aflyx.debug	"none"	View debug info
 session.export	"<leader>x"	Export session to editor
 session.copy	"none"	Copy session transcript
 session.copy.id	"none"	Copy session ID

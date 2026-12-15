@@ -1210,9 +1210,7 @@ fn protocol_for(package: &str) -> Option<Protocol> {
         | "@aflyx/ai/providers/google-vertex-messages" => anthropic_messages,
         "@aflyx/ai/providers/alibaba/messages" => alibaba_messages,
         "@aflyx/ai/providers/meta/messages" => anthropic_messages,
-        "@aflyx/ai/providers/minimax" | "@aflyx/ai/providers/minimax/messages" => {
-            minimax_messages
-        }
+        "@aflyx/ai/providers/minimax" | "@aflyx/ai/providers/minimax/messages" => minimax_messages,
         "@aflyx/ai/providers/moonshot/messages" => moonshot_messages,
         "@aflyx/ai/providers/zai-coding-plan/messages" => zai_messages,
 

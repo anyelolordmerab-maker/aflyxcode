@@ -72,8 +72,13 @@ pub async fn start(
     // binary is available), so the next server takes back the ones a restart handoff leaves running.
     let pty = engine.persistent().await.clone();
     engine.shell().attach_daemon(pty);
-    let server =
-        aflyx_server::serve(engine.clone() as Arc<dyn aflyx_server::Backend>, opts).await?;
+    let features = Arc::new(aflyx_features::Features::new(engine.app.db.clone()));
+    let server = aflyx_server::serve_with_features(
+        engine.clone() as Arc<dyn aflyx_server::Backend>,
+        opts,
+        Some(features),
+    )
+    .await?;
     server.set_ready();
     start_v1_import(&engine);
     start_models_refresh(&engine);

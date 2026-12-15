@@ -39,11 +39,8 @@ async fn prepare(
 
 #[tokio::test]
 async fn openai_channel() {
-    let (offers, prepared) = prepare(model(
-        "@aflyx/ai/providers/openai",
-        json!({"apiKey": "k"}),
-    ))
-    .await;
+    let (offers, prepared) =
+        prepare(model("@aflyx/ai/providers/openai", json!({"apiKey": "k"}))).await;
     assert!(offers);
     let prepared = prepared.unwrap();
     assert_eq!(prepared.url, "wss://api.openai.com/v1/responses");

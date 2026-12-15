@@ -1929,8 +1929,7 @@ mod tests {
         .unwrap();
         assert_eq!(m.route.provider_metadata_key.as_deref(), Some("lmstudio"));
         assert_eq!(m.provider, "lmstudio");
-        let err =
-            language_model("@aflyx/ai/providers/azure", "gpt", &Object::new()).unwrap_err();
+        let err = language_model("@aflyx/ai/providers/azure", "gpt", &Object::new()).unwrap_err();
         assert_eq!(err.message, "Azure requires resourceName or baseURL");
         let err = language_model(
             "@aflyx/ai/providers/anthropic",

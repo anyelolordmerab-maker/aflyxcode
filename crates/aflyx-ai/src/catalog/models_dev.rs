@@ -546,11 +546,12 @@ fn d_api(value: &Value) -> Option<SourceApi> {
         }
         if let Some(sdk) = d_opt_record(o.get("sdk"), "")? {
             out.aisdk = d_opt_string(sdk.get("aisdk"), "")?;
-            out.opencodeai = d_opt_string(sdk.get("opencodeai"), "")?
-                .map(|pkg| match pkg.strip_prefix("@opencode/ai/") {
+            out.opencodeai = d_opt_string(sdk.get("opencodeai"), "")?.map(|pkg| {
+                match pkg.strip_prefix("@opencode/ai/") {
                     Some(rest) => format!("@aflyx/ai/{rest}"),
                     None => pkg,
-                });
+                }
+            });
         }
         if let Some(c) = d_opt_record(o.get("compatibility"), "")? {
             out.reasoning_field = d_opt_string(c.get("reasoning_field"), "")?;
@@ -1860,9 +1861,7 @@ impl ModelsDevOptions {
     pub fn from_env(user_agent: impl Into<String>) -> Self {
         Self {
             url: std::env::var("AFLYX_MODELS_URL").ok(),
-            file: std::env::var("AFLYX_MODELS_PATH")
-                .ok()
-                .map(PathBuf::from),
+            file: std::env::var("AFLYX_MODELS_PATH").ok().map(PathBuf::from),
             fetch: !env_truthy(std::env::var("AFLYX_DISABLE_MODELS_FETCH").ok()),
             snapshot: true,
             user_agent: user_agent.into(),

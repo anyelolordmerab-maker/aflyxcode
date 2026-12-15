@@ -750,10 +750,7 @@ impl SseParser {
         self.pending.drain(..valid);
         self.buffer.push_str(&text);
         let mut events = Vec::new();
-        loop {
-            let Some(pos) = self.buffer.find(['\n', '\r']) else {
-                break;
-            };
+        while let Some(pos) = self.buffer.find(['\n', '\r']) {
             let mut line: String = self.buffer[..pos].to_string();
             let mut consumed = pos + 1;
             if self.buffer.as_bytes()[pos] == b'\r' {

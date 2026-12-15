@@ -274,10 +274,7 @@ fn translates_settings_for_every_bundled_native_package_named_in_config() {
         json!({"useCompletionUrls": true}),
         "test-model",
     );
-    assert_eq!(
-        package.as_deref(),
-        Some("@aflyx/ai/providers/azure/chat")
-    );
+    assert_eq!(package.as_deref(), Some("@aflyx/ai/providers/azure/chat"));
     let (package, _, _) = rewrite_native(
         "@aflyx/ai/providers/amazon-bedrock-mantle",
         json!({}),
@@ -766,10 +763,7 @@ fn builds_configured_reasoning_variants_after_provider_and_model_package_normali
         json!([{"id": "low", "settings": responses("low")}, {"id": "high", "settings": responses("high"), "headers": {"x-tier": "high"}}])
     );
     let gpt = catalog.model("custom", "gpt").unwrap();
-    assert_eq!(
-        gpt.package.as_deref(),
-        Some("@aflyx/ai/providers/openai")
-    );
+    assert_eq!(gpt.package.as_deref(), Some("@aflyx/ai/providers/openai"));
     assert_eq!(v(&gpt.variants), v(&effort.variants));
     let claude = catalog.model("custom", "claude-sonnet-4-5").unwrap();
     assert_eq!(

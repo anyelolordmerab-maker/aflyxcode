@@ -12,6 +12,7 @@ mod browser_tunnel;
 pub mod context;
 pub mod cors;
 pub mod error;
+mod extensions;
 pub mod fsread;
 pub mod generated;
 mod handlers;
@@ -34,7 +35,10 @@ pub use backend::*;
 pub use context::{LocationRef, RequestContext, ServerMeta};
 pub use error::ApiError;
 pub use generated::{Backend, Envelope, OPS, Op, OpMeta, Scope};
-pub use server::{RouterHandle, RunningServer, ServerOptions, router, serve};
+pub use server::{
+    RouterHandle, RunningServer, ServerOptions, router, router_with_features, serve,
+    serve_with_features,
+};
 
 /// The OpenAPI document served at `/openapi.json`.
 pub const OPENAPI_JSON: &str = include_str!("../../../assets/openapi.json");

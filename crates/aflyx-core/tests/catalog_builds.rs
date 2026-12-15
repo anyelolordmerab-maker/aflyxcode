@@ -69,9 +69,11 @@ async fn catalog_is_built_once_per_location_without_copilot() {
         .record("github-copilot")
         .expect("models.dev lists GitHub Copilot");
     assert!(!copilot.models.is_empty());
-    assert!(copilot.models.values().any(
-        |m| m.package.as_deref() == Some("@aflyx/ai/providers/openai-compatible-responses")
-    ));
+    assert!(
+        copilot.models.values().any(
+            |m| m.package.as_deref() == Some("@aflyx/ai/providers/openai-compatible-responses")
+        )
+    );
     assert!(copilot.models.values().all(|m| matches!(
         m.package.as_deref(),
         Some(

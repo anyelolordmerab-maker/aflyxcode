@@ -25,10 +25,7 @@ pub const PACKAGES: &[(&str, &str)] = &[
     ("@ai-sdk/cohere", "@aflyx/ai/providers/cohere"),
     ("@ai-sdk/deepinfra", "@aflyx/ai/providers/deepinfra"),
     ("@ai-sdk/google", "@aflyx/ai/providers/google"),
-    (
-        "@ai-sdk/google-vertex",
-        "@aflyx/ai/providers/google-vertex",
-    ),
+    ("@ai-sdk/google-vertex", "@aflyx/ai/providers/google-vertex"),
     (
         "@ai-sdk/google-vertex/anthropic",
         "@aflyx/ai/providers/google-vertex/messages",
@@ -42,10 +39,7 @@ pub const PACKAGES: &[(&str, &str)] = &[
     ),
     ("@ai-sdk/togetherai", "@aflyx/ai/providers/togetherai"),
     ("@ai-sdk/xai", "@aflyx/ai/providers/xai"),
-    (
-        "@ai-sdk/gateway",
-        "@aflyx/ai/providers/vercel-ai-gateway",
-    ),
+    ("@ai-sdk/gateway", "@aflyx/ai/providers/vercel-ai-gateway"),
     (
         "@openrouter/ai-sdk-provider",
         "@aflyx/ai/providers/openrouter",
@@ -92,10 +86,7 @@ pub fn host_table(provider_id: &str) -> Option<Vec<(&'static str, String)>> {
         | "alibaba-coding-plan-cn"
         | "alibaba-token-plan"
         | "alibaba-token-plan-cn" => protocols("alibaba"),
-        "baseten" => single(
-            "@ai-sdk/openai-compatible",
-            "@aflyx/ai/providers/baseten",
-        ),
+        "baseten" => single("@ai-sdk/openai-compatible", "@aflyx/ai/providers/baseten"),
         "cloudflare-ai-gateway" => vec![
             (
                 "@ai-sdk/anthropic",
@@ -122,18 +113,12 @@ pub fn host_table(provider_id: &str) -> Option<Vec<(&'static str, String)>> {
             "@ai-sdk/openai-compatible",
             "@aflyx/ai/providers/cloudflare-workers-ai",
         ),
-        "deepseek" => single(
-            "@ai-sdk/openai-compatible",
-            "@aflyx/ai/providers/deepseek",
-        ),
+        "deepseek" => single("@ai-sdk/openai-compatible", "@aflyx/ai/providers/deepseek"),
         "digitalocean" => single(
             "@ai-sdk/openai-compatible",
             "@aflyx/ai/providers/digitalocean",
         ),
-        "fireworks-ai" => single(
-            "@ai-sdk/openai-compatible",
-            "@aflyx/ai/providers/fireworks",
-        ),
+        "fireworks-ai" => single("@ai-sdk/openai-compatible", "@aflyx/ai/providers/fireworks"),
         "google-vertex" => vec![
             (
                 "@ai-sdk/openai-compatible",
@@ -150,10 +135,7 @@ pub fn host_table(provider_id: &str) -> Option<Vec<(&'static str, String)>> {
             protocols("minimax")
         }
         "moonshotai" | "moonshotai-cn" => protocols("moonshot"),
-        "zai" | "zhipuai" => single(
-            "@ai-sdk/openai-compatible",
-            "@aflyx/ai/providers/zai/chat",
-        ),
+        "zai" | "zhipuai" => single("@ai-sdk/openai-compatible", "@aflyx/ai/providers/zai/chat"),
         "zai-coding-plan" | "zhipuai-coding-plan" => protocols("zai-coding-plan"),
         _ => return None,
     })

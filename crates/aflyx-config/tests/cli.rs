@@ -154,7 +154,10 @@ fn migrates_tui_and_kv_config_into_cli_json() {
         "prompt.paste": { "key": "ctrl+v", "preventDefault": false },
         "session.delete": false, "dialog.select.next": "ctrl+n",
     });
-    assert_eq!(config["$schema"], json!("https://aflyxcode.pages.dev/schema/cli.json"));
+    assert_eq!(
+        config["$schema"],
+        json!("https://aflyxcode.pages.dev/schema/cli.json")
+    );
     assert_eq!(
         config["theme"],
         json!({ "name": "legacy", "mode": "light" })

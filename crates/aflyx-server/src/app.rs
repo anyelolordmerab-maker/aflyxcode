@@ -47,6 +47,7 @@ pub(crate) struct App {
     pub tickets: Tickets,
     pub cors: Vec<String>,
     pub web_ui: Option<Arc<WebUi>>,
+    pub(crate) features: std::sync::OnceLock<Arc<aflyx_features::Features>>,
     status: AtomicU8,
 }
 
@@ -66,6 +67,7 @@ impl App {
             tickets: Tickets::new(),
             cors,
             web_ui,
+            features: std::sync::OnceLock::new(),
             status: AtomicU8::new(Status::Starting as u8),
         }
     }

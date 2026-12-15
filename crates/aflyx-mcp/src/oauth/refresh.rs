@@ -313,7 +313,7 @@ pub async fn exchange(
         tokens.refresh_token = Some(refresh);
     }
     tokens.issuer = Some(found);
-    let discovery = configured.is_none().then(|| Discovery {
+    let discovery = configured.is_none().then_some(Discovery {
         authorization_server: authorization_server_url,
         resource,
     });

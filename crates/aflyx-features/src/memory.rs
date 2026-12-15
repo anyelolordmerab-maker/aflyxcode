@@ -1,0 +1,229 @@
+//! Memoria persistente con búsqueda FTS5, en la misma base del vendor.
+
+use aflyx_storage::Database;
+use anyhow::{Context, Result};
+use rusqlite::{OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Memory {
+    pub id: String,
+    pub scope: String,
+    pub scope_id: String,
+    pub kind: String,
+    pub content: String,
+    pub source: String,
+    pub confidence: f64,
+    pub time_created: i64,
+    pub expires_at: Option<i64>,
+    pub superseded_by: Option<String>,
+    pub forgotten_at: Option<i64>,
+}
+
+const MEMORY_COLS: &str = "id, scope, scope_id, kind, content, source, confidence, \
+time_created, expires_at, superseded_by, forgotten_at";
+
+fn now() -> i64 {
+    aflyx_schema::id::now_ms() as i64
+}
+
+fn memory_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Memory> {
+    Ok(Memory {
+        id: row.get(0)?,
+        scope: row.get(1)?,
+        scope_id: row.get(2)?,
+        kind: row.get(3)?,
+        content: row.get(4)?,
+        source: row.get(5)?,
+        confidence: row.get(6)?,
+        time_created: row.get(7)?,
+        expires_at: row.get(8)?,
+        superseded_by: row.get(9)?,
+        forgotten_at: row.get(10)?,
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn remember(
+    db: &Database,
+    scope: &str,
+    scope_id: &str,
+    kind: &str,
+    content: &str,
+    source: &str,
+    confidence: f64,
+    expires_at: Option<i64>,
+) -> Result<Memory> {
+    let id = aflyx_schema::id::ascending("mem");
+    let ts = now();
+    let mem = Memory {
+        id,
+        scope: scope.to_string(),
+        scope_id: scope_id.to_string(),
+        kind: kind.to_string(),
+        content: content.to_string(),
+        source: source.to_string(),
+        confidence,
+        time_created: ts,
+        expires_at,
+        superseded_by: None,
+        forgotten_at: None,
+    };
+    db.with(|c| {
+        c.execute(
+            "INSERT INTO aflyx_memory \
+             (id, scope, scope_id, kind, content, source, confidence, time_created, expires_at, \
+              superseded_by, forgotten_at) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, NULL, NULL)",
+            params![
+                mem.id,
+                mem.scope,
+                mem.scope_id,
+                mem.kind,
+                mem.content,
+                mem.source,
+                mem.confidence,
+                mem.time_created,
+                mem.expires_at
+            ],
+        )
+    })
+    .context("guardar memoria")?;
+    Ok(mem)
+}
+
+pub fn get_memory(db: &Database, id: &str) -> Result<Option<Memory>> {
+    db.with(|c| {
+        c.query_row(
+            &format!("SELECT {MEMORY_COLS} FROM aflyx_memory WHERE id = ?1"),
+            params![id],
+            memory_from_row,
+        )
+        .optional()
+    })
+    .context("leer memoria")
+}
+
+pub fn list_memories(
+    db: &Database,
+    scope: &str,
+    scope_id: &str,
+    include_forgotten: bool,
+    limit: u32,
+) -> Result<Vec<Memory>> {
+    let limit = limit.clamp(1, 500) as i64;
+    let ts = now();
+    db.with(|c| {
+        let mut stmt = c.prepare(&format!(
+            "SELECT {MEMORY_COLS} FROM aflyx_memory \
+             WHERE scope = ?1 AND scope_id = ?2 \
+               AND (?3 = 1 OR forgotten_at IS NULL) \
+               AND (expires_at IS NULL OR expires_at > ?4) \
+               AND superseded_by IS NULL \
+             ORDER BY time_created DESC, id DESC LIMIT ?5"
+        ))?;
+        let rows = stmt.query_map(
+            params![scope, scope_id, include_forgotten as i64, ts, limit],
+            memory_from_row,
+        )?;
+        rows.collect::<rusqlite::Result<Vec<_>>>()
+    })
+    .context("listar memorias")
+}
+
+pub fn forget_memory(db: &Database, id: &str) -> Result<bool> {
+    let changed = db.with(|c| {
+        c.execute(
+            "UPDATE aflyx_memory SET forgotten_at = ?2 WHERE id = ?1 AND forgotten_at IS NULL",
+            params![id, now()],
+        )
+    })?;
+    Ok(changed > 0)
+}
+
+pub fn supersede_memory(db: &Database, old_id: &str, new_id: &str) -> Result<bool> {
+    let changed = db.with(|c| {
+        c.execute(
+            "UPDATE aflyx_memory SET superseded_by = ?2 WHERE id = ?1 AND forgotten_at IS NULL",
+            params![old_id, new_id],
+        )
+    })?;
+    Ok(changed > 0)
+}
+
+pub fn search_memories(
+    db: &Database,
+    query: &str,
+    scope: Option<&str>,
+    scope_id: Option<&str>,
+    limit: u32,
+) -> Result<Vec<Memory>> {
+    let limit = limit.clamp(1, 500) as i64;
+    let ts = now();
+    db.with(|c| {
+        let mut stmt = c.prepare(&format!(
+            "SELECT {MEMORY_COLS} FROM aflyx_memory \
+             WHERE rowid IN (SELECT rowid FROM aflyx_memory_fts WHERE aflyx_memory_fts MATCH ?1) \
+               AND forgotten_at IS NULL AND superseded_by IS NULL \
+               AND (expires_at IS NULL OR expires_at > ?2) \
+               AND (?3 IS NULL OR scope = ?3) \
+               AND (?4 IS NULL OR scope_id = ?4) \
+             ORDER BY time_created DESC LIMIT ?5"
+        ))?;
+        let rows = stmt.query_map(params![query, ts, scope, scope_id, limit], memory_from_row)?;
+        rows.collect::<rusqlite::Result<Vec<_>>>()
+    })
+    .context("buscar memorias")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn memory_fts_and_forget() {
+        let db = Database::memory().unwrap();
+        let a = remember(
+            &db,
+            "project",
+            "p1",
+            "fact",
+            "El backend usa Rust y axum",
+            "user",
+            1.0,
+            None,
+        )
+        .unwrap();
+        let _b = remember(
+            &db,
+            "project",
+            "p1",
+            "fact",
+            "La base es SQLite compartida",
+            "user",
+            1.0,
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            list_memories(&db, "project", "p1", false, 10)
+                .unwrap()
+                .len(),
+            2
+        );
+        let found = search_memories(&db, "Rust", Some("project"), Some("p1"), 10).unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].id, a.id);
+        assert!(forget_memory(&db, &a.id).unwrap());
+        assert!(
+            search_memories(&db, "Rust", None, None, 10)
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            list_memories(&db, "project", "p1", true, 10).unwrap().len(),
+            2
+        );
+        assert!(get_memory(&db, &a.id).unwrap().is_some());
+    }
+}

@@ -741,10 +741,7 @@ fn generates_variants_after_rewriting_configured_model_package() {
     ))];
     let catalog = Catalog::build(&mut plugins, &Access::new());
     let m = catalog.model("custom", "claude").unwrap();
-    assert_eq!(
-        m.package.as_deref(),
-        Some("@aflyx/ai/providers/anthropic")
-    );
+    assert_eq!(m.package.as_deref(), Some("@aflyx/ai/providers/anthropic"));
     assert_eq!(
         m.variants.iter().map(|v| v.id.as_str()).collect::<Vec<_>>(),
         ["low", "medium", "high", "xhigh", "max"]

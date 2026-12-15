@@ -170,10 +170,7 @@ mod tests {
                 "@aflyx/ai/providers/cloudflare-ai-gateway",
                 "workers-ai/gpt-5.5",
             ),
-            (
-                "@aflyx/ai/providers/vercel-ai-gateway",
-                "anthropic/gpt-5.5",
-            ),
+            ("@aflyx/ai/providers/vercel-ai-gateway", "anthropic/gpt-5.5"),
         ] {
             assert!(
                 !defaults_to_low(&model(package, id), None),

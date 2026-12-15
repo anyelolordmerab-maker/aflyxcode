@@ -430,10 +430,7 @@ fn injects_credentials() {
         metadata: Some(obj(json!({"profile": "work"}))),
     };
     from_catalog_model(
-        &model(
-            "@aflyx/ai/providers/amazon-bedrock",
-            json!({"apiKey": "x"}),
-        ),
+        &model("@aflyx/ai/providers/amazon-bedrock", json!({"apiKey": "x"})),
         Some(&external),
         &opts,
     )
@@ -967,10 +964,7 @@ fn gives_the_ai_model_the_catalogs_freeform_formats() {
 fn gives_the_ai_model_the_effort_and_system_update_flags() {
     let loader = Arc::new(FakeLoader::default());
     let flags = |compatibility: Option<aflyx_ai::types::Compatibility>| {
-        let mut m = model(
-            "@aflyx/ai/providers/anthropic",
-            json!({"apiKey": "secret"}),
-        );
+        let mut m = model("@aflyx/ai/providers/anthropic", json!({"apiKey": "secret"}));
         m.compatibility = compatibility;
         let c = from_catalog_model(&m, None, &options(&loader))
             .unwrap()

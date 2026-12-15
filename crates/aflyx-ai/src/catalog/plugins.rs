@@ -337,10 +337,7 @@ impl CatalogPlugin for ResponsesWebSockets {
                 continue;
             };
             let provider = &record.provider;
-            if provider.id != "azure"
-                && !provider
-                    .package
-                    .starts_with("@aflyx/ai/providers/azure/")
+            if provider.id != "azure" && !provider.package.starts_with("@aflyx/ai/providers/azure/")
             {
                 continue;
             }

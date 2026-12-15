@@ -1402,8 +1402,7 @@ pub fn autolinks(text: &str) -> Vec<(usize, usize, String)> {
             out.push((m.start(), m.start() + s.len(), format!("mailto:{s}")));
             continue;
         }
-        loop {
-            let Some(last) = s.chars().last() else { break };
+        while let Some(last) = s.chars().last() {
             if "?!.,:*_~'\"".contains(last) {
                 s = &s[..s.len() - 1];
                 continue;

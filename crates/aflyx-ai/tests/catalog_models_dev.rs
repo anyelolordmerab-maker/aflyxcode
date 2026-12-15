@@ -530,10 +530,7 @@ fn skips_apis_whose_opencode_entrypoint_this_build_doesnt_have() {
             .collect::<Vec<_>>(),
         ["next", "sdk-fallback", "image-known"]
     );
-    assert_eq!(
-        acme.info.package,
-        "@aflyx/ai/providers/openai-compatible"
-    );
+    assert_eq!(acme.info.package, "@aflyx/ai/providers/openai-compatible");
     assert_eq!(
         acme.info.settings.as_ref().unwrap()["baseURL"],
         "https://api.example.test/v1"
@@ -690,10 +687,7 @@ async fn reads_a_models_dev_v1_catalog_by_converting_it_to_v2() {
     }});
     let result = cached(&data).await;
     let acme = &result[0];
-    assert_eq!(
-        acme.info.package,
-        "@aflyx/ai/providers/openai-compatible"
-    );
+    assert_eq!(acme.info.package, "@aflyx/ai/providers/openai-compatible");
     assert_eq!(
         acme.info.settings.as_ref().unwrap()["baseURL"],
         "https://api.acme.test/v1"

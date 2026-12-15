@@ -213,10 +213,7 @@ fn keeps_the_full_openai_catalog_under_an_api_key_connection() {
     let catalog = build(SignIn::None, setup, true, vec![]);
     let provider = catalog.provider("openai").unwrap();
     let model = catalog.model("openai", "gpt-5.5").unwrap();
-    assert_eq!(
-        model.package.as_deref(),
-        Some("@aflyx/ai/providers/openai")
-    );
+    assert_eq!(model.package.as_deref(), Some("@aflyx/ai/providers/openai"));
     assert!(model.enabled);
     assert_eq!(model.limit, FULL);
     let settings = provider.settings.as_ref().unwrap();

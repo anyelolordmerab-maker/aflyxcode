@@ -9,6 +9,7 @@ description = "aflyx_server::Backend implementation over aflyx-core (HTTP endpoi
 aflyx-util = { path = "../aflyx-util" }
 aflyx-schema = { path = "../aflyx-schema" }
 aflyx-storage = { path = "../aflyx-storage" }
+aflyx-features = { path = "../aflyx-features" }
 aflyx-core = { path = "../aflyx-core" }
 aflyx-server = { path = "../aflyx-server" }
 aflyx-config = { path = "../aflyx-config" }
