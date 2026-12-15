@@ -4,6 +4,15 @@
 > Regla: nada de relleno, nada de «equivalente aproximado» presentado como terminado.
 > Cada fila se cierra sólo cuando su criterio de aceptación es verificable en CI.
 
+## Decisión 2026-12-15: adoptar base upstream Rust 2.4.6
+
+Tras verificar que `sphinxid/ocd` es MIT, está anclado a 2.4.6 y tiene 2195 archivos con
+207 rutas y 402/426 escenarios byte-idénticos, se decide **adoptar esa base**
+y convertirla en AflyxCode: renombrar superficie visible, conservar licencias
+en `THIRD_PARTY_NOTICES.md` y portar encima nuestras piezas exclusivas (SCL,
+OTEL, QR, voz, vídeo, dashboard, supervisor). Se deja de reimplementar la
+TUI a trozos desde goldens; los goldens pasan a ser oráculo de verificación.
+
 ## 0. Reglas de ejecución
 
 1. **Fuente de verdad**: el binario instalado `~/opencode-243-isolated/bin/opencode-243` para 2.4.3; `sphinxid/ocd` (2.4.6) para las 207 rutas y 402/426 escenarios; `Eternal130/OpenCode-Rust` para renderer/opentui, 63 temas y golden frames; `MurrayHill1127/reopencode` para el layout de 3 paneles.
@@ -73,3 +82,20 @@
 ## 3. Compuertas de calidad
 
 Todo código pasa `debugger` (code-review) y `security-auditor` (security-audit); toda UI pasa `designer` (impeccable). Si fallan, se corrige y se repite. CI debe estar verde en `fmt`, `test`, `clippy`, cross-check bionic y qemu/rootfs antes de cerrar cada M.
+
+## Decisión de transformación (2026-12-15)
+
+La base upstream MIT no se usa tal cual: se transforma en **AflyxCode** con identidad
+propia (nombre, branding, entfernos, documentación). No se eliminan capacidades por
+el simple hecho de quitar nombres: se conserva lo que aporta y se sustituye lo que
+depende del origen. Los nombres del rival quedan sólo en `.team/` y avisos legales.
+
+### Capacidades propias a añadir (alcance completo)
+
+1. **Memoria real persistente** entre sesiones (ya hay FTS5; falta consolidar hechos y recuerdo a largo plazo).
+2. **Marketplace propio** de skills/plugins/temas, con instalación local y remota y firma Ed25519.
+3. **Editor de plugins en Rust** (y puente a otros lenguajes) con validación y ejecución sandbox.
+4. **Traductor a Rust embebido** y **REA embebido** (análisis estático) para portar/auditar código dentro del producto.
+5. **Imagen, vídeo, voz y Blender en Rust embebido** como herramientas multimodales reales.
+6. **Harness estilo DeepSeek** para bucles de agente largos y verificación.
+7. Fortalezas de la competencia ya mapeadas en `.team/RUST-RIVALS-MAP.md`, añadidas como mejoras propias.
