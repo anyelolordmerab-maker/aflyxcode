@@ -55,6 +55,8 @@ mod tools;
 mod util_exact;
 #[allow(dead_code)]
 mod util_locale;
+#[allow(dead_code)]
+mod util_paths;
 mod workflow_authoring;
 mod workflows_io;
 mod workspace;
