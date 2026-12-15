@@ -23,7 +23,7 @@ async fn initial_then_update() {
     let db = aflyx_storage::Database::memory().unwrap();
     let bus = Bus::new(db.clone());
     let sessions = Sessions::new(bus.clone(), "test");
-    let dir = std::env::temp_dir().join(format!("oc-instr-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("aflyx-instr-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let s = sessions
         .create(CreateInput {

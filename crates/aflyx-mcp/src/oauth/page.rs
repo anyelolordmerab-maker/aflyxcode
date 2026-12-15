@@ -73,17 +73,17 @@ fn render_card(
 ) -> String {
     let detail = detail.map(str::trim).filter(|d| !d.is_empty());
     format!(
-        r#"<main class="card" id="oc-card" data-status="{status}" role="status" aria-live="polite">
+        r#"<main class="card" id="aflyx-card" data-status="{status}" role="status" aria-live="polite">
       <div class="brand">{WORDMARK}</div>
       <div class="status" aria-hidden="true">
         <span class="icon icon-pending">{ICON_SPINNER}</span>
         <span class="icon icon-success">{ICON_CHECK}</span>
         <span class="icon icon-error">{ICON_CROSS}</span>
       </div>
-      <h1 class="headline" id="oc-headline">{headline}</h1>
-      <p class="message" id="oc-message">{message}</p>
-      <pre class="detail" id="oc-detail"{hidden}>{detail_text}</pre>
-      <p class="footnote" id="oc-footnote">{footnote}</p>
+      <h1 class="headline" id="aflyx-headline">{headline}</h1>
+      <p class="message" id="aflyx-message">{message}</p>
+      <pre class="detail" id="aflyx-detail"{hidden}>{detail_text}</pre>
+      <p class="footnote" id="aflyx-footnote">{footnote}</p>
     </main>"#,
         headline = escape_html(headline),
         hidden = if detail.is_some() { "" } else { " hidden" },
@@ -209,8 +209,8 @@ fn styles() -> String {
   }}
   .detail[hidden] {{ display: none; }}
   .footnote {{ margin: 1.5rem 0 0; font-size: 0.8125rem; color: var(--oc-text-weak); }}
-  .spinner {{ animation: oc-spin 0.8s linear infinite; transform-origin: center; }}
-  @keyframes oc-spin {{ to {{ transform: rotate(360deg); }} }}
+  .spinner {{ animation: aflyx-spin 0.8s linear infinite; transform-origin: center; }}
+  @keyframes aflyx-spin {{ to {{ transform: rotate(360deg); }} }}
 "#
     )
 }
@@ -251,7 +251,7 @@ mod tests {
         assert!(html.contains("<title>Authorization successful · AflyxCode</title>"));
         assert!(html.contains("AflyxCode is now connected to My &lt;Server&gt;."));
         assert!(html.contains("You can close this window."));
-        assert!(html.contains("<pre class=\"detail\" id=\"oc-detail\" hidden></pre>"));
+        assert!(html.contains("<pre class=\"detail\" id=\"aflyx-detail\" hidden></pre>"));
         assert!(html.ends_with("<script>setTimeout(function(){try{window.close()}catch(e){}},2500)</script>\n  </body>\n</html>"));
     }
 
@@ -264,7 +264,9 @@ mod tests {
         assert!(html.contains("<title>Authorization failed · AflyxCode</title>"));
         assert!(html.contains("AflyxCode couldn&#39;t finish connecting to srv.") == false);
         assert!(html.contains("AflyxCode couldn't finish connecting to srv."));
-        assert!(html.contains("<pre class=\"detail\" id=\"oc-detail\">OAuth state mismatch</pre>"));
+        assert!(
+            html.contains("<pre class=\"detail\" id=\"aflyx-detail\">OAuth state mismatch</pre>")
+        );
         assert!(html.contains("Close this window and try again from AflyxCode."));
         assert!(!html.contains("<script>"));
         assert!(

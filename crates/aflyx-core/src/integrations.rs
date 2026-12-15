@@ -609,7 +609,7 @@ mod tests {
             );
         }
         let home =
-            std::env::temp_dir().join(format!("oc-integrations-test-{}", std::process::id()));
+            std::env::temp_dir().join(format!("aflyx-integrations-test-{}", std::process::id()));
         let environment = Environment {
             env: Arc::new(|_: &str| None),
             home: home.clone(),
@@ -688,7 +688,8 @@ mod tests {
 
     #[test]
     fn aws_profiles_from_files() {
-        let home = std::env::temp_dir().join(format!("oc-integrations-aws-{}", std::process::id()));
+        let home =
+            std::env::temp_dir().join(format!("aflyx-integrations-aws-{}", std::process::id()));
         std::fs::create_dir_all(home.join(".aws")).unwrap();
         std::fs::write(
             home.join(".aws/config"),

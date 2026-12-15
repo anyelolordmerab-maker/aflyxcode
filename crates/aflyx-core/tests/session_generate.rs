@@ -36,7 +36,7 @@ impl aflyx_tools::websearch::WebSearchStore for NoStore {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn generates_and_records_only_its_usage() {
-    let root = std::env::temp_dir().join(format!("oc-session-generate-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("aflyx-session-generate-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let project = root.join("project");
     std::fs::create_dir_all(&project).unwrap();

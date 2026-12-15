@@ -86,7 +86,7 @@ fn tool_state<'a>(msgs: &'a [Message], call: &str) -> Option<&'a ToolState> {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn runs_do_not_stop_early() {
-    let root = std::env::temp_dir().join(format!("oc-stops-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("aflyx-stops-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let project = root.join("project");
     std::fs::create_dir_all(&project).unwrap();

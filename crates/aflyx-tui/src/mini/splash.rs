@@ -47,7 +47,7 @@ pub fn entry_splash_layout(
     paths.reverse();
     paths.retain(|p| locale::width(p) < locale::width(detail));
     let mut out = EntryLayout {
-        label: locale::take_width("oc mini", width),
+        label: locale::take_width("aflyx mini", width),
         ..Default::default()
     };
     enum Stage {
@@ -56,7 +56,7 @@ pub fn entry_splash_layout(
         Version(String),
     }
     let mut stages = vec![Stage::Label(format!(
-        "{} oc mini",
+        "{} aflyx mini",
         if mono { "[O]" } else { "▪" }
     ))];
     if !leaf.is_empty() {
@@ -100,7 +100,7 @@ pub fn entry_splash_layout(
     out
 }
 
-/// `entrySplash`: a blank row, then `▪ oc mini v<version> · <path>`.
+/// `entrySplash`: a blank row, then `▪ aflyx mini v<version> · <path>`.
 pub fn entry_splash(
     width: usize,
     version: &str,
@@ -320,14 +320,14 @@ mod tests {
             (
                 80,
                 false,
-                "~/src/wt/oc-mini-v2",
-                " vlocal · ~/src/wt/oc-mini-v2",
+                "~/src/wt/aflyx-mini-v2",
+                " vlocal · ~/src/wt/aflyx-mini-v2",
             ),
             (
                 80,
                 true,
-                "~/src/wt/oc-mini-v2",
-                " vlocal - ~/src/wt/oc-mini-v2",
+                "~/src/wt/aflyx-mini-v2",
+                " vlocal - ~/src/wt/aflyx-mini-v2",
             ),
             (
                 20,
@@ -337,7 +337,7 @@ mod tests {
             ),
         ] {
             let c = entry_splash(width, "local", Some(detail), mono, &theme());
-            let label = format!("{} oc mini", if mono { "[O]" } else { "▪" });
+            let label = format!("{} aflyx mini", if mono { "[O]" } else { "▪" });
             assert_eq!(rows(&c), vec![String::new(), format!("{label}{metadata}")]);
             assert_eq!(c.buf.get(0, 1).fg, theme().right);
             assert_eq!(c.buf.get(locale::width(&label) as u16, 1).fg, theme().left);
@@ -348,16 +348,16 @@ mod tests {
     #[test]
     fn entry_progressive_layout() {
         for (width, mono, version, expected) in [
-            (20, false, "local", "▪ oc mini"),
-            (22, false, "local", "▪ oc mini · oc-mini-v2"),
-            (29, false, "local", "▪ oc mini vlocal · oc-mini-v2"),
-            (31, false, "local", "▪ oc mini vlocal · …/oc-mini-v2"),
-            (20, false, PREVIEW, "▪ oc mini"),
-            (24, false, PREVIEW, "▪ oc mini · oc-mini-v2"),
-            (24, true, PREVIEW, "[O] oc mini - oc-mini-v2"),
-            (32, false, PREVIEW, "▪ oc mini · oc-mini-v2"),
+            (20, false, "local", "▪ aflyx mini"),
+            (22, false, "local", "▪ aflyx mini · aflyx-mini-v2"),
+            (29, false, "local", "▪ aflyx mini vlocal · aflyx-mini-v2"),
+            (31, false, "local", "▪ aflyx mini vlocal · …/aflyx-mini-v2"),
+            (20, false, PREVIEW, "▪ aflyx mini"),
+            (24, false, PREVIEW, "▪ aflyx mini · aflyx-mini-v2"),
+            (24, true, PREVIEW, "[O] aflyx mini - aflyx-mini-v2"),
+            (32, false, PREVIEW, "▪ aflyx mini · aflyx-mini-v2"),
         ] {
-            let l = entry_splash_layout(width, version, Some("~/src/wt/oc-mini-v2"), mono);
+            let l = entry_splash_layout(width, version, Some("~/src/wt/aflyx-mini-v2"), mono);
             assert_eq!(
                 format!("{}{}", l.label, l.metadata),
                 expected,
@@ -420,7 +420,7 @@ mod tests {
                 Some("~/"),
                 Some("x/y"),
                 Some("a/b/c"),
-                Some("~/src/wt/oc-mini-v2"),
+                Some("~/src/wt/aflyx-mini-v2"),
                 Some("C:\\projects\\mini\\"),
                 Some("/home/研究/画面/界e\u{301}🙂"),
                 Some("~/project-directory-that-cannot-meaningfully-fit"),
@@ -444,11 +444,11 @@ mod tests {
                         if !l.path.is_empty() {
                             assert!(suffix(detail.unwrap()).ends_with(&suffix(&l.path)));
                         }
-                        let marked = format!("{} oc mini", if mono { "[O]" } else { "▪" });
+                        let marked = format!("{} aflyx mini", if mono { "[O]" } else { "▪" });
                         let expected = if locale::width(&marked) <= width {
                             marked
                         } else {
-                            "oc mini"[..width.min(7)].to_string()
+                            "aflyx mini"[..width.min(7)].to_string()
                         };
                         assert_eq!(l.label, expected);
                         previous = l;
@@ -463,7 +463,7 @@ mod tests {
     #[test]
     fn entry_skips_longer_abbreviations() {
         for mono in [false, true] {
-            let label = format!("{} oc mini", if mono { "[O]" } else { "▪" });
+            let label = format!("{} aflyx mini", if mono { "[O]" } else { "▪" });
             let metadata = if mono {
                 " vlocal - a/b/c"
             } else {

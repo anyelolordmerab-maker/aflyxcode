@@ -52,7 +52,7 @@ async fn until(check: impl Fn() -> bool) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn shell_commands_kept_by_the_daemon_are_taken_back() {
-    let root = std::env::temp_dir().join(format!("oc-restart-daemon-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("aflyx-restart-daemon-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let project = root.join("project");
     std::fs::create_dir_all(&project).unwrap();

@@ -39,6 +39,7 @@ dependencies = [
  "hmac 0.12.1",
  "image",
  "libc",
+ "mimalloc",
  "notify",
  "portable-pty",
  "qrcode",

@@ -113,7 +113,7 @@ fn render_card(
 ) -> String {
     let detail = detail.map(str::trim).filter(|d| !d.is_empty());
     format!(
-        r#"<main class="card" id="oc-card" data-status="{status}" role="status" aria-live="polite">
+        r#"<main class="card" id="aflyx-card" data-status="{status}" role="status" aria-live="polite">
       <div class="brand">{WORDMARK}</div>
       <div class="status" aria-hidden="true">
         <span class="icon icon-pending">{ICON_SPINNER}</span>
@@ -121,10 +121,10 @@ fn render_card(
         <span class="icon icon-error">{ICON_CROSS}</span>
         <span class="icon icon-cancelled">{ICON_DASH}</span>
       </div>
-      <h1 class="headline" id="oc-headline">{headline}</h1>
-      <p class="message" id="oc-message">{message}</p>
-      <pre class="detail" id="oc-detail"{hidden}>{detail}</pre>
-      <p class="footnote" id="oc-footnote">{footnote}</p>
+      <h1 class="headline" id="aflyx-headline">{headline}</h1>
+      <p class="message" id="aflyx-message">{message}</p>
+      <pre class="detail" id="aflyx-detail"{hidden}>{detail}</pre>
+      <p class="footnote" id="aflyx-footnote">{footnote}</p>
     </main>"#,
         headline = escape_html(headline),
         hidden = if detail.is_some() { "" } else { " hidden" },
@@ -168,7 +168,7 @@ fn bootstrap_script(token_path: &str, provider: Option<&str>) -> String {
 }
 
 const BOOTSTRAP_BODY: &str = r##"(function(){
-  var card=document.getElementById("oc-card"),headline=document.getElementById("oc-headline"),message=document.getElementById("oc-message"),detail=document.getElementById("oc-detail"),footnote=document.getElementById("oc-footnote");
+  var card=document.getElementById("aflyx-card"),headline=document.getElementById("aflyx-headline"),message=document.getElementById("aflyx-message"),detail=document.getElementById("aflyx-detail"),footnote=document.getElementById("aflyx-footnote");
   function fail(text){card.dataset.status="error";headline.textContent="Authorization failed";message.textContent=PROVIDER?("OpenCode couldn't finish connecting to "+PROVIDER+"."):"OpenCode couldn't complete authorization.";if(text){detail.textContent=text;detail.hidden=false}footnote.textContent="Close this window and try again from OpenCode."}
   function ok(){card.dataset.status="success";headline.textContent="Authorization successful";message.textContent=PROVIDER?("OpenCode is now connected to "+PROVIDER+"."):"OpenCode is now authorized.";detail.hidden=true;footnote.textContent="You can close this window.";setTimeout(function(){try{window.close()}catch(e){}},2500)}
   try{
@@ -298,8 +298,8 @@ const STYLES_TEMPLATE: &str = r##"
   }
   .detail[hidden] { display: none; }
   .footnote { margin: 1.5rem 0 0; font-size: 0.8125rem; color: var(--oc-text-weak); }
-  .spinner { animation: oc-spin 0.8s linear infinite; transform-origin: center; }
-  @keyframes oc-spin { to { transform: rotate(360deg); } }
+  .spinner { animation: aflyx-spin 0.8s linear infinite; transform-origin: center; }
+  @keyframes aflyx-spin { to { transform: rotate(360deg); } }
 "##;
 
 static STYLES: Lazy<String> = Lazy::new(|| {

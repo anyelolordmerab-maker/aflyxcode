@@ -210,7 +210,7 @@ async fn eventually(mut check: impl FnMut() -> bool) {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn goal_plugin() {
-    let root = std::env::temp_dir().join(format!("oc-goal-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("aflyx-goal-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let project = root.join("project");
     std::fs::create_dir_all(&project).unwrap();

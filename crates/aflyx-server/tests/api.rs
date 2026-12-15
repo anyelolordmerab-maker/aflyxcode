@@ -925,7 +925,7 @@ fn get(path: &str, encoding: Option<&str>) -> Request<Body> {
 }
 
 const THEME_HTML: &[u8] =
-    b"<html><script id=\"oc-theme-preload-script\">theme()</script><body>embedded</body></html>";
+    b"<html><script id=\"aflyx-theme-preload-script\">theme()</script><body>embedded</body></html>";
 
 #[tokio::test]
 async fn web_ui_archive_serving() {

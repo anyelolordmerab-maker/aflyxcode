@@ -29,7 +29,7 @@ fn synthetic_texts(app: &App, session: &str) -> Vec<String> {
 
 #[tokio::test]
 async fn pending_background_jobs_are_settled() {
-    let root = std::env::temp_dir().join(format!("oc-restart-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("aflyx-restart-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let project = root.join("project");
     std::fs::create_dir_all(&project).unwrap();

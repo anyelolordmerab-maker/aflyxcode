@@ -73,7 +73,7 @@ async fn settle(app: &Arc<App>, session: &str) {
 
 #[tokio::test]
 async fn each_drain_is_a_trace_root() {
-    let root = std::env::temp_dir().join(format!("oc-trace-roots-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("aflyx-trace-roots-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let project = root.join("project");
     std::fs::create_dir_all(&project).unwrap();

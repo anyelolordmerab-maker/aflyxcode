@@ -366,7 +366,7 @@ fn callback_pages() {
     assert!(success.contains("<title>Authorization successful · OpenCode</title>"));
     assert!(success.contains("OpenCode is now connected to ChatGPT."));
     assert!(success.contains("setTimeout(function(){try{window.close()}catch(e){}},2500)"));
-    assert!(success.contains(r#"<pre class="detail" id="oc-detail" hidden></pre>"#));
+    assert!(success.contains(r#"<pre class="detail" id="aflyx-detail" hidden></pre>"#));
     assert!(success.contains("--oc-bg: #f8f8f8;"));
     let error = page::error("bad <code>", &page::CallbackPageOptions::default());
     assert!(error.contains("<title>Authorization failed · OpenCode</title>"));
@@ -374,7 +374,7 @@ fn callback_pages() {
         error.contains("OpenCode couldn&#39;t complete authorization.")
             || error.contains("OpenCode couldn't complete authorization.")
     );
-    assert!(error.contains(r#"<pre class="detail" id="oc-detail">bad &lt;code&gt;</pre>"#));
+    assert!(error.contains(r#"<pre class="detail" id="aflyx-detail">bad &lt;code&gt;</pre>"#));
     // oauth-page.test.ts: "renders a neutral page when sign-in is cancelled" (2.4.5)
     let cancelled = page::cancelled(&page::CallbackPageOptions::provider("Poe"));
     assert!(cancelled.contains("Authorization cancelled"));

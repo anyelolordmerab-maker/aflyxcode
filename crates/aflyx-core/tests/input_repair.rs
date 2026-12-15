@@ -70,7 +70,7 @@ fn tool_parts(messages: &[Message]) -> Vec<(Value, String)> {
 
 #[tokio::test]
 async fn repairs_tool_input_unless_removed() {
-    let root = std::env::temp_dir().join(format!("oc-input-repair-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("aflyx-input-repair-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     for (k, v) in [
         ("XDG_DATA_HOME", "data"),

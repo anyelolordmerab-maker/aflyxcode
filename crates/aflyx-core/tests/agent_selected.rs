@@ -41,7 +41,7 @@ fn types(app: &App, session: &str) -> Vec<String> {
 
 #[tokio::test]
 async fn skips_selecting_the_agent_a_session_already_runs_as() {
-    let root = std::env::temp_dir().join(format!("oc-agent-selected-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("aflyx-agent-selected-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let project = root.join("project");
     std::fs::create_dir_all(&project).unwrap();

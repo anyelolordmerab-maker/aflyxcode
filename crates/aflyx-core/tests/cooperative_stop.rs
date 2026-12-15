@@ -225,7 +225,7 @@ async fn until(what: &str, mut check: impl FnMut() -> bool) {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn user_stop_lets_tools_settle_their_own_calls() {
-    let root = std::env::temp_dir().join(format!("oc-cooperative-stop-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("aflyx-cooperative-stop-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let project = root.join("project");
     let asking = root.join("asking");

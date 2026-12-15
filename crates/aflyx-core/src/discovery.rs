@@ -530,7 +530,7 @@ mod tests {
     }
     #[test]
     fn walks_project_agents() {
-        let tmp = std::env::temp_dir().join(format!("oc-disc-{}", std::process::id()));
+        let tmp = std::env::temp_dir().join(format!("aflyx-disc-{}", std::process::id()));
         let sub = tmp.join("repo/pkg");
         std::fs::create_dir_all(&sub).unwrap();
         std::fs::write(tmp.join("repo/AGENTS.md"), "root").unwrap();

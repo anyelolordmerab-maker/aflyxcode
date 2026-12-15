@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 struct Tmp(PathBuf);
 impl Tmp {
     fn new() -> Tmp {
-        let dir = std::env::temp_dir().join(format!("oc-cli-config-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("aflyx-cli-config-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         Tmp(dir)
     }

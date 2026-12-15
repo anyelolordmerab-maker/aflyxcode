@@ -70,7 +70,8 @@ fn has_thinking(body: &Value) -> bool {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn requires_thinking_signatures_on_a_route_that_rejected_an_empty_one() {
-    let root = std::env::temp_dir().join(format!("oc-thinking-signature-{}", std::process::id()));
+    let root =
+        std::env::temp_dir().join(format!("aflyx-thinking-signature-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let project = root.join("project");
     std::fs::create_dir_all(&project).unwrap();

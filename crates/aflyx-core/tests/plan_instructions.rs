@@ -65,7 +65,7 @@ fn system(body: &Value) -> String {
 
 #[tokio::test]
 async fn plan_mode_is_sent_as_agent_instructions() {
-    let root = std::env::temp_dir().join(format!("oc-plan-instructions-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("aflyx-plan-instructions-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let project = root.join("project");
     std::fs::create_dir_all(&project).unwrap();

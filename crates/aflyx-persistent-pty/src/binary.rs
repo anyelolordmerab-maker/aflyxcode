@@ -582,7 +582,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn install_layout_and_validation() {
-        let root = std::env::temp_dir().join(format!("oc-pty-bin-{}", uuid::Uuid::new_v4()));
+        let root = std::env::temp_dir().join(format!("aflyx-pty-bin-{}", uuid::Uuid::new_v4()));
         let bytes = b"#!/bin/sh\necho hi\n";
         let sha = sha256_hex(bytes);
         let directory = root

@@ -12,7 +12,7 @@ use aflyx_schema::types::{Effect, LocationRef};
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn always_reply_saves_rule_for_session_project() {
-    let root = std::env::temp_dir().join(format!("oc-perm-always-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("aflyx-perm-always-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let project = root.join("project");
     std::fs::create_dir_all(&project).unwrap();

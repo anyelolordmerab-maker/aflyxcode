@@ -304,7 +304,7 @@ fn desktop(h: &Harness, session: &str, connection: &str) -> Arc<parking_lot::Mut
                     let path = action["path"].as_str().unwrap();
                     if path.ends_with(".html") {
                         success(
-                            json!({ "path": path, "tabID": TAB, "url": "oc-preview://grant/page.html", "tab": tab("oc-preview://grant/page.html") }),
+                            json!({ "path": path, "tabID": TAB, "url": "aflyx-preview://grant/page.html", "tab": tab("aflyx-preview://grant/page.html") }),
                             json!([]),
                         )
                     } else {
@@ -636,7 +636,7 @@ async fn the_file_route_checks_its_operation_preview_and_the_workspace_before_an
         out["shown"],
         json!({ "path": "chart.svg", "shown": "file" })
     );
-    let mut page = tab("oc-preview://grant/page.html");
+    let mut page = tab("aflyx-preview://grant/page.html");
     page["path"] = json!("page.html");
     assert_eq!(out["page"], page);
     assert_eq!(

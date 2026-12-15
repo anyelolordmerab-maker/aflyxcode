@@ -250,7 +250,7 @@ impl Drop for ReleaseOnDrop {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn subagent_reports() {
-    let root = std::env::temp_dir().join(format!("oc-subreport-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("aflyx-subreport-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let project = root.join("project");
     std::fs::create_dir_all(&project).unwrap();

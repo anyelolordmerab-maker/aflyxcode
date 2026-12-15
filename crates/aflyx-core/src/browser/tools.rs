@@ -836,7 +836,7 @@ pub fn normalize_action(action: Value) -> Result<Value, ToolError> {
         ""
     };
     // The address a tab loads a workspace file from. It names a grant, not a file, so only the file's path can open it.
-    if starts_with_ignore_case(value, "oc-preview:") {
+    if starts_with_ignore_case(value, "aflyx-preview:") {
         return Err(coded(
             fail(format!(
                 "This is an internal address of a workspace file, which no call can open. Pass the file's own path to {by_path}, or click a link in the page."
@@ -1458,8 +1458,8 @@ mod tests {
         );
         // The address a file's tab loads from names a grant, not a file. The refusal says what to pass instead.
         for input in [
-            json!({ "url": "oc-preview://abc/site/index.html" }),
-            json!({ "path": "oc-preview://abc/site/index.html" }),
+            json!({ "url": "aflyx-preview://abc/site/index.html" }),
+            json!({ "path": "aflyx-preview://abc/site/index.html" }),
         ] {
             assert!(
                 open(input.clone())

@@ -329,12 +329,12 @@ fn csp(hash: &str) -> String {
 }
 
 fn csp_for_html(body: &str) -> String {
-    // <script ... id="oc-theme-preload-script" ...> (no src) — the regex crate has no lookahead,
+    // <script ... id="aflyx-theme-preload-script" ...> (no src) — the regex crate has no lookahead,
     // so match the open tag and reject `src=` separately.
     static OPEN: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r#"(?is)<script\b([^>]*)>(.*?)</script>"#).expect("regex"));
     static ID: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r#"(?i)\bid=(?:"oc-theme-preload-script"|'oc-theme-preload-script')"#)
+        Regex::new(r#"(?i)\bid=(?:"aflyx-theme-preload-script"|'aflyx-theme-preload-script')"#)
             .expect("regex")
     });
     static SRC: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\bsrc\s*=").expect("regex"));
@@ -417,11 +417,11 @@ mod tests {
 
     #[test]
     fn csp_hash_of_theme_script() {
-        let html = r#"<html><script id="oc-theme-preload-script">abc</script></html>"#;
+        let html = r#"<html><script id="aflyx-theme-preload-script">abc</script></html>"#;
         let expected = base64::engine::general_purpose::STANDARD.encode(Sha256::digest(b"abc"));
         assert!(csp_for_html(html).contains(&format!("'sha256-{expected}'")));
         assert!(
-            !csp_for_html("<script src=x id=\"oc-theme-preload-script\"></script>")
+            !csp_for_html("<script src=x id=\"aflyx-theme-preload-script\"></script>")
                 .contains("sha256")
         );
     }

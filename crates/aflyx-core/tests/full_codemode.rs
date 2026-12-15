@@ -154,7 +154,7 @@ async fn idle(app: &App, session: &str) {
 
 #[tokio::test]
 async fn full_codemode_end_to_end() {
-    let root = std::env::temp_dir().join(format!("oc-full-codemode-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("aflyx-full-codemode-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     for (k, v) in [
         ("XDG_DATA_HOME", "data"),

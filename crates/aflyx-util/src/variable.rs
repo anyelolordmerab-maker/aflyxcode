@@ -165,7 +165,7 @@ mod tests {
     /// config.test.ts (2.4.1, #62158): every `{file:}` the text reads is collected, resolved like `path.resolve`.
     #[test]
     fn collects_resolved_file_references() {
-        let dir = std::env::temp_dir().join(format!("oc-variable-refs-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("aflyx-variable-refs-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("sub")).unwrap();
         std::fs::write(dir.join("secret.txt"), "s").unwrap();
         let absolute = format!("{}/sub/../secret.txt", dir.display()).replace('\\', "/");
@@ -194,7 +194,7 @@ mod tests {
 
     #[test]
     fn missing_and_unreadable_files_substitute_empty() {
-        let dir = std::env::temp_dir().join(format!("oc-variable-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("aflyx-variable-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let text = "{\n  // {file:nope}\n  \"a\": \"x{file:nope.txt}\", \"b\": \"{file:.}\"\n}";
         let out = substitute(Input {

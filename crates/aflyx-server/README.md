@@ -260,7 +260,7 @@ deterministic). Regenerate with `python3 crates/aflyx-server/codegen/gen.py`.
     empty `404`; then non-GET/HEAD → empty `405`;
   * headers: `content-type` from the lookup (no charset), `cache-control: no-cache` for
     `index.html`, `sw.js`, `registerSW.js`, else `public, max-age=31536000, immutable`,
-    `content-security-policy` (`sha256` of the inline `oc-theme-preload-script` only on HTML),
+    `content-security-policy` (`sha256` of the inline `aflyx-theme-preload-script` only on HTML),
     `x-content-type-options: nosniff`, `vary: accept-encoding` when the asset has stored brotli
     bytes (not for HTML), and those bytes as-is with `content-encoding: br` when
     `Accept-Encoding` takes `br` (q≠0) and the key is not `index.html`;

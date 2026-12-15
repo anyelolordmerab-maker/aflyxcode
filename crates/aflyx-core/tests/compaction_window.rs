@@ -83,7 +83,7 @@ struct Harness {
 impl Harness {
     async fn new() -> Harness {
         let root =
-            std::env::temp_dir().join(format!("oc-compaction-window-{}", std::process::id()));
+            std::env::temp_dir().join(format!("aflyx-compaction-window-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let project = root.join("project");
         std::fs::create_dir_all(&project).unwrap();

@@ -7,7 +7,7 @@ use std::io::{BufRead, BufReader};
 use std::process::Stdio;
 
 const INDEX: &str =
-    "<html><script id=\"oc-theme-preload-script\">theme()</script><body>web ui</body></html>";
+    "<html><script id=\"aflyx-theme-preload-script\">theme()</script><body>web ui</body></html>";
 
 fn dist(env: &common::Env) -> std::path::PathBuf {
     let dist = env.path("dist");

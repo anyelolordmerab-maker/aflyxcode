@@ -74,7 +74,7 @@ struct Harness {
 
 impl Harness {
     async fn new() -> Harness {
-        let root = std::env::temp_dir().join(format!("oc-output-limit-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("aflyx-output-limit-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let project = root.join("project");
         std::fs::create_dir_all(&project).unwrap();

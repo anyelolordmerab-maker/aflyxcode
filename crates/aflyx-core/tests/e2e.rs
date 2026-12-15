@@ -29,7 +29,7 @@ fn sse(chunks: &[serde_json::Value]) -> Response {
 
 #[tokio::test]
 async fn prompt_runs_tool_then_answers() {
-    let root = std::env::temp_dir().join(format!("oc-e2e-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("aflyx-e2e-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let project = root.join("project");
     std::fs::create_dir_all(&project).unwrap();

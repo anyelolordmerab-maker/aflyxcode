@@ -1,4 +1,6 @@
 #![allow(dead_code)] // este binario comparte módulos con el daemon
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 mod acp;
 mod acp_server;
 mod agent_loop;

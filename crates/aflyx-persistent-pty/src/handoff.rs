@@ -399,7 +399,7 @@ mod tests {
 
     #[tokio::test]
     async fn sidecar_files() {
-        let dir = std::env::temp_dir().join(format!("oc-pty-handoff-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("aflyx-pty-handoff-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("service.json");
         let info = Source {

@@ -30,11 +30,11 @@ jobs:
       - id: check
         name: cargo check --all-targets (errores de tipos/vidas)
         continue-on-error: true
-        run: cargo check --all-targets --keep-going --message-format=short 2>&1 | tee preflight-check.txt
+        run: set -o pipefail; cargo check --all-targets --keep-going --message-format=short 2>&1 | tee preflight-check.txt
       - id: clippy
         name: clippy -D warnings (todos los avisos)
         continue-on-error: true
-        run: cargo clippy --all-targets --keep-going --message-format=short -- -D warnings 2>&1 | tee preflight-clippy.txt
+        run: set -o pipefail; cargo clippy --all-targets --keep-going --message-format=short -- -D warnings 2>&1 | tee preflight-clippy.txt
       - name: Veredicto único
         if: always()
         shell: bash

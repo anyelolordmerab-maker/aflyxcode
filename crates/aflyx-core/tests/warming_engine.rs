@@ -81,7 +81,7 @@ async fn until(what: &str, check: impl Fn() -> bool) {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn warms_a_session_through_the_runtime() {
-    let root = std::env::temp_dir().join(format!("oc-warming-engine-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("aflyx-warming-engine-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let project = root.join("project");
     std::fs::create_dir_all(&project).unwrap();

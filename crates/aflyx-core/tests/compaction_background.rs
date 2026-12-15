@@ -261,7 +261,7 @@ fn case<'a, F: Future<Output = ()> + Send + 'a>(
 }
 
 async fn scenarios() {
-    let root = std::env::temp_dir().join(format!("oc-compaction-bg-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("aflyx-compaction-bg-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     for (k, v) in [
         ("XDG_DATA_HOME", "data"),
