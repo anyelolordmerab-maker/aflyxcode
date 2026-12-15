@@ -921,7 +921,7 @@ impl<'a> Scanner<'a> {
                 len: input.index - start,
             };
         }
-        for c in [b':', b'-', b'+', b'.', b')'] {
+        for c in *b":-+.)" {
             if input.skip(c) {
                 return Tok::Symbol(c);
             }

@@ -112,6 +112,12 @@ fn assert_http_url(url: &url::Url) -> Result<(), String> {
 type RedirectCheck<'a> =
     &'a (dyn Fn(String) -> BoxFuture<'static, Result<(), PermissionError>> + Send + Sync);
 
+impl Default for WebFetchTool {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl WebFetchTool {
     /// Redirects are followed by the tool, never by the client, so each new URL is checked
     /// against the permission rules first.

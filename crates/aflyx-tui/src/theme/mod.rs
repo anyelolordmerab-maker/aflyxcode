@@ -348,14 +348,18 @@ pub struct ThemeManager {
 
 impl ThemeManager {
     pub fn new(active: Option<&str>, mode: Mode, lock: Option<Mode>) -> Self {
-        let legacy = active.and_then(split_legacy_mode);
-        let resolved_active = active.and_then(|name| split_legacy_mode(name).map(|(base, _)| base));
-        let resolved_mode = legacy.map(|(_, mode)| mode).unwrap_or(mode);
+        let (resolved_active, resolved_mode) = match active {
+            Some(name) => match split_legacy_mode(name) {
+                Some((base, legacy_mode)) => (Some(base.to_string()), Some(legacy_mode)),
+                None => (Some(name.to_string()), None),
+            },
+            None => (None, None),
+        };
         let mut m = ThemeManager {
-            active: resolved_active.unwrap_or_else(|| active.unwrap_or(DEFAULT_THEME).to_string()),
-            requested: resolved_active.unwrap_or_else(|| active.unwrap_or(DEFAULT_THEME).to_string()),
+            active: resolved_active.clone().unwrap_or_else(|| DEFAULT_THEME.to_string()),
+            requested: resolved_active.unwrap_or_else(|| DEFAULT_THEME.to_string()),
             new_designs: false,
-            mode: lock.unwrap_or(resolved_mode),
+            mode: lock.unwrap_or(resolved_mode.unwrap_or(mode)),
             lock,
             custom: BTreeMap::new(),
             docs: HashMap::new(),
