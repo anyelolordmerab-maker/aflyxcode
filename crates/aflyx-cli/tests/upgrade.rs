@@ -81,7 +81,8 @@ impl Case {
     }
 
     fn downloads(&self) -> usize {
-        self.gh.hits_under("/sphinxid/aflyx/releases/download/")
+        self.gh
+            .hits_under("/anyelolordmerab-maker/aflyxcode/releases/download/")
     }
 }
 
@@ -352,7 +353,7 @@ async fn unknown_versions_and_tags() {
     let o = c.run("0.1.0+abc1234", &["upgrade", "9.9.9"]);
     assert_eq!(o.status.code(), Some(1), "{}", out(&o));
     let text = common::text(&o.stdout);
-    assert!(text.contains("■  aflyx v9.9.9 was not found\n│  \n│  There is no release tagged v9.9.9 in sphinxid/aflyx.\n"), "{text}");
+    assert!(text.contains("■  aflyx v9.9.9 was not found\n│  \n│  There is no release tagged v9.9.9 in anyelolordmerab-maker/aflyxcode.\n"), "{text}");
     let o = c.run("0.1.0+abc1234", &["upgrade", "latest"]);
     assert_eq!(o.status.code(), Some(1), "{}", out(&o));
     assert!(

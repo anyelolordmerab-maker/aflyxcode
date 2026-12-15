@@ -33,6 +33,27 @@ struct ReadInput {
     uri: String,
 }
 
+/// MCP Apps expose UI-only resources under the `ui://` scheme; they belong to app
+/// views, not to the model-visible resource catalog.
+fn strip_ui_app_resources(mut value: Value) -> Value {
+    fn is_ui_resource(resource: &Value) -> bool {
+        resource
+            .get("uri")
+            .and_then(Value::as_str)
+            .is_some_and(|uri| uri.starts_with("ui://"))
+    }
+    match &mut value {
+        Value::Object(map) => {
+            if let Some(Value::Array(resources)) = map.get_mut("resources") {
+                resources.retain(|resource| !is_ui_resource(resource));
+            }
+        }
+        Value::Array(resources) => resources.retain(|resource| !is_ui_resource(resource)),
+        _ => {}
+    }
+    value
+}
+
 #[async_trait]
 impl Tool for ListMcpResources {
     fn name(&self) -> &str {
@@ -84,7 +105,7 @@ impl Tool for ListMcpResources {
         }
         .map_err(fail)?;
         Ok(ToolResult {
-            output: Some(output),
+            output: Some(strip_ui_app_resources(output)),
             content: Vec::new(),
             metadata: None,
         })
@@ -182,5 +203,24 @@ impl Tool for ReadMcpResource {
             content,
             metadata: None,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ui_app_resources_are_not_exposed_to_the_model() {
+        let catalog = json!({
+            "resources": [
+                {"server": "apps", "name": "App", "uri": "ui://clock/view.html"},
+                {"server": "docs", "name": "Guide", "uri": "file:///guide.md"}
+            ]
+        });
+        let filtered = strip_ui_app_resources(catalog);
+        let resources = filtered["resources"].as_array().unwrap();
+        assert_eq!(resources.len(), 1);
+        assert_eq!(resources[0]["uri"], "file:///guide.md");
     }
 }

@@ -130,7 +130,7 @@ impl MockGitHub {
             let _ = axum::serve(listener, app).await;
         });
         MockGitHub {
-            api: format!("{root}/repos/sphinxid/aflyx"),
+            api: format!("{root}/repos/anyelolordmerab-maker/aflyxcode"),
             root,
             state,
         }
@@ -177,15 +177,15 @@ impl MockGitHub {
     }
 
     pub fn latest_path(&self) -> String {
-        "/repos/sphinxid/aflyx/releases/latest".into()
+        "/repos/anyelolordmerab-maker/aflyxcode/releases/latest".into()
     }
 
     pub fn tag_path(&self, tag: &str) -> String {
-        format!("/repos/sphinxid/aflyx/releases/tags/{tag}")
+        format!("/repos/anyelolordmerab-maker/aflyxcode/releases/tags/{tag}")
     }
 
     pub fn download_path(&self, tag: &str, name: &str) -> String {
-        format!("/sphinxid/aflyx/releases/download/{tag}/{name}")
+        format!("/anyelolordmerab-maker/aflyxcode/releases/download/{tag}/{name}")
     }
 
     /// Publishes release `tag` with this platform's archive holding `binary`, plus `SHA256SUMS`.
@@ -217,7 +217,7 @@ impl MockGitHub {
         assets.push(serde_json::json!({ "name": "SHA256SUMS", "browser_download_url": format!("{}{}", self.root, self.download_path(tag, "SHA256SUMS")) }));
         let release = serde_json::json!({
             "tag_name": tag,
-            "html_url": format!("{}/sphinxid/aflyx/releases/tag/{tag}", self.root),
+            "html_url": format!("{}/anyelolordmerab-maker/aflyxcode/releases/tag/{tag}", self.root),
             "draft": false,
             "prerelease": false,
             "assets": assets,

@@ -76,7 +76,8 @@ pub fn fuzzy_score(query: &str, candidate: &str) -> Option<i64> {
     if query.is_empty() {
         return Some(0);
     }
-    let results = crate::fuzzy::go_scored(query, &[candidate], |value| vec![Some(value.clone())]);
+    let results =
+        crate::fuzzy::go_scored(query, &[candidate], |value| vec![Some(value.to_string())]);
     let best = results.first()?.1;
     let scaled = (best * 100.0).round() as i64;
     if scaled <= -100000 {

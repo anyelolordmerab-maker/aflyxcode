@@ -312,7 +312,7 @@ async fn fetch_latest_and_tags() {
     assert_eq!(missing.title, "aflyx v9.9.9 was not found");
     assert_eq!(
         missing.detail,
-        "There is no release tagged v9.9.9 in sphinxid/aflyx."
+        "There is no release tagged v9.9.9 in anyelolordmerab-maker/aflyxcode."
     );
 }
 
@@ -322,7 +322,10 @@ async fn fetch_errors() {
     let src = source(&gh.api, Some("0.1.0+abc"));
     let none = fetch(&src, None, Duration::from_secs(5)).await.unwrap_err();
     assert_eq!(none.title, "No aflyx release found");
-    assert_eq!(none.detail, "sphinxid/aflyx has no published release yet.");
+    assert_eq!(
+        none.detail,
+        "anyelolordmerab-maker/aflyxcode has no published release yet."
+    );
 
     gh.set(
         &gh.latest_path(),
@@ -370,7 +373,10 @@ async fn fetch_errors() {
     // Nothing listens on the port any more.
     let closed = {
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        format!("http://{}/repos/sphinxid/aflyx", l.local_addr().unwrap())
+        format!(
+            "http://{}/repos/anyelolordmerab-maker/aflyxcode",
+            l.local_addr().unwrap()
+        )
     };
     let down = fetch(&source(&closed, None), None, Duration::from_secs(5))
         .await

@@ -27,9 +27,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// The GitHub API base of aflyx's repository.
-pub const API: &str = "https://api.github.com/repos/sphinxid/aflyx";
+pub const API: &str = "https://api.github.com/repos/anyelolordmerab-maker/aflyxcode";
 /// The releases page, for manual downloads.
-pub const RELEASES: &str = "https://github.com/sphinxid/aflyx/releases";
+pub const RELEASES: &str = "https://github.com/anyelolordmerab-maker/aflyxcode/releases";
 /// Test only: a GitHub API base (`…/repos/<owner>/<repo>`) to use instead of [`API`]. The GitHub token is never
 /// sent to it.
 pub const API_OVERRIDE: &str = "AFLYX_TEST_RELEASES_API";
@@ -456,13 +456,13 @@ pub async fn fetch(
             return Err(match target {
                 None => UpgradeError::new(
                     "No aflyx release found",
-                    "sphinxid/aflyx has no published release yet.",
+                    "anyelolordmerab-maker/aflyxcode has no published release yet.",
                     format!("Check {RELEASES}, or build aflyx from source."),
                 ),
                 Some(t) => UpgradeError::new(
                     format!("aflyx {} was not found", tag_of(t)),
                     format!(
-                        "There is no release tagged {} in sphinxid/aflyx.",
+                        "There is no release tagged {} in anyelolordmerab-maker/aflyxcode.",
                         tag_of(t)
                     ),
                     format!("Check the versions at {RELEASES}, then run aflyx upgrade again."),
@@ -677,7 +677,7 @@ pub async fn download(release: &Release, platform: &str) -> Result<Vec<u8>, Upgr
                 format!(
                     "Expected sha256 {want}, but the download has {actual}. Nothing was installed."
                 ),
-                "Run aflyx upgrade again. If it keeps failing, report it at https://github.com/sphinxid/aflyx/issues.",
+                "Run aflyx upgrade again. If it keeps failing, report it at https://github.com/anyelolordmerab-maker/aflyxcode/issues.",
             ));
         }
     }

@@ -102,6 +102,9 @@ fn use_local_cli(argv: &[String]) -> bool {
     let Some(cmd) = extract_command(argv) else {
         return true;
     };
+    if cmd == "tui" && std::env::var_os("AFLYX_LEGACY_TUI").is_some() {
+        return true;
+    }
     match cmd {
         "new" | "port" | "reverse" | "diff" | "settings" | "checkpoint" | "lsp" | "agent"
         | "plugins" | "skills" | "status" | "capabilities" | "policy" | "workflows"
