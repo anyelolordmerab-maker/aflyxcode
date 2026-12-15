@@ -51,6 +51,8 @@ mod supervisor;
 mod telemetry;
 mod tool_registry;
 mod tools;
+#[allow(dead_code)]
+mod util_exact;
 mod workflow_authoring;
 mod workflows_io;
 mod workspace;

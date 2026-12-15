@@ -55,6 +55,8 @@ mod telemetry;
 mod tool_registry;
 mod tools;
 mod tui;
+#[allow(dead_code)]
+mod util_exact;
 mod voice;
 mod workflow_authoring;
 mod workflows_io;
