@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::sync::Mutex;
 
-/// Tests that read `OPENCODE_DISABLE_FREE_MODELS` run one at a time.
+/// Tests that read `AFLYX_DISABLE_FREE_MODELS` run one at a time.
 static ENV: Mutex<()> = Mutex::new(());
 
 struct Fold<P: FnMut(&mut ProviderEditor), M: FnMut(&mut ModelEditor<'_>)> {
@@ -96,7 +96,7 @@ fn spells_reasoning_variants_for_every_bundled_native_package() {
 
 #[test]
 fn spells_vercel_ai_gateway_variants_for_their_selected_routes() {
-    let pkg = "@opencode/ai/providers/vercel-ai-gateway";
+    let pkg = "@aflyx/ai/providers/vercel-ai-gateway";
     assert_eq!(
         v(&resolve(
             &model(
@@ -134,7 +134,7 @@ fn spells_mantle_variants_for_the_api_each_model_is_routed_through() {
     assert_eq!(
         v(&resolve(
             &model(
-                "@opencode/ai/providers/amazon-bedrock/mantle/messages",
+                "@aflyx/ai/providers/amazon-bedrock/mantle/messages",
                 "anthropic.claude-opus-4-8",
                 32_000
             ),
@@ -148,7 +148,7 @@ fn spells_mantle_variants_for_the_api_each_model_is_routed_through() {
     assert_eq!(
         v(&resolve(
             &model(
-                "@opencode/ai/providers/amazon-bedrock/mantle/chat",
+                "@aflyx/ai/providers/amazon-bedrock/mantle/chat",
                 "openai.gpt-oss-120b",
                 32_000
             ),
@@ -165,8 +165,8 @@ fn spells_mantle_variants_for_the_api_each_model_is_routed_through() {
 #[test]
 fn spells_google_interactions_variants_as_thinking_levels() {
     for package in [
-        "@opencode/ai/providers/google/interactions",
-        "@opencode/ai/providers/google-vertex/interactions",
+        "@aflyx/ai/providers/google/interactions",
+        "@aflyx/ai/providers/google-vertex/interactions",
     ] {
         assert_eq!(
             v(&resolve(
@@ -260,32 +260,32 @@ fn translates_settings_for_every_bundled_native_package_named_in_config() {
         assert_eq!(v(&headers), json!({"x-test": "value"}), "{specifier}");
     }
     let (package, settings, _) = rewrite_native(
-        "@opencode/ai/providers/amazon-bedrock/mantle",
+        "@aflyx/ai/providers/amazon-bedrock/mantle",
         json!({"bearerToken": "token"}),
         "anthropic.claude-opus-4-8",
     );
     assert_eq!(
         package.as_deref(),
-        Some("@opencode/ai/providers/amazon-bedrock/mantle/messages")
+        Some("@aflyx/ai/providers/amazon-bedrock/mantle/messages")
     );
     assert_eq!(settings.unwrap()["apiKey"], "token");
     let (package, _, _) = rewrite_native(
-        "@opencode/ai/providers/azure",
+        "@aflyx/ai/providers/azure",
         json!({"useCompletionUrls": true}),
         "test-model",
     );
     assert_eq!(
         package.as_deref(),
-        Some("@opencode/ai/providers/azure/chat")
+        Some("@aflyx/ai/providers/azure/chat")
     );
     let (package, _, _) = rewrite_native(
-        "@opencode/ai/providers/amazon-bedrock-mantle",
+        "@aflyx/ai/providers/amazon-bedrock-mantle",
         json!({}),
         "anthropic.claude-opus-4-8",
     );
     assert_eq!(
         package.as_deref(),
-        Some("@opencode/ai/providers/amazon-bedrock/mantle/messages")
+        Some("@aflyx/ai/providers/amazon-bedrock/mantle/messages")
     );
 }
 
@@ -298,7 +298,7 @@ fn maps_claude_on_mantle_to_messages() {
     );
     assert_eq!(
         package.as_deref(),
-        Some("@opencode/ai/providers/amazon-bedrock/mantle/messages")
+        Some("@aflyx/ai/providers/amazon-bedrock/mantle/messages")
     );
     assert_eq!(
         v(&settings),
@@ -313,7 +313,7 @@ fn every_bundled_package_loads_by_name() {
             json!({"apiKey": "k", "baseURL": "https://example.test/v1", "region": "us-east-1", "resourceName": "r", "accountId": "a", "project": "p"}),
         );
         let vertex_openapi = package.contains("google-vertex")
-            && *package != "@opencode/ai/providers/google-vertex"
+            && *package != "@aflyx/ai/providers/google-vertex"
             && !package.ends_with("gemini")
             && !package.ends_with("interactions");
         let result = aflyx_ai::providers::language_model(package, "model-x", &settings);
@@ -396,8 +396,8 @@ fn opencode_disable_free_models_hides_zero_cost_opencode_models() {
             // SAFETY: tests touching this variable hold `ENV`.
             unsafe {
                 match flag {
-                    Some(f) => std::env::set_var("OPENCODE_DISABLE_FREE_MODELS", f),
-                    None => std::env::remove_var("OPENCODE_DISABLE_FREE_MODELS"),
+                    Some(f) => std::env::set_var("AFLYX_DISABLE_FREE_MODELS", f),
+                    None => std::env::remove_var("AFLYX_DISABLE_FREE_MODELS"),
                 }
             }
             let catalog = build(vec![
@@ -450,7 +450,7 @@ fn opencode_disable_free_models_hides_zero_cost_opencode_models() {
         }
     }
     // The keyless `opencode` provider no longer turns itself on.
-    unsafe { std::env::set_var("OPENCODE_DISABLE_FREE_MODELS", "1") };
+    unsafe { std::env::set_var("AFLYX_DISABLE_FREE_MODELS", "1") };
     let mut plugins: Vec<Box<dyn CatalogPlugin>> = vec![
         providers(|e| {
             e.update("opencode", |_| {});
@@ -466,7 +466,7 @@ fn opencode_disable_free_models_hides_zero_cost_opencode_models() {
             .setting("apiKey")
             .is_none()
     );
-    unsafe { std::env::remove_var("OPENCODE_DISABLE_FREE_MODELS") };
+    unsafe { std::env::remove_var("AFLYX_DISABLE_FREE_MODELS") };
     let mut plugins: Vec<Box<dyn CatalogPlugin>> = vec![
         providers(|e| {
             e.update("opencode", |_| {});
@@ -490,7 +490,7 @@ fn keeps_provider_and_model_compatibility_precedence_across_config_documents() {
     let catalog = build(vec![
         providers(|e| {
             e.update("proxy", |p| {
-                p.package = "@opencode/ai/providers/openai/chat".into()
+                p.package = "@aflyx/ai/providers/openai/chat".into()
             });
             e.update_model("proxy", "catalog", |_| {});
         }),
@@ -523,7 +523,7 @@ fn keeps_provider_and_model_compatibility_precedence_across_config_documents() {
 fn lets_configured_provider_compatibility_override_built_in_provider_defaults() {
     let setup = |e: &mut ProviderEditor| {
         e.update("venice", |p| {
-            p.package = "@opencode/ai/providers/openai-compatible".into()
+            p.package = "@aflyx/ai/providers/openai-compatible".into()
         });
         e.update_model("venice", "chat", |_| {});
         e.update_model("venice", "keyed", |_| {});
@@ -559,14 +559,14 @@ fn carries_provider_compatibility_to_the_runtime_model() {
     let catalog = build(vec![
         providers(|e| {
             e.update("proxy", |p| {
-                p.package = "@opencode/ai/providers/openai/chat".into()
+                p.package = "@aflyx/ai/providers/openai/chat".into()
             });
             e.update_model("proxy", "catalog", |m| {
                 m.compatibility =
                     Some(serde_json::from_value(json!({"maxTokensField": "max_tokens"})).unwrap())
             });
             e.update("strict", |p| {
-                p.package = "@opencode/ai/providers/openai-compatible".into();
+                p.package = "@aflyx/ai/providers/openai-compatible".into();
                 p.settings = Some(obj(json!({"baseURL": "https://strict.test/v1"})));
             });
             e.update_model("strict", "catalog", |_| {});
@@ -575,7 +575,7 @@ fn carries_provider_compatibility_to_the_runtime_model() {
             "proxy": {"compatibility": {"supportsPromptCacheKey": false, "requireFinishReason": false},
                 "models": {"configured": {"compatibility": {"supportsPromptCacheKey": true}}}},
             "strict": {"compatibility": {"streamUsage": false}},
-            "litellm": {"package": "@opencode/ai/providers/openai-compatible", "settings": {"baseURL": "https://litellm.test/v1"},
+            "litellm": {"package": "@aflyx/ai/providers/openai-compatible", "settings": {"baseURL": "https://litellm.test/v1"},
                 "compatibility": {"cacheFormat": "anthropic"}, "models": {"claude-sonnet-5": {}}}
         }))),
     ]);
@@ -655,7 +655,7 @@ fn respells_inherited_variants_when_config_moves_a_catalog_model_to_another_pack
     let catalog = build(vec![
         providers(|e| {
             e.update_model("bedrock", model_id, |m| {
-                m.package = Some("@opencode/ai/providers/amazon-bedrock".into());
+                m.package = Some("@aflyx/ai/providers/amazon-bedrock".into());
                 m.variants = vec![Variant {
                     id: "high".into(),
                     body: Some(obj(json!({"additionalModelRequestFields": {"output_config": {"effort": "high"}}}))),
@@ -663,18 +663,18 @@ fn respells_inherited_variants_when_config_moves_a_catalog_model_to_another_pack
                 }];
             });
             e.update_model("bedrock", "anthropic.claude-plain", |m| {
-                m.package = Some("@opencode/ai/providers/amazon-bedrock".into())
+                m.package = Some("@aflyx/ai/providers/amazon-bedrock".into())
             });
         }),
         Box::new(ConfigProviders::from_value(&json!({"bedrock": {"models": {
-            model_id: {"package": "@opencode/ai/providers/amazon-bedrock/mantle"},
-            "anthropic.claude-plain": {"package": "@opencode/ai/providers/amazon-bedrock/mantle"}
+            model_id: {"package": "@aflyx/ai/providers/amazon-bedrock/mantle"},
+            "anthropic.claude-plain": {"package": "@aflyx/ai/providers/amazon-bedrock/mantle"}
         }}}))),
     ]);
     let model = catalog.model("bedrock", model_id).unwrap();
     assert_eq!(
         model.package.as_deref(),
-        Some("@opencode/ai/providers/amazon-bedrock/mantle/messages")
+        Some("@aflyx/ai/providers/amazon-bedrock/mantle/messages")
     );
     assert_eq!(
         v(&model.variants.iter().find(|v| v.id == "high")),
@@ -768,13 +768,13 @@ fn builds_configured_reasoning_variants_after_provider_and_model_package_normali
     let gpt = catalog.model("custom", "gpt").unwrap();
     assert_eq!(
         gpt.package.as_deref(),
-        Some("@opencode/ai/providers/openai")
+        Some("@aflyx/ai/providers/openai")
     );
     assert_eq!(v(&gpt.variants), v(&effort.variants));
     let claude = catalog.model("custom", "claude-sonnet-4-5").unwrap();
     assert_eq!(
         claude.package.as_deref(),
-        Some("@opencode/ai/providers/anthropic")
+        Some("@aflyx/ai/providers/anthropic")
     );
     assert_eq!(
         v(&claude.variants),
@@ -786,7 +786,7 @@ fn builds_configured_reasoning_variants_after_provider_and_model_package_normali
     let gemini = catalog.model("custom", "gemini-3.1-pro").unwrap();
     assert_eq!(
         gemini.package.as_deref(),
-        Some("@opencode/ai/providers/google")
+        Some("@aflyx/ai/providers/google")
     );
     assert_eq!(
         v(&gemini.variants),
@@ -798,7 +798,7 @@ fn builds_configured_reasoning_variants_after_provider_and_model_package_normali
     let magistral = catalog.model("custom", "magistral-medium").unwrap();
     assert_eq!(
         magistral.package.as_deref(),
-        Some("@opencode/ai/providers/mistral")
+        Some("@aflyx/ai/providers/mistral")
     );
     assert_eq!(
         v(&magistral.variants),
@@ -922,7 +922,7 @@ fn databricks_claude_models_default_to_the_anthropic_cache_format() {
     let catalog = build(vec![
         providers(|e| {
             e.update("databricks", |p| {
-                p.package = "@opencode/ai/providers/openai-compatible".into()
+                p.package = "@aflyx/ai/providers/openai-compatible".into()
             });
             e.update_model("databricks", "databricks-claude-sonnet-5", |_| {});
             e.update_model("databricks", "databricks-gpt", |_| {});

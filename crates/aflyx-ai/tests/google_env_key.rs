@@ -31,8 +31,8 @@ async fn key(package: &str, env: &[(&str, &str)]) -> Option<String> {
 #[tokio::test]
 async fn reads_googles_api_key_from_the_first_set_of_its_environment_variables() {
     for package in [
-        "@opencode/ai/providers/google",
-        "@opencode/ai/providers/google/interactions",
+        "@aflyx/ai/providers/google",
+        "@aflyx/ai/providers/google/interactions",
     ] {
         assert_eq!(
             key(
@@ -67,7 +67,7 @@ async fn reads_googles_api_key_from_the_first_set_of_its_environment_variables()
     unsafe { std::env::set_var("GEMINI_API_KEY", "gemini") };
     let settings = json!({"apiKey": "explicit"}).as_object().cloned().unwrap();
     let model = aflyx_ai::providers::language_model(
-        "@opencode/ai/providers/google",
+        "@aflyx/ai/providers/google",
         "gemini-3.5-flash",
         &settings,
     )

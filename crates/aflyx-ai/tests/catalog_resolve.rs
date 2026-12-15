@@ -60,7 +60,7 @@ impl FakeLoader {
 
 impl PackageLoader for FakeLoader {
     fn has(&self, specifier: &str) -> bool {
-        specifier.starts_with("@opencode/ai/providers/")
+        specifier.starts_with("@aflyx/ai/providers/")
     }
     fn model(
         &self,
@@ -169,7 +169,7 @@ fn passes_flat_settings_with_headers_body_and_api_model_id() {
     )
     .unwrap();
     let (specifier, model_id, settings) = loader.last();
-    assert_eq!(specifier, "@opencode/ai/providers/openai");
+    assert_eq!(specifier, "@aflyx/ai/providers/openai");
     assert_eq!(model_id, "api-test-model");
     assert_eq!(
         Value::Object(settings),
@@ -188,7 +188,7 @@ fn timeouts_from_settings() {
     let loader = Arc::new(FakeLoader::default());
     let lm = from_catalog_model(
         &model(
-            "@opencode/ai/providers/openai",
+            "@aflyx/ai/providers/openai",
             json!({"headerTimeout": 10, "chunkTimeout": false, "timeout": -1}),
         ),
         None,
@@ -207,7 +207,7 @@ fn waits_10_minutes_for_headers_from_gemini_and_deepseek_models() {
     let loader = Arc::new(FakeLoader::default());
     let timeout = |provider: &str, family: Option<&str>, settings: Value| {
         let mut m = model(
-            "@opencode/ai/providers/openai-compatible",
+            "@aflyx/ai/providers/openai-compatible",
             json!({"baseURL": "https://compatible.example/v1", "apiKey": "secret"}),
         );
         m.provider_id = provider.into();
@@ -315,7 +315,7 @@ fn rejects_unresolved_variables() {
     assert!(loader.calls.lock().is_empty());
     let failure = from_catalog_model(
         &model(
-            "@opencode/ai/providers/openai",
+            "@aflyx/ai/providers/openai",
             json!({"baseURL": "https://${SNEAKY}/v1"}),
         ),
         None,
@@ -351,7 +351,7 @@ fn rejects_placeholders_left_on_constructed_routes() {
         }
     }
     let failure = from_catalog_model(
-        &model("@opencode/ai/providers/openai", json!({})),
+        &model("@aflyx/ai/providers/openai", json!({})),
         None,
         &ResolveOptions {
             loader: Some(Arc::new(Templated)),
@@ -375,7 +375,7 @@ fn injects_credentials() {
     };
     from_catalog_model(
         &model(
-            "@opencode/ai/providers/openai",
+            "@aflyx/ai/providers/openai",
             json!({"apiKey": "configured", "authToken": "t"}),
         ),
         Some(&key),
@@ -397,28 +397,28 @@ fn injects_credentials() {
         metadata: None,
     };
     from_catalog_model(
-        &model("@opencode/ai/providers/anthropic", json!({})),
+        &model("@aflyx/ai/providers/anthropic", json!({})),
         Some(&oauth("tok")),
         &opts,
     )
     .unwrap();
     assert_eq!(loader.last().2["authToken"], "tok");
     from_catalog_model(
-        &model("@opencode/ai/providers/anthropic-compatible", json!({})),
+        &model("@aflyx/ai/providers/anthropic-compatible", json!({})),
         Some(&oauth("tok")),
         &opts,
     )
     .unwrap();
     assert_eq!(loader.last().2["authToken"], "tok");
     from_catalog_model(
-        &model("@opencode/ai/providers/google-vertex/messages", json!({})),
+        &model("@aflyx/ai/providers/google-vertex/messages", json!({})),
         Some(&oauth("tok")),
         &opts,
     )
     .unwrap();
     assert_eq!(loader.last().2["accessToken"], "tok");
     from_catalog_model(
-        &model("@opencode/ai/providers/openai", json!({})),
+        &model("@aflyx/ai/providers/openai", json!({})),
         Some(&oauth("tok")),
         &opts,
     )
@@ -431,7 +431,7 @@ fn injects_credentials() {
     };
     from_catalog_model(
         &model(
-            "@opencode/ai/providers/amazon-bedrock",
+            "@aflyx/ai/providers/amazon-bedrock",
             json!({"apiKey": "x"}),
         ),
         Some(&external),
@@ -443,7 +443,7 @@ fn injects_credentials() {
     assert!(settings.get("profile").is_none());
     assert!(settings.get("apiKey").is_none());
 
-    let mut azure = model("@opencode/ai/providers/azure/responses", json!({}));
+    let mut azure = model("@aflyx/ai/providers/azure/responses", json!({}));
     azure.provider_id = "azure".into();
     let cli = CredentialValue::External {
         method_id: "azure-cli".into(),
@@ -490,7 +490,7 @@ fn package_errors() {
     );
     assert_eq!(failure.tag(), "SessionRunnerModel.UnsupportedPackageError");
 
-    let mut none = model("@opencode/ai/providers/openai", json!({}));
+    let mut none = model("@aflyx/ai/providers/openai", json!({}));
     none.package = None;
     assert_eq!(
         from_catalog_model(&none, None, &opts)
@@ -509,7 +509,7 @@ fn package_errors() {
 
     let failure = from_catalog_model(
         &model(
-            "@opencode/ai/providers/openai",
+            "@aflyx/ai/providers/openai",
             json!({"fail": "Azure requires resourceName or baseURL"}),
         ),
         None,
@@ -529,7 +529,7 @@ fn package_errors() {
         &opts,
     )
     .unwrap();
-    assert_eq!(loader.last().0, "@opencode/ai/providers/openai");
+    assert_eq!(loader.last().0, "@aflyx/ai/providers/openai");
 }
 
 #[test]
@@ -537,7 +537,7 @@ fn rejects_native_compaction_on_unsupported_routes() {
     let loader = Arc::new(FakeLoader::default());
     let failure = from_catalog_model(
         &model(
-            "@opencode/ai/providers/anthropic",
+            "@aflyx/ai/providers/anthropic",
             json!({"compaction": {"type": "native"}}),
         ),
         None,
@@ -550,7 +550,7 @@ fn rejects_native_compaction_on_unsupported_routes() {
     );
     from_catalog_model(
         &model(
-            "@opencode/ai/providers/openai",
+            "@aflyx/ai/providers/openai",
             json!({"compaction": {"type": "native"}}),
         ),
         None,
@@ -562,7 +562,7 @@ fn rejects_native_compaction_on_unsupported_routes() {
 #[test]
 fn variants() {
     let mut m = model(
-        "@opencode/ai/providers/openai",
+        "@aflyx/ai/providers/openai",
         json!({"reasoningEffort": "low"}),
     );
     m.variants = vec![Variant {
@@ -605,12 +605,12 @@ async fn keyless_auth_for_explicitly_enabled_providers() {
     for package in [
         "aisdk:@ai-sdk/google",
         "aisdk:@ai-sdk/mistral",
-        "@opencode/ai/providers/mistral",
-        "@opencode/ai/providers/baseten",
-        "@opencode/ai/providers/cloudflare-ai-gateway",
-        "@opencode/ai/providers/cloudflare-workers-ai",
-        "@opencode/ai/providers/deepseek",
-        "@opencode/ai/providers/fireworks",
+        "@aflyx/ai/providers/mistral",
+        "@aflyx/ai/providers/baseten",
+        "@aflyx/ai/providers/cloudflare-ai-gateway",
+        "@aflyx/ai/providers/cloudflare-workers-ai",
+        "@aflyx/ai/providers/deepseek",
+        "@aflyx/ai/providers/fireworks",
     ] {
         let mut selected = model(
             package,
@@ -627,15 +627,15 @@ async fn keyless_auth_for_explicitly_enabled_providers() {
         assert_eq!(resolved.model_ref().provider_id, "gateway");
     }
     // Auto providers keep strict auth.
-    let selected = model("@opencode/ai/providers/google", json!({}));
+    let selected = model("@aflyx/ai/providers/google", json!({}));
     let provider = ProviderInfo {
-        package: "@opencode/ai/providers/google".into(),
+        package: "@aflyx/ai/providers/google".into(),
         ..ProviderInfo::empty("test-provider")
     };
     let resolved = resolve_model(Some(&provider), &selected, None, None, &opts).unwrap();
     assert!(authorization(&resolved.language_model).await.is_err());
     // A configured key keeps package auth.
-    let selected = model("@opencode/ai/providers/openai", json!({"apiKey": "k"}));
+    let selected = model("@aflyx/ai/providers/openai", json!({"apiKey": "k"}));
     let provider = ProviderInfo {
         activation: Activation::Enabled,
         ..ProviderInfo::empty("test-provider")
@@ -655,7 +655,7 @@ fn resolve_model_merges_provider_settings_and_reports_policies() {
         json!({"chunkTimeout": 1234, "transport": "websocket", "baseURL": "https://p.example", "compaction": {"type": "summary"}}),
     ));
     let selected = model(
-        "@opencode/ai/providers/openai",
+        "@aflyx/ai/providers/openai",
         json!({"reasoningEffort": "low"}),
     );
     let resolved = resolve_model(
@@ -689,7 +689,7 @@ fn resolve_model_merges_provider_settings_and_reports_policies() {
 #[test]
 fn cost_helpers() {
     let loader = Arc::new(FakeLoader::default());
-    let mut selected = model("@opencode/ai/providers/openai", json!({}));
+    let mut selected = model("@aflyx/ai/providers/openai", json!({}));
     let cost = |tier: Option<i64>, input: f64| Cost {
         tier: tier.map(CostTier::context),
         input,
@@ -754,7 +754,7 @@ fn resolves_snapshot_models_with_variants() {
         )
         .unwrap();
     let (specifier, model_id, settings) = loader.last();
-    assert_eq!(specifier, "@opencode/ai/providers/anthropic");
+    assert_eq!(specifier, "@aflyx/ai/providers/anthropic");
     assert_eq!(model_id, model.model_id);
     assert_eq!(settings["apiKey"], "sk-ant");
     assert!(settings.contains_key("thinking"));
@@ -791,7 +791,7 @@ fn resolves_snapshot_models_with_variants() {
 fn gzip_options(loader: &Arc<FakeLoader>, disable: Option<&'static str>) -> ResolveOptions {
     ResolveOptions {
         env: Some(Arc::new(move |name: &str| {
-            (name == "OPENCODE_DISABLE_GZIP")
+            (name == "AFLYX_DISABLE_GZIP")
                 .then(|| disable.map(String::from))
                 .flatten()
         })),
@@ -800,7 +800,7 @@ fn gzip_options(loader: &Arc<FakeLoader>, disable: Option<&'static str>) -> Reso
 }
 
 fn hosted(provider: &str, canonical: Option<&str>, settings: Value) -> ModelInfo {
-    let mut m = model("@opencode/ai/providers/openai-compatible", settings);
+    let mut m = model("@aflyx/ai/providers/openai-compatible", settings);
     m.provider_id = provider.into();
     m.canonical = canonical.map(String::from);
     m
@@ -876,7 +876,7 @@ fn skips_default_gzip_elsewhere() {
         json!({"baseURL": "https://proxy.internal/v1", "apiKey": "secret"}),
     );
     let mut other = model(
-        "@opencode/ai/providers/openai",
+        "@aflyx/ai/providers/openai",
         json!({"baseURL": "https://api.openai.com/v1", "apiKey": "secret"}),
     );
     other.provider_id = "openai".into();
@@ -895,7 +895,7 @@ fn skips_default_gzip_elsewhere() {
     assert_eq!(encoding_of(&other, &options), None);
 }
 
-/// "respects explicit encoding overrides and OPENCODE_DISABLE_GZIP"
+/// "respects explicit encoding overrides and AFLYX_DISABLE_GZIP"
 #[test]
 fn respects_explicit_encoding_and_the_disable_variable() {
     use aflyx_ai::types::RequestEncoding::{Gzip, None as Plain};
@@ -952,7 +952,7 @@ fn gives_the_ai_model_the_catalogs_freeform_formats() {
     use aflyx_ai::FreeformFormat::{Lark, Text};
     let loader = Arc::new(FakeLoader::default());
     let formats = |freeform: Option<Vec<aflyx_ai::FreeformFormat>>| {
-        let mut m = model("@opencode/ai/providers/openai", json!({"apiKey": "secret"}));
+        let mut m = model("@aflyx/ai/providers/openai", json!({"apiKey": "secret"}));
         m.capabilities.freeform = freeform;
         from_catalog_model(&m, None, &options(&loader))
             .unwrap()
@@ -968,7 +968,7 @@ fn gives_the_ai_model_the_effort_and_system_update_flags() {
     let loader = Arc::new(FakeLoader::default());
     let flags = |compatibility: Option<aflyx_ai::types::Compatibility>| {
         let mut m = model(
-            "@opencode/ai/providers/anthropic",
+            "@aflyx/ai/providers/anthropic",
             json!({"apiKey": "secret"}),
         );
         m.compatibility = compatibility;

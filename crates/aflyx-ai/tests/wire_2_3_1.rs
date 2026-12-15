@@ -3,7 +3,7 @@
 //! declares `reasoning_details` keeps the structured array instead of having the reasoning text written over it.
 //! Ports of the new packages/ai/test `provider/openai-chat.test.ts` cases.
 //!
-//! With `OPENCODE_SCRATCH` (holding the 2.3.1 checkout `src/opencode-2.3.1`) and `OPENCODE_BUN_PATH`, replayed request bodies
+//! With `AFLYX_SCRATCH` (holding the 2.3.1 checkout `src/opencode-2.3.1`) and `AFLYX_BUN_PATH`, replayed request bodies
 //! on the OpenAI-compatible routes are also compiled with upstream 2.3.1's own routes and compared.
 
 use aflyx_ai::protocols::openai_chat as oc;
@@ -100,8 +100,8 @@ async fn declared_field_drops_replayed_opaque() {
 /// The 2.3.1 checkout's `packages/ai` and the Bun binary, when both are available.
 fn upstream() -> Option<(std::path::PathBuf, String)> {
     let (Ok(scratch), Ok(bun)) = (
-        std::env::var("OPENCODE_SCRATCH"),
-        std::env::var("OPENCODE_BUN_PATH"),
+        std::env::var("AFLYX_SCRATCH"),
+        std::env::var("AFLYX_BUN_PATH"),
     ) else {
         return None;
     };
@@ -293,7 +293,7 @@ fn replay_cases() -> Vec<Value> {
 
 /// Compiles replayed reasoning on the OpenAI Chat routes, including OpenRouter, with each declared reasoning field,
 /// with upstream 2.3.1's routes and with aflyx, and compares the URL and the body text (key order included). Needs
-/// `OPENCODE_SCRATCH` and `OPENCODE_BUN_PATH`; skipped otherwise.
+/// `AFLYX_SCRATCH` and `AFLYX_BUN_PATH`; skipped otherwise.
 #[tokio::test]
 async fn replayed_reasoning_matches_upstream_2_3_1() {
     let Some((ai, bun)) = upstream() else { return };
@@ -302,7 +302,7 @@ async fn replayed_reasoning_matches_upstream_2_3_1() {
     for case in &cases {
         let mut model = aflyx_ai::providers::language_model(
             &format!(
-                "@opencode/ai/providers/{}",
+                "@aflyx/ai/providers/{}",
                 case["package"].as_str().unwrap()
             ),
             case["model"].as_str().unwrap(),

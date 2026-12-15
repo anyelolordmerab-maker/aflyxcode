@@ -251,7 +251,7 @@ fn model(package: &str, id: &str, base_url: &str) -> VideoModel {
         .unwrap()
         .clone();
     aflyx_ai::providers::media::video_model(
-        &format!("@opencode/ai/providers/{package}/videos"),
+        &format!("@aflyx/ai/providers/{package}/videos"),
         id,
         &settings,
     )

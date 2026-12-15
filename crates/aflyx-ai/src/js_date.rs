@@ -777,11 +777,11 @@ mod tests {
     }
 
     /// Differential check against a corpus of `<json string>\t<Date.parse result or NaN>` lines
-    /// produced by Bun with `TZ=UTC` (`OPENCODE_JS_DATE_CORPUS=<file> cargo test -p aflyx-ai js_date -- --ignored`).
+    /// produced by Bun with `TZ=UTC` (`AFLYX_JS_DATE_CORPUS=<file> cargo test -p aflyx-ai js_date -- --ignored`).
     #[test]
     #[ignore]
     fn corpus() {
-        let Ok(path) = std::env::var("OPENCODE_JS_DATE_CORPUS") else {
+        let Ok(path) = std::env::var("AFLYX_JS_DATE_CORPUS") else {
             return;
         };
         let text = std::fs::read_to_string(path).unwrap();

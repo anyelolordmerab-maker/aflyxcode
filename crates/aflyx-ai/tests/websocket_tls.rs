@@ -101,10 +101,10 @@ fn serve(cert: CertificateDer<'static>, key: PrivateKeyDer<'static>) -> u16 {
     port
 }
 
-/// Child side: open `$OPENCODE_WS_PROBE_URL` with the transport's connector and print the outcome.
+/// Child side: open `$AFLYX_WS_PROBE_URL` with the transport's connector and print the outcome.
 #[test]
 fn probe_child() {
-    let Ok(url) = std::env::var("OPENCODE_WS_PROBE_URL") else {
+    let Ok(url) = std::env::var("AFLYX_WS_PROBE_URL") else {
         return;
     };
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -125,7 +125,7 @@ fn probe(url: &str, env: &[(&str, &str)]) -> (bool, String) {
     for name in CLEARED {
         command.env_remove(name);
     }
-    command.env("OPENCODE_WS_PROBE_URL", url);
+    command.env("AFLYX_WS_PROBE_URL", url);
     for (name, value) in env {
         command.env(name, value);
     }

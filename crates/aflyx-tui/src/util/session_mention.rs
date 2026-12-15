@@ -1,4 +1,4 @@
-//! `@opencode/util/session-mention`: session IDs mentioned in text.
+//! `@aflyx/util/session-mention`: session IDs mentioned in text.
 
 use fancy_regex::Regex;
 use std::sync::LazyLock;

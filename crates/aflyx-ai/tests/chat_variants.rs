@@ -144,7 +144,7 @@ async fn zai_and_alibaba_bodies() {
 fn groq(id: &str, settings: serde_json::Value) -> LanguageModel {
     let mut settings = settings.as_object().cloned().unwrap_or_default();
     settings.insert("apiKey".into(), json!("fixture"));
-    aflyx_ai::providers::language_model("@opencode/ai/providers/groq", id, &settings).unwrap()
+    aflyx_ai::providers::language_model("@aflyx/ai/providers/groq", id, &settings).unwrap()
 }
 
 /// groq.test.ts "Groq reuses Chat streaming and defaults to parsed reasoning"

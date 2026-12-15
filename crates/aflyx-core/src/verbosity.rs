@@ -11,16 +11,16 @@ pub const PLUGIN_ID: &str = "aflyx.prompt.verbosity";
 
 /// Packages that call OpenAI's Responses API with the plain OpenAI model id.
 const DIRECT: [&str; 4] = [
-    "@opencode/ai/providers/openai",
-    "@opencode/ai/providers/openai/responses",
-    "@opencode/ai/providers/azure",
-    "@opencode/ai/providers/azure/responses",
+    "@aflyx/ai/providers/openai",
+    "@aflyx/ai/providers/openai/responses",
+    "@aflyx/ai/providers/azure",
+    "@aflyx/ai/providers/azure/responses",
 ];
 
 /// Gateways that route `openai/<id>` model ids to OpenAI.
 const GATEWAYS: [&str; 3] = [
-    "@opencode/ai/providers/cloudflare-ai-gateway",
-    "@opencode/ai/providers/vercel-ai-gateway",
+    "@aflyx/ai/providers/cloudflare-ai-gateway",
+    "@aflyx/ai/providers/vercel-ai-gateway",
     "aisdk:@ai-sdk/gateway",
 ];
 
@@ -48,7 +48,7 @@ pub fn openai_model_id(model: &ModelInfo) -> Option<String> {
     if DIRECT.contains(&package) {
         return Some(id);
     }
-    if package == "@opencode/ai/providers/amazon-bedrock/mantle/responses" {
+    if package == "@aflyx/ai/providers/amazon-bedrock/mantle/responses" {
         return id.strip_prefix("openai.").map(String::from);
     }
     if GATEWAYS.contains(&package) {
@@ -95,7 +95,7 @@ mod tests {
     /// (`packages/core/test/plugin/verbosity.test.ts`).
     #[test]
     fn sets_known_openai_responses_defaults_without_overriding_configured_or_unknown_models() {
-        let openai = "@opencode/ai/providers/openai";
+        let openai = "@aflyx/ai/providers/openai";
         for id in [
             "gpt-5.5",
             "gpt-5.6-luna-fast",
@@ -115,11 +115,11 @@ mod tests {
             assert!(!defaults_to_low(&model(openai, id), None), "{id}");
         }
         assert!(!defaults_to_low(
-            &model("@opencode/ai/providers/openai/chat", "gpt-5.5"),
+            &model("@aflyx/ai/providers/openai/chat", "gpt-5.5"),
             None
         ));
         assert!(!defaults_to_low(
-            &model("@opencode/ai/providers/openrouter", "gpt-5.5"),
+            &model("@aflyx/ai/providers/openrouter", "gpt-5.5"),
             None
         ));
         let mut configured = model(openai, "gpt-5.5");
@@ -138,40 +138,40 @@ mod tests {
         }];
         assert!(!defaults_to_low(&quiet, Some("quiet")));
         assert!(defaults_to_low(&quiet, None));
-        let responses = "@opencode/ai/providers/openai/responses";
+        let responses = "@aflyx/ai/providers/openai/responses";
         assert!(defaults_to_low(&model(responses, "gpt-6-astra"), None));
         let mut no_default = model(responses, "gpt-6-astra");
         no_default.settings = Some(json!({"textVerbosity": null}).as_object().unwrap().clone());
         assert!(!defaults_to_low(&no_default, None));
         for (package, id) in [
-            ("@opencode/ai/providers/azure/responses", "gpt-5.5"),
+            ("@aflyx/ai/providers/azure/responses", "gpt-5.5"),
             (
-                "@opencode/ai/providers/amazon-bedrock/mantle/responses",
+                "@aflyx/ai/providers/amazon-bedrock/mantle/responses",
                 "openai.gpt-6-sol",
             ),
             (
-                "@opencode/ai/providers/cloudflare-ai-gateway",
+                "@aflyx/ai/providers/cloudflare-ai-gateway",
                 "openai/gpt-5.6-sol",
             ),
             (
-                "@opencode/ai/providers/vercel-ai-gateway",
+                "@aflyx/ai/providers/vercel-ai-gateway",
                 "openai/gpt-6-astra-fast",
             ),
         ] {
             assert!(defaults_to_low(&model(package, id), None), "{package} {id}");
         }
         for (package, id) in [
-            ("@opencode/ai/providers/azure/chat", "gpt-5.5"),
+            ("@aflyx/ai/providers/azure/chat", "gpt-5.5"),
             (
-                "@opencode/ai/providers/amazon-bedrock",
+                "@aflyx/ai/providers/amazon-bedrock",
                 "global.openai.gpt-6-sol",
             ),
             (
-                "@opencode/ai/providers/cloudflare-ai-gateway",
+                "@aflyx/ai/providers/cloudflare-ai-gateway",
                 "workers-ai/gpt-5.5",
             ),
             (
-                "@opencode/ai/providers/vercel-ai-gateway",
+                "@aflyx/ai/providers/vercel-ai-gateway",
                 "anthropic/gpt-5.5",
             ),
         ] {

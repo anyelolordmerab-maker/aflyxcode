@@ -33,7 +33,7 @@ fn configured(package: &str, id: &str, api_key: &str, base_url: Option<&str>) ->
         settings.insert("baseURL".into(), json!(base));
     }
     aflyx_ai::providers::media::video_model(
-        &format!("@opencode/ai/providers/{package}/videos"),
+        &format!("@aflyx/ai/providers/{package}/videos"),
         id,
         &settings,
     )

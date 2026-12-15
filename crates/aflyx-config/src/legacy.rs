@@ -850,11 +850,11 @@ pub fn compatible_model(
 /// packages load through the AI SDK.
 fn package_specifier(npm: &str) -> String {
     let name = if let Some(rest) = npm.strip_prefix("@aflyx-ai/ai/") {
-        format!("@opencode/ai/{rest}")
+        format!("@aflyx/ai/{rest}")
     } else {
         npm.strip_prefix("aisdk:").unwrap_or(npm).to_string()
     };
-    if name.starts_with("@opencode/ai/") {
+    if name.starts_with("@aflyx/ai/") {
         name
     } else {
         aisdk(npm)

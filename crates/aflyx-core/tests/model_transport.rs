@@ -281,7 +281,7 @@ fn answer(id: &str, text: &str) -> Vec<Value> {
 fn model(base: &str) -> aflyx_ai::LanguageModel {
     let settings = json!({"baseURL": base, "apiKey": "test"});
     aflyx_ai::providers::language_model(
-        "@opencode/ai/providers/openai",
+        "@aflyx/ai/providers/openai",
         "m1",
         settings.as_object().unwrap(),
     )
@@ -639,7 +639,7 @@ async fn routes_without_a_channel_and_disabled_endpoints_stay_on_http() {
     let mock = Mock::start(vec![Action::Respond(answer("resp_1", "HTTP."))]).await;
     let settings = json!({"baseURL": mock.base, "apiKey": "k"});
     let model = aflyx_ai::providers::language_model(
-        "@opencode/ai/providers/azure",
+        "@aflyx/ai/providers/azure",
         "m1",
         settings.as_object().unwrap(),
     )

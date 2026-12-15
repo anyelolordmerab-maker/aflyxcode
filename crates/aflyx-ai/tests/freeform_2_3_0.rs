@@ -5,7 +5,7 @@
 //! `provider/freeform-tools.test.ts` (the `openai-freeform.test.ts` unit cases live in
 //! `src/protocols/openai_freeform.rs`).
 //!
-//! With `OPENCODE_SCRATCH` (holding the 2.4.3 checkout `src/opencode-2.4.3`) and `OPENCODE_BUN_PATH`, request bodies and
+//! With `AFLYX_SCRATCH` (holding the 2.4.3 checkout `src/opencode-2.4.3`) and `AFLYX_BUN_PATH`, request bodies and
 //! decoded streams are also compared with upstream 2.4.3's own routes.
 
 use aflyx_ai::testing::{compile_body, decode};
@@ -29,7 +29,7 @@ fn lark() -> Option<Freeform> {
 /// A model only takes freeform tools in the formats its capabilities list (2.4.3), so the models here list them all.
 fn package(name: &str, id: &str, settings: Value) -> LanguageModel {
     aflyx_ai::providers::language_model(
-        &format!("@opencode/ai/providers/{name}"),
+        &format!("@aflyx/ai/providers/{name}"),
         id,
         settings.as_object().unwrap(),
     )
@@ -731,8 +731,8 @@ fn a_named_field_must_be_a_required_string() {
 /// The 2.4.3 checkout's `packages/ai` and the Bun binary, when both are available.
 fn upstream() -> Option<(std::path::PathBuf, String)> {
     let (Ok(scratch), Ok(bun)) = (
-        std::env::var("OPENCODE_SCRATCH"),
-        std::env::var("OPENCODE_BUN_PATH"),
+        std::env::var("AFLYX_SCRATCH"),
+        std::env::var("AFLYX_BUN_PATH"),
     ) else {
         return None;
     };
@@ -1043,7 +1043,7 @@ fn compile_cases() -> Vec<Value> {
 
 /// Compiles freeform requests on every route that reuses the OpenAI wire format (and Anthropic, which ignores
 /// `freeform`) with upstream 2.4.3's routes and with aflyx, and compares the URL and the body text (key order
-/// included). Needs `OPENCODE_SCRATCH` and `OPENCODE_BUN_PATH`; skipped otherwise.
+/// included). Needs `AFLYX_SCRATCH` and `AFLYX_BUN_PATH`; skipped otherwise.
 #[tokio::test]
 async fn request_bodies_match_upstream_2_4_3() {
     let Some((ai, bun)) = upstream() else { return };
@@ -1405,7 +1405,7 @@ fn decode_jobs() -> Vec<(String, Value, Vec<u8>)> {
 
 /// Decodes custom tool call streams (Responses and Chat, with the tools declared freeform, not declared, and declared
 /// as JSON tools) and the recorded freeform calls with upstream 2.4.3's own routes and with aflyx, and compares the
-/// events. Needs `OPENCODE_SCRATCH` and `OPENCODE_BUN_PATH`; skipped otherwise.
+/// events. Needs `AFLYX_SCRATCH` and `AFLYX_BUN_PATH`; skipped otherwise.
 #[test]
 fn custom_tool_calls_decode_like_upstream_2_4_3() {
     let Some((ai, bun)) = upstream() else { return };

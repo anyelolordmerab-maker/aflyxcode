@@ -246,7 +246,7 @@ async fn setup_global(
         "plugins": plugins,
         "providers": {"mock": {
             "name": "Mock",
-            "package": "@opencode/ai/providers/openai-compatible",
+            "package": "@aflyx/ai/providers/openai-compatible",
             "settings": {"baseURL": format!("http://127.0.0.1:{}/v1", mock.port), "apiKey": "test"},
             "models": {"m1": {"name": "Mock One", "limit": {"context": 100000, "output": 4096}}}
         }}
@@ -816,7 +816,7 @@ async fn a_compaction_hook_window_replays_on_the_session_model() {
             "agents": {"compaction": {"model": "other/m2"}},
             "providers": {"other": {
                 "name": "Other",
-                "package": "@opencode/ai/providers/openai-compatible",
+                "package": "@aflyx/ai/providers/openai-compatible",
                 "settings": {"baseURL": "http://127.0.0.1:9/v1", "apiKey": "test"},
                 "models": {"m2": {"name": "Other Two", "limit": {"context": 100000, "output": 4096}}}
             }}
@@ -1206,7 +1206,7 @@ async fn local_plugin_hot_reload() {
     }
     let source = |name: &str| {
         format!(
-            "import {{ Plugin }} from \"@opencode/plugin\"\nexport default Plugin.define({{ id: \"fixture.reload\", setup: async (ctx) => {{ await ctx.command.transform((e) => {{ e.add({{ name: \"{name}\", execute: async () => {{}} }}) }}) }} }})\n"
+            "import {{ Plugin }} from \"@aflyx/plugin\"\nexport default Plugin.define({{ id: \"fixture.reload\", setup: async (ctx) => {{ await ctx.command.transform((e) => {{ e.add({{ name: \"{name}\", execute: async () => {{}} }}) }}) }} }})\n"
         )
     };
     let dir = tempfile::tempdir().unwrap();
@@ -1254,7 +1254,7 @@ async fn configured_plugin_folders_are_watched() {
     }
     let source = |name: &str| {
         format!(
-            "import {{ Plugin }} from \"@opencode/plugin\"\nexport default Plugin.define({{ id: \"fixture.tree\", setup: async (ctx) => {{ await ctx.command.transform((e) => {{ e.add({{ name: \"{name}\", execute: async () => {{}} }}) }}) }} }})\n"
+            "import {{ Plugin }} from \"@aflyx/plugin\"\nexport default Plugin.define({{ id: \"fixture.tree\", setup: async (ctx) => {{ await ctx.command.transform((e) => {{ e.add({{ name: \"{name}\", execute: async () => {{}} }}) }}) }} }})\n"
         )
     };
     let dir = tempfile::tempdir().unwrap();
@@ -2259,7 +2259,7 @@ async fn setup_push(plugins: Value, turns: Vec<Turn>, relay: Arc<PushRelay>) -> 
         "plugins": plugins,
         "providers": {"mock": {
             "name": "Mock",
-            "package": "@opencode/ai/providers/openai-compatible",
+            "package": "@aflyx/ai/providers/openai-compatible",
             "settings": {"baseURL": format!("http://127.0.0.1:{}/v1", mock.port), "apiKey": "test"},
             "models": {"m1": {"name": "Mock One", "limit": {"context": 100000, "output": 4096}}}
         }}

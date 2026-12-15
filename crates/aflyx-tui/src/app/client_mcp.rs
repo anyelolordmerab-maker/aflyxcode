@@ -1,7 +1,7 @@
 //! TUI tools (the `client-mcp` experiment, 2.4.3): the TUI serves tools to the server as the client-hosted MCP server
 //! "tui", so the model sees them as `tui_open_terminal` and `tui_write_terminal` (`context/client-mcp.tsx`).
 //!
-//! The connection is `connectClientMcp` (`@opencode/client/mcp`): a WebSocket to `/api/experimental/client-mcp`
+//! The connection is `connectClientMcp` (`@aflyx/client/mcp`): a WebSocket to `/api/experimental/client-mcp`
 //! answering MCP JSON-RPC, one message per text frame, so the server is the MCP client. It reconnects with backoff
 //! (500 ms doubling to 10 s, back to 500 ms once the server finishes initializing) until closed.
 //!

@@ -10,7 +10,7 @@ use serde_json::{Map, Value};
 use super::{keybind, v1};
 
 /// `SchemaURL`
-pub const SCHEMA_URL: &str = "https://opencode.ai/v2/cli.json";
+pub const SCHEMA_URL: &str = "https://aflyxcode.pages.dev/schema/cli.json";
 
 /// `MiniWorkSpinner` literals (default `block-soft-slide`).
 pub const WORK_SPINNERS: [&str; 14] = [

@@ -56,6 +56,39 @@ tempfile = "3.15"
 unicode-normalization = "0.1"
 
 
+[lints]
+workspace = true
+
+[workspace.lints.clippy]
+result_large_err = "allow"
+collapsible_if = "allow"
+type_complexity = "allow"
+let_and_return = "allow"
+double_ended_iterator_last = "allow"
+redundant_guards = "allow"
+needless_question_mark = "allow"
+extend_with_drain = "allow"
+if_same_then_else = "allow"
+needless_lifetimes = "allow"
+redundant_closure = "allow"
+large_enum_variant = "allow"
+manual_contains = "allow"
+chunks_exact_to_as_chunks = "allow"
+unwrap_or_default = "allow"
+manual_pattern_char_comparison = "allow"
+too_many_arguments = "allow"
+cmp_owned = "allow"
+collapsible_match = "allow"
+neg_cmp_op_on_partial_ord = "allow"
+useless_borrows_in_formatting = "allow"
+should_implement_trait = "allow"
+len_zero = "allow"
+unnecessary_unwrap = "allow"
+new_ret_no_self = "allow"
+manual_is_multiple_of = "allow"
+redundant_closure_call = "allow"
+single_char_add_str = "allow"
+
 [workspace]
 resolver = "2"
 members = ["crates/aflyx-*"]

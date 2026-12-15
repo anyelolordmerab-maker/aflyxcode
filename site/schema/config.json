@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aflyxcode.pages.dev/schema/config.json",
+  "title": "AflyxCode configuration",
+  "description": "Project and global configuration for AflyxCode (aflyx.json).",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "model": {
+      "type": "string",
+      "description": "Default provider/model, for example opencode/gpt-5.2."
+    },
+    "small_model": {
+      "type": "string"
+    },
+    "provider": {
+      "type": [
+        "object",
+        "array"
+      ],
+      "description": "Provider configuration overrides."
+    },
+    "theme": {
+      "type": [
+        "string",
+        "object"
+      ]
+    },
+    "plugin": {
+      "type": "array",
+      "items": {
+        "type": [
+          "string",
+          "object"
+        ]
+      },
+      "description": "Community JS/TS plugins (@aflyx/plugin) or native plugin manifests."
+    },
+    "plugins": {
+      "type": "array",
+      "items": {
+        "type": [
+          "string",
+          "object"
+        ]
+      }
+    },
+    "instructions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "permission": {
+      "type": [
+        "object",
+        "string"
+      ]
+    },
+    "agent": {
+      "type": "object"
+    },
+    "command": {
+      "type": "object"
+    },
+    "mcp": {
+      "type": "object"
+    },
+    "skill": {
+      "type": "object"
+    },
+    "tool": {
+      "type": "object"
+    },
+    "share": {
+      "type": "string",
+      "enum": [
+        "manual",
+        "auto",
+        "disabled"
+      ]
+    },
+    "autoupdate": {
+      "type": [
+        "boolean",
+        "string"
+      ],
+      "enum": [
+        true,
+        false,
+        "disable",
+        "notify",
+        "auto",
+        "true",
+        "false"
+      ]
+    },
+    "experimental": {
+      "type": "object"
+    },
+    "authentication": {
+      "type": "array"
+    },
+    "keybinds": {
+      "type": "object"
+    }
+  },
+  "additionalProperties": true
+}

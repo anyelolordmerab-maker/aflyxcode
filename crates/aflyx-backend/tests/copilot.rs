@@ -396,15 +396,15 @@ async fn the_live_model_list_drives_the_catalog() {
     let gpt = find(&models, "gpt-5.4");
     assert_eq!(
         gpt["package"],
-        "@opencode/ai/providers/openai-compatible-responses"
+        "@aflyx/ai/providers/openai-compatible-responses"
     );
     assert_eq!(gpt["settings"], json!({"baseURL": base}));
     let claude = find(&models, "claude-sonnet-4.6");
-    assert_eq!(claude["package"], "@opencode/ai/providers/anthropic");
+    assert_eq!(claude["package"], "@aflyx/ai/providers/anthropic");
     assert_eq!(claude["settings"], json!({"baseURL": format!("{base}/v1")}));
     assert_eq!(
         find(&models, "gemini-3.5-flash")["package"],
-        "@opencode/ai/providers/openai-compatible"
+        "@aflyx/ai/providers/openai-compatible"
     );
     let added = find(&models, "remote-only");
     assert_eq!(added["name"], "Remote remote-only");

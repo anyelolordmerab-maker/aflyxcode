@@ -80,11 +80,7 @@ pub fn fuzzy_score(query: &str, candidate: &str) -> Option<i64> {
         crate::fuzzy::go_scored(query, &[candidate], |value| vec![Some(value.to_string())]);
     let best = results.first()?.1;
     let scaled = (best * 100.0).round() as i64;
-    if scaled <= -100000 {
-        None
-    } else {
-        Some(scaled.max(0))
-    }
+    Some(scaled.max(0))
 }
 
 pub fn rank(

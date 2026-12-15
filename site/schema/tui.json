@@ -1,0 +1,6 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aflyxcode.pages.dev/schema/tui.json",
+  "title": "AflyxCode TUI configuration (alias)",
+  "$ref": "https://aflyxcode.pages.dev/schema/cli.json"
+}

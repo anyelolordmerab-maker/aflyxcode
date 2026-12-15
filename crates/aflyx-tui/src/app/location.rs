@@ -18,7 +18,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-/// Tries and backoff of `retry` (`@opencode/util/retry`).
+/// Tries and backoff of `retry` (`@aflyx/util/retry`).
 const ATTEMPTS: u32 = 3;
 const DELAY_MS: u64 = 500;
 const FACTOR: u64 = 2;

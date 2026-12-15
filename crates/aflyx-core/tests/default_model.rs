@@ -126,7 +126,7 @@ fn three_models() -> Vec<Entry> {
         None,
         Info::from_value(&json!({"providers": {"test": {
             "name": "Test",
-            "package": "@opencode/ai/providers/openai-compatible",
+            "package": "@aflyx/ai/providers/openai-compatible",
             "settings": {"baseURL": "http://127.0.0.1:9/v1", "apiKey": "test"},
             "models": models,
         }}}))

@@ -12,7 +12,7 @@ fn entries(name: &str) -> Vec<Entry> {
     let info = Info::from_value(&json!({
         "providers": {"mock": {
             "name": name,
-            "package": "@opencode/ai/providers/openai-compatible",
+            "package": "@aflyx/ai/providers/openai-compatible",
             "settings": {"baseURL": "http://127.0.0.1:9/v1"},
             "models": {"m1": {"name": "Mock One"}}
         }}

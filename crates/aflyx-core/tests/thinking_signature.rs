@@ -123,7 +123,7 @@ async fn requires_thinking_signatures_on_a_route_that_rejected_an_empty_one() {
             "small_model": "gateway/glm-4.6",
             "providers": {"gateway": {
                 "name": "Gateway",
-                "package": "@opencode/ai/providers/anthropic",
+                "package": "@aflyx/ai/providers/anthropic",
                 "settings": {"baseURL": format!("http://127.0.0.1:{port}/v1"), "apiKey": "test"},
                 "models": {"glm-4.6": {"name": "GLM", "limit": {"context": 100000, "output": 4096}}}
             }}

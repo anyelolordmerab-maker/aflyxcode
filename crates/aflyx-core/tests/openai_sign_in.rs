@@ -500,7 +500,7 @@ async fn api_keys_keep_the_full_catalog_and_retries_but_drop_the_openai_output_l
     let env = setup();
     let config = entries(json!({
         "providers": {"mock": {
-            "package": "@opencode/ai/providers/openai-compatible",
+            "package": "@aflyx/ai/providers/openai-compatible",
             "settings": {"baseURL": "http://127.0.0.1:9/v1", "apiKey": "test"},
             "models": {"m1": {}}
         }}
@@ -548,7 +548,7 @@ async fn known_openai_responses_models_default_to_low_text_verbosity() {
     let config = entries(json!({
         "providers": {
             "mock": {
-                "package": "@opencode/ai/providers/openai-compatible",
+                "package": "@aflyx/ai/providers/openai-compatible",
                 "settings": {"baseURL": "http://127.0.0.1:9/v1", "apiKey": "test"},
                 "models": {"m1": {}}
             },

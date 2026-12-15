@@ -14,3 +14,6 @@ indexmap.workspace = true
 anyhow.workspace = true
 parking_lot.workspace = true
 unicode-normalization = "0.1"
+
+[lints]
+workspace = true

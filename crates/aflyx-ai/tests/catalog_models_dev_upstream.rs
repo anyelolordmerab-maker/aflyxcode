@@ -1,6 +1,6 @@
 //! Cross-checks aflyx's models.dev normalization against upstream's `ModelsDev.decodeSnapshot`, run with
-//! Bun on the upstream checkout. Needs `OPENCODE_SCRATCH` (with `src/opencode-2.4.6`, dependencies installed)
-//! and `OPENCODE_BUN_PATH`; skipped otherwise.
+//! Bun on the upstream checkout. Needs `AFLYX_SCRATCH` (with `src/opencode-2.4.6`, dependencies installed)
+//! and `AFLYX_BUN_PATH`; skipped otherwise.
 
 #![recursion_limit = "256"]
 
@@ -12,8 +12,8 @@ use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
 fn upstream_core() -> Option<(PathBuf, PathBuf)> {
-    let scratch = std::env::var("OPENCODE_SCRATCH").ok()?;
-    let bun = PathBuf::from(std::env::var("OPENCODE_BUN_PATH").ok()?);
+    let scratch = std::env::var("AFLYX_SCRATCH").ok()?;
+    let bun = PathBuf::from(std::env::var("AFLYX_BUN_PATH").ok()?);
     let core = PathBuf::from(scratch).join("src/opencode-2.4.6/packages/core/src");
     (core.join("models-dev.ts").is_file() && bun.is_file()).then_some((core, bun))
 }
@@ -85,7 +85,7 @@ fn ours(data: &[Snapshot]) -> Value {
 fn compare(catalog: &str) {
     let Some((core, bun)) = upstream_core() else {
         eprintln!(
-            "upstream 2.4.6 checkout or bun not found (set OPENCODE_SCRATCH and OPENCODE_BUN_PATH); skipping"
+            "upstream 2.4.6 checkout or bun not found (set AFLYX_SCRATCH and AFLYX_BUN_PATH); skipping"
         );
         return;
     };
@@ -188,7 +188,7 @@ writeFileSync(process.argv[3], JSON.stringify(result))
 fn bundled_compiled_snapshot_decodes_like_upstream() {
     let Some((core, bun)) = upstream_core() else {
         eprintln!(
-            "upstream 2.4.6 checkout or bun not found (set OPENCODE_SCRATCH and OPENCODE_BUN_PATH); skipping"
+            "upstream 2.4.6 checkout or bun not found (set AFLYX_SCRATCH and AFLYX_BUN_PATH); skipping"
         );
         return;
     };
@@ -222,7 +222,7 @@ fn service_tiers_normalize_like_upstream() {
             "id": id, "type": "chat", "name": id, "release_date": "2026-01-01",
             "modalities": {"input": ["text"], "output": ["text"]},
             "capabilities": {"tools": {"supported": true}, "reasoning": {"supported": false}},
-            "api": api("responses", "@opencode/ai/providers/openai/responses"),
+            "api": api("responses", "@aflyx/ai/providers/openai/responses"),
         });
         for (k, v) in extra.as_object().unwrap() {
             m[k] = v.clone();
@@ -247,8 +247,8 @@ fn service_tiers_normalize_like_upstream() {
             })),
             "acme-2": model("acme-2", json!({"capabilities": tiers(json!(["flex"]))})),
             "acme-2-flex": model("acme-2-flex", json!({})),
-            "claude": model("claude", json!({"capabilities": tiers(json!(["fast"])), "api": api("messages", "@opencode/ai/providers/anthropic")})),
-            "nova": model("nova", json!({"capabilities": tiers(json!(["priority", "ultrafast"])), "api": api("converse", "@opencode/ai/providers/amazon-bedrock")})),
+            "claude": model("claude", json!({"capabilities": tiers(json!(["fast"])), "api": api("messages", "@aflyx/ai/providers/anthropic")})),
+            "nova": model("nova", json!({"capabilities": tiers(json!(["priority", "ultrafast"])), "api": api("converse", "@aflyx/ai/providers/amazon-bedrock")})),
             "kimi": model("kimi", json!({"experimental": {"modes": {"priority": {"body": {"service_tier": "priority"}}}}})),
             "standby": model("standby", json!({"capabilities": tiers(json!(["standby", "custom", "flex"]))})),
             "sdk-tiers": model("sdk-tiers", json!({
@@ -315,7 +315,7 @@ fn edge_cases_normalize_like_upstream() {
                 "responses": {"base_url": "https://api.acme.test/v1", "sdk": {"aisdk": "@ai-sdk/openai"}, "compatibility": {"reasoning_field": "rc", "max_tokens_field": "max_tokens", "media_input": "assets"}},
                 "chat-completions": {"base_url": "https://x.acme.test", "sdk": {"aisdk": "@ai-sdk/openai"}}
             }})),
-            "bad-compat": model("bad-compat", json!({"api": {"chat-completions": {"base_url": "", "sdk": {"opencodeai": "@opencode/ai/providers/openai-compatible"}, "compatibility": {"max_tokens_field": "tokens", "media_input": "elsewhere"}}}})),
+            "bad-compat": model("bad-compat", json!({"api": {"chat-completions": {"base_url": "", "sdk": {"opencodeai": "@aflyx/ai/providers/openai-compatible"}, "compatibility": {"max_tokens_field": "tokens", "media_input": "elsewhere"}}}})),
             "costly": model("costly", json!({"cost": {
                 "text": {
                     "input": {"price": 3, "cache": {"read": 0.3, "explicit": {"write": {"1h": 6, "5m": 3.75}}}, "overrides": [
@@ -339,9 +339,9 @@ fn edge_cases_normalize_like_upstream() {
             "missing-output": model("missing-output", json!({"cost": {"text": {"input": {"price": 1}}}})),
             "broken": {"id": "broken", "type": "chat"},
             "video": model("video", json!({"type": "video"})),
-            "video-xai": model("video-xai", json!({"type": "video", "api": {"videos": {"base_url": "https://api.acme.test/v1", "sdk": {"opencodeai": "@opencode/ai/providers/xai/videos"}}}})),
+            "video-xai": model("video-xai", json!({"type": "video", "api": {"videos": {"base_url": "https://api.acme.test/v1", "sdk": {"opencodeai": "@aflyx/ai/providers/xai/videos"}}}})),
             "image-no-entry": model("image-no-entry", json!({"type": "image"})),
-            "image": model("image", json!({"type": "image", "api": {"images": {"base_url": "https://api.acme.test/v1", "sdk": {"opencodeai": "@opencode/ai/providers/openai-compatible/images"}}}})),
+            "image": model("image", json!({"type": "image", "api": {"images": {"base_url": "https://api.acme.test/v1", "sdk": {"opencodeai": "@aflyx/ai/providers/openai-compatible/images"}}}})),
             "tiered": model("tiered", json!({"capabilities": {"tools": {"supported": true}, "reasoning": {"supported": false}, "service_tier": ["priority", "flex"]},
                 "cost": {"text": {"input": {"price": 2}, "output": {"price": 10}}, "multipliers": [
                     {"when": {"service_tier": {"equals": "ultrafast"}, "date": {"lt": "2020-01-01"}}, "factor": 3},
@@ -354,19 +354,19 @@ fn edge_cases_normalize_like_upstream() {
                 "experimental": {"modes": {"ultrafast": {}, "flex": {}, "fast": {"service_tier": "priority"}}}})),
             "bad-tier": model("bad-tier", json!({"capabilities": {"tools": {"supported": true}, "reasoning": {"supported": false}, "service_tier": "flex"}})),
             "realtime": model("realtime", json!({"type": "realtime", "modalities": {"input": ["audio/pcm"], "output": ["audio/pcm"]},
-                "api": {"realtime": {"base_url": "wss://api.acme.test/v1", "sdk": {"opencodeai": "@opencode/ai/providers/acme/realtimes"}}}})),
+                "api": {"realtime": {"base_url": "wss://api.acme.test/v1", "sdk": {"opencodeai": "@aflyx/ai/providers/acme/realtimes"}}}})),
             // 2.4.3: embedding and transcription models, a realtime model with no API, effort and system update
             // flags, and a service tier priced by overrides instead of a multiplier.
             "embed": model("embed", json!({"type": "embedding", "modalities": {"input": ["text"], "output": ["embedding"]},
-                "api": {"embeddings": {"base_url": "https://api.acme.test/v1", "sdk": {"opencodeai": "@opencode/ai/providers/openai-compatible/embeddings"}}}})),
+                "api": {"embeddings": {"base_url": "https://api.acme.test/v1", "sdk": {"opencodeai": "@aflyx/ai/providers/openai-compatible/embeddings"}}}})),
             "embed-no-entry": model("embed-no-entry", json!({"type": "embedding"})),
             "transcribe": model("transcribe", json!({"type": "transcription", "modalities": {"input": ["audio/wav"], "output": ["text"]},
                 "api": {"chat-completions": {"base_url": "https://api.acme.test/v1", "sdk": {"aisdk": "@ai-sdk/openai-compatible"}},
-                    "transcriptions": {"base_url": "https://audio.acme.test/v1", "sdk": {"opencodeai": "@opencode/ai/protocols/openai-transcription"}}}})),
+                    "transcriptions": {"base_url": "https://audio.acme.test/v1", "sdk": {"opencodeai": "@aflyx/ai/protocols/openai-transcription"}}}})),
             "transcribe-no-entry": model("transcribe-no-entry", json!({"type": "transcription"})),
             "realtime-no-api": model("realtime-no-api", json!({"type": "realtime", "api": {}})),
             "updates": model("updates", json!({"capabilities": {"tools": {"supported": true}, "reasoning": {"supported": true, "effort": ["low", "high"]}, "effort_updates": true, "system_updates": true},
-                "api": {"responses": {"base_url": "https://api.acme.test/v1", "sdk": {"opencodeai": "@opencode/ai/providers/openai-compatible-responses"}, "capabilities": {"effort_updates": true, "system_updates": false}}}})),
+                "api": {"responses": {"base_url": "https://api.acme.test/v1", "sdk": {"opencodeai": "@aflyx/ai/providers/openai-compatible-responses"}, "capabilities": {"effort_updates": true, "system_updates": false}}}})),
             "updates-model-only": model("updates-model-only", json!({"capabilities": {"tools": {"supported": true}, "reasoning": {"supported": false}, "effort_updates": true, "system_updates": true}})),
             "tier-priced": model("tier-priced", json!({"capabilities": {"tools": {"supported": true}, "reasoning": {"supported": false}, "service_tier": ["flex", "priority"]},
                 "cost": {"text": {
@@ -387,11 +387,11 @@ fn edge_cases_normalize_like_upstream() {
                     "output": {"price": 8}
                 }},
                 "experimental": {"modes": {"flex": {}}}})),
-            "unknown-entry": model("unknown-entry", json!({"api": {"x": {"sdk": {"opencodeai": "@opencode/ai/providers/acme/next"}}, "y": {"base_url": "https://y.test", "sdk": {"aisdk": "@ai-sdk/anthropic"}}}})),
+            "unknown-entry": model("unknown-entry", json!({"api": {"x": {"sdk": {"opencodeai": "@aflyx/ai/providers/acme/next"}}, "y": {"base_url": "https://y.test", "sdk": {"aisdk": "@ai-sdk/anthropic"}}}})),
         }},
         "vertex": {"id": "google-vertex", "name": "Vertex", "env": ["GOOGLE_VERTEX_PROJECT"], "models": {
-            "gemini": model("gemini", json!({"api": {"gemini": {"base_url": "https://aiplatform.googleapis.com", "sdk": {"opencodeai": "@opencode/ai/providers/google-vertex/gemini"}}}})),
-            "glm": model("glm", json!({"api": {"chat-completions": {"base_url": "https://${GOOGLE_VERTEX_ENDPOINT}/v1/projects/${GOOGLE_VERTEX_PROJECT}/locations/${GOOGLE_VERTEX_LOCATION}/endpoints/openapi", "sdk": {"opencodeai": "@opencode/ai/providers/google-vertex/chat"}}}})),
+            "gemini": model("gemini", json!({"api": {"gemini": {"base_url": "https://aiplatform.googleapis.com", "sdk": {"opencodeai": "@aflyx/ai/providers/google-vertex/gemini"}}}})),
+            "glm": model("glm", json!({"api": {"chat-completions": {"base_url": "https://${GOOGLE_VERTEX_ENDPOINT}/v1/projects/${GOOGLE_VERTEX_PROJECT}/locations/${GOOGLE_VERTEX_LOCATION}/endpoints/openapi", "sdk": {"opencodeai": "@aflyx/ai/providers/google-vertex/chat"}}}})),
         }},
         "openai": {"id": "openai", "name": "OpenAI", "env": ["OPENAI_API_KEY"], "models": {"gpt-6": model("gpt-6", json!({}))}},
         "openai-codex": {"id": "openai-codex", "name": "Codex", "env": [], "models": {

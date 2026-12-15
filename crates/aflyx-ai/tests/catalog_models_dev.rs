@@ -27,7 +27,7 @@ fn source_model(id: &str, extra: Value) -> Value {
         "limit": {"context": 128000, "output": 8192},
         "api": {"chat-completions": {
             "base_url": "https://api.example.test/v1",
-            "sdk": {"aisdk": "@ai-sdk/openai-compatible", "opencodeai": "@opencode/ai/providers/openai-compatible"}
+            "sdk": {"aisdk": "@ai-sdk/openai-compatible", "opencodeai": "@aflyx/ai/providers/openai-compatible"}
         }}
     });
     for (k, v) in extra.as_object().unwrap() {
@@ -45,7 +45,7 @@ fn fixture() -> Value {
                     "name": "Acme One",
                     "api": {"chat-completions": {
                         "base_url": "https://api.acme.test/v1",
-                        "sdk": {"aisdk": "@ai-sdk/openai-compatible", "opencodeai": "@opencode/ai/providers/openai-compatible"},
+                        "sdk": {"aisdk": "@ai-sdk/openai-compatible", "opencodeai": "@aflyx/ai/providers/openai-compatible"},
                         "compatibility": {"reasoning_field": "vendor_reasoning"}
                     }}
                 }))
@@ -60,7 +60,7 @@ fn zero_cost() -> Value {
 
 fn fixture_snapshot() -> Value {
     json!([{
-        "info": {"id": "acme", "name": "Acme", "activation": "auto", "package": "@opencode/ai/providers/openai-compatible", "settings": {"baseURL": "https://api.acme.test/v1"}},
+        "info": {"id": "acme", "name": "Acme", "activation": "auto", "package": "@aflyx/ai/providers/openai-compatible", "settings": {"baseURL": "https://api.acme.test/v1"}},
         "models": [{
             "id": "acme-1", "modelID": "acme-1", "providerID": "acme", "type": "chat", "name": "Acme One",
             "compatibility": {"reasoningField": "vendor_reasoning"},
@@ -91,7 +91,7 @@ fn fixture2() -> Value {
 
 fn fixture2_snapshot() -> Value {
     json!([{
-        "info": {"id": "beta", "name": "Beta", "activation": "auto", "package": "@opencode/ai/providers/openai-compatible", "settings": {"baseURL": "https://api.example.test/v1"}},
+        "info": {"id": "beta", "name": "Beta", "activation": "auto", "package": "@aflyx/ai/providers/openai-compatible", "settings": {"baseURL": "https://api.example.test/v1"}},
         "models": [{
             "id": "beta-1", "modelID": "beta-1", "providerID": "beta", "type": "chat", "name": "Beta One",
             "settings": {"provider": "beta"},
@@ -354,7 +354,7 @@ async fn takes_each_models_package_from_its_first_api_and_skips_urls_packages_bu
     acme["models"]["acme-responses"] = source_model(
         "acme-responses",
         json!({"api": {
-            "responses": {"base_url": "https://api.acme.test/v1", "sdk": {"aisdk": "@ai-sdk/openai", "opencodeai": "@opencode/ai/providers/openai/responses"},
+            "responses": {"base_url": "https://api.acme.test/v1", "sdk": {"aisdk": "@ai-sdk/openai", "opencodeai": "@aflyx/ai/providers/openai/responses"},
                 "capabilities": {"tools": {"freeform": ["text", "future-grammar", "lark"]}}},
             "chat-completions": {"base_url": "https://other.acme.test/v1", "sdk": {"aisdk": "@ai-sdk/openai"}, "capabilities": {"tools": {"freeform": ["regex"]}}}
         }}),
@@ -368,9 +368,9 @@ async fn takes_each_models_package_from_its_first_api_and_skips_urls_packages_bu
     let data = json!({
         "acme": acme,
         "azure": {"id": "azure", "name": "Azure", "env": ["AZURE_RESOURCE_NAME", "AZURE_API_KEY"], "models": {
-            "gpt-5": source_model("gpt-5", json!({"api": azure_api("responses", "@opencode/ai/providers/azure/responses")})),
-            "custom-chat": source_model("custom-chat", json!({"api": azure_api("chat-completions", "@opencode/ai/providers/azure/chat")})),
-            "claude": source_model("claude", json!({"api": {"messages": {"base_url": "https://${AZURE_RESOURCE_NAME}.services.ai.azure.com/anthropic/v1", "sdk": {"aisdk": "@ai-sdk/anthropic", "opencodeai": "@opencode/ai/providers/anthropic-compatible"}}}})),
+            "gpt-5": source_model("gpt-5", json!({"api": azure_api("responses", "@aflyx/ai/providers/azure/responses")})),
+            "custom-chat": source_model("custom-chat", json!({"api": azure_api("chat-completions", "@aflyx/ai/providers/azure/chat")})),
+            "claude": source_model("claude", json!({"api": {"messages": {"base_url": "https://${AZURE_RESOURCE_NAME}.services.ai.azure.com/anthropic/v1", "sdk": {"aisdk": "@ai-sdk/anthropic", "opencodeai": "@aflyx/ai/providers/anthropic-compatible"}}}})),
         }}
     });
     let result = cached(&data).await;
@@ -384,7 +384,7 @@ async fn takes_each_models_package_from_its_first_api_and_skips_urls_packages_bu
     };
     assert_eq!(
         model(0, "acme-responses").package.as_deref(),
-        Some("@opencode/ai/providers/openai/responses")
+        Some("@aflyx/ai/providers/openai/responses")
     );
     assert!(model(0, "acme-responses").settings.is_none());
     // The selected API's freeform formats, without the ones this version doesn't know (2.3.0).
@@ -396,7 +396,7 @@ async fn takes_each_models_package_from_its_first_api_and_skips_urls_packages_bu
     // Without an opencode package, the AI SDK package maps to the native one as before.
     assert_eq!(
         model(0, "acme-fallback").package.as_deref(),
-        Some("@opencode/ai/providers/anthropic")
+        Some("@aflyx/ai/providers/anthropic")
     );
     assert_eq!(
         model(0, "acme-fallback").capabilities.freeform,
@@ -408,14 +408,14 @@ async fn takes_each_models_package_from_its_first_api_and_skips_urls_packages_bu
     );
     assert_eq!(
         result[1].info.package,
-        "@opencode/ai/providers/azure/responses"
+        "@aflyx/ai/providers/azure/responses"
     );
     assert!(result[1].info.settings.is_none());
     assert_eq!(model(1, "gpt-5").package, None);
     assert!(model(1, "gpt-5").settings.is_none());
     assert_eq!(
         model(1, "custom-chat").package.as_deref(),
-        Some("@opencode/ai/providers/azure/chat")
+        Some("@aflyx/ai/providers/azure/chat")
     );
     assert!(model(1, "custom-chat").settings.is_none());
     assert_eq!(
@@ -434,7 +434,7 @@ async fn keeps_non_chat_models_with_their_type_maps_mime_modalities_and_skips_ma
             "modalities": {"input": ["text", "image/png", "application/pdf"], "output": ["image/png", "image/webp"]},
             "api": {
                 "chat-completions": {"base_url": "https://api.example.test/v1", "sdk": {"aisdk": "@acme/ai-sdk-provider"}},
-                "images": {"base_url": "https://api.example.test/v1", "sdk": {"aisdk": "@acme/ai-sdk-provider", "opencodeai": "@opencode/ai/providers/openai-compatible/images"}}
+                "images": {"base_url": "https://api.example.test/v1", "sdk": {"aisdk": "@acme/ai-sdk-provider", "opencodeai": "@aflyx/ai/providers/openai-compatible/images"}}
             },
             "experimental": {"modes": {"fast": {}}},
             "future_field": {"anything": true}
@@ -462,7 +462,7 @@ async fn keeps_non_chat_models_with_their_type_maps_mime_modalities_and_skips_ma
     assert_eq!(models[1].capabilities.output, ["image"]);
     assert_eq!(
         models[1].package.as_deref(),
-        Some("@opencode/ai/providers/openai-compatible/images")
+        Some("@aflyx/ai/providers/openai-compatible/images")
     );
 }
 
@@ -502,7 +502,7 @@ async fn maps_per_token_text_prices_context_tiers_and_mode_multipliers_onto_cost
 
 #[test]
 fn skips_apis_whose_opencode_entrypoint_this_build_doesnt_have() {
-    let unknown = |path: &str| json!({"base_url": "https://new.acme.test/v1", "sdk": {"opencodeai": format!("@opencode/ai/providers/acme/{path}")}});
+    let unknown = |path: &str| json!({"base_url": "https://new.acme.test/v1", "sdk": {"opencodeai": format!("@aflyx/ai/providers/acme/{path}")}});
     let image = |id: &str, api: Value| {
         source_model(
             id,
@@ -516,10 +516,10 @@ fn skips_apis_whose_opencode_entrypoint_this_build_doesnt_have() {
     let mut acme = fixture()["acme"].clone();
     acme["models"] = json!({
         "next": source_model("next", json!({"api": next_api})),
-        "sdk-fallback": source_model("sdk-fallback", json!({"api": {"new-api": {"base_url": "https://claude.acme.test/v1", "sdk": {"aisdk": "@ai-sdk/anthropic", "opencodeai": "@opencode/ai/providers/acme/new-api"}}}})),
+        "sdk-fallback": source_model("sdk-fallback", json!({"api": {"new-api": {"base_url": "https://claude.acme.test/v1", "sdk": {"aisdk": "@ai-sdk/anthropic", "opencodeai": "@aflyx/ai/providers/acme/new-api"}}}})),
         "unknown-only": source_model("unknown-only", json!({"api": {"new-api": unknown("new-api")}})),
         "image-unknown": image("image-unknown", json!({"images": unknown("images")})),
-        "image-known": image("image-known", json!({"images": unknown("images"), "openai-images": {"base_url": "https://api.acme.test/v1", "sdk": {"opencodeai": "@opencode/ai/providers/openai-compatible/images"}}})),
+        "image-known": image("image-known", json!({"images": unknown("images"), "openai-images": {"base_url": "https://api.acme.test/v1", "sdk": {"opencodeai": "@aflyx/ai/providers/openai-compatible/images"}}})),
     });
     let result = decode_snapshot(&json!({"acme": acme}).to_string()).unwrap();
     let acme = &result[0];
@@ -532,7 +532,7 @@ fn skips_apis_whose_opencode_entrypoint_this_build_doesnt_have() {
     );
     assert_eq!(
         acme.info.package,
-        "@opencode/ai/providers/openai-compatible"
+        "@aflyx/ai/providers/openai-compatible"
     );
     assert_eq!(
         acme.info.settings.as_ref().unwrap()["baseURL"],
@@ -546,7 +546,7 @@ fn skips_apis_whose_opencode_entrypoint_this_build_doesnt_have() {
     );
     assert_eq!(
         model("sdk-fallback").package.as_deref(),
-        Some("@opencode/ai/providers/anthropic")
+        Some("@aflyx/ai/providers/anthropic")
     );
     assert_eq!(
         model("sdk-fallback").settings.as_ref().unwrap()["baseURL"],
@@ -554,7 +554,7 @@ fn skips_apis_whose_opencode_entrypoint_this_build_doesnt_have() {
     );
     assert_eq!(
         model("image-known").package.as_deref(),
-        Some("@opencode/ai/providers/openai-compatible/images")
+        Some("@aflyx/ai/providers/openai-compatible/images")
     );
     assert_eq!(
         model("image-known").settings.as_ref().unwrap()["baseURL"],
@@ -565,18 +565,18 @@ fn skips_apis_whose_opencode_entrypoint_this_build_doesnt_have() {
 #[test]
 fn skips_non_chat_models_whose_only_opencode_package_serves_another_type() {
     let api = |opencodeai: &str| json!({"chat-completions": {"base_url": "https://api.acme.test/v1", "sdk": {"opencodeai": opencodeai}}});
-    let chat_package = "@opencode/ai/providers/openai-compatible";
+    let chat_package = "@aflyx/ai/providers/openai-compatible";
     let mut image_api = api(chat_package);
     image_api["images"] =
-        api("@opencode/ai/providers/openai-compatible/images")["chat-completions"].clone();
+        api("@aflyx/ai/providers/openai-compatible/images")["chat-completions"].clone();
     let mut acme = fixture()["acme"].clone();
     acme["models"] = json!({
         "chat": source_model("chat", json!({"api": api(chat_package)})),
         "image-chat-only": source_model("image-chat-only", json!({"type": "image", "api": api(chat_package)})),
         "image": source_model("image", json!({"type": "image", "api": image_api})),
         "decision-chat-only": source_model("decision-chat-only", json!({"type": "decision", "api": api(chat_package)})),
-        "decision-image-only": source_model("decision-image-only", json!({"type": "decision", "api": api("@opencode/ai/providers/openrouter/images")})),
-        "decision": source_model("decision", json!({"type": "decision", "api": api("@opencode/ai/providers/openrouter/decisions")})),
+        "decision-image-only": source_model("decision-image-only", json!({"type": "decision", "api": api("@aflyx/ai/providers/openrouter/images")})),
+        "decision": source_model("decision", json!({"type": "decision", "api": api("@aflyx/ai/providers/openrouter/decisions")})),
     });
     let result = decode_snapshot(&json!({"acme": acme}).to_string()).unwrap();
     let acme = &result[0];
@@ -596,12 +596,12 @@ fn skips_non_chat_models_whose_only_opencode_package_serves_another_type() {
             (
                 "image",
                 "image",
-                "@opencode/ai/providers/openai-compatible/images".to_string()
+                "@aflyx/ai/providers/openai-compatible/images".to_string()
             ),
             (
                 "decision",
                 "decision",
-                "@opencode/ai/providers/openrouter/decisions".to_string()
+                "@aflyx/ai/providers/openrouter/decisions".to_string()
             ),
         ]
     );
@@ -609,13 +609,13 @@ fn skips_non_chat_models_whose_only_opencode_package_serves_another_type() {
 
 #[tokio::test]
 async fn drops_model_types_opencode_doesnt_keep() {
-    let api = json!({"images": {"base_url": "https://api.acme.test/v1", "sdk": {"opencodeai": "@opencode/ai/providers/openai/images"}}});
+    let api = json!({"images": {"base_url": "https://api.acme.test/v1", "sdk": {"opencodeai": "@aflyx/ai/providers/openai/images"}}});
     let model = |id: &str, kind: &str| {
         json!({"id": id, "type": kind, "name": id, "release_date": "2026-01-01", "modalities": {"input": ["text"], "output": ["image"]},
                "capabilities": {"tools": {"supported": false}, "reasoning": {"supported": false}}, "api": api})
     };
     let mut veo = model("acme-veo", "video");
-    veo["api"] = json!({"videos": {"base_url": "https://api.acme.test/v1", "sdk": {"opencodeai": "@opencode/ai/providers/xai/videos"}}});
+    veo["api"] = json!({"videos": {"base_url": "https://api.acme.test/v1", "sdk": {"opencodeai": "@aflyx/ai/providers/xai/videos"}}});
     let data = json!({"acme": {"id": "acme", "name": "Acme", "env": ["ACME_API_KEY"], "models": {
         "acme-image": model("acme-image", "image"), "acme-video": model("acme-video", "video"), "acme-veo": veo,
         "acme-embed": model("acme-embed", "embedding")
@@ -639,7 +639,7 @@ async fn drops_model_types_opencode_doesnt_keep() {
     assert_eq!(veo.kind.as_deref(), Some("video"));
     assert_eq!(
         veo.package.as_deref(),
-        Some("@opencode/ai/providers/xai/videos")
+        Some("@aflyx/ai/providers/xai/videos")
     );
 }
 
@@ -652,7 +652,7 @@ async fn skips_api_entries_and_modes_it_cant_read_and_keeps_the_model() {
             "capabilities": {"tools": {"supported": true}, "reasoning": {"supported": false}},
             "api": {
                 "future": {"url": 42},
-                "chat-completions": {"base_url": "https://api.acme.test/v1", "sdk": {"opencodeai": "@opencode/ai/providers/openai-compatible"}}
+                "chat-completions": {"base_url": "https://api.acme.test/v1", "sdk": {"opencodeai": "@aflyx/ai/providers/openai-compatible"}}
             },
             "experimental": {"modes": {"future": {"cost": "free"}, "fast": {"body": {"service_tier": "priority"}}}}
         }
@@ -660,7 +660,7 @@ async fn skips_api_entries_and_modes_it_cant_read_and_keeps_the_model() {
     let result = cached(&data).await;
     assert_eq!(
         result[0].info.package,
-        "@opencode/ai/providers/openai-compatible"
+        "@aflyx/ai/providers/openai-compatible"
     );
     assert_eq!(
         result[0].info.settings.as_ref().unwrap()["baseURL"],
@@ -692,7 +692,7 @@ async fn reads_a_models_dev_v1_catalog_by_converting_it_to_v2() {
     let acme = &result[0];
     assert_eq!(
         acme.info.package,
-        "@opencode/ai/providers/openai-compatible"
+        "@aflyx/ai/providers/openai-compatible"
     );
     assert_eq!(
         acme.info.settings.as_ref().unwrap()["baseURL"],
@@ -799,7 +799,7 @@ async fn get_falls_back_to_bundled_snapshot() {
             .environment
             .contains(&"ANTHROPIC_API_KEY".to_string())
     );
-    assert_eq!(anthropic.info.package, "@opencode/ai/providers/anthropic");
+    assert_eq!(anthropic.info.package, "@aflyx/ai/providers/anthropic");
     assert!(http.calls().is_empty());
 }
 
@@ -1103,7 +1103,7 @@ fn filters_aliases_deprecated_textless_chat_and_bedrock_profile_models() {
             "video-gen": model("video-gen", json!({"modalities": {"input": ["text"], "output": ["video/mp4"]}})),
             "transcribe": model("transcribe", json!({"modalities": {"input": ["audio/wav"], "output": ["text"]}})),
             "image": model("image", json!({"type": "image", "modalities": {"input": ["text"], "output": ["image/png"]},
-                "api": {"images": {"base_url": "https://api.example.test/v1", "sdk": {"opencodeai": "@opencode/ai/providers/openai-compatible/images"}}}})),
+                "api": {"images": {"base_url": "https://api.example.test/v1", "sdk": {"opencodeai": "@aflyx/ai/providers/openai-compatible/images"}}}})),
         }},
         "azure-cognitive-services": {"id": "azure-cognitive-services", "name": "x", "env": [], "models": {"m": model("m", json!({}))}},
         "google-vertex-anthropic": {"id": "google-vertex-anthropic", "name": "x", "env": [], "models": {"m": model("m", json!({}))}},
@@ -1158,7 +1158,7 @@ fn preserves_url_templates_and_proto_keys() {
     let data = json!({
         "acme": {"id": "acme", "name": "Acme", "env": [], "models": {
             "m": source_model("m", json!({"release_date": "", "api": {"chat-completions": {
-                "base_url": "https://${ACME_HOST}/${ACME_MODEL_PATH}/v1", "sdk": {"opencodeai": "@opencode/ai/providers/openai-compatible"}
+                "base_url": "https://${ACME_HOST}/${ACME_MODEL_PATH}/v1", "sdk": {"opencodeai": "@aflyx/ai/providers/openai-compatible"}
             }}, "experimental": {"modes": {"x": {"body": body}}}})),
         }}
     });
@@ -1192,7 +1192,7 @@ fn lists_non_chat_models_only_by_type_so_sessions_never_see_them() {
     };
     let snapshot = Snapshot {
         info: aflyx_ai::catalog::ProviderInfo {
-            package: "@opencode/ai/providers/openai-compatible".into(),
+            package: "@aflyx/ai/providers/openai-compatible".into(),
             name: "Acme".into(),
             ..aflyx_ai::catalog::ProviderInfo::empty("acme")
         },
@@ -1445,7 +1445,7 @@ fn bundled_snapshot_normalizes() {
     let data = bundled();
     assert!(data.len() >= 100, "providers: {}", data.len());
     let anthropic = data.iter().find(|s| s.info.id == "anthropic").unwrap();
-    assert_eq!(anthropic.info.package, "@opencode/ai/providers/anthropic");
+    assert_eq!(anthropic.info.package, "@aflyx/ai/providers/anthropic");
     assert_eq!(
         anthropic.info.base_url(),
         Some("https://api.anthropic.com/v1")
@@ -1470,7 +1470,7 @@ fn bundled_snapshot_normalizes() {
         16
     );
     let deepseek = data.iter().find(|s| s.info.id == "deepseek").unwrap();
-    assert_eq!(deepseek.info.package, "@opencode/ai/providers/deepseek");
+    assert_eq!(deepseek.info.package, "@aflyx/ai/providers/deepseek");
     assert_eq!(
         deepseek
             .info
@@ -1481,7 +1481,7 @@ fn bundled_snapshot_normalizes() {
         Some("https://api.deepseek.com")
     );
     let openrouter = data.iter().find(|s| s.info.id == "openrouter").unwrap();
-    assert_eq!(openrouter.info.package, "@opencode/ai/providers/openrouter");
+    assert_eq!(openrouter.info.package, "@aflyx/ai/providers/openrouter");
     assert!(anthropic.models.iter().any(|m| !m.variants.is_empty()));
     for snapshot in data.iter() {
         for model in &snapshot.models {
@@ -1505,7 +1505,7 @@ fn bundled_snapshot_normalizes() {
     if let Some(workers) = data.iter().find(|s| s.info.id == "cloudflare-workers-ai") {
         assert_eq!(
             workers.info.package,
-            "@opencode/ai/providers/cloudflare-workers-ai"
+            "@aflyx/ai/providers/cloudflare-workers-ai"
         );
         assert!(workers.info.settings.is_none());
     }
@@ -1842,8 +1842,8 @@ fn uses_the_recommended_api_and_its_variants() {
                 "capabilities": {"tools": {"supported": true}, "reasoning": {"supported": true, "effort": ["low", "high"]}},
                 "recommended_api": recommended,
                 "api": {
-                    "generate-content": {"base_url": "https://api.acme.test/v1", "sdk": {"opencodeai": "@opencode/ai/providers/google"}},
-                    "interactions": {"base_url": "https://api.acme.test/v1beta", "sdk": {"opencodeai": "@opencode/ai/providers/google/interactions"}}
+                    "generate-content": {"base_url": "https://api.acme.test/v1", "sdk": {"opencodeai": "@aflyx/ai/providers/google"}},
+                    "interactions": {"base_url": "https://api.acme.test/v1beta", "sdk": {"opencodeai": "@aflyx/ai/providers/google/interactions"}}
                 }
             }),
         );
@@ -1862,7 +1862,7 @@ fn uses_the_recommended_api_and_its_variants() {
             .package
             .as_deref()
             .or(Some(c.provider("acme").unwrap().package.as_str())),
-        Some("@opencode/ai/providers/google/interactions")
+        Some("@aflyx/ai/providers/google/interactions")
     );
     let base_url = |c: &Catalog, p: &str| {
         let model = c.model(p, "acme-1").unwrap();
@@ -1916,7 +1916,7 @@ fn uses_the_recommended_api_and_its_variants() {
             .package
             .clone()
             .unwrap_or_else(|| vertex.info.package.clone()),
-        "@opencode/ai/providers/google/interactions"
+        "@aflyx/ai/providers/google/interactions"
     );
 }
 

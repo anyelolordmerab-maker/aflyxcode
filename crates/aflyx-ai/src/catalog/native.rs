@@ -1,4 +1,4 @@
-//! AI SDK npm package → native `@opencode/ai/providers/*` entrypoint mapping and settings translation
+//! AI SDK npm package → native `@aflyx/ai/providers/*` entrypoint mapping and settings translation
 //! (`packages/core/src/aisdk-native.ts`).
 
 use super::types::{
@@ -8,53 +8,53 @@ use super::types::{
 use crate::json::Object;
 use serde_json::{Value, json};
 
-const OPENAI_COMPATIBLE: &str = "@opencode/ai/providers/openai-compatible";
-const BEDROCK: &str = "@opencode/ai/providers/amazon-bedrock";
-const OPENROUTER: &str = "@opencode/ai/providers/openrouter";
+const OPENAI_COMPATIBLE: &str = "@aflyx/ai/providers/openai-compatible";
+const BEDROCK: &str = "@aflyx/ai/providers/amazon-bedrock";
+const OPENROUTER: &str = "@aflyx/ai/providers/openrouter";
 
 /// npm package → native entrypoint (`PACKAGES`).
 pub const PACKAGES: &[(&str, &str)] = &[
     (
         "@ai-sdk/amazon-bedrock",
-        "@opencode/ai/providers/amazon-bedrock",
+        "@aflyx/ai/providers/amazon-bedrock",
     ),
-    ("@ai-sdk/alibaba", "@opencode/ai/providers/alibaba/chat"),
-    ("@ai-sdk/anthropic", "@opencode/ai/providers/anthropic"),
-    ("@ai-sdk/azure", "@opencode/ai/providers/azure/responses"),
-    ("@ai-sdk/cerebras", "@opencode/ai/providers/cerebras"),
-    ("@ai-sdk/cohere", "@opencode/ai/providers/cohere"),
-    ("@ai-sdk/deepinfra", "@opencode/ai/providers/deepinfra"),
-    ("@ai-sdk/google", "@opencode/ai/providers/google"),
+    ("@ai-sdk/alibaba", "@aflyx/ai/providers/alibaba/chat"),
+    ("@ai-sdk/anthropic", "@aflyx/ai/providers/anthropic"),
+    ("@ai-sdk/azure", "@aflyx/ai/providers/azure/responses"),
+    ("@ai-sdk/cerebras", "@aflyx/ai/providers/cerebras"),
+    ("@ai-sdk/cohere", "@aflyx/ai/providers/cohere"),
+    ("@ai-sdk/deepinfra", "@aflyx/ai/providers/deepinfra"),
+    ("@ai-sdk/google", "@aflyx/ai/providers/google"),
     (
         "@ai-sdk/google-vertex",
-        "@opencode/ai/providers/google-vertex",
+        "@aflyx/ai/providers/google-vertex",
     ),
     (
         "@ai-sdk/google-vertex/anthropic",
-        "@opencode/ai/providers/google-vertex/messages",
+        "@aflyx/ai/providers/google-vertex/messages",
     ),
-    ("@ai-sdk/groq", "@opencode/ai/providers/groq"),
-    ("@ai-sdk/mistral", "@opencode/ai/providers/mistral"),
-    ("@ai-sdk/openai", "@opencode/ai/providers/openai"),
+    ("@ai-sdk/groq", "@aflyx/ai/providers/groq"),
+    ("@ai-sdk/mistral", "@aflyx/ai/providers/mistral"),
+    ("@ai-sdk/openai", "@aflyx/ai/providers/openai"),
     (
         "@ai-sdk/openai-compatible",
-        "@opencode/ai/providers/openai-compatible",
+        "@aflyx/ai/providers/openai-compatible",
     ),
-    ("@ai-sdk/togetherai", "@opencode/ai/providers/togetherai"),
-    ("@ai-sdk/xai", "@opencode/ai/providers/xai"),
+    ("@ai-sdk/togetherai", "@aflyx/ai/providers/togetherai"),
+    ("@ai-sdk/xai", "@aflyx/ai/providers/xai"),
     (
         "@ai-sdk/gateway",
-        "@opencode/ai/providers/vercel-ai-gateway",
+        "@aflyx/ai/providers/vercel-ai-gateway",
     ),
     (
         "@openrouter/ai-sdk-provider",
-        "@opencode/ai/providers/openrouter",
+        "@aflyx/ai/providers/openrouter",
     ),
     (
         "ai-gateway-provider",
-        "@opencode/ai/providers/cloudflare-ai-gateway",
+        "@aflyx/ai/providers/cloudflare-ai-gateway",
     ),
-    ("venice-ai-sdk-provider", "@opencode/ai/providers/venice"),
+    ("venice-ai-sdk-provider", "@aflyx/ai/providers/venice"),
 ];
 
 fn package(npm: &str) -> Option<&'static str> {
@@ -66,15 +66,15 @@ fn protocols(name: &'static str) -> Vec<(&'static str, String)> {
     vec![
         (
             "@ai-sdk/openai-compatible",
-            format!("@opencode/ai/providers/{name}/chat"),
+            format!("@aflyx/ai/providers/{name}/chat"),
         ),
         (
             "@ai-sdk/anthropic",
-            format!("@opencode/ai/providers/{name}/messages"),
+            format!("@aflyx/ai/providers/{name}/messages"),
         ),
         (
             "@ai-sdk/openai",
-            format!("@opencode/ai/providers/{name}/responses"),
+            format!("@aflyx/ai/providers/{name}/responses"),
         ),
     ]
 }
@@ -94,54 +94,54 @@ pub fn host_table(provider_id: &str) -> Option<Vec<(&'static str, String)>> {
         | "alibaba-token-plan-cn" => protocols("alibaba"),
         "baseten" => single(
             "@ai-sdk/openai-compatible",
-            "@opencode/ai/providers/baseten",
+            "@aflyx/ai/providers/baseten",
         ),
         "cloudflare-ai-gateway" => vec![
             (
                 "@ai-sdk/anthropic",
-                "@opencode/ai/providers/cloudflare-ai-gateway".into(),
+                "@aflyx/ai/providers/cloudflare-ai-gateway".into(),
             ),
             (
                 "@ai-sdk/openai",
-                "@opencode/ai/providers/cloudflare-ai-gateway".into(),
+                "@aflyx/ai/providers/cloudflare-ai-gateway".into(),
             ),
             (
                 "@ai-sdk/openai-compatible",
-                "@opencode/ai/providers/cloudflare-ai-gateway".into(),
+                "@aflyx/ai/providers/cloudflare-ai-gateway".into(),
             ),
             (
                 "ai-gateway-provider",
-                "@opencode/ai/providers/cloudflare-ai-gateway".into(),
+                "@aflyx/ai/providers/cloudflare-ai-gateway".into(),
             ),
         ],
         "cohere" => single(
             "@ai-sdk/openai-compatible",
-            "@opencode/ai/providers/cohere/chat",
+            "@aflyx/ai/providers/cohere/chat",
         ),
         "cloudflare-workers-ai" => single(
             "@ai-sdk/openai-compatible",
-            "@opencode/ai/providers/cloudflare-workers-ai",
+            "@aflyx/ai/providers/cloudflare-workers-ai",
         ),
         "deepseek" => single(
             "@ai-sdk/openai-compatible",
-            "@opencode/ai/providers/deepseek",
+            "@aflyx/ai/providers/deepseek",
         ),
         "digitalocean" => single(
             "@ai-sdk/openai-compatible",
-            "@opencode/ai/providers/digitalocean",
+            "@aflyx/ai/providers/digitalocean",
         ),
         "fireworks-ai" => single(
             "@ai-sdk/openai-compatible",
-            "@opencode/ai/providers/fireworks",
+            "@aflyx/ai/providers/fireworks",
         ),
         "google-vertex" => vec![
             (
                 "@ai-sdk/openai-compatible",
-                "@opencode/ai/providers/google-vertex/chat".into(),
+                "@aflyx/ai/providers/google-vertex/chat".into(),
             ),
             (
                 "@ai-sdk/mistral",
-                "@opencode/ai/providers/google-vertex/mistral".into(),
+                "@aflyx/ai/providers/google-vertex/mistral".into(),
             ),
         ],
         "kimi-for-coding" => protocols("moonshot"),
@@ -152,7 +152,7 @@ pub fn host_table(provider_id: &str) -> Option<Vec<(&'static str, String)>> {
         "moonshotai" | "moonshotai-cn" => protocols("moonshot"),
         "zai" | "zhipuai" => single(
             "@ai-sdk/openai-compatible",
-            "@opencode/ai/providers/zai/chat",
+            "@aflyx/ai/providers/zai/chat",
         ),
         "zai-coding-plan" | "zhipuai-coding-plan" => protocols("zai-coding-plan"),
         _ => return None,
@@ -186,7 +186,7 @@ pub fn native(npm: &str, context: &NativeContext<'_>) -> Option<String> {
         return Some(mantle(context.model_id));
     }
     if npm == "@ai-sdk/azure" && azure_chat(context) {
-        return Some("@opencode/ai/providers/azure/chat".into());
+        return Some("@aflyx/ai/providers/azure/chat".into());
     }
     package(npm).map(String::from)
 }
@@ -199,12 +199,12 @@ fn azure_chat(context: &NativeContext<'_>) -> bool {
 /// Mantle serves Claude only through Anthropic Messages and GPT-OSS only through Chat.
 fn mantle(model_id: Option<&str>) -> String {
     match model_id {
-        None => "@opencode/ai/providers/amazon-bedrock/mantle".into(),
+        None => "@aflyx/ai/providers/amazon-bedrock/mantle".into(),
         Some(id) if id.contains("anthropic.") => {
-            "@opencode/ai/providers/amazon-bedrock/mantle/messages".into()
+            "@aflyx/ai/providers/amazon-bedrock/mantle/messages".into()
         }
         Some(id) => format!(
-            "@opencode/ai/providers/amazon-bedrock/mantle/{}",
+            "@aflyx/ai/providers/amazon-bedrock/mantle/{}",
             if id.contains("gpt-oss") {
                 "chat"
             } else {
@@ -217,20 +217,20 @@ fn mantle(model_id: Option<&str>) -> String {
 /// Old hyphenated Vertex entrypoints that stale configs may still name (`LEGACY_VERTEX`).
 pub const LEGACY_VERTEX: &[(&str, &str)] = &[
     (
-        "@opencode/ai/providers/google-vertex-chat",
-        "@opencode/ai/providers/google-vertex/chat",
+        "@aflyx/ai/providers/google-vertex-chat",
+        "@aflyx/ai/providers/google-vertex/chat",
     ),
     (
-        "@opencode/ai/providers/google-vertex-responses",
-        "@opencode/ai/providers/google-vertex/responses",
+        "@aflyx/ai/providers/google-vertex-responses",
+        "@aflyx/ai/providers/google-vertex/responses",
     ),
     (
-        "@opencode/ai/providers/google-vertex-interactions",
-        "@opencode/ai/providers/google-vertex/interactions",
+        "@aflyx/ai/providers/google-vertex-interactions",
+        "@aflyx/ai/providers/google-vertex/interactions",
     ),
     (
-        "@opencode/ai/providers/google-vertex-mistral",
-        "@opencode/ai/providers/google-vertex/mistral",
+        "@aflyx/ai/providers/google-vertex-mistral",
+        "@aflyx/ai/providers/google-vertex/mistral",
     ),
 ];
 
@@ -243,18 +243,18 @@ pub fn resolve(specifier: &str, context: &NativeContext<'_>) -> Option<String> {
     {
         return native(&npm, context);
     }
-    if npm == "@opencode/ai/providers/amazon-bedrock/mantle"
-        || npm == "@opencode/ai/providers/amazon-bedrock-mantle"
+    if npm == "@aflyx/ai/providers/amazon-bedrock/mantle"
+        || npm == "@aflyx/ai/providers/amazon-bedrock-mantle"
     {
         return Some(mantle(context.model_id));
     }
     if let Some((_, nested)) = LEGACY_VERTEX.iter().find(|(legacy, _)| *legacy == npm) {
         return Some(nested.to_string());
     }
-    if (npm == "@opencode/ai/providers/azure" || npm == "@opencode/ai/providers/azure/responses")
+    if (npm == "@aflyx/ai/providers/azure" || npm == "@aflyx/ai/providers/azure/responses")
         && azure_chat(context)
     {
-        return Some("@opencode/ai/providers/azure/chat".into());
+        return Some("@aflyx/ai/providers/azure/chat".into());
     }
     if BUILTIN_PACKAGES.contains(&npm.as_str()) {
         Some(npm)

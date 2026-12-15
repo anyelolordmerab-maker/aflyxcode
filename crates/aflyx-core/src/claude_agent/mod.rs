@@ -9,7 +9,7 @@
 //!   (on plugin start without a saved model list, and on every `credential.switched` for the
 //!   integration) and from every chat process's own `initialize`. It sets the connection's
 //!   `needs_auth` status and saves the model catalog (plugin KV `models`).
-//! - **Provider** `claude-agent` (`aisdk:@opencode/claude-agent`, activation `auto`) with the saved
+//! - **Provider** `claude-agent` (`aisdk:@aflyx/claude-agent`, activation `auto`) with the saved
 //!   models, priced from the account's API provider.
 //! - **Requests**: [`bridge::ClaudeBridge`] serves the provider's `doStream` natively in front of the
 //!   sidecar AI SDK bridge; the session registry ([`sessions`]) keeps one `claude` per session.
@@ -47,7 +47,7 @@ use probe::ProbeResult;
 
 pub const PLUGIN_ID: &str = "aflyx.provider.claude-agent";
 pub const PROVIDER_ID: &str = "claude-agent";
-pub const PACKAGE: &str = "@opencode/claude-agent";
+pub const PACKAGE: &str = "@aflyx/claude-agent";
 pub const METHOD_ID: &str = "claude-login";
 
 /// `ClaudeStatus.State`.

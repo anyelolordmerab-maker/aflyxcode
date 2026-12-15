@@ -67,6 +67,18 @@ pub const CLASSIC_THEME: &str = "aflyx-classic";
 
 pub const DEFAULT_THEME: &str = "aflyx";
 
+/// Nombres legados de la TUI propia `<tema>-dark`/`<tema>-light` y `opencode*`.
+fn split_legacy_mode(name: &str) -> Option<(&str, Mode)> {
+    let (base, mode) = name.strip_suffix("-dark").map(|b| (b, Mode::Dark))
+        .or_else(|| name.strip_suffix("-light").map(|b| (b, Mode::Light)))?;
+    let base = match base {
+        "opencode" => "aflyx",
+        "opencode-classic" => "aflyx-classic",
+        other => other,
+    };
+    Some((base, mode))
+}
+
 /// Terminal palette as reported by OSC 4/10/11 queries.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TerminalColors {
@@ -336,11 +348,14 @@ pub struct ThemeManager {
 
 impl ThemeManager {
     pub fn new(active: Option<&str>, mode: Mode, lock: Option<Mode>) -> Self {
+        let legacy = active.and_then(split_legacy_mode);
+        let resolved_active = active.and_then(|name| split_legacy_mode(name).map(|(base, _)| base));
+        let resolved_mode = legacy.map(|(_, mode)| mode).unwrap_or(mode);
         let mut m = ThemeManager {
-            active: active.unwrap_or(DEFAULT_THEME).to_string(),
-            requested: active.unwrap_or(DEFAULT_THEME).to_string(),
+            active: resolved_active.unwrap_or_else(|| active.unwrap_or(DEFAULT_THEME).to_string()),
+            requested: resolved_active.unwrap_or_else(|| active.unwrap_or(DEFAULT_THEME).to_string()),
             new_designs: false,
-            mode: lock.unwrap_or(mode),
+            mode: lock.unwrap_or(resolved_mode),
             lock,
             custom: BTreeMap::new(),
             docs: HashMap::new(),
@@ -371,6 +386,10 @@ impl ThemeManager {
     pub fn alias<'a>(&self, name: &'a str) -> &'a str {
         if name == "aflyx2" && !self.custom.contains_key("aflyx2") {
             DEFAULT_THEME
+        } else if name == "opencode" && !self.custom.contains_key("opencode") {
+            DEFAULT_THEME
+        } else if name == "opencode-classic" && !self.custom.contains_key("opencode-classic") {
+            CLASSIC_THEME
         } else {
             name
         }
@@ -494,6 +513,14 @@ impl ThemeManager {
     }
 
     pub fn set(&mut self, name: &str) -> bool {
+        if let Some((base, legacy_mode)) = split_legacy_mode(name) {
+            if self.has(base) {
+                self.mode = legacy_mode;
+                self.requested = self.alias(base).to_string();
+                self.reload();
+                return true;
+            }
+        }
         if !self.has(name) {
             return false;
         }

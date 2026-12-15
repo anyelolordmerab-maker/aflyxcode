@@ -855,7 +855,7 @@ pub fn compatible_model(options: &Object) -> (Object, Option<Object>) {
 /// packages load through the AI SDK.
 fn package_specifier(npm: &str) -> String {
     let name = super::types::package_name(npm);
-    if name.starts_with("@opencode/ai/") {
+    if name.starts_with("@aflyx/ai/") {
         name
     } else {
         aisdk(npm)

@@ -13,7 +13,7 @@ fn settings(value: Value) -> serde_json::Map<String, Value> {
 fn package(name: &str, id: &str, extra: Value) -> LanguageModel {
     let mut s = settings(json!({"apiKey": "unused"}));
     s.extend(settings(extra));
-    aflyx_ai::providers::language_model(&format!("@opencode/ai/providers/{name}"), id, &s).unwrap()
+    aflyx_ai::providers::language_model(&format!("@aflyx/ai/providers/{name}"), id, &s).unwrap()
 }
 
 fn messages(value: Value) -> Vec<Message> {
@@ -286,17 +286,17 @@ fn applies_provider_timeouts_to_resolved_image_video_and_decision_models() {
     for (kind, package, id) in [
         (
             MediaType::Image,
-            "@opencode/ai/providers/openai/images",
+            "@aflyx/ai/providers/openai/images",
             "gpt-image-2",
         ),
         (
             MediaType::Video,
-            "@opencode/ai/providers/xai/videos",
+            "@aflyx/ai/providers/xai/videos",
             "grok-imagine-video-1.5",
         ),
         (
             MediaType::Decision,
-            "@opencode/ai/providers/google/decisions",
+            "@aflyx/ai/providers/google/decisions",
             "gemini-2.5-flash",
         ),
     ] {

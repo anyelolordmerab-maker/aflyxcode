@@ -186,7 +186,7 @@ impl ProviderTransforms {
             .filter(|r| {
                 r.provider
                     .package
-                    .starts_with("@opencode/ai/providers/amazon-bedrock")
+                    .starts_with("@aflyx/ai/providers/amazon-bedrock")
             })
             .map(|r| r.provider.id.clone())
             .collect();
@@ -268,7 +268,7 @@ impl ProviderTransforms {
                 return;
             };
             let mut settings = provider.settings.clone().unwrap_or_default();
-            if provider.package == "@opencode/ai/providers/cloudflare-workers-ai" {
+            if provider.package == "@aflyx/ai/providers/cloudflare-workers-ai" {
                 settings.insert("accountId".into(), Value::String(account));
             } else {
                 settings.insert(
@@ -335,9 +335,9 @@ impl ProviderTransforms {
     fn is_vertex(provider: &ProviderInfo) -> bool {
         provider
             .package
-            .starts_with("@opencode/ai/providers/google-vertex")
+            .starts_with("@aflyx/ai/providers/google-vertex")
             || (provider.id == VERTEX
-                && provider.package == "@opencode/ai/providers/openai-compatible")
+                && provider.package == "@aflyx/ai/providers/openai-compatible")
     }
 
     fn google_vertex(&self, editor: &mut ProviderEditor) {

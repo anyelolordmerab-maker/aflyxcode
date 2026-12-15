@@ -42,7 +42,7 @@ fn responses(effort: &str) -> Value {
 fn spells_messages_variants_for_each_provider() {
     assert_eq!(
         run(
-            &m("@opencode/ai/providers/anthropic", "claude-opus-4-5"),
+            &m("@aflyx/ai/providers/anthropic", "claude-opus-4-5"),
             &[
                 Support::efforts(&["low", "high"]),
                 budget(Some(1024.0), None)
@@ -55,14 +55,14 @@ fn spells_messages_variants_for_each_provider() {
     );
     assert_eq!(
         run(
-            &m("@opencode/ai/providers/anthropic", "claude-opus-4-8"),
+            &m("@aflyx/ai/providers/anthropic", "claude-opus-4-8"),
             &[Support::efforts(&["low", "max"])]
         ),
         json!([adaptive_effort("low"), adaptive_effort("max")])
     );
     assert_eq!(
         run(
-            &m("@opencode/ai/providers/minimax/messages", "MiniMax-M3"),
+            &m("@aflyx/ai/providers/minimax/messages", "MiniMax-M3"),
             &[Support::Toggle]
         ),
         json!([
@@ -72,7 +72,7 @@ fn spells_messages_variants_for_each_provider() {
     );
     assert_eq!(
         run(
-            &m("@opencode/ai/providers/moonshot/messages", "k3"),
+            &m("@aflyx/ai/providers/moonshot/messages", "k3"),
             &[Support::Toggle, Support::efforts(&["low", "high", "max"])]
         ),
         json!([
@@ -83,7 +83,7 @@ fn spells_messages_variants_for_each_provider() {
     );
     assert_eq!(
         run(
-            &m("@opencode/ai/providers/alibaba/messages", "qwen3.8-max"),
+            &m("@aflyx/ai/providers/alibaba/messages", "qwen3.8-max"),
             &[
                 Support::Toggle,
                 Support::efforts(&["low", "medium", "xhigh"]),
@@ -99,7 +99,7 @@ fn spells_messages_variants_for_each_provider() {
     );
     assert_eq!(
         run(
-            &m("@opencode/ai/providers/zai-coding-plan/messages", "glm-5.3"),
+            &m("@aflyx/ai/providers/zai-coding-plan/messages", "glm-5.3"),
             &[
                 Support::Toggle,
                 Support::efforts(&["low", "high", "max"]),
@@ -124,7 +124,7 @@ fn recognizes_claude_version_spellings_and_future_models() {
     ] {
         assert_eq!(
             run(
-                &m("@opencode/ai/providers/anthropic", id),
+                &m("@aflyx/ai/providers/anthropic", id),
                 &[Support::effort()]
             ),
             json!([
@@ -136,7 +136,7 @@ fn recognizes_claude_version_spellings_and_future_models() {
     }
     assert_eq!(
         run(
-            &m("@opencode/ai/providers/anthropic", "claude-opus-6"),
+            &m("@aflyx/ai/providers/anthropic", "claude-opus-6"),
             &[Support::effort()]
         ),
         Value::Array(
@@ -149,7 +149,7 @@ fn recognizes_claude_version_spellings_and_future_models() {
     assert_eq!(
         run(
             &model(
-                "@opencode/ai/providers/anthropic",
+                "@aflyx/ai/providers/anthropic",
                 "claude-haiku-4-5",
                 Some(64_000),
                 "test"
@@ -165,7 +165,7 @@ fn recognizes_claude_version_spellings_and_future_models() {
 
 #[test]
 fn spells_cloudflare_ai_gateway_variants() {
-    let pkg = "@opencode/ai/providers/cloudflare-ai-gateway";
+    let pkg = "@aflyx/ai/providers/cloudflare-ai-gateway";
     assert_eq!(
         run(
             &m(pkg, "openai/gpt-5.4"),
@@ -191,7 +191,7 @@ fn spells_cloudflare_ai_gateway_variants() {
 
 #[test]
 fn spells_vercel_ai_gateway_variants() {
-    let pkg = "@opencode/ai/providers/vercel-ai-gateway";
+    let pkg = "@aflyx/ai/providers/vercel-ai-gateway";
     assert_eq!(
         run(
             &m(pkg, "openai/gpt-5.4"),
@@ -234,7 +234,7 @@ fn spells_vercel_ai_gateway_variants() {
 fn spells_xai_responses_variants() {
     assert_eq!(
         run(
-            &m("@opencode/ai/providers/xai", "grok-4.6"),
+            &m("@aflyx/ai/providers/xai", "grok-4.6"),
             &[Support::efforts(&["low", "medium", "high", "xhigh"])]
         ),
         Value::Array(
@@ -246,14 +246,14 @@ fn spells_xai_responses_variants() {
     );
     assert_eq!(
         run(
-            &m("@opencode/ai/providers/xai", "grok-4.3"),
+            &m("@aflyx/ai/providers/xai", "grok-4.3"),
             &[Support::efforts(&["none", "low"])]
         ),
         json!([responses("none"), responses("low")])
     );
     assert_eq!(
         ids(
-            &m("@opencode/ai/providers/xai", "grok-4.6"),
+            &m("@aflyx/ai/providers/xai", "grok-4.6"),
             &[Support::effort()]
         ),
         ["low", "medium", "high"]
@@ -264,7 +264,7 @@ fn spells_xai_responses_variants() {
 fn spells_chat_completions_variants_for_direct_providers() {
     assert_eq!(
         run(
-            &m("@opencode/ai/providers/deepseek", "deepseek-v4-flash"),
+            &m("@aflyx/ai/providers/deepseek", "deepseek-v4-flash"),
             &[Support::Toggle, Support::efforts(&["low", "high", "max"])]
         ),
         json!([
@@ -276,7 +276,7 @@ fn spells_chat_completions_variants_for_direct_providers() {
     );
     assert_eq!(
         run(
-            &m("@opencode/ai/providers/moonshot/chat", "kimi-k3"),
+            &m("@aflyx/ai/providers/moonshot/chat", "kimi-k3"),
             &[Support::Toggle, Support::efforts(&["low", "high", "max"])]
         ),
         json!([
@@ -287,7 +287,7 @@ fn spells_chat_completions_variants_for_direct_providers() {
     );
     assert_eq!(
         run(
-            &m("@opencode/ai/providers/moonshot/chat", "kimi-k2.6"),
+            &m("@aflyx/ai/providers/moonshot/chat", "kimi-k2.6"),
             &[Support::Toggle]
         ),
         json!([
@@ -297,7 +297,7 @@ fn spells_chat_completions_variants_for_direct_providers() {
     );
     assert_eq!(
         run(
-            &m("@opencode/ai/providers/alibaba/chat", "qwen3.8-max"),
+            &m("@aflyx/ai/providers/alibaba/chat", "qwen3.8-max"),
             &[
                 Support::Toggle,
                 Support::efforts(&["low", "medium", "xhigh"]),
@@ -314,7 +314,7 @@ fn spells_chat_completions_variants_for_direct_providers() {
     assert_eq!(
         run(
             &model(
-                "@opencode/ai/providers/alibaba/chat",
+                "@aflyx/ai/providers/alibaba/chat",
                 "qwen3.7-plus",
                 Some(300_000),
                 "test"
@@ -330,14 +330,14 @@ fn spells_chat_completions_variants_for_direct_providers() {
     let enabled = |e: &str| json!({"id": e, "settings": {"thinking": {"type": "enabled", "clear_thinking": false}, "reasoningEffort": e}});
     assert_eq!(
         run(
-            &m("@opencode/ai/providers/zai/chat", "glm-5.3"),
+            &m("@aflyx/ai/providers/zai/chat", "glm-5.3"),
             &[Support::Toggle, Support::efforts(&["low", "high", "max"])]
         ),
         json!([enabled("low"), enabled("high"), enabled("max")])
     );
     assert_eq!(
         run(
-            &m("@opencode/ai/providers/zai/chat", "glm-4.7"),
+            &m("@aflyx/ai/providers/zai/chat", "glm-4.7"),
             &[Support::Toggle]
         ),
         json!([
@@ -352,7 +352,7 @@ fn spells_bedrock_converse_variants() {
     assert_eq!(
         run(
             &model(
-                "@opencode/ai/providers/amazon-bedrock",
+                "@aflyx/ai/providers/amazon-bedrock",
                 "us.anthropic.claude-haiku-4-5-20251001-v1:0",
                 Some(64_000),
                 "test"
@@ -367,7 +367,7 @@ fn spells_bedrock_converse_variants() {
     let supports = [Support::efforts(&["low", "xhigh"])];
     assert_eq!(
         run(
-            &m("@opencode/ai/providers/amazon-bedrock", "us.xai.grok-4.6"),
+            &m("@aflyx/ai/providers/amazon-bedrock", "us.xai.grok-4.6"),
             &supports
         ),
         json!([
@@ -378,7 +378,7 @@ fn spells_bedrock_converse_variants() {
     assert_eq!(
         run(
             &m(
-                "@opencode/ai/providers/amazon-bedrock",
+                "@aflyx/ai/providers/amazon-bedrock",
                 "us.amazon.nova-2-lite-v1:0"
             ),
             &supports
@@ -396,7 +396,7 @@ fn caps_alibaba_thinking_budget_variants() {
     assert_eq!(
         run(
             &model(
-                "@opencode/ai/providers/alibaba/chat",
+                "@aflyx/ai/providers/alibaba/chat",
                 "kimi-k2.6",
                 Some(262_144),
                 "test"
@@ -412,7 +412,7 @@ fn caps_alibaba_thinking_budget_variants() {
     assert_eq!(
         run(
             &model(
-                "@opencode/ai/providers/alibaba/messages",
+                "@aflyx/ai/providers/alibaba/messages",
                 "kimi-k2.6",
                 Some(262_144),
                 "test"
@@ -428,7 +428,7 @@ fn caps_alibaba_thinking_budget_variants() {
     assert_eq!(
         run(
             &model(
-                "@opencode/ai/providers/alibaba/chat",
+                "@aflyx/ai/providers/alibaba/chat",
                 "kimi-k2.5",
                 Some(32_768),
                 "test"
@@ -445,7 +445,7 @@ fn caps_alibaba_thinking_budget_variants() {
 
 #[test]
 fn spells_workers_ai_thinking_controls() {
-    let pkg = "@opencode/ai/providers/cloudflare-workers-ai";
+    let pkg = "@aflyx/ai/providers/cloudflare-workers-ai";
     let off = json!({"chat_template_kwargs": {"enable_thinking": false, "thinking": false}});
     let on = json!({"chat_template_kwargs": {"enable_thinking": true, "thinking": true}});
     assert_eq!(
@@ -486,7 +486,7 @@ fn spells_cohere_variants() {
     assert_eq!(
         run(
             &model(
-                "@opencode/ai/providers/cohere",
+                "@aflyx/ai/providers/cohere",
                 "command-a-reasoning-08-2025",
                 Some(32_000),
                 "test"
@@ -501,7 +501,7 @@ fn spells_cohere_variants() {
     );
     assert_eq!(
         run(
-            &m("@opencode/ai/providers/cohere/chat", "north-mini-code-1-0"),
+            &m("@aflyx/ai/providers/cohere/chat", "north-mini-code-1-0"),
             &[Support::efforts(&["none", "high"])]
         ),
         json!([{"id": "none", "settings": {"reasoningEffort": "none"}}, {"id": "high", "settings": {"reasoningEffort": "high"}}])
@@ -513,7 +513,7 @@ fn spells_chat_completions_variants_for_hosting_providers() {
     assert_eq!(
         run(
             &model(
-                "@opencode/ai/providers/digitalocean",
+                "@aflyx/ai/providers/digitalocean",
                 "openai-gpt-5-nano",
                 None,
                 "digitalocean"
@@ -527,7 +527,7 @@ fn spells_chat_completions_variants_for_hosting_providers() {
             {"id": "high", "settings": {"reasoningEffort": "high"}},
         ])
     );
-    let oc = "@opencode/ai/providers/openai-compatible";
+    let oc = "@aflyx/ai/providers/openai-compatible";
     assert_eq!(
         run(
             &model(oc, "deepseek-ai/deepseek-v4-pro", None, "nvidia"),
@@ -573,7 +573,7 @@ fn spells_chat_completions_variants_for_hosting_providers() {
     );
     assert_eq!(
         run(
-            &m("@opencode/ai/providers/baseten", "zai-org/GLM-5.2"),
+            &m("@aflyx/ai/providers/baseten", "zai-org/GLM-5.2"),
             &[Support::efforts(&["none", "high", "max"])]
         ),
         json!([
@@ -584,7 +584,7 @@ fn spells_chat_completions_variants_for_hosting_providers() {
     );
     assert_eq!(
         run(
-            &m("@opencode/ai/providers/baseten", "moonshotai/Kimi-K2.6"),
+            &m("@aflyx/ai/providers/baseten", "moonshotai/Kimi-K2.6"),
             &[Support::Toggle]
         ),
         json!([
@@ -594,7 +594,7 @@ fn spells_chat_completions_variants_for_hosting_providers() {
     );
     assert_eq!(
         run(
-            &m("@opencode/ai/providers/deepinfra", "zai-org/GLM-5.2"),
+            &m("@aflyx/ai/providers/deepinfra", "zai-org/GLM-5.2"),
             &[Support::Toggle, Support::efforts(&["low", "high", "xhigh"])]
         ),
         json!([
@@ -680,7 +680,7 @@ fn unknown_packages_have_no_variants_and_key_order_is_upstream() {
         json!([])
     );
     let v = resolve(
-        &m("@opencode/ai/providers/anthropic", "claude-opus-4-5"),
+        &m("@aflyx/ai/providers/anthropic", "claude-opus-4-5"),
         &[Support::efforts(&["low"])],
     );
     assert_eq!(
@@ -692,7 +692,7 @@ fn unknown_packages_have_no_variants_and_key_order_is_upstream() {
 /// "only adds Google Interactions thinking toggles for toggle-only models" (2.4.1)
 #[test]
 fn only_adds_google_interactions_thinking_toggles_for_toggle_only_models() {
-    let package = "@opencode/ai/providers/google/interactions";
+    let package = "@aflyx/ai/providers/google/interactions";
     assert_eq!(
         run(&m(package, "gemma-4-31b-it"), &[Support::Toggle]),
         json!([

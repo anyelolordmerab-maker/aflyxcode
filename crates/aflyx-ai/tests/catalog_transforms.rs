@@ -81,7 +81,7 @@ fn vertex_ignores_openai_compatible_providers_that_are_not_google_vertex() {
         vec![(
             provider(
                 "opencode",
-                "@opencode/ai/providers/openai-compatible",
+                "@aflyx/ai/providers/openai-compatible",
                 json!({"baseURL": "https://opencode.ai/zen/v1"}),
             ),
             vec![],
@@ -101,7 +101,7 @@ fn vertex_resolves_project_and_location_from_env_using_legacy_precedence() {
         vec![(
             provider(
                 "google-vertex",
-                "@opencode/ai/providers/google-vertex/chat",
+                "@aflyx/ai/providers/google-vertex/chat",
                 json!({"baseURL": TEMPLATE}),
             ),
             vec![],
@@ -136,7 +136,7 @@ fn vertex_stays_automatic_without_a_project_and_defaults_to_global() {
         vec![(
             provider(
                 "google-vertex",
-                "@opencode/ai/providers/google-vertex",
+                "@aflyx/ai/providers/google-vertex",
                 json!({}),
             ),
             vec![],
@@ -153,7 +153,7 @@ fn vertex_stays_automatic_without_a_project_and_defaults_to_global() {
         vec![(
             provider(
                 "google-vertex",
-                "@opencode/ai/providers/google-vertex",
+                "@aflyx/ai/providers/google-vertex",
                 json!({"project": "config-project"}),
             ),
             vec![],
@@ -178,7 +178,7 @@ fn vertex_keeps_configured_project_and_location_and_expands_multi_regions() {
             vec![(
                 provider(
                     "google-vertex",
-                    "@opencode/ai/providers/google-vertex/chat",
+                    "@aflyx/ai/providers/google-vertex/chat",
                     json!({"baseURL": TEMPLATE, "project": "config-project", "location": location}),
                 ),
                 vec![],
@@ -201,7 +201,7 @@ fn vertex_keeps_configured_project_and_location_and_expands_multi_regions() {
 #[test]
 fn vertex_expands_endpoint_templates_on_chat_models_and_uses_the_adc_login() {
     let mut model = ModelInfo::default_for("google-vertex", "meta/llama-maas");
-    model.package = Some("@opencode/ai/providers/google-vertex/chat".into());
+    model.package = Some("@aflyx/ai/providers/google-vertex/chat".into());
     model.settings = json!({"baseURL": format!("{TEMPLATE}/endpoints/openapi")})
         .as_object()
         .cloned();
@@ -216,7 +216,7 @@ fn vertex_expands_endpoint_templates_on_chat_models_and_uses_the_adc_login() {
         vec![(
             provider(
                 "google-vertex",
-                "@opencode/ai/providers/google-vertex",
+                "@aflyx/ai/providers/google-vertex",
                 json!({}),
             ),
             vec![model],
@@ -249,7 +249,7 @@ fn bedrock_moves_endpoint_to_base_url_unless_one_is_set() {
         vec![(
             provider(
                 "amazon-bedrock",
-                "@opencode/ai/providers/amazon-bedrock",
+                "@aflyx/ai/providers/amazon-bedrock",
                 json!({"endpoint": "https://vpce.test"}),
             ),
             vec![],
@@ -265,7 +265,7 @@ fn bedrock_moves_endpoint_to_base_url_unless_one_is_set() {
         vec![(
             provider(
                 "amazon-bedrock",
-                "@opencode/ai/providers/amazon-bedrock",
+                "@aflyx/ai/providers/amazon-bedrock",
                 json!({"baseURL": "https://explicit.test", "endpoint": "https://vpce.test"}),
             ),
             vec![],
@@ -285,7 +285,7 @@ fn bedrock_enables_on_ambient_aws_configuration_only() {
         vec![(
             provider(
                 "amazon-bedrock",
-                "@opencode/ai/providers/amazon-bedrock",
+                "@aflyx/ai/providers/amazon-bedrock",
                 json!({}),
             ),
             vec![],
@@ -314,7 +314,7 @@ fn bedrock_enables_on_ambient_aws_configuration_only() {
     }
     let mut disabled = provider(
         "amazon-bedrock",
-        "@opencode/ai/providers/amazon-bedrock",
+        "@aflyx/ai/providers/amazon-bedrock",
         json!({}),
     );
     disabled.activation = Activation::Disabled;
@@ -345,7 +345,7 @@ fn bedrock_takes_the_profile_of_a_stored_aws_profile_login_and_fills_the_region(
         vec![(
             provider(
                 "amazon-bedrock",
-                "@opencode/ai/providers/amazon-bedrock/mantle",
+                "@aflyx/ai/providers/amazon-bedrock/mantle",
                 json!({}),
             ),
             vec![],
@@ -365,7 +365,7 @@ fn bedrock_takes_the_profile_of_a_stored_aws_profile_login_and_fills_the_region(
         vec![(
             provider(
                 "amazon-bedrock",
-                "@opencode/ai/providers/amazon-bedrock",
+                "@aflyx/ai/providers/amazon-bedrock",
                 json!({"region": "ap-south-1"}),
             ),
             vec![],
@@ -394,7 +394,7 @@ fn databricks_fills_the_base_url_from_the_host() {
             vec![(
                 provider(
                     "databricks",
-                    "@opencode/ai/providers/openai-compatible",
+                    "@aflyx/ai/providers/openai-compatible",
                     json!({"baseURL": template}),
                 ),
                 vec![],
@@ -416,7 +416,7 @@ fn cloudflare_gateway_takes_env_and_login_ids_and_keeps_a_configured_endpoint() 
         vec![(
             provider(
                 "cloudflare-ai-gateway",
-                "@opencode/ai/providers/cloudflare-ai-gateway",
+                "@aflyx/ai/providers/cloudflare-ai-gateway",
                 settings,
             ),
             vec![],
@@ -479,7 +479,7 @@ fn cloudflare_workers_ai_gives_the_package_its_account() {
         vec![(
             provider(
                 "cloudflare-workers-ai",
-                "@opencode/ai/providers/cloudflare-workers-ai",
+                "@aflyx/ai/providers/cloudflare-workers-ai",
                 settings,
             ),
             vec![],
@@ -579,10 +579,10 @@ fn integrates_a_console_documents_providers_bound_to_its_connection() {
     use aflyx_ai::catalog::config::{IntegrationDocument, IntegrationProviders, parse_providers};
     let mut base = ModelInfo::default_for("anthropic", "claude-sonnet-5");
     base.name = "Claude Sonnet 5".into();
-    base.package = Some("@opencode/ai/providers/anthropic".into());
+    base.package = Some("@aflyx/ai/providers/anthropic".into());
     let seed = || {
         vec![(
-            provider("anthropic", "@opencode/ai/providers/anthropic", json!({})),
+            provider("anthropic", "@aflyx/ai/providers/anthropic", json!({})),
             vec![base.clone()],
         )]
     };
@@ -650,7 +650,7 @@ fn metadata_settings_pick_non_empty_strings() {
 fn aws_region_placeholders_take_the_region_setting() {
     use aflyx_ai::catalog::resolve::{ResolveOptions, from_catalog_model};
     let mut model = ModelInfo::default_for("amazon-bedrock", "openai.gpt-oss-120b");
-    model.package = Some("@opencode/ai/providers/openai-compatible".into());
+    model.package = Some("@aflyx/ai/providers/openai-compatible".into());
     model.settings = json!({"baseURL": "https://bedrock-mantle.${AWS_REGION}.api.aws/v1", "region": "eu-north-1", "apiKey": "k"})
         .as_object()
         .cloned();

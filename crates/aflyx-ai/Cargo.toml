@@ -50,3 +50,6 @@ tokio = { workspace = true }
 rcgen.workspace = true
 tempfile = "3"
 tokio-tungstenite = "0.29"
+
+[lints]
+workspace = true

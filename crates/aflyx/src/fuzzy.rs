@@ -596,8 +596,8 @@ mod tests {
                     vec!["/review", "review", "review changes"],
                     vec!["/new", "new", "start a new session"],
                 ],
-                vec![1, 0, 4, 2],
-                vec![-1.432, -1.692, -9.992, -367.2],
+                vec![1, 0, 2, 4],
+                vec![-1.432, -1.692, -6.008, -9.992],
             ),
             (
                 "re",

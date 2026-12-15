@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AflyxCode — documentación</title>
+  <style>
+    :root { color-scheme: dark light; --fg: #e8e8ef; --bg: #111219; --muted: #a9aab8; --accent: #7c9cff; --card: #1a1c26; }
+    @media (prefers-color-scheme: light) { :root { --fg: #17181f; --bg: #f7f7fb; --muted: #56586a; --accent: #3157d5; --card: #ffffff; } }
+    * { box-sizing: border-box; } body { margin: 0; font: 16px/1.65 system-ui, -apple-system, sans-serif; color: var(--fg); background: var(--bg); }
+    main { max-width: 880px; margin: 0 auto; padding: 48px 20px 80px; } h1, h2, h3 { line-height: 1.25; } h1 { font-size: 2.2rem; margin: 0 0 .3em; } h2 { margin-top: 2.2em; border-bottom: 1px solid #8884; padding-bottom: .25em; }
+    p, li { color: var(--fg); } .lead { color: var(--muted); font-size: 1.12rem; } code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; } code { background: #8882; padding: .1em .35em; border-radius: 4px; }
+    pre { background: var(--card); border: 1px solid #8883; border-radius: 10px; padding: 14px 16px; overflow-x: auto; } a { color: var(--accent); } .grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+    .card { background: var(--card); border: 1px solid #8883; border-radius: 12px; padding: 16px; } .card h3 { margin: 0 0 .4em; } small { color: var(--muted); }
+  </style>
+</head>
+<body>
+<main>
+  <h1>AflyxCode</h1>
+  <p class="lead">Servidor, CLI y TUI de agente de código. Un solo binario <code>aflyx</code>.</p>
+
+  <h2>Instalación y uso</h2>
+  <pre><code>aflyx                    # abre la TUI
+aflyx serve --host 127.0.0.1 --port 4096
+aflyx run "explica este repositorio"
+aflyx auth login         # proveedores oficiales
+aflyx mcp serve          # servidor MCP local</code></pre>
+
+  <h2>Configuración</h2>
+  <p>Los archivos de configuración del proyecto y del usuario usan el formato JSON con comentarios (<code>aflyx.json</code> y <code>&lt;config&gt;/cli.json</code>). El campo <code>$schema</code> solo sirve para autocompletado y validación en el editor; no se descarga ni afecta la ejecución.</p>
+  <div class="grid">
+    <div class="card"><h3>Configuración</h3><p><a href="/schema/config.json">config.json</a></p><small>Proyecto y global: proveedores, modelo, plugins, permisos, MCP.</small></div>
+    <div class="card"><h3>CLI / TUI</h3><p><a href="/schema/cli.json">cli.json</a> · <a href="/schema/tui.json">tui.json</a></p><small>Tema, teclas, paneles y preferencias del cliente.</small></div>
+    <div class="card"><h3>Plugins nativos</h3><p><a href="/schema/plugin.json">plugin.json</a></p><small>Manifiesto <code>plugin.toml</code>: herramientas, skills, comandos y sidecar opcional.</small></div>
+  </div>
+  <pre><code>{
+  "$schema": "https://aflyxcode.pages.dev/schema/config.json",
+  "model": "opencode/gpt-5.2"
+}</code></pre>
+
+  <h2>Plugins</h2>
+  <p>AflyxCode acepta dos capas de plugins:</p>
+  <ul>
+    <li><strong>Nativos</strong>: manifiesto <code>plugin.toml</code> dentro del editor de plugins del producto; pueden declarar herramientas, skills, comandos, hooks y un <em>sidecar</em> ejecutable hablado por MCP stdio o loopback HTTP.</li>
+    <li><strong>Comunidad</strong>: plugins JS/TS del host Bun del servidor (<code>@aflyx/plugin</code> y <code>@aflyx/ai</code>) y conectores MCP.</li>
+  </ul>
+  <p>La autenticación, los proveedores oficiales, las compras y cuotas, las credenciales, los permisos y las actualizaciones permanecen fijos en el núcleo y no son plugins.</p>
+
+  <h2>Proveedores oficiales</h2>
+  <p>Los proveedores <code>opencode</code> y <code>opencode-go</code> usan la misma API, OAuth/login, compras de planes y cuotas que el servicio oficial. La variable <code>OPENCODE_API_KEY</code> se conserva sin cambios.</p>
+
+  <h2>API del servidor</h2>
+  <p>Todas las capacidades (sesiones, agente, automatizaciones, MCP, skills, plugins, memoria, LSP, voz y vídeo) se sirven desde el mismo servidor y bajo la API nativa <code>/api/*</code>; no hay un segundo servidor ni un espacio de rutas separado.</p>
+
+  <h2>Configuración del cliente</h2>
+  <pre><code>{
+  "$schema": "https://aflyxcode.pages.dev/schema/cli.json",
+  "theme": { "name": "aflyx", "mode": "dark" }
+}</code></pre>
+  <p>Los alias antiguos de nombres propios se aceptan solo para lectura durante la migración y muestran un aviso de deprecación.</p>
+</main>
+</body>
+</html>

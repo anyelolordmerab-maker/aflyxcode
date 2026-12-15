@@ -1,4 +1,3 @@
-#![allow(clippy::result_large_err)]
 //! aflyx plugin support: upstream `@aflyx/plugin` server plugins (Promise and Effect style) run
 //! unchanged in a Bun sidecar process that talks JSON-RPC with the Rust server (phase 1), and the
 //! same sidecar runs AI SDK provider packages for `aisdk:` models (phase 2, [`aisdk`]).

@@ -1087,7 +1087,7 @@ impl App {
             }
             "help.show" => self.open_dialog(Dialog::new("help", Body::Help)),
             "docs.open" => {
-                open_url("https://opencode.ai/docs");
+                open_url("https://aflyxcode.pages.dev/docs/");
                 self.dialogs.clear();
             }
             "app.exit" => self.quit = true,

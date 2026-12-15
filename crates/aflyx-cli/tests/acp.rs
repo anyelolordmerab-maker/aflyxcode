@@ -103,7 +103,7 @@ fn acp_initialize_new_session_prompt_and_eof() {
     let port = mock_provider();
     std::fs::write(
         env.path("work/aflyx.json"),
-        json!({"model": "mock/m1", "providers": {"mock": {"name": "Mock", "package": "@opencode/ai/providers/openai-compatible",
+        json!({"model": "mock/m1", "providers": {"mock": {"name": "Mock", "package": "@aflyx/ai/providers/openai-compatible",
             "settings": {"baseURL": format!("http://127.0.0.1:{port}/v1"), "apiKey": "k"},
             "models": {"m1": {"name": "Mock One", "limit": {"context": 100000, "output": 4096}}}}}})
         .to_string(),
@@ -419,7 +419,7 @@ struct Client {
 
 impl Client {
     fn start(env: &common::Env, port: u16, extra: Value) -> Client {
-        let mut config = json!({"model": "mock/m1", "providers": {"mock": {"name": "Mock", "package": "@opencode/ai/providers/openai-compatible",
+        let mut config = json!({"model": "mock/m1", "providers": {"mock": {"name": "Mock", "package": "@aflyx/ai/providers/openai-compatible",
             "settings": {"baseURL": format!("http://127.0.0.1:{port}/v1"), "apiKey": "k"},
             "models": {"m1": {"name": "Mock One", "limit": {"context": 100000, "output": 4096}}}}}});
         config

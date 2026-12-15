@@ -15,7 +15,7 @@ fn settings(value: Value) -> serde_json::Map<String, Value> {
 fn package(name: &str, id: &str, extra: Value) -> LanguageModel {
     let mut s = settings(json!({"apiKey": "test-key"}));
     s.extend(settings(extra));
-    aflyx_ai::providers::language_model(&format!("@opencode/ai/providers/{name}"), id, &s).unwrap()
+    aflyx_ai::providers::language_model(&format!("@aflyx/ai/providers/{name}"), id, &s).unwrap()
 }
 
 fn messages(value: Value) -> Vec<Message> {

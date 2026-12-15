@@ -40,3 +40,6 @@ qrcodegen = "1.8"
 [dev-dependencies]
 rcgen.workspace = true
 tempfile = "3"
+
+[lints]
+workspace = true

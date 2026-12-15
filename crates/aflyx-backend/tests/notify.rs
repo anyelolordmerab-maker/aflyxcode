@@ -49,7 +49,7 @@ async fn reloads_announce_only_changed_domains() {
     let project = root_path.join("project");
     std::fs::create_dir_all(&project).unwrap();
     let config = project.join("aflyx.json");
-    std::fs::write(&config, r#"{"$schema": "https://opencode.ai/config.json"}"#).unwrap();
+    std::fs::write(&config, r#"{"$schema": "https://aflyxcode.pages.dev/schema/config.json"}"#).unwrap();
     let db = aflyx_storage::Database::memory().unwrap();
     let app = aflyx_core::app::App::new(global(&root_path), db, "1.2.3");
     let runner =
@@ -98,7 +98,7 @@ async fn reloads_announce_only_changed_domains() {
 
     let reload = |doc: serde_json::Value| {
         let mut doc = doc;
-        doc["$schema"] = json!("https://opencode.ai/config.json");
+        doc["$schema"] = json!("https://aflyxcode.pages.dev/schema/config.json");
         std::fs::write(&config, doc.to_string()).unwrap();
     };
 
@@ -180,7 +180,7 @@ async fn mcp_servers_start_before_the_boot_burst() {
     std::fs::create_dir_all(&project).unwrap();
     // A server that never answers stays `pending` through the burst.
     let config = json!({
-        "$schema": "https://opencode.ai/config.json",
+        "$schema": "https://aflyxcode.pages.dev/schema/config.json",
         "mcp": { "servers": {
             "off": { "type": "local", "command": ["sleep", "5"], "disabled": true },
             "local": { "type": "local", "command": ["sleep", "5"] },

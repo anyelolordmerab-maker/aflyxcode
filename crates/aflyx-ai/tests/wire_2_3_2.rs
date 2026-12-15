@@ -32,7 +32,7 @@ async fn gpt_6_2_caches_the_system_prompt_sent_as_a_developer_message() {
         .unwrap()
         .to_string();
     let model = aflyx_ai::providers::language_model(
-        "@opencode/ai/providers/openai",
+        "@aflyx/ai/providers/openai",
         "gpt-6.2-sol",
         json!({"apiKey": "fixture"}).as_object().unwrap(),
     )

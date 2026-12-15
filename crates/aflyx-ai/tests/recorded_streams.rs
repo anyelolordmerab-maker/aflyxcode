@@ -115,7 +115,7 @@ fn recorded_streams_decode() {
                 settings.insert("resourceName".into(), json!("fixture"));
                 settings.insert("accountId".into(), json!("fixture"));
                 let model = aflyx_ai::providers::language_model(
-                    &format!("@opencode/ai/providers/{package}"),
+                    &format!("@aflyx/ai/providers/{package}"),
                     &model_id,
                     &settings,
                 )

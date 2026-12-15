@@ -3594,7 +3594,7 @@ async fn with_models(h: &H, models: Value, helper: Option<&str>) {
     }
     let provider = json!({
         "name": "Test",
-        "package": "@opencode/ai/providers/openai-compatible",
+        "package": "@aflyx/ai/providers/openai-compatible",
         "settings": {"baseURL": "http://127.0.0.1:9/v1", "apiKey": "test"},
         "models": models,
     });

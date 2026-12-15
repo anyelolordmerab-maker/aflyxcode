@@ -124,7 +124,7 @@ impl Harness {
                 "compaction": {"keep": {"tokens": 32000}},
                 "providers": {"mock": {
                     "name": "Mock",
-                    "package": "@opencode/ai/providers/openai-compatible",
+                    "package": "@aflyx/ai/providers/openai-compatible",
                     "settings": {"baseURL": format!("http://127.0.0.1:{port}/v1"), "apiKey": "test"},
                     "models": {"summary-model": {"name": "Summary", "limit": {"context": 200000, "output": 32000}}}
                 }}

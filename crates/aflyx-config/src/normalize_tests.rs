@@ -1132,7 +1132,7 @@ fn autoupdate_and_plugins() {
 #[test]
 fn schema_is_metadata_and_worktree_trimmed() {
     let (encoded, _) = normalized(
-        json!({ "$schema": "https://opencode.ai/config.json", "worktree": { "directory": "  ../wt " } }),
+        json!({ "$schema": "https://aflyxcode.pages.dev/schema/config.json", "worktree": { "directory": "  ../wt " } }),
     );
     assert_eq!(encoded["worktree"], json!({ "directory": "../wt" }));
     assert!(
@@ -1518,7 +1518,7 @@ fn keeps_built_in_provider_routes_native_when_migrating() {
     let (encoded, _) = normalized(json!({
         "provider": {
             "google-vertex": {
-                "npm": "@opencode/ai/providers/google-vertex",
+                "npm": "@aflyx/ai/providers/google-vertex",
                 "options": { "project": "my-project", "location": "europe-west4" },
                 "models": { "chat": { "provider": { "npm": "@aflyx-ai/ai/providers/google-vertex/mistral" } } }
             },
@@ -1528,9 +1528,9 @@ fn keeps_built_in_provider_routes_native_when_migrating() {
     assert_eq!(
         encoded["providers"]["google-vertex"],
         json!({
-            "package": "@opencode/ai/providers/google-vertex",
+            "package": "@aflyx/ai/providers/google-vertex",
             "settings": { "project": "my-project", "location": "europe-west4" },
-            "models": { "chat": { "package": "@opencode/ai/providers/google-vertex/mistral" } }
+            "models": { "chat": { "package": "@aflyx/ai/providers/google-vertex/mistral" } }
         })
     );
     assert_eq!(
@@ -1544,7 +1544,7 @@ fn accepts_the_2_1_provider_and_model_fields() {
     let input = json!({
         "providers": {
             "custom": {
-                "package": "@opencode/ai/providers/openai-compatible",
+                "package": "@aflyx/ai/providers/openai-compatible",
                 "compatibility": { "streamUsage": false, "cacheFormat": "anthropic", "supportsEffortUpdates": false },
                 "settings": { "baseURL": "https://custom.test/v1", "encoding": "zstd" },
                 "models": {

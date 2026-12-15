@@ -337,12 +337,12 @@ fn prepare_provider_settings(
 }
 
 fn token_settings(specifier: &str, token: &str) -> Object {
-    let key = if specifier == "@opencode/ai/providers/anthropic"
-        || specifier == "@opencode/ai/providers/anthropic-compatible"
+    let key = if specifier == "@aflyx/ai/providers/anthropic"
+        || specifier == "@aflyx/ai/providers/anthropic-compatible"
     {
         "authToken"
-    } else if specifier == "@opencode/ai/providers/google-vertex"
-        || specifier.starts_with("@opencode/ai/providers/google-vertex/")
+    } else if specifier == "@aflyx/ai/providers/google-vertex"
+        || specifier.starts_with("@aflyx/ai/providers/google-vertex/")
     {
         "accessToken"
     } else {
@@ -368,7 +368,7 @@ pub fn native_credential_settings(
         }
         Some(CredentialValue::Oauth { access, .. }) => token_settings(specifier, access),
         Some(CredentialValue::External { .. }) => {
-            if specifier.starts_with("@opencode/ai/providers/amazon-bedrock") {
+            if specifier.starts_with("@aflyx/ai/providers/amazon-bedrock") {
                 let mut o = Object::new();
                 o.insert("auth".into(), Value::String("sigv4".into()));
                 return o;
@@ -573,7 +573,7 @@ fn is_opencode_host(value: Option<&str>) -> bool {
 }
 
 /// `defaultEncoding`: a configured `encoding` wins; otherwise requests to OpenCode endpoints are gzipped unless
-/// `OPENCODE_DISABLE_GZIP` is `1` or `true`.
+/// `AFLYX_DISABLE_GZIP` is `1` or `true`.
 fn default_encoding(
     resolved: &ModelInfo,
     configured: &Object,
@@ -584,7 +584,7 @@ fn default_encoding(
         return Some(explicit);
     }
     if options
-        .env("OPENCODE_DISABLE_GZIP")
+        .env("AFLYX_DISABLE_GZIP")
         .is_some_and(|v| matches!(v.to_lowercase().as_str(), "1" | "true"))
     {
         return None;
@@ -630,29 +630,29 @@ pub fn uses_api_key_auth(package: Option<&str>) -> bool {
             | "@ai-sdk/xai"
             | "@openrouter/ai-sdk-provider"
             | "@ai-sdk/azure"
-            | "@opencode/ai/providers/openai"
-            | "@opencode/ai/providers/anthropic"
-            | "@opencode/ai/providers/anthropic-compatible"
-            | "@opencode/ai/providers/baseten"
-            | "@opencode/ai/providers/cerebras"
-            | "@opencode/ai/providers/cloudflare-ai-gateway"
-            | "@opencode/ai/providers/cloudflare-workers-ai"
-            | "@opencode/ai/providers/deepinfra"
-            | "@opencode/ai/providers/deepseek"
-            | "@opencode/ai/providers/fireworks"
-            | "@opencode/ai/providers/openai-compatible"
-            | "@opencode/ai/providers/openai-compatible/decisions"
-            | "@opencode/ai/providers/google"
-            | "@opencode/ai/providers/google/interactions"
-            | "@opencode/ai/providers/groq"
-            | "@opencode/ai/providers/mistral"
-            | "@opencode/ai/providers/togetherai"
-            | "@opencode/ai/providers/vercel-ai-gateway"
-            | "@opencode/ai/providers/xai"
-            | "@opencode/ai/providers/openrouter"
-            | "@opencode/ai/providers/azure"
-    ) || name.starts_with("@opencode/ai/providers/openai/")
-        || name.starts_with("@opencode/ai/providers/azure/")
+            | "@aflyx/ai/providers/openai"
+            | "@aflyx/ai/providers/anthropic"
+            | "@aflyx/ai/providers/anthropic-compatible"
+            | "@aflyx/ai/providers/baseten"
+            | "@aflyx/ai/providers/cerebras"
+            | "@aflyx/ai/providers/cloudflare-ai-gateway"
+            | "@aflyx/ai/providers/cloudflare-workers-ai"
+            | "@aflyx/ai/providers/deepinfra"
+            | "@aflyx/ai/providers/deepseek"
+            | "@aflyx/ai/providers/fireworks"
+            | "@aflyx/ai/providers/openai-compatible"
+            | "@aflyx/ai/providers/openai-compatible/decisions"
+            | "@aflyx/ai/providers/google"
+            | "@aflyx/ai/providers/google/interactions"
+            | "@aflyx/ai/providers/groq"
+            | "@aflyx/ai/providers/mistral"
+            | "@aflyx/ai/providers/togetherai"
+            | "@aflyx/ai/providers/vercel-ai-gateway"
+            | "@aflyx/ai/providers/xai"
+            | "@aflyx/ai/providers/openrouter"
+            | "@aflyx/ai/providers/azure"
+    ) || name.starts_with("@aflyx/ai/providers/openai/")
+        || name.starts_with("@aflyx/ai/providers/azure/")
 }
 
 impl Catalog {

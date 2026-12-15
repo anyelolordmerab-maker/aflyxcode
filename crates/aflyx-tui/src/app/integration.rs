@@ -2169,7 +2169,7 @@ fn dialog_inner(cols: u16, size: Size) -> usize {
         .max(1)
 }
 
-/// `openUrl` (`@opencode/util/open`): only http(s) links, through the platform opener.
+/// `openUrl` (`@aflyx/util/open`): only http(s) links, through the platform opener.
 pub fn open_url(input: &str) -> Result<(), String> {
     let url = reqwest::Url::parse(input)
         .ok()

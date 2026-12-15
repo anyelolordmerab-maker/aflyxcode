@@ -7,7 +7,7 @@ use super::types::{HeaderMap, ProviderInfo};
 use crate::types::Compatibility;
 use std::collections::HashSet;
 
-const OPENAI_COMPATIBLE: &str = "@opencode/ai/providers/openai-compatible";
+const OPENAI_COMPATIBLE: &str = "@aflyx/ai/providers/openai-compatible";
 const REFERER: (&str, &str) = ("HTTP-Referer", "https://opencode.ai/");
 const TITLE: (&str, &str) = ("X-Title", "opencode");
 
@@ -32,7 +32,7 @@ pub fn attribution_headers(
     // Cerebras
     let mut result: Option<HeaderMap> = None;
     let current = |result: &Option<HeaderMap>| result.clone().or_else(|| headers.cloned());
-    if package == "@opencode/ai/providers/cerebras" {
+    if package == "@aflyx/ai/providers/cerebras" {
         result = Some(spread(
             current(&result).as_ref(),
             &[("X-Cerebras-3rd-Party-Integration", "opencode")],
@@ -62,7 +62,7 @@ pub fn attribution_headers(
             &[REFERER, TITLE, ("X-BILLING-INVOKE-ORIGIN", origin.as_str())],
         ));
     }
-    if package == "@opencode/ai/providers/openrouter" {
+    if package == "@aflyx/ai/providers/openrouter" {
         result = Some(spread(current(&result).as_ref(), &[REFERER, TITLE]));
     }
     if package == OPENAI_COMPATIBLE && base_url == Some("https://zenmux.ai/api/v1") {
@@ -234,10 +234,10 @@ pub struct OpencodeZen {
 
 const OPENCODE_PROVIDER: &str = "opencode";
 
-/// `OPENCODE_DISABLE_FREE_MODELS=1|true` hides zero-cost OpenCode models and keeps the keyless
+/// `AFLYX_DISABLE_FREE_MODELS=1|true` hides zero-cost OpenCode models and keeps the keyless
 /// `opencode` provider from turning itself on.
 pub fn free_models_disabled() -> bool {
-    std::env::var("OPENCODE_DISABLE_FREE_MODELS")
+    std::env::var("AFLYX_DISABLE_FREE_MODELS")
         .is_ok_and(|v| matches!(v.to_lowercase().as_str(), "1" | "true"))
 }
 
@@ -301,7 +301,7 @@ fn default_websocket(provider: &mut ProviderInfo) {
 
 /// `responsesWebSocketCapable` (azure.ts): the v1 Responses API of an `*.openai.azure.com` resource.
 pub fn azure_websocket_capable(provider: &ProviderInfo) -> bool {
-    if provider.package != "@opencode/ai/providers/azure/responses" {
+    if provider.package != "@aflyx/ai/providers/azure/responses" {
         return false;
     }
     if provider.setting("useDeploymentBasedUrls") == Some(&serde_json::Value::Bool(true)) {
@@ -340,7 +340,7 @@ impl CatalogPlugin for ResponsesWebSockets {
             if provider.id != "azure"
                 && !provider
                     .package
-                    .starts_with("@opencode/ai/providers/azure/")
+                    .starts_with("@aflyx/ai/providers/azure/")
             {
                 continue;
             }

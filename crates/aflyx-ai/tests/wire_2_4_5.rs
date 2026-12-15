@@ -327,7 +327,7 @@ fn openai_compatible_models_of_every_kind_require_a_base_url() {
     ] {
         let settings = settings.as_object().unwrap().clone();
         let chat = aflyx_ai::providers::language_model(
-            "@opencode/ai/providers/openai-compatible",
+            "@aflyx/ai/providers/openai-compatible",
             "chat-model",
             &settings,
         )
@@ -335,7 +335,7 @@ fn openai_compatible_models_of_every_kind_require_a_base_url() {
         assert_eq!(chat.message, MESSAGE);
         assert_eq!(chat.provider, "openai-compatible");
         let image = aflyx_ai::providers::media::image_model(
-            "@opencode/ai/providers/openai-compatible/images",
+            "@aflyx/ai/providers/openai-compatible/images",
             "gpt-image-2",
             &settings,
         )
@@ -344,7 +344,7 @@ fn openai_compatible_models_of_every_kind_require_a_base_url() {
         .expect("an error");
         assert_eq!(image.message, MESSAGE);
         let decision = aflyx_ai::providers::media::decision_model(
-            "@opencode/ai/providers/openai-compatible/decisions",
+            "@aflyx/ai/providers/openai-compatible/decisions",
             "jev",
             &settings,
         )
@@ -356,7 +356,7 @@ fn openai_compatible_models_of_every_kind_require_a_base_url() {
     let settings = json!({"apiKey": "compatible-key", "baseURL": "https://compatible.test/v1"});
     assert!(
         aflyx_ai::providers::language_model(
-            "@opencode/ai/providers/openai-compatible",
+            "@aflyx/ai/providers/openai-compatible",
             "chat-model",
             settings.as_object().unwrap()
         )

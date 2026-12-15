@@ -211,7 +211,7 @@ async fn recovers_sessions_from_media_count_and_payload_too_large_errors() {
             "small_model": "gateway/cf-capped-images",
             "providers": {"gateway": {
                 "name": "Gateway",
-                "package": "@opencode/ai/providers/anthropic",
+                "package": "@aflyx/ai/providers/anthropic",
                 "settings": {"baseURL": format!("http://127.0.0.1:{port}/v1"), "apiKey": "test"},
                 "models": {
                     "cf-capped-images": model(200_000, 8_000),

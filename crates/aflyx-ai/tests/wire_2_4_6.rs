@@ -14,7 +14,7 @@ fn package(name: &str, id: &str) -> LanguageModel {
     let settings =
         json!({"apiKey": "fixture", "resourceName": "fixture", "region": "ap-southeast-1"});
     aflyx_ai::providers::language_model(
-        &format!("@opencode/ai/providers/{name}"),
+        &format!("@aflyx/ai/providers/{name}"),
         id,
         settings.as_object().unwrap(),
     )

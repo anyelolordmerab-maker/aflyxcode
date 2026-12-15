@@ -1,5 +1,5 @@
 //! Provider metadata under its two names (`core/src/session/hook-message.ts`, `history.ts` `NativeWindow`, 2.4.6
-//! #68531). `@opencode/ai` now calls a message's and a part's provider metadata `native`; hooks still see it as
+//! #68531). `@aflyx/ai` now calls a message's and a part's provider metadata `native`; hooks still see it as
 //! `providerMetadata`, the name plugins have always used, and native compaction windows stored before the rename keep
 //! it under that name. aflyx's model messages carry it as `providerMetadata`, so a value given as `native` moves there,
 //! and wins when both are given.

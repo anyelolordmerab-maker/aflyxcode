@@ -1,7 +1,7 @@
 //! models.dev catalog: fetch, cache, bundled snapshot and normalization
 //! (`packages/core/src/models-dev.ts`, `packages/core/src/models-dev/v1.ts`,
 //! `packages/core/src/plugin/models-dev.ts`). The catalog is models.dev's v2 API; v1 catalogs from
-//! `OPENCODE_MODELS_PATH` or a custom mirror are converted first ([`super::models_dev_v1`]).
+//! `AFLYX_MODELS_PATH` or a custom mirror are converted first ([`super::models_dev_v1`]).
 
 use super::config::{ConfigReasoning, ConfigReasoningBudget};
 use super::models_dev_v1::{is_v1, to_v2};
@@ -546,7 +546,11 @@ fn d_api(value: &Value) -> Option<SourceApi> {
         }
         if let Some(sdk) = d_opt_record(o.get("sdk"), "")? {
             out.aisdk = d_opt_string(sdk.get("aisdk"), "")?;
-            out.opencodeai = d_opt_string(sdk.get("opencodeai"), "")?;
+            out.opencodeai = d_opt_string(sdk.get("opencodeai"), "")?
+                .map(|pkg| match pkg.strip_prefix("@opencode/ai/") {
+                    Some(rest) => format!("@aflyx/ai/{rest}"),
+                    None => pkg,
+                });
         }
         if let Some(c) = d_opt_record(o.get("compatibility"), "")? {
             out.reasoning_field = d_opt_string(c.get("reasoning_field"), "")?;
@@ -620,19 +624,19 @@ struct Route {
 /// These packages build their URL from provider settings (region, resource, account, project…), which
 /// only happens when no baseURL is set. The catalog's URL for them is a template or SDK default.
 pub const BUILDS_OWN_URL: &[&str] = &[
-    "@opencode/ai/providers/amazon-bedrock",
-    "@opencode/ai/providers/azure/chat",
-    "@opencode/ai/providers/azure/images",
-    "@opencode/ai/providers/azure/messages",
-    "@opencode/ai/providers/azure/responses",
-    "@opencode/ai/providers/cloudflare-ai-gateway",
-    "@opencode/ai/providers/cloudflare-ai-gateway/decisions",
-    "@opencode/ai/providers/cloudflare-workers-ai",
-    "@opencode/ai/providers/cloudflare-workers-ai/decisions",
-    "@opencode/ai/providers/cloudflare-workers-ai/images",
-    "@opencode/ai/providers/google-vertex/gemini",
-    "@opencode/ai/providers/google-vertex/images",
-    "@opencode/ai/providers/google-vertex/messages",
+    "@aflyx/ai/providers/amazon-bedrock",
+    "@aflyx/ai/providers/azure/chat",
+    "@aflyx/ai/providers/azure/images",
+    "@aflyx/ai/providers/azure/messages",
+    "@aflyx/ai/providers/azure/responses",
+    "@aflyx/ai/providers/cloudflare-ai-gateway",
+    "@aflyx/ai/providers/cloudflare-ai-gateway/decisions",
+    "@aflyx/ai/providers/cloudflare-workers-ai",
+    "@aflyx/ai/providers/cloudflare-workers-ai/decisions",
+    "@aflyx/ai/providers/cloudflare-workers-ai/images",
+    "@aflyx/ai/providers/google-vertex/gemini",
+    "@aflyx/ai/providers/google-vertex/images",
+    "@aflyx/ai/providers/google-vertex/messages",
     "aisdk:@jerome-benoit/sap-ai-provider-v2",
     "aisdk:@jerome-benoit/sap-ai-provider",
     "aisdk:watsonx-ai-provider",
@@ -640,16 +644,21 @@ pub const BUILDS_OWN_URL: &[&str] = &[
 
 /// Compatible packages are told the real host, so requests and saved provider state carry its ID.
 const COMPATIBLE: &[&str] = &[
-    "@opencode/ai/providers/openai-compatible",
-    "@opencode/ai/providers/anthropic-compatible",
+    "@aflyx/ai/providers/openai-compatible",
+    "@aflyx/ai/providers/anthropic-compatible",
 ];
 
-/// `loadable`: newer catalogs may name `@opencode/ai` entrypoints that older builds don't ship, so those
+/// `loadable`: newer catalogs may name `@aflyx/ai` entrypoints that older builds don't ship, so those
 /// count as no package.
 fn loadable(opencodeai: Option<&str>, unknown: &mut IndexSet<String>) -> Option<String> {
     let opencodeai = opencodeai?;
+    let normalized = match opencodeai.strip_prefix("@opencode/ai/") {
+        Some(rest) => format!("@aflyx/ai/{rest}"),
+        None => opencodeai.to_string(),
+    };
+    let opencodeai = normalized.as_str();
     let name = package_name(opencodeai);
-    if !name.starts_with("@opencode/ai/") || CATALOG_PACKAGES.contains(&name.as_str()) {
+    if !name.starts_with("@aflyx/ai/") || CATALOG_PACKAGES.contains(&name.as_str()) {
         return Some(opencodeai.to_string());
     }
     unknown.insert(name);
@@ -1812,11 +1821,11 @@ impl HttpGet for ReqwestGet {
 /// `ModelsDev.Options`.
 #[derive(Debug, Clone)]
 pub struct ModelsDevOptions {
-    /// Source origin (`OPENCODE_MODELS_URL`); empty → default.
+    /// Source origin (`AFLYX_MODELS_URL`); empty → default.
     pub url: Option<String>,
-    /// Local `api.json` override (`OPENCODE_MODELS_PATH`).
+    /// Local `api.json` override (`AFLYX_MODELS_PATH`).
     pub file: Option<PathBuf>,
-    /// Network fetch enabled (`!OPENCODE_DISABLE_MODELS_FETCH`).
+    /// Network fetch enabled (`!AFLYX_DISABLE_MODELS_FETCH`).
     pub fetch: bool,
     /// Use the bundled snapshot as boot floor.
     pub snapshot: bool,
@@ -1847,14 +1856,14 @@ fn env_truthy(value: Option<String>) -> bool {
 }
 
 impl ModelsDevOptions {
-    /// Options from `OPENCODE_MODELS_URL`, `OPENCODE_MODELS_PATH`, `OPENCODE_DISABLE_MODELS_FETCH`.
+    /// Options from `AFLYX_MODELS_URL`, `AFLYX_MODELS_PATH`, `AFLYX_DISABLE_MODELS_FETCH`.
     pub fn from_env(user_agent: impl Into<String>) -> Self {
         Self {
-            url: std::env::var("OPENCODE_MODELS_URL").ok(),
-            file: std::env::var("OPENCODE_MODELS_PATH")
+            url: std::env::var("AFLYX_MODELS_URL").ok(),
+            file: std::env::var("AFLYX_MODELS_PATH")
                 .ok()
                 .map(PathBuf::from),
-            fetch: !env_truthy(std::env::var("OPENCODE_DISABLE_MODELS_FETCH").ok()),
+            fetch: !env_truthy(std::env::var("AFLYX_DISABLE_MODELS_FETCH").ok()),
             snapshot: true,
             user_agent: user_agent.into(),
             version: "unknown".into(),

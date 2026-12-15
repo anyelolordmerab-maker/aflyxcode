@@ -9,7 +9,7 @@
 //! connection (a key saved with `/connect` or the integration's env variable, which then stays with it), and lists
 //! exactly the discovered models; until then, and after an empty answer, the models.dev definition stays. Decision
 //! models (LM Studio `type: "decision"`) answer through the OpenAI-compatible System One route
-//! (`@opencode/ai/providers/openai-compatible/decisions`).
+//! (`@aflyx/ai/providers/openai-compatible/decisions`).
 
 use super::registry::{CatalogPlugin, ProviderEditor};
 use super::types::{Activation, Capabilities, merge_overlay};
@@ -17,10 +17,10 @@ use crate::json::Object;
 use serde_json::Value;
 
 /// The package every discovered provider uses.
-pub const PACKAGE: &str = "@opencode/ai/providers/openai-compatible";
+pub const PACKAGE: &str = "@aflyx/ai/providers/openai-compatible";
 
 /// The package of discovered decision models.
-pub const DECISION_PACKAGE: &str = "@opencode/ai/providers/openai-compatible/decisions";
+pub const DECISION_PACKAGE: &str = "@aflyx/ai/providers/openai-compatible/decisions";
 
 /// One of the three local discovery plugins.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

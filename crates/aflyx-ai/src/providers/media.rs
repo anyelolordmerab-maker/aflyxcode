@@ -22,14 +22,14 @@ use serde_json::{Value, json};
 
 type Result<T> = std::result::Result<T, ProviderConfigurationError>;
 
-/// The image entrypoints (`@opencode/ai/providers/<P>/images`).
+/// The image entrypoints (`@aflyx/ai/providers/<P>/images`).
 pub fn is_image_package(package: &str) -> bool {
     package
         .strip_prefix(PREFIX)
         .is_some_and(|n| n.ends_with("/images"))
 }
 
-/// The decision entrypoints (`@opencode/ai/providers/<P>/decisions`).
+/// The decision entrypoints (`@aflyx/ai/providers/<P>/decisions`).
 pub fn is_decision_package(package: &str) -> bool {
     package
         .strip_prefix(PREFIX)
@@ -567,7 +567,7 @@ fn cloudflare_workers(model_id: &str, s: &mut Settings) -> Result<ImageModel> {
 // Videos
 // ---------------------------------------------------------------------------------------------
 
-/// The video entrypoints (`@opencode/ai/providers/<P>/videos`).
+/// The video entrypoints (`@aflyx/ai/providers/<P>/videos`).
 pub fn is_video_package(package: &str) -> bool {
     package
         .strip_prefix(PREFIX)

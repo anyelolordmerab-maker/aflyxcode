@@ -2171,7 +2171,7 @@ fn import_next_database(
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// SessionV1 schema validation (`@opencode/schema/session-v1`), decode success only
+// SessionV1 schema validation (`@aflyx/schema/session-v1`), decode success only
 // ---------------------------------------------------------------------------------------------------------------
 
 mod schema {

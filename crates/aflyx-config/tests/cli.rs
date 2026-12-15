@@ -56,7 +56,7 @@ fn includes_the_published_schema_when_creating_cli_json() {
     .unwrap();
     assert_eq!(
         config,
-        json!({ "$schema": "https://opencode.ai/v2/cli.json", "animations": false })
+        json!({ "$schema": "https://aflyxcode.pages.dev/schema/cli.json", "animations": false })
     );
     assert_eq!(tmp.json("cli.json"), config);
     assert!(tmp.read("cli.json").ends_with('\n'));
@@ -67,12 +67,12 @@ fn preserves_the_schema_in_an_existing_cli_json() {
     let tmp = Tmp::new();
     tmp.write(
         "cli.json",
-        r#"{"$schema":"https://opencode.ai/v2/cli.json","animations":true}"#,
+        r#"{"$schema":"https://aflyxcode.pages.dev/schema/cli.json","animations":true}"#,
     );
     let config = rt(service(&tmp, None).update(|d| d["animations"] = json!(false))).unwrap();
     assert_eq!(
         config,
-        json!({ "$schema": "https://opencode.ai/v2/cli.json", "animations": false })
+        json!({ "$schema": "https://aflyxcode.pages.dev/schema/cli.json", "animations": false })
     );
     assert_eq!(tmp.json("cli.json"), config);
 }
@@ -154,7 +154,7 @@ fn migrates_tui_and_kv_config_into_cli_json() {
         "prompt.paste": { "key": "ctrl+v", "preventDefault": false },
         "session.delete": false, "dialog.select.next": "ctrl+n",
     });
-    assert_eq!(config["$schema"], json!("https://opencode.ai/v2/cli.json"));
+    assert_eq!(config["$schema"], json!("https://aflyxcode.pages.dev/schema/cli.json"));
     assert_eq!(
         config["theme"],
         json!({ "name": "legacy", "mode": "light" })
@@ -198,7 +198,7 @@ fn migrates_before_the_first_update_and_does_not_remigrate_afterward() {
     .unwrap();
     tmp.write("tui.json", r#"{"theme":"changed"}"#);
     let config = rt(svc.get());
-    let expected = json!({ "$schema": "https://opencode.ai/v2/cli.json", "theme": { "name": "legacy" }, "animations": false, "mouse": false });
+    let expected = json!({ "$schema": "https://aflyxcode.pages.dev/schema/cli.json", "theme": { "name": "legacy" }, "animations": false, "mouse": false });
     assert_eq!(config, expected);
     assert_eq!(tmp.json("cli.json"), expected);
 }

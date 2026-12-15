@@ -69,3 +69,6 @@ aflyx-tunnel = { path = "../aflyx-tunnel", features = ["fake"] }
 [lib]
 name = "aflyx_cli"
 path = "src/lib.rs"
+
+[lints]
+workspace = true

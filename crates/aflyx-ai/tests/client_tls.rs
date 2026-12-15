@@ -243,7 +243,7 @@ impl Server {
 
 fn provider(base: &str, tls: Option<Value>, extra: Value) -> ProviderInfo {
     let mut provider = ProviderInfo::empty("corp");
-    provider.package = "@opencode/ai/providers/openai-compatible".into();
+    provider.package = "@aflyx/ai/providers/openai-compatible".into();
     provider.activation = Activation::Enabled;
     let mut settings = json!({"baseURL": base, "apiKey": "k"});
     if let Some(tls) = tls {
@@ -258,7 +258,7 @@ fn provider(base: &str, tls: Option<Value>, extra: Value) -> ProviderInfo {
 
 fn chat_model() -> ModelInfo {
     let mut model = ModelInfo::default_for("corp", "m1");
-    model.package = Some("@opencode/ai/providers/openai-compatible".into());
+    model.package = Some("@aflyx/ai/providers/openai-compatible".into());
     model
 }
 
@@ -439,7 +439,7 @@ async fn decision_models_present_the_certificate() {
     );
     let mut model = ModelInfo::default_for("corp", "decider");
     model.kind = Some("decision".into());
-    model.package = Some("@opencode/ai/providers/openai-compatible/decisions".into());
+    model.package = Some("@aflyx/ai/providers/openai-compatible/decisions".into());
     let MediaModel::Decision(decider) = resolve_media(
         Some(&corp),
         &model,

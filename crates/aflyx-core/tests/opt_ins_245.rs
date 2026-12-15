@@ -362,7 +362,7 @@ async fn home_memory_runs_a_daily_maintenance_session_archived_in_home() {
             "model": "mock/m1",
             "providers": {"mock": {
                 "name": "Mock",
-                "package": "@opencode/ai/providers/openai-compatible",
+                "package": "@aflyx/ai/providers/openai-compatible",
                 "settings": {"baseURL": format!("http://127.0.0.1:{port}/v1"), "apiKey": "test"},
                 "models": {"m1": {"name": "Mock One", "limit": {"context": 100000, "output": 4096}}}
             }}
@@ -521,7 +521,7 @@ fn mock_config(port: u16) -> Value {
         "model": "mock/m1",
         "providers": {"mock": {
             "name": "Mock",
-            "package": "@opencode/ai/providers/openai-compatible",
+            "package": "@aflyx/ai/providers/openai-compatible",
             "settings": {"baseURL": format!("http://127.0.0.1:{port}/v1"), "apiKey": "test"},
             "models": {"m1": {"name": "Mock One", "limit": {"context": 100000, "output": 4096}}}
         }}

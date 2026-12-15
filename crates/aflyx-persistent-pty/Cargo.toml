@@ -30,3 +30,6 @@ libc = "0.2"
 
 [dev-dependencies]
 aflyx-persistent-pty = { path = ".", features = ["testing"] }
+
+[lints]
+workspace = true

@@ -115,7 +115,7 @@ fn write_config(env: &common::Env, provider_port: u16) {
             "model": "mock/m1",
             "providers": {"mock": {
                 "name": "Mock",
-                "package": "@opencode/ai/providers/openai-compatible",
+                "package": "@aflyx/ai/providers/openai-compatible",
                 "settings": {"baseURL": format!("http://127.0.0.1:{provider_port}/v1"), "apiKey": "secret-key"},
                 "models": {"m1": {"name": "Mock One", "limit": {"context": 100000, "output": 4096}}}
             }}

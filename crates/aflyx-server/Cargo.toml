@@ -47,3 +47,6 @@ reqwest.workspace = true
 tokio-tungstenite = "0.28"
 brotli = "8"
 tempfile = "3"
+
+[lints]
+workspace = true

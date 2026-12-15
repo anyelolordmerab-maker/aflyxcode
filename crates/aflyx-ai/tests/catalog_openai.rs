@@ -124,7 +124,7 @@ fn build(
 fn codex_setup<'a>() -> Box<dyn CatalogPlugin + 'a> {
     providers(|e| {
         e.update("openai", |p| {
-            p.package = "@opencode/ai/providers/openai".into()
+            p.package = "@aflyx/ai/providers/openai".into()
         });
         e.update_model("openai", "gpt-5.5", |_| {});
         e.update_model("openai", "gpt-5.3-codex-spark", |_| {});
@@ -159,7 +159,7 @@ fn codex_setup<'a>() -> Box<dyn CatalogPlugin + 'a> {
 fn filters_the_openai_catalog_to_codex_eligible_models_under_a_chatgpt_connection() {
     let catalog = build(codex(), codex_setup(), false, vec![]);
     let provider = catalog.provider("openai").unwrap();
-    assert_eq!(provider.package, "@opencode/ai/providers/openai");
+    assert_eq!(provider.package, "@aflyx/ai/providers/openai");
     let settings = provider.settings.as_ref().unwrap();
     assert_eq!(settings["baseURL"], CODEX_BASE_URL);
     assert_eq!(settings["encoding"], "zstd");
@@ -172,7 +172,7 @@ fn filters_the_openai_catalog_to_codex_eligible_models_under_a_chatgpt_connectio
     let eligible = catalog.model("openai", "gpt-5.6-sol").unwrap();
     assert_eq!(
         eligible.package.as_deref(),
-        Some("@opencode/ai/providers/openai")
+        Some("@aflyx/ai/providers/openai")
     );
     assert_eq!(eligible.headers.as_ref().unwrap()["originator"], "opencode");
     assert_eq!(
@@ -205,7 +205,7 @@ fn filters_the_openai_catalog_to_codex_eligible_models_under_a_chatgpt_connectio
 fn keeps_the_full_openai_catalog_under_an_api_key_connection() {
     let setup = providers(|e| {
         e.update("openai", |p| {
-            p.package = "@opencode/ai/providers/openai".into()
+            p.package = "@aflyx/ai/providers/openai".into()
         });
         e.update_model("openai", "gpt-5.5", |m| m.limit = FULL);
         e.update_model("openai", "gpt-4.1", |_| {});
@@ -215,7 +215,7 @@ fn keeps_the_full_openai_catalog_under_an_api_key_connection() {
     let model = catalog.model("openai", "gpt-5.5").unwrap();
     assert_eq!(
         model.package.as_deref(),
-        Some("@opencode/ai/providers/openai")
+        Some("@aflyx/ai/providers/openai")
     );
     assert!(model.enabled);
     assert_eq!(model.limit, FULL);
@@ -241,7 +241,7 @@ fn keeps_the_full_openai_catalog_under_an_api_key_connection() {
 fn sharing_setup<'a>() -> Box<dyn CatalogPlugin + 'a> {
     providers(|e| {
         e.update("openai", |p| {
-            p.package = "@opencode/ai/providers/openai".into();
+            p.package = "@aflyx/ai/providers/openai".into();
             p.settings = Some(obj(json!({"transport": "websocket"})));
         });
         e.update_model("openai", "gpt-6.2-sol", |m| {
@@ -298,7 +298,7 @@ fn sharing_setup<'a>() -> Box<dyn CatalogPlugin + 'a> {
 fn routes_chatgpt_over_http_with_only_the_listed_catalog_fallback_models() {
     let catalog = build(sharing(), sharing_setup(), false, vec![]);
     let provider = catalog.provider("openai").unwrap();
-    assert_eq!(provider.package, "@opencode/ai/providers/openai");
+    assert_eq!(provider.package, "@aflyx/ai/providers/openai");
     let settings = provider.settings.as_ref().unwrap();
     assert_eq!(settings["transport"], "http");
     assert_eq!(settings["baseURL"], TOKEN_SHARING_BASE_URL);
@@ -322,7 +322,7 @@ fn routes_chatgpt_over_http_with_only_the_listed_catalog_fallback_models() {
     let eligible = catalog.model("openai", "gpt-6.2-sol").unwrap();
     assert_eq!(
         eligible.package.as_deref(),
-        Some("@opencode/ai/providers/openai")
+        Some("@aflyx/ai/providers/openai")
     );
     assert!(eligible.cost.is_empty());
     assert_eq!(eligible.limit, FULL);
@@ -375,7 +375,7 @@ fn routes_chatgpt_over_http_with_only_the_listed_catalog_fallback_models() {
 fn offers_the_catalogs_sign_in_with_chatgpt_list_instead_of_the_built_in_one() {
     let setup = providers(|e| {
         e.update("openai", |p| {
-            p.package = "@opencode/ai/providers/openai".into()
+            p.package = "@aflyx/ai/providers/openai".into()
         });
         for id in ["gpt-5.5", "gpt-6-sol", "gpt-7"] {
             e.update_model("openai", id, |_| {});
@@ -412,7 +412,7 @@ fn offers_only_the_catalogs_codex_list_under_a_chatgpt_connection() {
     let setup = || {
         providers(|e| {
             e.update("openai", |p| {
-                p.package = "@opencode/ai/providers/openai".into()
+                p.package = "@aflyx/ai/providers/openai".into()
             });
             for id in ["gpt-5.5", "gpt-6-sol", "gpt-6-sol-fast", "gpt-7"] {
                 e.update_model("openai", id, |m| m.cost = paid());
@@ -705,7 +705,7 @@ fn compaction_uses_plugin_defaults_but_allows_later_model_and_variant_overrides(
         let setup = || {
             providers(|e| {
                 e.update("openai", |p| {
-                    p.package = "@opencode/ai/providers/openai/responses".into()
+                    p.package = "@aflyx/ai/providers/openai/responses".into()
                 });
                 // Token sharing keeps only its fallback models: gpt-6-astra and gpt-6.1-sol stand in for
                 // upstream's gpt-5.6-sol and gpt-6-astra, all pointing at gpt-6-sol (2.4.1: gpt-5.5 left the list).
@@ -801,7 +801,7 @@ async fn sends_mid_session_reasoning_effort_switches_in_a_form_its_backend_accep
         let chatgpt = sign_in != SignIn::None;
         let setup = providers(|e| {
             e.update("openai", |p| {
-                p.package = "@opencode/ai/providers/openai".into()
+                p.package = "@aflyx/ai/providers/openai".into()
             });
             e.update_model("openai", "gpt-6.1-sol", |m| {
                 m.variants = ["high", "max"]
@@ -913,13 +913,13 @@ async fn sends_mid_session_reasoning_effort_switches_in_a_form_its_backend_accep
 async fn offers_gpt_image_2_after_a_codex_sign_in() {
     let setup = providers(|e| {
         e.update("openai", |p| {
-            p.package = "@opencode/ai/providers/openai".into()
+            p.package = "@aflyx/ai/providers/openai".into()
         });
         e.update_model("openai", "gpt-5.6-sol", |_| {});
         for id in ["gpt-image-2", "gpt-image-1.5"] {
             e.update_model("openai", id, |m| {
                 m.kind = Some("image".into());
-                m.package = Some("@opencode/ai/providers/openai/images".into());
+                m.package = Some("@aflyx/ai/providers/openai/images".into());
                 m.cost = paid();
             });
         }

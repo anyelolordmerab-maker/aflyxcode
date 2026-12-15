@@ -40,3 +40,6 @@ required-features = ["fake"]
 
 [[example]]
 name = "tunnel_probe"
+
+[lints]
+workspace = true

@@ -73,7 +73,7 @@ async fn generates_and_records_only_its_usage() {
             "model": "mock/m1",
             "providers": {"mock": {
                 "name": "Mock",
-                "package": "@opencode/ai/providers/openai-compatible",
+                "package": "@aflyx/ai/providers/openai-compatible",
                 "settings": {"baseURL": format!("http://127.0.0.1:{port}/v1"), "apiKey": "test"},
                 "models": {"m1": {"name": "Mock One", "limit": {"context": 200000, "output": 32000},
                                   "cost": {"input": 1, "output": 2, "cache": {"read": 0.1, "write": 0.5}}}}

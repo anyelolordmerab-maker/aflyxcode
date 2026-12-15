@@ -3,7 +3,7 @@
 //! filters, Responses item ids), Azure Messages for Foundry Claude, Gemini tool-use prompts and finish codes, Google
 //! Interactions failures, Cohere streams that end early, predicate `criteria` and the transport's system codes.
 //!
-//! With `OPENCODE_SCRATCH` (holding the 2.2.7 checkout `src/opencode-2.2.7`) and `OPENCODE_BUN_PATH`, the corpus of recorded
+//! With `AFLYX_SCRATCH` (holding the 2.2.7 checkout `src/opencode-2.2.7`) and `AFLYX_BUN_PATH`, the corpus of recorded
 //! responses also decodes with upstream 2.2.7's own routes, and a set of requests compiles with them, for comparison.
 
 #[path = "common/http_mock.rs"]
@@ -240,7 +240,7 @@ async fn chat_keeps_an_opaque_without_reasoning_text() {
 fn copilot_responses() -> LLMRequest {
     let s = object(json!({"apiKey": "test-key", "baseURL": "https://api.githubcopilot.test"}));
     let model = aflyx_ai::providers::language_model(
-        "@opencode/ai/providers/openai-compatible-responses",
+        "@aflyx/ai/providers/openai-compatible-responses",
         "gpt-5",
         &s,
     )
@@ -366,7 +366,7 @@ fn interactions() -> LLMRequest {
     let s = object(json!({"apiKey": "test", "baseURL": "https://generativelanguage.test/v1beta"}));
     LLMRequest::new(
         aflyx_ai::providers::language_model(
-            "@opencode/ai/providers/google/interactions",
+            "@aflyx/ai/providers/google/interactions",
             "gemini-3.8-flash",
             &s,
         )
@@ -550,7 +550,7 @@ async fn decide(
             .with_auth(auth::bearer_options(Some("openai-key".into()), &[]))
             .model(id, None, Some(Map::new())),
         _ => aflyx_ai::providers::media::decision_model(
-            &format!("@opencode/ai/providers/{package}"),
+            &format!("@aflyx/ai/providers/{package}"),
             id,
             &settings,
         )
@@ -612,7 +612,7 @@ async fn predicate_criteria() {
 async fn azure_messages_for_foundry_claude() {
     let messages = |settings: Value| {
         aflyx_ai::providers::language_model(
-            "@opencode/ai/providers/azure/messages",
+            "@aflyx/ai/providers/azure/messages",
             "claude-haiku-4-5",
             &object(settings),
         )
@@ -705,8 +705,8 @@ async fn refused_connections_carry_bun_codes() {
 /// The 2.2.7 checkout's `packages/ai` and the Bun binary, when both are available.
 fn upstream() -> Option<(std::path::PathBuf, String)> {
     let (Ok(scratch), Ok(bun)) = (
-        std::env::var("OPENCODE_SCRATCH"),
-        std::env::var("OPENCODE_BUN_PATH"),
+        std::env::var("AFLYX_SCRATCH"),
+        std::env::var("AFLYX_BUN_PATH"),
     ) else {
         return None;
     };
@@ -792,7 +792,7 @@ writeFileSync(process.argv[3], JSON.stringify(out))
 
 /// Decodes every recorded success response of the corpus (`tests/fixtures/recorded`, upstream's recordings, with
 /// 2.2.7's Azure Messages and Foundry recordings) with upstream 2.2.7's own route and with aflyx, and compares the
-/// events. Needs `OPENCODE_SCRATCH` and `OPENCODE_BUN_PATH`; skipped otherwise.
+/// events. Needs `AFLYX_SCRATCH` and `AFLYX_BUN_PATH`; skipped otherwise.
 #[test]
 fn recordings_decode_like_upstream_2_2_7() {
     let Some((ai, bun)) = upstream() else { return };
@@ -839,7 +839,7 @@ fn recordings_decode_like_upstream_2_2_7() {
                     .to_string();
                 let settings = json!({"apiKey": "fixture", "region": "us-east-1", "resourceName": "fixture", "accountId": "fixture"});
                 let model = aflyx_ai::providers::language_model(
-                    &format!("@opencode/ai/providers/{package_name}"),
+                    &format!("@aflyx/ai/providers/{package_name}"),
                     &id,
                     settings.as_object().unwrap(),
                 )
@@ -940,8 +940,8 @@ writeFileSync(process.argv[3], JSON.stringify(out))
 "#;
 
 /// Compiles requests on the routes 2.2.7 added or changed with upstream's routes (capturing the HTTP request) and
-/// with aflyx, and compares the URL, the body text (key order included) and the auth headers. Needs `OPENCODE_SCRATCH`
-/// and `OPENCODE_BUN_PATH`; skipped otherwise.
+/// with aflyx, and compares the URL, the body text (key order included) and the auth headers. Needs `AFLYX_SCRATCH`
+/// and `AFLYX_BUN_PATH`; skipped otherwise.
 #[tokio::test]
 async fn request_bodies_match_upstream_2_2_7() {
     let Some((ai, bun)) = upstream() else { return };
@@ -964,7 +964,7 @@ async fn request_bodies_match_upstream_2_2_7() {
     for case in &cases {
         let package_name = case["package"].as_str().unwrap();
         let model = aflyx_ai::providers::language_model(
-            &format!("@opencode/ai/providers/{package_name}"),
+            &format!("@aflyx/ai/providers/{package_name}"),
             case["model"].as_str().unwrap(),
             case["settings"].as_object().unwrap(),
         )

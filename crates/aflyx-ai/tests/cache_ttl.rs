@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 fn package(package: &str, id: &str, settings: Value) -> LanguageModel {
     let settings = settings.as_object().cloned().unwrap_or_default();
-    aflyx_ai::providers::language_model(&format!("@opencode/ai/providers/{package}"), id, &settings)
+    aflyx_ai::providers::language_model(&format!("@aflyx/ai/providers/{package}"), id, &settings)
         .unwrap()
 }
 

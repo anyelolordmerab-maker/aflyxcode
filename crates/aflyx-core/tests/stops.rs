@@ -164,7 +164,7 @@ async fn runs_do_not_stop_early() {
             "model": "mock/m1",
             "providers": {"mock": {
                 "name": "Mock",
-                "package": "@opencode/ai/providers/openai-compatible",
+                "package": "@aflyx/ai/providers/openai-compatible",
                 "settings": {"baseURL": format!("http://127.0.0.1:{port}/v1"), "apiKey": "test"},
                 "models": {"m1": {"name": "Mock One", "limit": {"context": 100000, "output": 4096}}}
             }}

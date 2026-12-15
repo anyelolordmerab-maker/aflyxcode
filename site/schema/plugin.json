@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aflyxcode.pages.dev/schema/plugin.json",
+  "title": "AflyxCode native plugin manifest",
+  "description": "JSON representation of plugin.toml for native AflyxCode plugins (declarative tools/skills/commands and optional sidecar executable).",
+  "type": "object",
+  "required": [
+    "name",
+    "version"
+  ],
+  "properties": {
+    "name": {
+      "type": "string",
+      "pattern": "^@aflyx/[a-z0-9][a-z0-9._-]*$|^[a-z0-9][a-z0-9._-]*$",
+      "description": "Plugin identifier; prefer @aflyx/<name>."
+    },
+    "version": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string"
+    },
+    "description_i18n": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "entry": {
+      "type": "string",
+      "description": "Optional sidecar executable or script path."
+    },
+    "transport": {
+      "type": "string",
+      "enum": [
+        "stdio",
+        "http_loopback",
+        "none"
+      ]
+    },
+    "tools": {
+      "type": "array",
+      "items": {
+        "type": [
+          "string",
+          "object"
+        ]
+      }
+    },
+    "skills": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "commands": {
+      "type": "array",
+      "items": {
+        "type": [
+          "string",
+          "object"
+        ]
+      }
+    },
+    "hooks": {
+      "type": "object"
+    },
+    "panels": {
+      "type": "array",
+      "items": {
+        "type": [
+          "string",
+          "object"
+        ]
+      }
+    },
+    "permissions": {
+      "type": "object"
+    },
+    "compat": {
+      "type": "object"
+    }
+  },
+  "additionalProperties": true
+}

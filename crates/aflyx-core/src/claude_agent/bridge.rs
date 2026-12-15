@@ -1,6 +1,6 @@
 //! The Claude Agent language model (`aisdk.ts` `sdk` hook + `ClaudeAgentLanguageModel.doStream`),
 //! served natively in front of the location's sidecar AI SDK bridge: models of provider
-//! `claude-agent` with package `@opencode/claude-agent` never reach the sidecar.
+//! `claude-agent` with package `@aflyx/claude-agent` never reach the sidecar.
 //!
 //! External plugins' `aisdk.sdk` hooks cannot replace this model (upstream's own hook runs first,
 //! but a later external hook could still swap the SDK; aflyx does not support that).
@@ -318,13 +318,13 @@ mod tests {
     #[test]
     fn detects_the_package() {
         assert!(is_claude(
-            &json!({ "providerID": "claude-agent", "package": "aisdk:@opencode/claude-agent" })
+            &json!({ "providerID": "claude-agent", "package": "aisdk:@aflyx/claude-agent" })
         ));
         assert!(!is_claude(
             &json!({ "providerID": "claude-agent", "package": "aisdk:other" })
         ));
         assert!(!is_claude(
-            &json!({ "providerID": "x", "package": "aisdk:@opencode/claude-agent" })
+            &json!({ "providerID": "x", "package": "aisdk:@aflyx/claude-agent" })
         ));
     }
 }

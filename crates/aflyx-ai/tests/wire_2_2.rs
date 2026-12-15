@@ -19,7 +19,7 @@ fn settings(value: Value) -> serde_json::Map<String, Value> {
 fn package(name: &str, id: &str, extra: Value) -> LanguageModel {
     let mut s = settings(json!({"apiKey": "test"}));
     s.extend(settings(extra));
-    aflyx_ai::providers::language_model(&format!("@opencode/ai/providers/{name}"), id, &s).unwrap()
+    aflyx_ai::providers::language_model(&format!("@aflyx/ai/providers/{name}"), id, &s).unwrap()
 }
 
 fn messages(value: Value) -> Vec<Message> {
@@ -728,7 +728,7 @@ async fn bedrock_options_recordings() {
         let mut s = settings(json!({"apiKey": "fixture", "region": "us-east-1"}));
         s.extend(settings(options));
         let model =
-            aflyx_ai::providers::language_model("@opencode/ai/providers/amazon-bedrock", id, &s)
+            aflyx_ai::providers::language_model("@aflyx/ai/providers/amazon-bedrock", id, &s)
                 .unwrap();
         let mut req = LLMRequest::new(model).prompt(prompt);
         req.cache = Some(CachePolicy::none());
@@ -968,12 +968,12 @@ const ADDED_2_2_7: [&str; 3] = [
 
 /// Decodes every recorded success response of the corpus (`tests/fixtures/recorded`, upstream's recordings) with
 /// upstream's own route (Bun on the 2.2.2 checkout, `packages/ai`) and with aflyx, and compares the events. Needs
-/// `OPENCODE_SCRATCH` and `OPENCODE_BUN_PATH`; skipped otherwise.
+/// `AFLYX_SCRATCH` and `AFLYX_BUN_PATH`; skipped otherwise.
 #[test]
 fn recordings_decode_like_upstream() {
     let (Ok(scratch), Ok(bun)) = (
-        std::env::var("OPENCODE_SCRATCH"),
-        std::env::var("OPENCODE_BUN_PATH"),
+        std::env::var("AFLYX_SCRATCH"),
+        std::env::var("AFLYX_BUN_PATH"),
     ) else {
         return;
     };
@@ -1030,7 +1030,7 @@ fn recordings_decode_like_upstream() {
                     .to_string();
                 let settings = json!({"apiKey": "fixture", "region": "us-east-1", "resourceName": "fixture", "accountId": "fixture"});
                 let model = aflyx_ai::providers::language_model(
-                    &format!("@opencode/ai/providers/{package_name}"),
+                    &format!("@aflyx/ai/providers/{package_name}"),
                     &id,
                     settings.as_object().unwrap(),
                 )
@@ -1176,12 +1176,12 @@ fn case_request(model: LanguageModel, spec: &Value) -> LLMRequest {
 
 /// Compiles the 2.2 request options with upstream's routes (Bun on the 2.2.2 checkout, capturing the HTTP request)
 /// and with aflyx, and compares the URL, the body text (key order included) and the headers that carry protocol
-/// state. Needs `OPENCODE_SCRATCH` and `OPENCODE_BUN_PATH`; skipped otherwise.
+/// state. Needs `AFLYX_SCRATCH` and `AFLYX_BUN_PATH`; skipped otherwise.
 #[tokio::test]
 async fn request_bodies_match_upstream() {
     let (Ok(scratch), Ok(bun)) = (
-        std::env::var("OPENCODE_SCRATCH"),
-        std::env::var("OPENCODE_BUN_PATH"),
+        std::env::var("AFLYX_SCRATCH"),
+        std::env::var("AFLYX_BUN_PATH"),
     ) else {
         return;
     };
@@ -1258,7 +1258,7 @@ async fn request_bodies_match_upstream() {
     for case in &cases {
         let package_name = case["package"].as_str().unwrap();
         let model = aflyx_ai::providers::language_model(
-            &format!("@opencode/ai/providers/{package_name}"),
+            &format!("@aflyx/ai/providers/{package_name}"),
             case["model"].as_str().unwrap(),
             case["settings"].as_object().unwrap(),
         )

@@ -40,7 +40,7 @@ async fn prepare(
 #[tokio::test]
 async fn openai_channel() {
     let (offers, prepared) = prepare(model(
-        "@opencode/ai/providers/openai",
+        "@aflyx/ai/providers/openai",
         json!({"apiKey": "k"}),
     ))
     .await;
@@ -73,7 +73,7 @@ async fn openai_channel() {
 
     // An explicit `openai-beta` header is kept.
     let mut request = LLMRequest::new(model(
-        "@opencode/ai/providers/openai",
+        "@aflyx/ai/providers/openai",
         json!({"apiKey": "k", "baseURL": "http://127.0.0.1:9/v1"}),
     ))
     .prompt("hi");
@@ -101,7 +101,7 @@ async fn openai_channel() {
 #[tokio::test]
 async fn azure_channel_only_on_the_v1_resource_endpoint() {
     let (offers, prepared) = prepare(model(
-        "@opencode/ai/providers/azure",
+        "@aflyx/ai/providers/azure",
         json!({"apiKey": "k", "resourceName": "res"}),
     ))
     .await;
@@ -118,13 +118,13 @@ async fn azure_channel_only_on_the_v1_resource_endpoint() {
     assert!(prepared.headers.get("openai-beta").is_none());
 
     let (offers, _) = prepare(model(
-        "@opencode/ai/providers/azure",
+        "@aflyx/ai/providers/azure",
         json!({"apiKey": "k", "resourceName": "res", "apiVersion": "2025-04-01-preview"}),
     ))
     .await;
     assert!(!offers);
     let (offers, _) = prepare(model(
-        "@opencode/ai/providers/azure",
+        "@aflyx/ai/providers/azure",
         json!({"apiKey": "k", "baseURL": "https://gateway.example.com/openai"}),
     ))
     .await;
@@ -132,7 +132,7 @@ async fn azure_channel_only_on_the_v1_resource_endpoint() {
     // The chat route has no channel.
     assert!(
         model(
-            "@opencode/ai/providers/azure/chat",
+            "@aflyx/ai/providers/azure/chat",
             json!({"apiKey": "k", "resourceName": "res"})
         )
         .route
@@ -144,16 +144,16 @@ async fn azure_channel_only_on_the_v1_resource_endpoint() {
 #[tokio::test]
 async fn xai_channel_and_http_only_routes() {
     let (offers, prepared) =
-        prepare(model("@opencode/ai/providers/xai", json!({"apiKey": "k"}))).await;
+        prepare(model("@aflyx/ai/providers/xai", json!({"apiKey": "k"}))).await;
     assert!(offers);
     let prepared = prepared.unwrap();
     assert_eq!(prepared.url, "wss://api.x.ai/v1/responses");
     assert_eq!(prepared.rotate_after_ms, Some(24 * 60 * 1000));
     assert!(prepared.headers.get("openai-beta").is_none());
     for package in [
-        "@opencode/ai/providers/meta",
-        "@opencode/ai/providers/anthropic",
-        "@opencode/ai/providers/openai-compatible",
+        "@aflyx/ai/providers/meta",
+        "@aflyx/ai/providers/anthropic",
+        "@aflyx/ai/providers/openai-compatible",
     ] {
         let settings = json!({"apiKey": "k", "baseURL": "https://example.com/v1"});
         if let Ok(m) = language_model(package, "m1", settings.as_object().unwrap()) {

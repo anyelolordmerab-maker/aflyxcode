@@ -264,9 +264,9 @@ pub struct Route {
 pub fn route_for(model_id: &str, advertised: Option<Endpoint>, root: &str) -> Route {
     let endpoint = advertised.unwrap_or_else(|| fallback_endpoint(model_id));
     let package = match endpoint {
-        Endpoint::Messages => "@opencode/ai/providers/anthropic",
-        Endpoint::Responses => "@opencode/ai/providers/openai-compatible-responses",
-        Endpoint::Chat => "@opencode/ai/providers/openai-compatible",
+        Endpoint::Messages => "@aflyx/ai/providers/anthropic",
+        Endpoint::Responses => "@aflyx/ai/providers/openai-compatible-responses",
+        Endpoint::Chat => "@aflyx/ai/providers/openai-compatible",
     };
     let base_url = if endpoint == Endpoint::Messages {
         format!("{root}/v1")
@@ -545,8 +545,8 @@ impl CatalogPlugin for GithubCopilot {
         for id in ids {
             editor.update_model(PROVIDER_ID, &id, |model| {
                 let advertised = match model.package.as_deref() {
-                    Some("@opencode/ai/providers/anthropic") => Some(Endpoint::Messages),
-                    Some("@opencode/ai/providers/openai") => Some(Endpoint::Responses),
+                    Some("@aflyx/ai/providers/anthropic") => Some(Endpoint::Messages),
+                    Some("@aflyx/ai/providers/openai") => Some(Endpoint::Responses),
                     _ => None,
                 };
                 let route = route_for(&model.model_id, advertised, &base_url);
@@ -612,7 +612,7 @@ mod tests {
         let model = build("claude", &messages, "http://x", None);
         assert_eq!(
             model.package.as_deref(),
-            Some("@opencode/ai/providers/anthropic")
+            Some("@aflyx/ai/providers/anthropic")
         );
         assert_eq!(
             serde_json::to_value(&model.settings).unwrap(),
@@ -646,7 +646,7 @@ mod tests {
         // No advertised endpoint: by model id (`haiku` → Chat Completions).
         assert_eq!(
             model.package.as_deref(),
-            Some("@opencode/ai/providers/openai-compatible")
+            Some("@aflyx/ai/providers/openai-compatible")
         );
         assert_eq!(
             serde_json::to_value(&model.settings).unwrap(),
@@ -689,7 +689,7 @@ mod tests {
         );
         assert_eq!(
             model.package.as_deref(),
-            Some("@opencode/ai/providers/openai-compatible-responses")
+            Some("@aflyx/ai/providers/openai-compatible-responses")
         );
         assert_eq!(model.variants[0].settings, json!({"reasoningEffort": "low", "reasoningSummary": "auto", "include": ["reasoning.encrypted_content"]}).as_object().cloned());
     }
@@ -697,15 +697,15 @@ mod tests {
     fn copilot_editor() -> ProviderEditor {
         let mut editor = ProviderEditor::new();
         let mut info = super::super::types::ProviderInfo::empty(PROVIDER_ID);
-        info.package = "@opencode/ai/providers/openai-compatible".into();
+        info.package = "@aflyx/ai/providers/openai-compatible".into();
         let mut claude = ModelInfo::default_for(PROVIDER_ID, "claude-sonnet-4.6");
-        claude.package = Some("@opencode/ai/providers/anthropic".into());
+        claude.package = Some("@aflyx/ai/providers/anthropic".into());
         claude.settings = json!({"baseURL": "https://api.githubcopilot.com/v1"})
             .as_object()
             .cloned();
         let gpt = ModelInfo::default_for(PROVIDER_ID, "gpt-5.4");
         let mut responses = ModelInfo::default_for(PROVIDER_ID, "gpt-5.5");
-        responses.package = Some("@opencode/ai/providers/openai".into());
+        responses.package = Some("@aflyx/ai/providers/openai".into());
         editor.add(
             info,
             vec![
@@ -788,7 +788,7 @@ mod tests {
         let claude = &record.models["claude-sonnet-4.6"];
         assert_eq!(
             claude.package.as_deref(),
-            Some("@opencode/ai/providers/anthropic")
+            Some("@aflyx/ai/providers/anthropic")
         );
         assert_eq!(
             serde_json::to_value(&claude.settings).unwrap(),
@@ -796,7 +796,7 @@ mod tests {
         );
         assert_eq!(
             record.models["gpt-5.4"].package.as_deref(),
-            Some("@opencode/ai/providers/openai-compatible-responses")
+            Some("@aflyx/ai/providers/openai-compatible-responses")
         );
         assert_eq!(
             serde_json::to_value(&record.models["gpt-5.4"].settings).unwrap(),
@@ -804,11 +804,11 @@ mod tests {
         );
         assert_eq!(
             record.models["gpt-5.5"].package.as_deref(),
-            Some("@opencode/ai/providers/openai-compatible-responses")
+            Some("@aflyx/ai/providers/openai-compatible-responses")
         );
         assert_eq!(
             record.models[CHAT_ALIAS].package.as_deref(),
-            Some("@opencode/ai/providers/openai-compatible-responses")
+            Some("@aflyx/ai/providers/openai-compatible-responses")
         );
         // A connection whose model sync failed: its API base for every model (`/v1` for Messages).
         let mut editor = copilot_editor();
@@ -840,14 +840,14 @@ mod tests {
     fn routes_fallback_models_to_native_copilot_apis() {
         let root = DEFAULT_BASE_URL;
         let messages = (
-            "@opencode/ai/providers/anthropic",
+            "@aflyx/ai/providers/anthropic",
             "https://api.githubcopilot.com/v1".to_string(),
         );
         let responses = (
-            "@opencode/ai/providers/openai-compatible-responses",
+            "@aflyx/ai/providers/openai-compatible-responses",
             root.to_string(),
         );
-        let chat = ("@opencode/ai/providers/openai-compatible", root.to_string());
+        let chat = ("@aflyx/ai/providers/openai-compatible", root.to_string());
         let route = |id: &str, advertised: Option<Endpoint>| {
             let r = route_for(id, advertised, root);
             (r.package, r.base_url)
@@ -897,7 +897,7 @@ mod tests {
         assert_eq!(auto.name, "Auto");
         assert_eq!(
             auto.package.as_deref(),
-            Some("@opencode/ai/providers/openai-compatible")
+            Some("@aflyx/ai/providers/openai-compatible")
         );
         assert_eq!(
             serde_json::to_value(&auto.settings).unwrap(),
@@ -952,7 +952,7 @@ mod tests {
         assert_eq!(record.source_connection.as_deref(), Some("credential:c"));
         assert_eq!(
             record.provider.package,
-            "@opencode/ai/providers/openai-compatible"
+            "@aflyx/ai/providers/openai-compatible"
         );
     }
 

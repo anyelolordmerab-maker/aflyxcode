@@ -1,7 +1,7 @@
 //! Native provider packages (`packages/ai/src/providers/*.ts`): `settings → LanguageModel`.
 //!
 //! [`language_model`] is the entry point used by the catalog resolver. `package` is a native entrypoint
-//! such as `"@opencode/ai/providers/anthropic"`; `settings` is the flat settings record: connection keys
+//! such as `"@aflyx/ai/providers/anthropic"`; `settings` is the flat settings record: connection keys
 //! (`apiKey`, `baseURL`, `headers`, `body`, plus provider-specific keys like `region`, `project`,
 //! `resourceName`) and everything else becomes provider options for the route's protocol.
 
@@ -24,7 +24,7 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 use wrappers::{Gateway, GatewayApi};
 
-pub const PREFIX: &str = "@opencode/ai/providers/";
+pub const PREFIX: &str = "@aflyx/ai/providers/";
 
 type Result<T> = std::result::Result<T, ProviderConfigurationError>;
 
@@ -1900,7 +1900,7 @@ mod tests {
     #[test]
     fn builds_known_packages() {
         let m = language_model(
-            "@opencode/ai/providers/anthropic",
+            "@aflyx/ai/providers/anthropic",
             "claude-sonnet-4-5",
             &settings(json!({"apiKey": "k", "thinking": {"type": "adaptive"}})),
         )
@@ -1912,7 +1912,7 @@ mod tests {
             json!({"type": "adaptive"})
         );
         let m = language_model(
-            "@opencode/ai/providers/openai",
+            "@aflyx/ai/providers/openai",
             "gpt-5",
             &settings(json!({"apiKey": "k"})),
         )
@@ -1922,7 +1922,7 @@ mod tests {
         assert_eq!(po["reasoningEffort"], "medium");
         assert_eq!(po["store"], false);
         let m = language_model(
-            "@opencode/ai/providers/openai-compatible",
+            "@aflyx/ai/providers/openai-compatible",
             "llama",
             &settings(json!({"baseURL": "http://localhost:1234/v1", "provider": "lmstudio"})),
         )
@@ -1930,10 +1930,10 @@ mod tests {
         assert_eq!(m.route.provider_metadata_key.as_deref(), Some("lmstudio"));
         assert_eq!(m.provider, "lmstudio");
         let err =
-            language_model("@opencode/ai/providers/azure", "gpt", &Object::new()).unwrap_err();
+            language_model("@aflyx/ai/providers/azure", "gpt", &Object::new()).unwrap_err();
         assert_eq!(err.message, "Azure requires resourceName or baseURL");
         let err = language_model(
-            "@opencode/ai/providers/anthropic",
+            "@aflyx/ai/providers/anthropic",
             "c",
             &settings(json!({"apiKey": "a", "authToken": "b"})),
         )
@@ -1943,7 +1943,7 @@ mod tests {
             "Anthropic apiKey cannot be combined with authToken"
         );
         let m = language_model(
-            "@opencode/ai/providers/azure",
+            "@aflyx/ai/providers/azure",
             "gpt-5",
             &settings(json!({"resourceName": "res"})),
         )
@@ -1954,7 +1954,7 @@ mod tests {
         );
         assert_eq!(m.route.endpoint.query["api-version"], "v1");
         let m = language_model(
-            "@opencode/ai/providers/amazon-bedrock",
+            "@aflyx/ai/providers/amazon-bedrock",
             "anthropic.claude",
             &settings(json!({"region": "eu-west-1", "apiKey": "x"})),
         )
@@ -1971,7 +1971,7 @@ mod tests {
             );
             let result = language_model(package, "model-x", &s);
             if package.contains("google-vertex")
-                && package != &"@opencode/ai/providers/google-vertex"
+                && package != &"@aflyx/ai/providers/google-vertex"
                 && !package.ends_with("gemini")
                 && !package.ends_with("interactions")
             {

@@ -22,7 +22,7 @@ fn png() -> MediaAsset {
 
 fn image_model(package: &str, id: &str, settings: Value) -> image::ImageModel {
     aflyx_ai::providers::media::image_model(
-        &format!("@opencode/ai/providers/{package}"),
+        &format!("@aflyx/ai/providers/{package}"),
         id,
         &object(settings),
     )
@@ -32,7 +32,7 @@ fn image_model(package: &str, id: &str, settings: Value) -> image::ImageModel {
 
 fn decision_model(package: &str, id: &str, settings: Value) -> decision::DecisionModel {
     aflyx_ai::providers::media::decision_model(
-        &format!("@opencode/ai/providers/{package}"),
+        &format!("@aflyx/ai/providers/{package}"),
         id,
         &object(settings),
     )

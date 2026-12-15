@@ -68,7 +68,7 @@ fn keeps_cloudflare_ai_gateway_on_native_gateway() {
                 "cloudflare-ai-gateway"
             )
             .unwrap()["package"],
-            "@opencode/ai/providers/cloudflare-ai-gateway"
+            "@aflyx/ai/providers/cloudflare-ai-gateway"
         );
     }
 }
@@ -83,7 +83,7 @@ fn maps_vercel_ai_gateway() {
             "vercel"
         ),
         Some(json!({
-            "package": "@opencode/ai/providers/vercel-ai-gateway",
+            "package": "@aflyx/ai/providers/vercel-ai-gateway",
             "settings": {"apiKey": "secret", "gateway": {"order": ["anthropic"]}, "reasoningEffort": "high"},
             "headers": {"x-gateway": "test"},
             "body": {"custom": true},
@@ -99,7 +99,7 @@ fn maps_openai_family_packages() {
             json!({"apiKey": "secret", "baseURL": "https://api.meta.ai/v1", "organization": "org", "reasoningEffort": "xhigh", "reasoningSummary": "auto", "include": ["reasoning.encrypted_content"], "truncation": "auto"})
         ),
         Some(json!({
-            "package": "@opencode/ai/providers/openai",
+            "package": "@aflyx/ai/providers/openai",
             "settings": {"apiKey": "secret", "baseURL": "https://api.meta.ai/v1", "reasoningEffort": "xhigh", "reasoningSummary": "auto", "include": ["reasoning.encrypted_content"], "truncation": "auto", "organization": "org"},
         }))
     );
@@ -110,7 +110,7 @@ fn maps_openai_family_packages() {
     .unwrap();
     assert_eq!(
         compatible,
-        json!({"package": "@opencode/ai/providers/openai-compatible", "settings": {"baseURL": "https://example.com/v1", "provider": "test-provider", "reasoningEffort": "high"}})
+        json!({"package": "@aflyx/ai/providers/openai-compatible", "settings": {"baseURL": "https://example.com/v1", "provider": "test-provider", "reasoningEffort": "high"}})
     );
     // `provider` is appended after the translated settings.
     assert_eq!(
@@ -124,7 +124,7 @@ fn maps_anthropic_settings() {
     let settings = json!({"authToken": "token", "baseURL": "https://anthropic.example/v1", "thinking": {"type": "adaptive", "display": "summarized"}, "effort": "high"});
     assert_eq!(
         map("@ai-sdk/anthropic", settings.clone()),
-        Some(json!({"package": "@opencode/ai/providers/anthropic", "settings": settings}))
+        Some(json!({"package": "@aflyx/ai/providers/anthropic", "settings": settings}))
     );
 }
 
@@ -137,14 +137,14 @@ fn maps_simple_chat_providers() {
                 json!({"apiKey": "secret", "baseURL": format!("https://{name}.example/v1"), "headers": {"x-provider": name}, "reasoningEffort": "high", "customOption": {"enabled": true}})
             ),
             Some(json!({
-                "package": format!("@opencode/ai/providers/{name}"),
+                "package": format!("@aflyx/ai/providers/{name}"),
                 "settings": {"apiKey": "secret", "baseURL": format!("https://{name}.example/v1"), "reasoningEffort": "high", "customOption": {"enabled": true}},
                 "headers": {"x-provider": name},
             }))
         );
         assert_eq!(
             map(&format!("@ai-sdk/{name}"), json!({})),
-            Some(json!({"package": format!("@opencode/ai/providers/{name}"), "settings": {}}))
+            Some(json!({"package": format!("@aflyx/ai/providers/{name}"), "settings": {}}))
         );
     }
 }
@@ -154,7 +154,7 @@ fn maps_google_vertex_and_mistral() {
     let vertex = json!({"project": "project", "location": "us-central1", "labels": {"environment": "test"}, "thinkingConfig": {"thinkingLevel": "high"}});
     assert_eq!(
         map("@ai-sdk/google-vertex", vertex.clone()),
-        Some(json!({"package": "@opencode/ai/providers/google-vertex", "settings": vertex}))
+        Some(json!({"package": "@aflyx/ai/providers/google-vertex", "settings": vertex}))
     );
     assert_eq!(
         map(
@@ -162,7 +162,7 @@ fn maps_google_vertex_and_mistral() {
             json!({"apiKey": "secret", "baseURL": "https://mistral.example/v1", "headers": {"x-provider": "mistral"}, "extraBody": {"custom": {"enabled": true}}, "safePrompt": false, "documentImageLimit": 4, "documentPageLimit": 12, "parallelToolCalls": false, "promptCacheKey": "session-123", "reasoningEffort": "high", "promptMode": "reasoning"})
         ),
         Some(json!({
-            "package": "@opencode/ai/providers/mistral",
+            "package": "@aflyx/ai/providers/mistral",
             "settings": {"apiKey": "secret", "baseURL": "https://mistral.example/v1", "safePrompt": false, "documentImageLimit": 4, "documentPageLimit": 12, "parallelToolCalls": false, "promptCacheKey": "session-123", "reasoningEffort": "high", "promptMode": "reasoning"},
             "headers": {"x-provider": "mistral"},
             "body": {"custom": {"enabled": true}},
@@ -180,7 +180,7 @@ fn maps_both_cohere_packages() {
             "cohere"
         ),
         Some(
-            json!({"package": "@opencode/ai/providers/cohere", "settings": {"apiKey": "secret", "thinking": {"type": "enabled", "tokenBudget": 1024}}})
+            json!({"package": "@aflyx/ai/providers/cohere", "settings": {"apiKey": "secret", "thinking": {"type": "enabled", "tokenBudget": 1024}}})
         )
     );
     assert_eq!(
@@ -191,7 +191,7 @@ fn maps_both_cohere_packages() {
             "cohere"
         ),
         Some(
-            json!({"package": "@opencode/ai/providers/cohere/chat", "settings": {"baseURL": "https://api.cohere.ai/compatibility/v1", "reasoningEffort": "high"}})
+            json!({"package": "@aflyx/ai/providers/cohere/chat", "settings": {"baseURL": "https://api.cohere.ai/compatibility/v1", "reasoningEffort": "high"}})
         )
     );
 }
@@ -201,7 +201,7 @@ fn maps_both_bedrock_packages() {
     assert_eq!(
         map("@ai-sdk/amazon-bedrock", json!({"region": "us-east-1"})),
         Some(
-            json!({"package": "@opencode/ai/providers/amazon-bedrock", "settings": {"region": "us-east-1"}})
+            json!({"package": "@aflyx/ai/providers/amazon-bedrock", "settings": {"region": "us-east-1"}})
         )
     );
     assert_eq!(
@@ -212,7 +212,7 @@ fn maps_both_bedrock_packages() {
             "test-provider"
         ),
         Some(
-            json!({"package": "@opencode/ai/providers/amazon-bedrock/mantle/chat", "settings": {"region": "us-east-1"}})
+            json!({"package": "@aflyx/ai/providers/amazon-bedrock/mantle/chat", "settings": {"region": "us-east-1"}})
         )
     );
 }
@@ -227,7 +227,7 @@ fn maps_azure_deployments() {
             "deployment",
             "test-provider"
         ),
-        Some(json!({"package": "@opencode/ai/providers/azure/responses", "settings": settings}))
+        Some(json!({"package": "@aflyx/ai/providers/azure/responses", "settings": settings}))
     );
     let mut chat_settings = settings.clone();
     chat_settings["useCompletionUrls"] = json!(true);
@@ -238,7 +238,7 @@ fn maps_azure_deployments() {
         "test-provider",
     )
     .unwrap();
-    assert_eq!(chat["package"], "@opencode/ai/providers/azure/chat");
+    assert_eq!(chat["package"], "@aflyx/ai/providers/azure/chat");
     assert!(chat["settings"].get("useCompletionUrls").is_none());
     assert_eq!(
         native(
@@ -250,7 +250,7 @@ fn maps_azure_deployments() {
             }
         )
         .as_deref(),
-        Some("@opencode/ai/providers/azure/chat")
+        Some("@aflyx/ai/providers/azure/chat")
     );
 }
 
@@ -272,7 +272,7 @@ fn maps_bedrock_request_options() {
             "test-provider"
         ),
         Some(json!({
-            "package": "@opencode/ai/providers/amazon-bedrock",
+            "package": "@aflyx/ai/providers/amazon-bedrock",
             "settings": {"region": "us-east-1", "topP": 0.8},
             "headers": {"x-test": "value"},
             "body": {
@@ -304,7 +304,7 @@ fn maps_bedrock_request_options() {
             "p"
         ),
         Some(
-            json!({"package": "@opencode/ai/providers/amazon-bedrock", "settings": {"thinking": {"type": "enabled", "budgetTokens": 12000}}})
+            json!({"package": "@aflyx/ai/providers/amazon-bedrock", "settings": {"thinking": {"type": "enabled", "budgetTokens": 12000}}})
         )
     );
     assert_eq!(
@@ -356,7 +356,7 @@ fn maps_bedrock_mantle() {
             "p"
         ),
         Some(json!({
-            "package": "@opencode/ai/providers/amazon-bedrock/mantle/chat",
+            "package": "@aflyx/ai/providers/amazon-bedrock/mantle/chat",
             "settings": {"apiKey": "token", "baseURL": "https://mantle.test/v1", "region": "us-west-2", "reasoningEffort": "high", "reasoningSummary": "auto", "include": ["reasoning.encrypted_content"]},
             "headers": {"x-test": "value"},
         }))
@@ -373,7 +373,7 @@ fn maps_bedrock_mantle() {
                 "p"
             )
             .unwrap()["package"],
-            "@opencode/ai/providers/amazon-bedrock/mantle/chat"
+            "@aflyx/ai/providers/amazon-bedrock/mantle/chat"
         );
     }
     assert_eq!(
@@ -389,7 +389,7 @@ fn maps_bedrock_mantle() {
             "p"
         ),
         Some(json!({
-            "package": "@opencode/ai/providers/amazon-bedrock/mantle/chat",
+            "package": "@aflyx/ai/providers/amazon-bedrock/mantle/chat",
             "settings": {
                 "credentials": {"accessKeyId": "key", "secretAccessKey": "secret", "sessionToken": "session", "region": "eu-west-1"},
                 "baseURL": "https://bedrock-mantle.eu-west-1.api.aws/v1",
@@ -414,7 +414,7 @@ fn forwards_bedrock_profile_and_auth_mode() {
             "p"
         ),
         Some(
-            json!({"package": "@opencode/ai/providers/amazon-bedrock", "settings": {"profile": "work", "auth": "sigv4", "region": "eu-west-1"}})
+            json!({"package": "@aflyx/ai/providers/amazon-bedrock", "settings": {"profile": "work", "auth": "sigv4", "region": "eu-west-1"}})
         )
     );
     assert_eq!(
@@ -424,7 +424,7 @@ fn forwards_bedrock_profile_and_auth_mode() {
             "anthropic.claude",
             "p"
         ),
-        Some(json!({"package": "@opencode/ai/providers/amazon-bedrock", "settings": {}}))
+        Some(json!({"package": "@aflyx/ai/providers/amazon-bedrock", "settings": {}}))
     );
 }
 
@@ -448,7 +448,7 @@ fn maps_openrouter_settings() {
     assert_eq!(
         out,
         json!({
-            "package": "@opencode/ai/providers/openrouter",
+            "package": "@aflyx/ai/providers/openrouter",
             "settings": {"models": ["anthropic/claude-sonnet-4.6"], "provider": {"only": ["anthropic"], "require_parameters": true}, "reasoning": {"effort": "high"}, "future_option": {"enabled": true}},
             "headers": {"x-openrouter-title": "Configured", "HTTP-Referer": "https://opencode.ai", "x-provider-api-keys": "Configured BYOK"},
             "body": {"transforms": ["middle-out"]},
@@ -474,7 +474,7 @@ fn maps_google_settings() {
     let all = json!({"cachedContent": "cachedContents/example", "safetySettings": [{"category": "HARM_CATEGORY_HARASSMENT", "threshold": "BLOCK_NONE"}], "serviceTier": "flex", "thinkingConfig": {"thinkingBudget": 0, "includeThoughts": false, "thinkingLevel": "high"}});
     assert_eq!(
         map("@ai-sdk/google", all.clone()),
-        Some(json!({"package": "@opencode/ai/providers/google", "settings": all}))
+        Some(json!({"package": "@aflyx/ai/providers/google", "settings": all}))
     );
     for thinking in [
         json!({"thinkingBudget": -1}),
@@ -496,7 +496,7 @@ fn maps_vertex_routes() {
             json!({"accessToken": "vertex-token", "baseURL": "https://vertex.example/v1", "headers": {"x-test": "value"}, "labels": {"component": "opencode", "environment": "test"}, "location": "eu", "project": "vertex-project", "thinkingConfig": {"thinkingLevel": "high"}})
         ),
         Some(json!({
-            "package": "@opencode/ai/providers/google-vertex",
+            "package": "@aflyx/ai/providers/google-vertex",
             "settings": {"accessToken": "vertex-token", "baseURL": "https://vertex.example/v1", "location": "eu", "project": "vertex-project", "labels": {"component": "opencode", "environment": "test"}, "thinkingConfig": {"thinkingLevel": "high"}},
             "headers": {"x-test": "value"},
         }))
@@ -507,7 +507,7 @@ fn maps_vertex_routes() {
             json!({"accessToken": "vertex-token", "baseURL": "https://vertex.example/v1", "headers": {"x-test": "value"}, "location": "eu", "project": "vertex-project", "thinking": {"type": "adaptive", "display": "summarized"}, "effort": "high"})
         ),
         Some(json!({
-            "package": "@opencode/ai/providers/google-vertex/messages",
+            "package": "@aflyx/ai/providers/google-vertex/messages",
             "settings": {"accessToken": "vertex-token", "baseURL": "https://vertex.example/v1", "location": "eu", "project": "vertex-project", "thinking": {"type": "adaptive", "display": "summarized"}, "effort": "high"},
             "headers": {"x-test": "value"},
         }))
@@ -519,7 +519,7 @@ fn maps_xai_and_leaves_unknown_packages() {
     let settings = json!({"apiKey": "secret", "baseURL": "https://xai.example/v1", "reasoningEffort": "custom", "store": true});
     assert_eq!(
         map("@ai-sdk/xai", settings.clone()),
-        Some(json!({"package": "@opencode/ai/providers/xai", "settings": settings}))
+        Some(json!({"package": "@aflyx/ai/providers/xai", "settings": settings}))
     );
     assert_eq!(
         map("@ai-sdk/gitlab", json!({"extraBody": {"kept": true}})),
@@ -535,27 +535,27 @@ fn host_overrides() {
     };
     assert_eq!(
         native("@ai-sdk/anthropic", &ctx("minimax-cn")).as_deref(),
-        Some("@opencode/ai/providers/minimax/messages")
+        Some("@aflyx/ai/providers/minimax/messages")
     );
     assert_eq!(
         native("@ai-sdk/openai", &ctx("kimi-for-coding")).as_deref(),
-        Some("@opencode/ai/providers/moonshot/responses")
+        Some("@aflyx/ai/providers/moonshot/responses")
     );
     assert_eq!(
         native("@ai-sdk/openai-compatible", &ctx("zhipuai")).as_deref(),
-        Some("@opencode/ai/providers/zai/chat")
+        Some("@aflyx/ai/providers/zai/chat")
     );
     assert_eq!(
         native("@ai-sdk/openai-compatible", &ctx("fireworks-ai")).as_deref(),
-        Some("@opencode/ai/providers/fireworks")
+        Some("@aflyx/ai/providers/fireworks")
     );
     assert_eq!(
         native("@ai-sdk/mistral", &ctx("google-vertex")).as_deref(),
-        Some("@opencode/ai/providers/google-vertex/mistral")
+        Some("@aflyx/ai/providers/google-vertex/mistral")
     );
     assert_eq!(
         native("@ai-sdk/amazon-bedrock/mantle", &ctx("x")).as_deref(),
-        Some("@opencode/ai/providers/amazon-bedrock/mantle")
+        Some("@aflyx/ai/providers/amazon-bedrock/mantle")
     );
     assert_eq!(native("@ai-sdk/perplexity", &ctx("perplexity")), None);
 }

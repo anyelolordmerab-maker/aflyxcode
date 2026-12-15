@@ -1,4 +1,4 @@
-//! Puente Rust para plugins de la comunidad (OpenCode/Claude/Hermes).
+//! Puente Rust para plugins de la comunidad (manifiestos JSON; incluye formatos legados compatibles).
 //!
 //! Los plugins se leen como datos (manifiestos JSON) y se convierten en
 //! configuración nativa: servidores MCP o skills SCL ejecutadas por `sh`.
@@ -31,26 +31,35 @@ pub fn roots() -> Vec<PathBuf> {
     let mut roots = Vec::new();
     if let Ok(dir) = crate::settings::config_dir() {
         roots.push(dir.join("plugins"));
-        roots.push(dir.join("opencode/plugin"));
+        roots.push(dir.join("aflyx/plugins"));
+        roots.push(dir.join("opencode/plugin")); // alias oculto de lectura
     }
     if let Ok(home) = std::env::var("HOME") {
         let home = PathBuf::from(home);
         for suffix in [
-            ".config/opencode/plugin",
+            ".config/aflyx/plugins",
+            ".config/opencode/plugin", // alias oculto de lectura
             ".claude/plugins",
             ".hermes/plugins",
         ] {
             roots.push(home.join(suffix));
         }
     }
-    roots.push(PathBuf::from(".opencode/plugin"));
     roots.push(PathBuf::from(".aflyx/plugins"));
+    roots.push(PathBuf::from(".opencode/plugin")); // alias oculto de lectura
     roots
 }
 
-/// Nombres declarados en `opencode.json` del proyecto (plugins de comunidad).
+/// Nombres declarados en `aflyx.json` del proyecto (plugins de comunidad).
+/// Lee también `opencode.json` como alias oculto de compatibilidad.
 pub fn project_plugins(workspace: &std::path::Path) -> Vec<String> {
-    let path = workspace.join("opencode.json");
+    let path = ["aflyx.json", "opencode.json"]
+        .iter()
+        .map(|name| workspace.join(name))
+        .find(|path| path.is_file());
+    let Some(path) = path else {
+        return Vec::new();
+    };
     let Ok(text) = std::fs::read_to_string(path) else {
         return Vec::new();
     };
@@ -260,7 +269,7 @@ mod tests {
     fn lee_plugins_del_proyecto() {
         let root = temp_root();
         std::fs::write(
-            root.path().join("opencode.json"),
+            root.path().join("aflyx.json"),
             r#"{"plugin":["demo","otro"]}"#,
         )
         .unwrap();
@@ -268,5 +277,16 @@ mod tests {
             project_plugins(root.path()),
             vec!["demo".to_string(), "otro".to_string()]
         );
+    }
+
+    #[test]
+    fn lee_plugins_del_proyecto_legacy() {
+        let root = temp_root();
+        std::fs::write(
+            root.path().join("opencode.json"),
+            r#"{"plugin":["legacy"]}"#,
+        )
+        .unwrap();
+        assert_eq!(project_plugins(root.path()), vec!["legacy".to_string()]);
     }
 }

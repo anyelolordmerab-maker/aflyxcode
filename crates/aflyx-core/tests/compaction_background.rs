@@ -233,7 +233,7 @@ fn write_config(dir: &std::path::Path, port: u16, extra: Value) {
         "model": "mock/m1",
         "providers": {"mock": {
             "name": "Mock",
-            "package": "@opencode/ai/providers/openai-compatible",
+            "package": "@aflyx/ai/providers/openai-compatible",
             "settings": {"baseURL": format!("http://127.0.0.1:{port}/v1"), "apiKey": "test"},
             "models": {"m1": {"name": "Mock One", "limit": {"context": WINDOW, "output": 32000}}}
         }}

@@ -1411,7 +1411,7 @@ mod tests {
     #[test]
     fn decodes_full_v1_config() {
         let decoded = decode_tui_v1(&json!({
-            "$schema": "https://opencode.ai/tui.json",
+            "$schema": "https://aflyxcode.pages.dev/schema/tui.json",
             "theme": "tokyonight",
             "keybinds": {"app_exit": "ctrl+q", "unknown_thing": "x", "leader": "ctrl+a"},
             "plugin": ["a", ["b", {"x": 1}]],

@@ -273,7 +273,7 @@ async fn lmstudio_discovers_language_models_with_capabilities_and_effective_cont
     let provider = catalog.provider("lmstudio").unwrap();
     assert_eq!(provider.name, "LM Studio");
     assert_eq!(provider.activation, aflyx_ai::catalog::Activation::Enabled);
-    assert_eq!(provider.package, "@opencode/ai/providers/openai-compatible");
+    assert_eq!(provider.package, "@aflyx/ai/providers/openai-compatible");
     assert_eq!(provider.integration_id, None);
     assert_eq!(
         provider.settings.clone().map(Value::Object),
@@ -597,7 +597,7 @@ async fn vllm_waits_for_readiness_and_discovers_model_metadata() {
     let provider = catalog.provider("vllm").unwrap();
     assert_eq!(
         (provider.name.as_str(), provider.package.as_str()),
-        ("vLLM", "@opencode/ai/providers/openai-compatible")
+        ("vLLM", "@aflyx/ai/providers/openai-compatible")
     );
     assert_eq!(provider.activation, aflyx_ai::catalog::Activation::Enabled);
     assert_eq!(
@@ -904,7 +904,7 @@ async fn ollama_discovers_local_completion_models_and_native_metadata() {
     let provider = catalog.provider("ollama").unwrap();
     assert_eq!(
         (provider.name.as_str(), provider.package.as_str()),
-        ("Ollama", "@opencode/ai/providers/openai-compatible")
+        ("Ollama", "@aflyx/ai/providers/openai-compatible")
     );
     assert_eq!(
         provider.settings.clone().map(Value::Object),
@@ -1220,7 +1220,7 @@ async fn lmstudio_discovers_decision_models_and_decides_through_system_one() {
     );
     assert_eq!(
         decision.package.as_deref(),
-        Some("@opencode/ai/providers/openai-compatible/decisions")
+        Some("@aflyx/ai/providers/openai-compatible/decisions")
     );
     assert_eq!(
         (

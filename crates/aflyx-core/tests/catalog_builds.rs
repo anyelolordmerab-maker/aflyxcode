@@ -13,7 +13,7 @@ fn entries() -> Vec<Entry> {
         "model": "mock/m1",
         "providers": {"mock": {
             "name": "Mock",
-            "package": "@opencode/ai/providers/openai-compatible",
+            "package": "@aflyx/ai/providers/openai-compatible",
             "settings": {"baseURL": "http://127.0.0.1:9/v1", "apiKey": "test"},
             "models": {"m1": {"name": "Mock One"}}
         }}
@@ -70,14 +70,14 @@ async fn catalog_is_built_once_per_location_without_copilot() {
         .expect("models.dev lists GitHub Copilot");
     assert!(!copilot.models.is_empty());
     assert!(copilot.models.values().any(
-        |m| m.package.as_deref() == Some("@opencode/ai/providers/openai-compatible-responses")
+        |m| m.package.as_deref() == Some("@aflyx/ai/providers/openai-compatible-responses")
     ));
     assert!(copilot.models.values().all(|m| matches!(
         m.package.as_deref(),
         Some(
-            "@opencode/ai/providers/openai-compatible"
-                | "@opencode/ai/providers/openai-compatible-responses"
-                | "@opencode/ai/providers/anthropic"
+            "@aflyx/ai/providers/openai-compatible"
+                | "@aflyx/ai/providers/openai-compatible-responses"
+                | "@aflyx/ai/providers/anthropic"
         )
     )));
     assert!(copilot.models.values().all(|m| {

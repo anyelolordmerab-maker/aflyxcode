@@ -725,6 +725,6 @@ fn the_docs_command_opens_the_docs() {
     a.run_command("docs.open", None);
     assert_eq!(
         super::commands::TEST_OPENED.with(|o| o.borrow().clone()),
-        ["https://opencode.ai/docs"]
+        ["https://aflyxcode.pages.dev/docs/"]
     );
 }

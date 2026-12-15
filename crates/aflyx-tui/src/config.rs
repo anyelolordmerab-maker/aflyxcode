@@ -3,7 +3,7 @@
 use serde_json::{Map, Value};
 use std::path::PathBuf;
 
-pub const SCHEMA_URL: &str = "https://opencode.ai/v2/cli.json";
+pub const SCHEMA_URL: &str = "https://aflyxcode.pages.dev/schema/cli.json";
 
 /// The TUI experiments (`component/dialog-experiments.tsx`): id under `experimental`, title, description, and whether
 /// it is on when the config leaves it unset. Upstream lists them in its Experiments dialog, which only the developer

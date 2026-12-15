@@ -146,7 +146,7 @@ async fn run_image(
         s.insert(k, v);
     }
     let model = aflyx_ai::providers::media::image_model(
-        &format!("@opencode/ai/providers/{package}"),
+        &format!("@aflyx/ai/providers/{package}"),
         model,
         &s,
     )
@@ -655,7 +655,7 @@ async fn run_decision(
 
 fn package(package: &str, model: &str, settings: Value) -> decision::DecisionModel {
     aflyx_ai::providers::media::decision_model(
-        &format!("@opencode/ai/providers/{package}"),
+        &format!("@aflyx/ai/providers/{package}"),
         model,
         &object(settings),
     )

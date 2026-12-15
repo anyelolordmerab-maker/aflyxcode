@@ -133,7 +133,7 @@ async fn warms_a_session_through_the_runtime() {
             "warming": {"prompt": PROMPT, "interval": "1 second", "duration": "10 minutes"},
             "providers": {"mock": {
                 "name": "Mock",
-                "package": "@opencode/ai/providers/openai-compatible",
+                "package": "@aflyx/ai/providers/openai-compatible",
                 "settings": {"baseURL": format!("http://127.0.0.1:{port}/v1"), "apiKey": "test"},
                 "models": {"m1": {"name": "Mock One", "limit": {"context": 200000, "output": 32000},
                                   "cost": {"input": 1, "output": 2, "cache": {"read": 0.1, "write": 0.5}}}}

@@ -245,7 +245,7 @@ async fn copilot_auto_routes_each_session_and_keeps_the_pick_until_compaction() 
     let auto_model = &copilot.models["auto"];
     assert_eq!(
         auto_model.package.as_deref(),
-        Some("@opencode/ai/providers/openai-compatible")
+        Some("@aflyx/ai/providers/openai-compatible")
     );
     assert_eq!(
         auto_model.settings.as_ref().unwrap()["baseURL"],
@@ -253,7 +253,7 @@ async fn copilot_auto_routes_each_session_and_keeps_the_pick_until_compaction() 
     );
     assert_eq!(
         copilot.models["other"].package.as_deref(),
-        Some("@opencode/ai/providers/anthropic")
+        Some("@aflyx/ai/providers/anthropic")
     );
     assert_eq!(
         copilot.models["other"].settings.as_ref().unwrap()["baseURL"],

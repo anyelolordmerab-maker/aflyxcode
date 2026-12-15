@@ -657,7 +657,7 @@ impl App {
     }
 }
 
-/// `decodePersistentPtyMessage` (`@opencode/client/solid` `PersistentPtyMessage`, 2.2.5): a message that does not
+/// `decodePersistentPtyMessage` (`@aflyx/client/solid` `PersistentPtyMessage`, 2.2.5): a message that does not
 /// match its type's schema is ignored entirely. Only the fields clients read are declared; others pass.
 pub fn valid_message(v: &Value) -> bool {
     let number = |k: &str| v.get(k).is_some_and(|x| x.is_number());

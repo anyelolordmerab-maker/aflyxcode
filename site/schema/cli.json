@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aflyxcode.pages.dev/schema/cli.json",
+  "title": "AflyxCode TUI configuration",
+  "description": "Client configuration for the aflyx CLI/TUI (<config>/cli.json).",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "theme": {
+      "type": [
+        "string",
+        "object"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "system",
+            "dark",
+            "light"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "keybinds": {
+      "type": "object"
+    },
+    "plugin": {
+      "type": "array"
+    },
+    "leader": {
+      "type": "object",
+      "properties": {
+        "timeout": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "experimental": {
+      "type": "object",
+      "additionalProperties": {
+        "type": [
+          "boolean",
+          "object",
+          "string"
+        ]
+      }
+    },
+    "animations": {
+      "type": "boolean"
+    },
+    "highlights": {
+      "type": "boolean"
+    },
+    "mouse": {
+      "type": "boolean"
+    },
+    "cursor": {
+      "type": [
+        "object",
+        "string"
+      ]
+    },
+    "sound": {
+      "type": "boolean"
+    },
+    "notifications": {
+      "type": "object"
+    },
+    "scroll": {
+      "type": "object"
+    },
+    "session": {
+      "type": "object"
+    },
+    "sidebar": {
+      "type": "object"
+    },
+    "tabs": {
+      "type": "object"
+    },
+    "tool_details": {
+      "type": "object"
+    },
+    "terminal": {
+      "type": "object"
+    }
+  },
+  "additionalProperties": true
+}

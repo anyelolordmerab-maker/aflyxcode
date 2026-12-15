@@ -155,13 +155,13 @@ fn rewrites_ai_sdk_packages_and_options_on_write() {
         }),
     ]);
     let p = catalog.provider("bedrock").unwrap();
-    assert_eq!(p.package, "@opencode/ai/providers/amazon-bedrock");
+    assert_eq!(p.package, "@aflyx/ai/providers/amazon-bedrock");
     assert_eq!(v(&p.settings), json!({"region": "us-east-1"}));
     assert_eq!(v(&p.body), json!({"tag": "provider"}));
     let m = catalog.model("bedrock", "claude").unwrap();
     assert_eq!(
         m.package.as_deref(),
-        Some("@opencode/ai/providers/amazon-bedrock")
+        Some("@aflyx/ai/providers/amazon-bedrock")
     );
     assert!(
         m.settings
@@ -410,11 +410,11 @@ fn headers_of(p: &ProviderInfo) -> String {
 
 #[test]
 fn attribution_headers_per_plugin() {
-    let oc = "@opencode/ai/providers/openai-compatible";
+    let oc = "@aflyx/ai/providers/openai-compatible";
     assert_eq!(
         headers_of(&provider(
             "openrouter",
-            "@opencode/ai/providers/openrouter",
+            "@aflyx/ai/providers/openrouter",
             None,
             &[("Existing", "value")]
         )),
@@ -423,7 +423,7 @@ fn attribution_headers_per_plugin() {
     assert_eq!(
         headers_of(&provider(
             "cerebras",
-            "@opencode/ai/providers/cerebras",
+            "@aflyx/ai/providers/cerebras",
             None,
             &[]
         )),
@@ -503,7 +503,7 @@ fn attribution_headers_per_plugin() {
     assert_eq!(
         headers_of(&provider(
             "nvidia",
-            "@opencode/ai/providers/openrouter",
+            "@aflyx/ai/providers/openrouter",
             None,
             &[]
         ))
@@ -521,7 +521,7 @@ fn data_plugins_keep_openrouter_aliases_and_flag_prompt_cache_key() {
     let mut plugins: Vec<Box<dyn CatalogPlugin>> = vec![
         providers(|e| {
             e.update("openrouter", |p| {
-                p.package = "@opencode/ai/providers/openrouter".into();
+                p.package = "@aflyx/ai/providers/openrouter".into();
                 p.activation = Activation::Enabled;
             });
             e.update_model("openrouter", "openai/gpt-5-chat", |_| {});
@@ -565,7 +565,7 @@ fn openrouter_user_models_narrow_the_catalog_and_keep_configured_models() {
     let setup = || {
         providers(|e| {
             e.update("openrouter", |p| {
-                p.package = "@opencode/ai/providers/openrouter".into();
+                p.package = "@aflyx/ai/providers/openrouter".into();
                 p.activation = Activation::Enabled;
             });
             e.update_model("openrouter", "anthropic/claude-sonnet-4-6", |m| {
@@ -673,7 +673,7 @@ fn defaults_custom_model_metadata_and_generates_variants() {
         })))];
     let catalog = Catalog::build(&mut plugins, &Access::new());
     let p = catalog.provider("custom").unwrap();
-    assert_eq!(p.package, "@opencode/ai/providers/openai-compatible");
+    assert_eq!(p.package, "@aflyx/ai/providers/openai-compatible");
     assert_eq!(p.activation, Activation::Enabled);
     let m = catalog.model("custom", "chat").unwrap();
     assert_eq!(m.capabilities, Capabilities::default());
@@ -684,7 +684,7 @@ fn defaults_custom_model_metadata_and_generates_variants() {
     );
     assert_eq!(
         m.package.as_deref(),
-        Some("@opencode/ai/providers/openai-compatible")
+        Some("@aflyx/ai/providers/openai-compatible")
     );
 }
 
@@ -743,7 +743,7 @@ fn generates_variants_after_rewriting_configured_model_package() {
     let m = catalog.model("custom", "claude").unwrap();
     assert_eq!(
         m.package.as_deref(),
-        Some("@opencode/ai/providers/anthropic")
+        Some("@aflyx/ai/providers/anthropic")
     );
     assert_eq!(
         m.variants.iter().map(|v| v.id.as_str()).collect::<Vec<_>>(),
@@ -902,7 +902,7 @@ fn provider_base_url_clears_inherited_model_base_urls() {
     let mut plugins: Vec<Box<dyn CatalogPlugin>> = vec![
         providers(|e| {
             e.update("source", |p| {
-                p.package = "@opencode/ai/providers/openai-compatible".into()
+                p.package = "@aflyx/ai/providers/openai-compatible".into()
             });
             e.update_model("source", "m", |m| {
                 m.settings = Some(
@@ -1053,14 +1053,14 @@ fn model_selection_parsing() {
 #[test]
 fn responses_websocket_transport_defaults() {
     use aflyx_ai::catalog::plugins::{ResponsesWebSockets, azure_websocket_capable};
-    let azure = "@opencode/ai/providers/azure/responses";
-    let mut custom = provider("openai", "@opencode/ai/providers/openai", None, &[]);
+    let azure = "@aflyx/ai/providers/azure/responses";
+    let mut custom = provider("openai", "@aflyx/ai/providers/openai", None, &[]);
     custom.settings = Some(json!({"transport": "http"}).as_object().unwrap().clone());
     let catalog = build(vec![
         providers(move |e| {
             e.add(custom.clone(), vec![], None);
             e.add(
-                provider("xai", "@opencode/ai/providers/xai", None, &[]),
+                provider("xai", "@aflyx/ai/providers/xai", None, &[]),
                 vec![],
                 None,
             );
@@ -1086,7 +1086,7 @@ fn responses_websocket_transport_defaults() {
                 None,
             );
             e.add(
-                provider("anthropic", "@opencode/ai/providers/anthropic", None, &[]),
+                provider("anthropic", "@aflyx/ai/providers/anthropic", None, &[]),
                 vec![],
                 None,
             );
@@ -1129,6 +1129,6 @@ fn responses_websocket_transport_defaults() {
             .clone(),
     );
     assert!(azure_websocket_capable(&p));
-    p.package = "@opencode/ai/providers/azure/chat".into();
+    p.package = "@aflyx/ai/providers/azure/chat".into();
     assert!(!azure_websocket_capable(&p));
 }

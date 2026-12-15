@@ -1,6 +1,6 @@
 //! `ShutdownDeadline` (`cli/src/shutdown-deadline.ts`): once a stop signal starts the teardown, it gets 10 s;
 //! after that the process reports what it is stuck on and exits 1. A second signal during teardown reports
-//! and exits at once. The report lists the pending work `track` recorded (`@opencode/util/teardown`): aflyx
+//! and exits at once. The report lists the pending work `track` recorded (`@aflyx/util/teardown`): aflyx
 //! records the child processes it waits for (the private standalone server); upstream's `LayerNode` layer
 //! releases have no counterpart.
 

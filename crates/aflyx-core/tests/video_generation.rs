@@ -103,7 +103,7 @@ async fn harness() -> Harness {
     let g = global(&path);
     let config = json!({ "providers": { "test": {
         "name": "Test",
-        "package": "@opencode/ai/providers/xai/videos",
+        "package": "@aflyx/ai/providers/xai/videos",
         "settings": { "baseURL": format!("{base}/v1"), "apiKey": "fixture" },
         "models": { "director": { "name": "Director", "type": "video" } },
     } } });

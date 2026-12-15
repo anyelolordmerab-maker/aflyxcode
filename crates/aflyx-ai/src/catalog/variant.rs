@@ -315,8 +315,8 @@ fn google_interactions_toggle_only(model: &ModelInfo, supports: &[Support]) -> b
     matches!(
         model.package.as_deref(),
         Some(
-            "@opencode/ai/providers/google/interactions"
-                | "@opencode/ai/providers/google-vertex/interactions"
+            "@aflyx/ai/providers/google/interactions"
+                | "@aflyx/ai/providers/google-vertex/interactions"
         )
     ) && supports.iter().all(|s| matches!(s, Support::Toggle))
 }
@@ -1154,86 +1154,86 @@ fn gitlab(model: &ModelInfo, support: &Support) -> Variants {
 /// `PROTOCOLS[package]`.
 fn protocol_for(package: &str) -> Option<Protocol> {
     Some(match package {
-        "@opencode/ai/providers/openai"
-        | "@opencode/ai/providers/openai/responses"
-        | "@opencode/ai/providers/azure"
-        | "@opencode/ai/providers/azure/responses"
-        | "@opencode/ai/providers/amazon-bedrock/mantle"
-        | "@opencode/ai/providers/amazon-bedrock/mantle/responses"
-        | "@opencode/ai/providers/alibaba/responses"
-        | "@opencode/ai/providers/meta"
-        | "@opencode/ai/providers/meta/responses"
-        | "@opencode/ai/providers/minimax/responses"
-        | "@opencode/ai/providers/moonshot/responses"
-        | "@opencode/ai/providers/zai-coding-plan/responses" => openai_responses,
+        "@aflyx/ai/providers/openai"
+        | "@aflyx/ai/providers/openai/responses"
+        | "@aflyx/ai/providers/azure"
+        | "@aflyx/ai/providers/azure/responses"
+        | "@aflyx/ai/providers/amazon-bedrock/mantle"
+        | "@aflyx/ai/providers/amazon-bedrock/mantle/responses"
+        | "@aflyx/ai/providers/alibaba/responses"
+        | "@aflyx/ai/providers/meta"
+        | "@aflyx/ai/providers/meta/responses"
+        | "@aflyx/ai/providers/minimax/responses"
+        | "@aflyx/ai/providers/moonshot/responses"
+        | "@aflyx/ai/providers/zai-coding-plan/responses" => openai_responses,
 
-        "@opencode/ai/providers/openai-compatible/responses"
-        | "@opencode/ai/providers/openai-compatible-responses"
-        | "@opencode/ai/providers/google-vertex/responses"
-        | "@opencode/ai/providers/xai"
-        | "@opencode/ai/providers/digitalocean/responses"
-        | "@opencode/ai/providers/openrouter/responses"
-        | "@opencode/ai/providers/venice/responses" => open_responses,
+        "@aflyx/ai/providers/openai-compatible/responses"
+        | "@aflyx/ai/providers/openai-compatible-responses"
+        | "@aflyx/ai/providers/google-vertex/responses"
+        | "@aflyx/ai/providers/xai"
+        | "@aflyx/ai/providers/digitalocean/responses"
+        | "@aflyx/ai/providers/openrouter/responses"
+        | "@aflyx/ai/providers/venice/responses" => open_responses,
 
-        "@opencode/ai/providers/openai-compatible" => openai_compatible,
-        "@opencode/ai/providers/openai/chat" => openai_chat,
-        "@opencode/ai/providers/azure/chat" => openai_chat,
-        "@opencode/ai/providers/amazon-bedrock/mantle/chat" => openai_chat,
-        "@opencode/ai/providers/google-vertex/chat" => vertex_chat,
-        "@opencode/ai/providers/alibaba" | "@opencode/ai/providers/alibaba/chat" => alibaba_chat,
-        "@opencode/ai/providers/baseten" => baseten_chat,
-        "@opencode/ai/providers/cerebras" => openai_chat,
-        "@opencode/ai/providers/cloudflare-workers-ai" => workers_ai_chat,
-        "@opencode/ai/providers/cohere/chat" => openai_chat,
-        "@opencode/ai/providers/deepinfra" => deepinfra_chat,
-        "@opencode/ai/providers/deepseek" => deepseek_chat,
-        "@opencode/ai/providers/digitalocean" => openai_chat,
-        "@opencode/ai/providers/fireworks" => openai_chat,
-        "@opencode/ai/providers/groq" => openai_chat,
-        "@opencode/ai/providers/meta/chat" => openai_chat,
-        "@opencode/ai/providers/minimax/chat" => openai_chat,
-        "@opencode/ai/providers/mistral" => openai_chat,
-        "@opencode/ai/providers/google-vertex/mistral" => openai_chat,
-        "@opencode/ai/providers/moonshot" | "@opencode/ai/providers/moonshot/chat" => moonshot_chat,
-        "@opencode/ai/providers/togetherai" => openai_chat,
-        "@opencode/ai/providers/venice" => venice_chat,
-        "@opencode/ai/providers/zai"
-        | "@opencode/ai/providers/zai/chat"
-        | "@opencode/ai/providers/zai-coding-plan"
-        | "@opencode/ai/providers/zai-coding-plan/chat" => zai_chat,
+        "@aflyx/ai/providers/openai-compatible" => openai_compatible,
+        "@aflyx/ai/providers/openai/chat" => openai_chat,
+        "@aflyx/ai/providers/azure/chat" => openai_chat,
+        "@aflyx/ai/providers/amazon-bedrock/mantle/chat" => openai_chat,
+        "@aflyx/ai/providers/google-vertex/chat" => vertex_chat,
+        "@aflyx/ai/providers/alibaba" | "@aflyx/ai/providers/alibaba/chat" => alibaba_chat,
+        "@aflyx/ai/providers/baseten" => baseten_chat,
+        "@aflyx/ai/providers/cerebras" => openai_chat,
+        "@aflyx/ai/providers/cloudflare-workers-ai" => workers_ai_chat,
+        "@aflyx/ai/providers/cohere/chat" => openai_chat,
+        "@aflyx/ai/providers/deepinfra" => deepinfra_chat,
+        "@aflyx/ai/providers/deepseek" => deepseek_chat,
+        "@aflyx/ai/providers/digitalocean" => openai_chat,
+        "@aflyx/ai/providers/fireworks" => openai_chat,
+        "@aflyx/ai/providers/groq" => openai_chat,
+        "@aflyx/ai/providers/meta/chat" => openai_chat,
+        "@aflyx/ai/providers/minimax/chat" => openai_chat,
+        "@aflyx/ai/providers/mistral" => openai_chat,
+        "@aflyx/ai/providers/google-vertex/mistral" => openai_chat,
+        "@aflyx/ai/providers/moonshot" | "@aflyx/ai/providers/moonshot/chat" => moonshot_chat,
+        "@aflyx/ai/providers/togetherai" => openai_chat,
+        "@aflyx/ai/providers/venice" => venice_chat,
+        "@aflyx/ai/providers/zai"
+        | "@aflyx/ai/providers/zai/chat"
+        | "@aflyx/ai/providers/zai-coding-plan"
+        | "@aflyx/ai/providers/zai-coding-plan/chat" => zai_chat,
 
-        "@opencode/ai/providers/anthropic" => anthropic_messages,
-        "@opencode/ai/providers/anthropic-compatible" => anthropic_messages,
-        "@opencode/ai/providers/amazon-bedrock/mantle/messages" => anthropic_messages,
-        "@opencode/ai/providers/azure/messages" => anthropic_messages,
-        "@opencode/ai/providers/google-vertex/messages"
-        | "@opencode/ai/providers/google-vertex-messages" => anthropic_messages,
-        "@opencode/ai/providers/alibaba/messages" => alibaba_messages,
-        "@opencode/ai/providers/meta/messages" => anthropic_messages,
-        "@opencode/ai/providers/minimax" | "@opencode/ai/providers/minimax/messages" => {
+        "@aflyx/ai/providers/anthropic" => anthropic_messages,
+        "@aflyx/ai/providers/anthropic-compatible" => anthropic_messages,
+        "@aflyx/ai/providers/amazon-bedrock/mantle/messages" => anthropic_messages,
+        "@aflyx/ai/providers/azure/messages" => anthropic_messages,
+        "@aflyx/ai/providers/google-vertex/messages"
+        | "@aflyx/ai/providers/google-vertex-messages" => anthropic_messages,
+        "@aflyx/ai/providers/alibaba/messages" => alibaba_messages,
+        "@aflyx/ai/providers/meta/messages" => anthropic_messages,
+        "@aflyx/ai/providers/minimax" | "@aflyx/ai/providers/minimax/messages" => {
             minimax_messages
         }
-        "@opencode/ai/providers/moonshot/messages" => moonshot_messages,
-        "@opencode/ai/providers/zai-coding-plan/messages" => zai_messages,
+        "@aflyx/ai/providers/moonshot/messages" => moonshot_messages,
+        "@aflyx/ai/providers/zai-coding-plan/messages" => zai_messages,
 
-        "@opencode/ai/providers/google" => gemini,
-        "@opencode/ai/providers/google-vertex" => gemini,
-        "@opencode/ai/providers/google-vertex/gemini" => gemini,
-        "@opencode/ai/providers/google/images" => gemini,
-        "@opencode/ai/providers/google-vertex/images" => gemini,
-        "@opencode/ai/providers/google/interactions"
-        | "@opencode/ai/providers/google-vertex/interactions" => google_interactions,
+        "@aflyx/ai/providers/google" => gemini,
+        "@aflyx/ai/providers/google-vertex" => gemini,
+        "@aflyx/ai/providers/google-vertex/gemini" => gemini,
+        "@aflyx/ai/providers/google/images" => gemini,
+        "@aflyx/ai/providers/google-vertex/images" => gemini,
+        "@aflyx/ai/providers/google/interactions"
+        | "@aflyx/ai/providers/google-vertex/interactions" => google_interactions,
 
-        "@opencode/ai/providers/amazon-bedrock" => bedrock_converse,
-        "@opencode/ai/providers/cohere" => cohere,
-        "@opencode/ai/providers/openrouter" => openrouter,
+        "@aflyx/ai/providers/amazon-bedrock" => bedrock_converse,
+        "@aflyx/ai/providers/cohere" => cohere,
+        "@aflyx/ai/providers/openrouter" => openrouter,
 
         "aisdk:venice-ai-sdk-provider" => venice_chat,
-        "@opencode/ai/providers/cloudflare-ai-gateway" => cloudflare_ai_gateway,
-        "@opencode/ai/providers/vercel-ai-gateway" => vercel_gateway,
-        "@opencode/ai/providers/vercel-ai-gateway/chat" => vercel_chat,
-        "@opencode/ai/providers/vercel-ai-gateway/messages" => vercel_messages,
-        "@opencode/ai/providers/vercel-ai-gateway/responses" => vercel_responses,
+        "@aflyx/ai/providers/cloudflare-ai-gateway" => cloudflare_ai_gateway,
+        "@aflyx/ai/providers/vercel-ai-gateway" => vercel_gateway,
+        "@aflyx/ai/providers/vercel-ai-gateway/chat" => vercel_chat,
+        "@aflyx/ai/providers/vercel-ai-gateway/messages" => vercel_messages,
+        "@aflyx/ai/providers/vercel-ai-gateway/responses" => vercel_responses,
         "aisdk:@ai-sdk/gateway" => vercel_gateway,
         "aisdk:@jerome-benoit/sap-ai-provider-v2" | "aisdk:@jerome-benoit/sap-ai-provider" => {
             sap_ai_core

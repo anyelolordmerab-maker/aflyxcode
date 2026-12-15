@@ -2184,11 +2184,11 @@ impl App {
                 }
                 true
             }
-            "opencode.settings" => {
+            "aflyx.settings" => {
                 self.open(Overlay::Settings);
                 true
             }
-            "app.debug" | "opencode.debug" => {
+            "app.debug" | "aflyx.debug" => {
                 self.open(Overlay::List(ListKind::Debug));
                 true
             }
@@ -2553,7 +2553,7 @@ impl App {
                 self.execute_slash("/speed");
                 true
             }
-            "opencode.status" => {
+            "aflyx.status" => {
                 self.open(Overlay::List(ListKind::Status));
                 true
             }
@@ -7976,12 +7976,12 @@ fn theme_colors(name: &str) -> (Color, Color, Color) {
             Color::Rgb(163, 190, 140),
             Color::Rgb(191, 97, 106),
         ),
-        "opencode" => (
+        "aflyx" => (
             Color::Rgb(125, 211, 252),
             Color::Rgb(134, 239, 172),
             Color::Rgb(252, 165, 165),
         ),
-        "opencode-classic" => (
+        "aflyx-classic" => (
             Color::Rgb(250, 204, 21),
             Color::Rgb(74, 222, 128),
             Color::Rgb(248, 113, 113),
@@ -8411,12 +8411,12 @@ fn theme_colors(name: &str) -> (Color, Color, Color) {
             Color::Rgb(143, 210, 140),
             Color::Rgb(255, 123, 114),
         ),
-        "opencode-dark" => (
+        "aflyx-dark" => (
             Color::Rgb(92, 156, 245),
             Color::Rgb(127, 216, 143),
             Color::Rgb(224, 108, 117),
         ),
-        "opencode-light" => (
+        "aflyx-light" => (
             Color::Rgb(123, 91, 182),
             Color::Rgb(61, 154, 87),
             Color::Rgb(209, 56, 61),
@@ -9630,7 +9630,7 @@ mod tests {
     fn leader_del_registro_resuelve_a_acciones_reales() {
         assert_eq!(
             crate::keymap::action_for_leader(KeyCode::Char('s'), KeyModifiers::NONE),
-            Some("opencode.status")
+            Some("aflyx.status")
         );
         assert_eq!(
             crate::keymap::action_for_leader(KeyCode::Char('y'), KeyModifiers::NONE),
@@ -9641,7 +9641,7 @@ mod tests {
             Some("session.tab.select.1")
         );
         let mut app = App::new().unwrap();
-        assert!(app.execute_action("opencode.status"));
+        assert!(app.execute_action("aflyx.status"));
         assert_eq!(app.overlay, Overlay::List(ListKind::Status));
     }
 
@@ -10096,7 +10096,7 @@ mod tests {
     }
     #[test]
     fn temas_importados_usan_los_valores_exactos_de_oc_theme() {
-        let (accent, green, red) = theme_colors("opencode-dark");
+        let (accent, green, red) = theme_colors("aflyx-dark");
         assert_eq!(accent, Color::Rgb(0x5c, 0x9c, 0xf5));
         assert_eq!(green, Color::Rgb(0x7f, 0xd8, 0x8f));
         assert_eq!(red, Color::Rgb(0xe0, 0x6c, 0x75));
