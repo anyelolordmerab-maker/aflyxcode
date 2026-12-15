@@ -182,7 +182,7 @@ impl BackendApi {
             .clone()
             .oneshot(request)
             .await
-            .map_err(|e| ApiError::new(e.to_string()))?;
+            .expect("axum router service is infallible");
         let status = response.status();
         let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
             .await

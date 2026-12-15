@@ -74,6 +74,10 @@ pub(crate) fn routes() -> Vec<(&'static str, MethodRouter<Arc<App>>)> {
             post(start_workflow_run),
         ),
         (
+            "/api/experimental/aflyx/workflow/{id}/execute",
+            post(execute_workflow),
+        ),
+        (
             "/api/experimental/aflyx/workflow-runs/{id}",
             patch(finish_workflow_run),
         ),
@@ -232,6 +236,34 @@ async fn start_workflow_run(State(app): State<Arc<App>>, Path(id): Path<String>)
     match aflyx_features::workflows::start_run(db, &id) {
         Ok(run) => ok(json!({ "id": run })),
         Err(e) => internal(e),
+    }
+}
+
+async fn execute_workflow(State(app): State<Arc<App>>, Path(id): Path<String>) -> Response {
+    let features = match features(&app) {
+        Ok(f) => f,
+        Err(r) => return r,
+    };
+    match aflyx_features::workflows::get_workflow(features.db(), &id) {
+        Ok(None) => return error(StatusCode::NOT_FOUND, "workflow not found"),
+        Ok(Some(w)) if !w.approved => {
+            return error(StatusCode::CONFLICT, "workflow requires approval");
+        }
+        Ok(Some(_)) => {}
+        Err(e) => return internal(e),
+    }
+    // Política fail-closed: sin ejecutables ni comandos Termux permitidos por
+    // ahora; solo acciones de archivo/delay dentro del workspace del servidor.
+    let policy = aflyx_features::workflow_engine::RuntimePolicy {
+        workspace_root: std::path::PathBuf::from(&app.meta.cwd),
+        allowed_executables: Vec::new(),
+        allowed_termux_commands: Vec::new(),
+        max_runtime_seconds: 300,
+        max_actions: 32,
+    };
+    match aflyx_features::workflows::execute_stored(features.db(), &id, &policy).await {
+        Ok(result) => ok(json!(result)),
+        Err(e) => error(StatusCode::BAD_REQUEST, &e.to_string()),
     }
 }
 

@@ -968,7 +968,7 @@ impl Engine {
             }
             let body = api::SessionMoveBody {
                 directory: dir_s.clone(),
-                delivery: body.delivery.clone(),
+                delivery: body.delivery,
             };
             if let Err(error) = Box::pin(self.move_session_from(&child, body, running)).await {
                 tracing::warn!(session = child, ?error, "session move did not reach child");

@@ -30,11 +30,11 @@ jobs:
       - id: check
         name: cargo check --all-targets (errores de tipos/vidas)
         continue-on-error: true
-        run: set -o pipefail; cargo check --all-targets --keep-going --message-format=short 2>&1 | tee preflight-check.txt
+        run: set -o pipefail; cargo check --workspace --all-targets --keep-going --message-format=short 2>&1 | tee preflight-check.txt
       - id: clippy
         name: clippy -D warnings (todos los avisos)
         continue-on-error: true
-        run: set -o pipefail; cargo clippy --all-targets --keep-going --message-format=short -- -D warnings 2>&1 | tee preflight-clippy.txt
+        run: set -o pipefail; cargo clippy --workspace --all-targets --keep-going --message-format=short -- -D warnings 2>&1 | tee preflight-clippy.txt
       - name: Veredicto único
         if: always()
         shell: bash
@@ -86,7 +86,7 @@ jobs:
       - name: fmt
         run: cargo fmt --all --check
       - name: test
-        run: cargo test --all-targets
+        run: cargo test --workspace --all-targets
 
   termux:
     name: termux aarch64 (bionic cross-check)

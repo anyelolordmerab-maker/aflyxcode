@@ -193,6 +193,39 @@ pub fn list_runs(db: &Database, workflow_id: &str, limit: u32) -> Result<Vec<Wor
     .context("listar ejecuciones de workflow")
 }
 
+/// Ejecuta la especificación YAML almacenada con el motor local y registra el run.
+///
+/// La política la decide el servidor/CLI; nunca se acepta una lista de binarios
+/// permitidos desde la petición HTTP. Si el workflow no está aprobado o el spec es
+/// inválido, falla sin ejecutar acciones.
+pub async fn execute_stored(
+    db: &Database,
+    workflow_id: &str,
+    policy: &crate::workflow_engine::RuntimePolicy,
+) -> Result<crate::workflow_engine::WorkflowResult> {
+    let workflow =
+        get_workflow(db, workflow_id)?.ok_or_else(|| anyhow::anyhow!("workflow not found"))?;
+    if !workflow.approved {
+        anyhow::bail!("workflow requires approval");
+    }
+    let spec: crate::workflow_engine::WorkflowSpec =
+        serde_yaml::from_str(&workflow.spec).context("invalid workflow spec")?;
+    let run_id = start_run(db, workflow_id)?;
+    match crate::workflow_engine::execute(&spec, policy).await {
+        Ok(mut result) => {
+            result.run_id = run_id.clone();
+            let value = serde_json::to_value(&result).context("serialize workflow result")?;
+            finish_run(db, &run_id, result.success, Some(value), None)?;
+            Ok(result)
+        }
+        Err(e) => {
+            let message = e.to_string();
+            finish_run(db, &run_id, false, None, Some(&message))?;
+            Err(e)
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
