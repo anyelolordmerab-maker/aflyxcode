@@ -1,0 +1,51 @@
+name: vendor-upstream
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: vendor-upstream
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: clonar base MIT y rebrandear a AflyxCode
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout producto
+        uses: actions/checkout@v7
+        with:
+          path: product
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Checkout base MIT (en GitHub, nunca en el telefono)
+        uses: actions/checkout@v7
+        with:
+          repository: sphinxid/ocd
+          ref: main
+          path: upstream
+          fetch-depth: 1
+      - name: Copiar y rebrandear
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd product
+          rm -rf vendor/aflyxcode
+          mkdir -p vendor/aflyxcode
+          rsync -a --exclude='.git' --exclude='target' --exclude='.github/workflows' ../upstream/ vendor/aflyxcode/
+          # Rebranding visible: la base pasa a ser AflyxCode.
+          find vendor/aflyxcode -type f \( -name '*.rs' -o -name '*.toml' -o -name '*.md' -o -name '*.json' -o -name '*.ts' -o -name '*.js' \) -print0 \
+            | xargs -0 -r sed -i \
+              -e 's/OpenCode/AflyxCode/g' \
+              -e 's/opencode/aflyx/g' \
+              -e 's/OPENCODE/AFLYX/g' \
+              -e 's/OCD/AFLYX/g'
+          cp ../upstream/LICENSE THIRD_PARTY_NOTICES.md
+          printf '\n\nBase MIT: sphinxid/ocd (OpenCode 2.4.6 Rust). Rebrandada a AflyxCode; se conserva aviso de licencia original.\n' >> THIRD_PARTY_NOTICES.md
+          git config user.name 'aflyx-bot'
+          git config user.email 'aflyx-bot@users.noreply.github.com'
+          git add -A
+          git commit -m "Vendor completo de la base MIT 2.4.6 rebrandeada a AflyxCode" || echo "sin cambios"
+          git push origin HEAD:master
