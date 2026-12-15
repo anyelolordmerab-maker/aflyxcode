@@ -1,0 +1,55 @@
+[package]
+name = "aflyx-backend"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "aflyx_server::Backend implementation over aflyx-core (HTTP endpoints → core services)"
+
+[dependencies]
+aflyx-util = { path = "../aflyx-util" }
+aflyx-schema = { path = "../aflyx-schema" }
+aflyx-storage = { path = "../aflyx-storage" }
+aflyx-core = { path = "../aflyx-core" }
+aflyx-server = { path = "../aflyx-server" }
+aflyx-config = { path = "../aflyx-config" }
+aflyx-git = { path = "../aflyx-git" }
+aflyx-mcp = { path = "../aflyx-mcp" }
+aflyx-ai = { path = "../aflyx-ai" }
+aflyx-tools = { path = "../aflyx-tools" }
+aflyx-persistent-pty = { path = "../aflyx-persistent-pty" }
+aflyx-plugin = { path = "../aflyx-plugin" }
+aflyx-machine = { path = "../aflyx-machine" }
+tower = { workspace = true, features = ["util"] }
+tokio.workspace = true
+futures.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+async-trait.workspace = true
+tracing.workspace = true
+rusqlite.workspace = true
+parking_lot.workspace = true
+notify = "8"
+indexmap.workspace = true
+ignore.workspace = true
+mime_guess.workspace = true
+bytes.workspace = true
+form_urlencoded = "1"
+reqwest.workspace = true
+which.workspace = true
+chrono.workspace = true
+chrono-tz = { version = "0.10", features = ["case-insensitive"] }
+axum.workspace = true
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+tempfile = "3"
+url.workspace = true
+tokio-tungstenite = "0.29"
+tower = { workspace = true, features = ["util"] }
+base64.workspace = true
+image = { version = "0.25", default-features = false, features = ["png"] }
+tokio-util.workspace = true
+sha2.workspace = true
+hex.workspace = true
+aflyx-machine = { path = "../aflyx-machine", features = ["worker"] }

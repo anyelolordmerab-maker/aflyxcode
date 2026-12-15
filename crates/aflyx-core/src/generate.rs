@@ -1,0 +1,896 @@
+//! Stateless generation (`core/session/generate.ts`, `core/generate.ts`).
+
+use std::sync::Arc;
+
+use aflyx_ai::catalog::resolve::{MediaModel, MediaType};
+use aflyx_ai::decision::{DecisionPart, DecisionRequest};
+use aflyx_ai::types::{ContentPart, Message as LlmMessage, Role};
+use aflyx_ai::{AIError, CancellationToken, ErrorKind, LLMRequest};
+use aflyx_schema::types::ModelRef;
+use serde_json::{Map, Value, json};
+
+use crate::runner::Engine;
+
+/// `Generate.Error` (`core/src/generate.ts`); the server maps each to its protocol error.
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum GenerateError {
+    /// `ModelNotFoundError` (404): no model of any type has this ref.
+    #[error("{message}")]
+    ModelNotFound {
+        provider_id: String,
+        model_id: String,
+        message: String,
+    },
+    /// `UnsupportedModelError` (422): the model exists but cannot serve this request.
+    #[error("{message}")]
+    UnsupportedModel {
+        provider_id: String,
+        model_id: String,
+        capability: String,
+        message: String,
+    },
+    /// `InvalidRequestError` (400).
+    #[error("{message}")]
+    InvalidRequest {
+        message: String,
+        field: Option<String>,
+    },
+    /// `ProviderRequestError` (502): the provider rejected or failed the request after it was sent.
+    #[error("{message}")]
+    ProviderRequest {
+        provider_id: String,
+        reason: &'static str,
+        message: String,
+        status: Option<u16>,
+        retry_after_ms: Option<i64>,
+    },
+    /// `ServiceUnavailableError` (503).
+    #[error("{message}")]
+    Unavailable {
+        message: String,
+        service: Option<String>,
+    },
+}
+
+/// A model's type (`Model.Info.type`, chat when absent).
+fn model_type(model: &aflyx_ai::catalog::ModelInfo) -> &str {
+    model.kind.as_deref().unwrap_or("chat")
+}
+
+/// `models.available(["chat", "image", "video", "decision"])`.
+fn generation_models(catalog: &aflyx_ai::catalog::Catalog) -> Vec<&aflyx_ai::catalog::ModelInfo> {
+    catalog.available_models_of(&[
+        "chat".to_string(),
+        "image".to_string(),
+        "video".to_string(),
+        "decision".to_string(),
+    ])
+}
+
+/// `missing`: a ref no model of this type has: another type's model (422) or no model at all (404).
+fn missing(catalog: &aflyx_ai::catalog::Catalog, model: &ModelRef, kind: &str) -> GenerateError {
+    let other = generation_models(catalog)
+        .into_iter()
+        .find(|m| m.provider_id == model.provider_id && m.id == model.id);
+    match other {
+        Some(other) => GenerateError::UnsupportedModel {
+            provider_id: model.provider_id.clone(),
+            model_id: model.id.clone(),
+            capability: kind.into(),
+            message: format!(
+                "{}/{} is a {} model, not a {kind} model",
+                model.provider_id,
+                model.id,
+                model_type(other)
+            ),
+        },
+        None => GenerateError::ModelNotFound {
+            provider_id: model.provider_id.clone(),
+            model_id: model.id.clone(),
+            message: format!("Model not found: {}/{}", model.provider_id, model.id),
+        },
+    }
+}
+
+/// `resolutionError`: a model resolution failure for an explicit ref.
+fn resolution_error(
+    model: &ModelRef,
+    kind: &str,
+    error: &aflyx_ai::catalog::resolve::ResolveError,
+) -> GenerateError {
+    use aflyx_ai::catalog::resolve::ResolveError as R;
+    match error {
+        R::VariantUnavailable { .. } => GenerateError::InvalidRequest {
+            message: error.to_string(),
+            field: Some("model.variant".into()),
+        },
+        R::UnsupportedPackage { package, .. } | R::AisdkPackage { package, .. } => {
+            GenerateError::UnsupportedModel {
+                provider_id: model.provider_id.clone(),
+                model_id: model.id.clone(),
+                capability: kind.into(),
+                message: format!(
+                    "{}/{} has no {kind} API aflyx can call (package {package})",
+                    model.provider_id, model.id
+                ),
+            }
+        }
+        _ => GenerateError::InvalidRequest {
+            message: error.to_string(),
+            field: Some("model".into()),
+        },
+    }
+}
+
+/// `failureReason`.
+fn failure_reason(error: &AIError, status: Option<u16>) -> &'static str {
+    match &error.kind {
+        ErrorKind::Authentication => "authentication",
+        ErrorKind::RateLimit { .. } | ErrorKind::QuotaExceeded { .. } => "rate_limit",
+        ErrorKind::ContentPolicy => "content_filter",
+        ErrorKind::InvalidRequest { .. } => "invalid_request",
+        ErrorKind::ProviderInternal { .. } if matches!(status, Some(503 | 529)) => "overloaded",
+        _ => "provider",
+    }
+}
+
+/// `providerError`: a provider failure as the generate API reports it.
+pub fn provider_error(model: &ModelRef, error: &AIError) -> GenerateError {
+    match &error.kind {
+        ErrorKind::InvalidRequest { .. } if error.http.is_none() => {
+            return GenerateError::InvalidRequest {
+                message: error.message.clone(),
+                field: None,
+            };
+        }
+        ErrorKind::UnsupportedOperation { .. } => {
+            return GenerateError::InvalidRequest {
+                message: error.message.clone(),
+                field: None,
+            };
+        }
+        _ => {}
+    }
+    let status = error.http.as_ref().map(|h| h.status);
+    let retry_after_ms = match &error.kind {
+        ErrorKind::RateLimit { retry_after_ms, .. }
+        | ErrorKind::QuotaExceeded { retry_after_ms }
+        | ErrorKind::ProviderInternal { retry_after_ms } => {
+            retry_after_ms.map(|ms| ms.round() as i64)
+        }
+        _ => None,
+    };
+    GenerateError::ProviderRequest {
+        provider_id: model.provider_id.clone(),
+        reason: failure_reason(error, status),
+        message: error.message.clone(),
+        status,
+        retry_after_ms,
+    }
+}
+
+/// `SessionGenerate.Result`: the text and the usage it was recorded with.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SessionGenerated {
+    pub text: String,
+    pub cost: f64,
+    pub tokens: aflyx_schema::types::TokenUsage,
+    /// With an output schema, the arguments the model passed to the forced output tool, not yet checked.
+    pub output: Option<Value>,
+}
+
+/// The forced tool a request with an output schema answers through (`SessionGenerate.OUTPUT_TOOL`).
+pub const OUTPUT_TOOL: &str = "respond";
+
+/// A `SessionGenerate.generate` input with `history: false`: only `system` and `prompt` are sent, not the session's
+/// instructions or messages.
+#[derive(Debug, Clone, Default)]
+pub struct Stateless {
+    pub prompt: String,
+    pub system: Option<String>,
+    /// Serve the request with another model than the session's.
+    pub model: Option<ModelRef>,
+    /// A JSON Schema with an object root: the model must answer by calling [`OUTPUT_TOOL`].
+    pub output: Option<Value>,
+}
+
+/// `isToolChoiceRejected`: providers or gateways that only accept `tool_choice: "auto"` reject a named one.
+fn tool_choice_rejected(error: &AIError) -> bool {
+    match &error.kind {
+        ErrorKind::UnsupportedOperation { .. } => true,
+        ErrorKind::InvalidRequest { parameter, .. } => {
+            if matches!(parameter.as_deref(), Some("tool_choice" | "toolChoice")) {
+                return true;
+            }
+            let text = format!("{}\n{}", error.message, error.body.as_deref().unwrap_or(""))
+                .to_lowercase();
+            ["tool_choice", "tool choice", "toolchoice"]
+                .iter()
+                .any(|t| text.contains(t))
+        }
+        _ => false,
+    }
+}
+
+impl Engine {
+    /// `SessionGenerate.generate`: text from the session's context without mutating its history. Usage is
+    /// reported like a step's (`session.usage.recorded`, source `generate`) and added to the session's totals.
+    pub async fn session_generate(
+        self: &Arc<Self>,
+        session_id: &str,
+        prompt: &str,
+    ) -> anyhow::Result<SessionGenerated> {
+        let sel = self.select(session_id).await?;
+        let (_, update) =
+            crate::instruction_state::preview(&self.app.bus, session_id, &sel.sources)?;
+        let loaded = self
+            .load_for(sel, crate::plugin_request::Kind::Generate)
+            .await?;
+        let (mut req, _) = self.request(&loaded, false);
+        req.generation = None;
+        if !update.is_empty() {
+            req.messages.push(LlmMessage::system(update));
+        }
+        req.messages.push(LlmMessage::user_text(prompt));
+        let shaped = crate::plugin_request::shape(
+            &self.app.plugins,
+            &loaded.sel.location.key,
+            crate::plugin_request::Kind::Generate,
+            session_id,
+            &loaded.sel.agent.id,
+            &loaded.resolved.model_ref(),
+            &mut req,
+            None,
+            loaded.sel.agent.system.as_deref(),
+        )
+        .await
+        .map_err(|e| anyhow::anyhow!("{e}"))?;
+        tracing::info!(sessionID = session_id, providerID = %loaded.resolved.model.provider_id, modelID = %loaded.resolved.model.id, "sending session generation request");
+        let response = crate::retry::buffered(|| {
+            self.client
+                .generate_with(req.clone(), CancellationToken::new(), shaped.http.clone())
+        })
+        .await?;
+        let (cost, tokens) = crate::usage::record(
+            response.usage.as_ref(),
+            &crate::usage::costs(&loaded.resolved),
+        );
+        self.app
+            .bus
+            .commit_one(aflyx_schema::event::SessionEvent::UsageRecorded {
+                session_id: session_id.to_string(),
+                source: "generate".into(),
+                cost,
+                tokens: tokens.clone(),
+            })?;
+        Ok(SessionGenerated {
+            text: response.text(),
+            cost,
+            tokens,
+            output: None,
+        })
+    }
+
+    /// `SessionGenerate.generate` with `history: false` (Code Mode's `llm()`): the session's model (or `model`), no
+    /// tools but the output tool, and no history. It skips the session's tool snapshot and instructions, so parallel
+    /// calls stay cheap. Usage is recorded on the session with source `generate`.
+    pub async fn session_generate_stateless(
+        self: &Arc<Self>,
+        session_id: &str,
+        input: Stateless,
+    ) -> anyhow::Result<SessionGenerated> {
+        let session = self.app.sessions.get(session_id)?;
+        let location = self.location(&session.location.directory).await?;
+        self.app.plugins.await_activation(&location.key).await;
+        let agents = self
+            .app
+            .plugins
+            .agents(&location, &self.app.global.home)
+            .await;
+        let agent_id = session
+            .agent
+            .clone()
+            .unwrap_or_else(|| crate::agent::DEFAULT_ID.to_string());
+        let catalog = self
+            .models
+            .catalog_at(&location.entries, Some(&location.key))
+            .await?;
+        let config_model = aflyx_config::fold::model(&location.entries).map(|m| ModelRef {
+            id: m.model.clone(),
+            provider_id: m.provider_id.clone(),
+            variant: m.variant.clone(),
+        });
+        let session_model = input
+            .model
+            .clone()
+            .or_else(|| session.model.clone())
+            .or_else(|| {
+                agents
+                    .select(Some(&agent_id))
+                    .and_then(|agent| crate::runner::agent_model(&catalog, agent))
+            });
+        let kind = crate::plugin_request::Kind::Generate;
+        let mut resolved = self
+            .models
+            .resolve_for_session(
+                Some(&location.key),
+                &catalog,
+                &session.id,
+                session_model.as_ref(),
+                config_model.as_ref(),
+                kind,
+                &agent_id,
+            )
+            .await
+            .map_err(|e| {
+                crate::errors::StepFailed(aflyx_schema::types::SessionError::new(
+                    "provider.no-route",
+                    e.to_string(),
+                ))
+            })?;
+        crate::thinking_signature::apply(&mut resolved);
+        let system = agents
+            .select(Some(&agent_id))
+            .and_then(|agent| agent.system.clone());
+        let mut req = LLMRequest::new(resolved.language_model.clone());
+        // The `generate` hooks: the identity and model-family prompt plugins shape the system text; the tool hooks
+        // find nothing to change with only the output tool.
+        let tools: &[&str] = if input.output.is_some() {
+            &[OUTPUT_TOOL]
+        } else {
+            &[]
+        };
+        let identity = crate::prompt::ModelIdentity::of(&resolved.model);
+        req.system = crate::prompt::stateless_parts(
+            input.system.as_deref(),
+            system.is_some(),
+            tools,
+            &identity,
+        )
+        .into_iter()
+        .map(aflyx_ai::types::SystemPart::text)
+        .collect();
+        req.messages = vec![LlmMessage::user_text(input.prompt.clone())];
+        if let Some(schema) = &input.output {
+            req.tools = vec![aflyx_ai::types::ToolEntry::Tool(
+                aflyx_ai::types::ToolDefinition::new(
+                    OUTPUT_TOOL,
+                    "Return your answer by calling this tool.",
+                    schema.clone(),
+                ),
+            )];
+            req.tool_choice = Some(aflyx_ai::types::ToolChoice::named(OUTPUT_TOOL));
+        }
+        self.session_http(&session, &mut req);
+        req.cache = crate::runner::request_cache(&resolved);
+        let shaped = crate::plugin_request::shape(
+            &self.app.plugins,
+            &location.key,
+            kind,
+            session_id,
+            &agent_id,
+            &resolved.model_ref(),
+            &mut req,
+            None,
+            system.as_deref(),
+        )
+        .await
+        .map_err(|e| anyhow::anyhow!("{e}"))?;
+        tracing::info!(sessionID = session_id, providerID = %resolved.model.provider_id, modelID = %resolved.model.id, "sending session generation request");
+        let send = |req: LLMRequest| {
+            let http = shaped.http.clone();
+            crate::retry::buffered(move || {
+                self.client
+                    .generate_with(req.clone(), CancellationToken::new(), http.clone())
+            })
+        };
+        let response = match send(req.clone()).await {
+            // Fall back once to "auto" with only the output tool offered, nudging the model to call it.
+            Err(error) if input.output.is_some() && tool_choice_rejected(&error) => {
+                let mut fallback = req;
+                fallback.tool_choice = Some(aflyx_ai::types::ToolChoice::from_str("auto"));
+                fallback
+                    .system
+                    .push(aflyx_ai::types::SystemPart::text(format!(
+                        "Return your answer by calling the `{OUTPUT_TOOL}` tool."
+                    )));
+                send(fallback).await?
+            }
+            other => other?,
+        };
+        let (cost, tokens) =
+            crate::usage::record(response.usage.as_ref(), &crate::usage::costs(&resolved));
+        self.app
+            .bus
+            .commit_one(aflyx_schema::event::SessionEvent::UsageRecorded {
+                session_id: session_id.to_string(),
+                source: "generate".into(),
+                cost,
+                tokens,
+            })?;
+        let output = input.output.as_ref().and_then(|_| {
+            response
+                .tool_calls()
+                .into_iter()
+                .find_map(|event| match event {
+                    aflyx_ai::LLMEvent::ToolCall { name, input, .. } if name == OUTPUT_TOOL => {
+                        Some(input.clone())
+                    }
+                    _ => None,
+                })
+        });
+        Ok(SessionGenerated {
+            text: response.text(),
+            cost,
+            tokens,
+            output,
+        })
+    }
+
+    /// `Generate.text`: a one-off prompt against `model` or the default model, retried only when the
+    /// provider clearly did not run it (`ModelRetry.retryOneShot`).
+    pub async fn generate_text(
+        self: &Arc<Self>,
+        directory: &str,
+        prompt: &str,
+        model: Option<ModelRef>,
+    ) -> Result<String, GenerateError> {
+        let location = self
+            .location(directory)
+            .await
+            .map_err(|e| GenerateError::Unavailable {
+                message: e.to_string(),
+                service: None,
+            })?;
+        let catalog = self
+            .models
+            .catalog_at(&location.entries, Some(&location.key))
+            .await
+            .map_err(|e| GenerateError::Unavailable {
+                message: e.to_string(),
+                service: None,
+            })?;
+        let pick = match &model {
+            Some(m) => catalog.model(&m.provider_id, &m.id).map(|_| m.clone()),
+            None => catalog.select(None).map(|m| ModelRef {
+                id: m.id.clone(),
+                provider_id: m.provider_id.clone(),
+                variant: None,
+            }),
+        };
+        let Some(r) = pick else {
+            return Err(match &model {
+                Some(m) => missing(&catalog, m, "chat"),
+                None => GenerateError::Unavailable {
+                    message: "No model specified and no supported model is available".into(),
+                    service: None,
+                },
+            });
+        };
+        let cred = self
+            .models
+            .credential(Some(&location.key), &catalog, &r.provider_id)
+            .await;
+        let resolved = self
+            .models
+            .resolve_model(
+                Some(&location.key),
+                &catalog,
+                &r.provider_id,
+                &r.id,
+                r.variant.as_deref(),
+                cred.as_ref(),
+            )
+            .await
+            .map_err(|e| match &model {
+                Some(m) => resolution_error(m, "chat", &e),
+                None => GenerateError::Unavailable {
+                    message: e.to_string(),
+                    service: Some(r.provider_id.clone()),
+                },
+            })?;
+        let mut req = LLMRequest::new(resolved.language_model.clone());
+        req.messages = vec![LlmMessage::new(Role::User, vec![ContentPart::text(prompt)])];
+        let mut headers = indexmap::IndexMap::new();
+        // Gateways require session attribution even for a stateless call; no Session is stored.
+        headers.insert("x-aflyx-session".to_string(), aflyx_schema::id::session());
+        req.http = Some(aflyx_ai::types::HttpOptions {
+            headers: Some(headers),
+            ..Default::default()
+        });
+        let response =
+            crate::retry::one_shot(|| self.client.generate(req.clone(), CancellationToken::new()))
+                .await
+                .map_err(|e| provider_error(&r, &e))?;
+        Ok(response.text())
+    }
+
+    /// `ModelResolver.resolveImage` / `resolveDecision` / `resolveVideo` at `directory`'s location: an enabled model of that type by
+    /// ref, else upstream's `missing` (another type's model is a 422, anything else a 404).
+    async fn media_model(
+        self: &Arc<Self>,
+        directory: &str,
+        kind: MediaType,
+        model: &ModelRef,
+    ) -> Result<MediaModel, GenerateError> {
+        let location = self
+            .location(directory)
+            .await
+            .map_err(|e| GenerateError::Unavailable {
+                message: e.to_string(),
+                service: None,
+            })?;
+        let catalog = self
+            .models
+            .catalog_at(&location.entries, Some(&location.key))
+            .await
+            .map_err(|e| GenerateError::Unavailable {
+                message: e.to_string(),
+                service: None,
+            })?;
+        let Some(selected) = catalog
+            .available_models_of(&[kind.as_str().to_string()])
+            .into_iter()
+            .find(|m| m.provider_id == model.provider_id && m.id == model.id)
+            .cloned()
+        else {
+            return Err(missing(&catalog, model, kind.as_str()));
+        };
+        let credential = self
+            .models
+            .credential(Some(&location.key), &catalog, &selected.provider_id)
+            .await;
+        aflyx_ai::catalog::resolve::resolve_media(
+            catalog.provider(&selected.provider_id),
+            &selected,
+            kind,
+            model.variant.as_deref(),
+            credential.as_ref(),
+            &self.models.resolve_options(Some(&location.key)),
+        )
+        .map_err(|e| resolution_error(model, kind.as_str(), &e))
+    }
+
+    /// `Generate.image`: generate or edit images and return them inline (`Generate.ImageResult`).
+    pub async fn generate_image(
+        self: &Arc<Self>,
+        directory: &str,
+        input: &Value,
+    ) -> Result<Value, GenerateError> {
+        let model: ModelRef = serde_json::from_value(input["model"].clone()).map_err(|e| {
+            GenerateError::InvalidRequest {
+                message: e.to_string(),
+                field: Some("model".into()),
+            }
+        })?;
+        let MediaModel::Image(image_model) = self
+            .media_model(directory, MediaType::Image, &model)
+            .await?
+        else {
+            unreachable!()
+        };
+        let mut request = aflyx_ai::image::ImageRequest::new(
+            image_model,
+            input["prompt"].as_str().unwrap_or_default(),
+        );
+        request.images = input
+            .get("images")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .map(|f| {
+                aflyx_ai::MediaAsset::base64(
+                    f["data"].as_str().unwrap_or_default(),
+                    f["mime"].as_str().unwrap_or_default(),
+                )
+            })
+            .collect();
+        request.n = input.get("n").and_then(Value::as_i64);
+        request.aspect = input
+            .get("aspect")
+            .and_then(Value::as_str)
+            .map(String::from);
+        request.resolution = input
+            .get("resolution")
+            .and_then(Value::as_str)
+            .map(String::from);
+        let http = self.client.http().clone();
+        let response = crate::retry::one_shot(|| aflyx_ai::image::generate(&http, request.clone()))
+            .await
+            .map_err(|e| provider_error(&model, &e))?;
+        // URL results are downloaded so every image comes back inline, like the request's own files. Materializing
+        // also detects the type of a downloaded image from its bytes when the URL didn't say.
+        let mut images = vec![];
+        for asset in &response.images {
+            let (data, mime) = aflyx_ai::image::materialize(&http, asset)
+                .await
+                .map_err(|e| provider_error(&model, &e))?;
+            images.push(json!({ "type": "image", "data": data, "mime": mime }));
+        }
+        let mut out = Map::new();
+        out.insert("images".into(), Value::Array(images));
+        if let Some(usage) = &response.usage
+            && (usage.input.is_some() || usage.output.is_some())
+        {
+            out.insert("tokens".into(), tokens(usage.input, usage.output));
+        }
+        if let Some(native) = response.provider_metadata {
+            out.insert("native".into(), Value::Object(native));
+        }
+        Ok(Value::Object(out))
+    }
+
+    /// `Generate.decisions`: one probability-bearing answer per question, in question order
+    /// (`Generate.DecisionResult`).
+    pub async fn generate_decisions(
+        self: &Arc<Self>,
+        directory: &str,
+        input: &Value,
+    ) -> Result<Value, GenerateError> {
+        let model: ModelRef = serde_json::from_value(input["model"].clone()).map_err(|e| {
+            GenerateError::InvalidRequest {
+                message: e.to_string(),
+                field: Some("model".into()),
+            }
+        })?;
+        let MediaModel::Decision(decision_model) = self
+            .media_model(directory, MediaType::Decision, &model)
+            .await?
+        else {
+            unreachable!()
+        };
+        let parts = input
+            .get("input")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .map(|part| match part["type"].as_str() {
+                Some("text") => {
+                    DecisionPart::Text(part["text"].as_str().unwrap_or_default().into())
+                }
+                Some("json") => DecisionPart::Json(part["value"].clone()),
+                _ => DecisionPart::Media {
+                    media: aflyx_ai::MediaAsset::base64(
+                        part["data"].as_str().unwrap_or_default(),
+                        part["mime"].as_str().unwrap_or_default(),
+                    ),
+                    filename: part.get("name").and_then(Value::as_str).map(String::from),
+                },
+            })
+            .collect();
+        let questions = input
+            .get("questions")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|q| q.as_object().cloned())
+            .collect();
+        let request = DecisionRequest {
+            model: decision_model,
+            input: parts,
+            questions,
+            provider_options: None,
+            http: None,
+        };
+        let http = self.client.http().clone();
+        let response =
+            crate::retry::one_shot(|| aflyx_ai::decision::generate(&http, request.clone()))
+                .await
+                .map_err(|e| provider_error(&model, &e))?;
+        let mut out = Map::new();
+        out.insert(
+            "answers".into(),
+            Value::Array(response.answers.into_iter().map(http_answer).collect()),
+        );
+        if let Some(cost) = response.usage.as_ref().and_then(|u| u.cost) {
+            out.insert("cost".into(), aflyx_ai::json::num(cost));
+        }
+        if let Some(usage) = &response.usage
+            && (usage.input_tokens.is_some() || usage.output_tokens.is_some())
+        {
+            out.insert(
+                "tokens".into(),
+                tokens(usage.input_tokens, usage.output_tokens),
+            );
+        }
+        if let Some(native) = response.provider_metadata {
+            out.insert("native".into(), Value::Object(native));
+        }
+        Ok(Value::Object(out))
+    }
+}
+
+/// `Generate.VideoInput`.
+#[derive(Debug, Clone)]
+pub struct VideoInput {
+    pub model: ModelRef,
+    pub prompt: String,
+    pub start: Option<aflyx_ai::MediaAsset>,
+    pub end: Option<aflyx_ai::MediaAsset>,
+    pub references: Vec<aflyx_ai::MediaAsset>,
+    /// Seconds.
+    pub duration: Option<f64>,
+    pub aspect: Option<String>,
+    pub resolution: Option<String>,
+    pub sound: Option<bool>,
+}
+
+impl VideoInput {
+    /// `videoInput`: a public video request (`Generate.VideoRequest`), whose media arrives as inline files.
+    pub fn from_request(input: &Value) -> Result<Self, GenerateError> {
+        let model: ModelRef = serde_json::from_value(input["model"].clone()).map_err(|e| {
+            GenerateError::InvalidRequest {
+                message: e.to_string(),
+                field: Some("model".into()),
+            }
+        })?;
+        let file = |v: &Value| {
+            aflyx_ai::MediaAsset::base64(
+                v["data"].as_str().unwrap_or_default(),
+                v["mime"].as_str().unwrap_or_default(),
+            )
+        };
+        Ok(Self {
+            model,
+            prompt: input["prompt"].as_str().unwrap_or_default().to_string(),
+            start: input.get("start").filter(|v| v.is_object()).map(file),
+            end: input.get("end").filter(|v| v.is_object()).map(file),
+            references: input
+                .get("references")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .map(file)
+                .collect(),
+            duration: input.get("duration").and_then(Value::as_f64),
+            aspect: input
+                .get("aspect")
+                .and_then(Value::as_str)
+                .map(String::from),
+            resolution: input
+                .get("resolution")
+                .and_then(Value::as_str)
+                .map(String::from),
+            sound: input.get("sound").and_then(Value::as_bool),
+        })
+    }
+}
+
+impl Engine {
+    /// `ModelResolver.resolveVideo` at `directory`'s location.
+    async fn video_model(
+        self: &Arc<Self>,
+        directory: &str,
+        model: &ModelRef,
+    ) -> Result<aflyx_ai::video::VideoModel, GenerateError> {
+        let MediaModel::Video(video) = self.media_model(directory, MediaType::Video, model).await?
+        else {
+            unreachable!()
+        };
+        Ok(video)
+    }
+
+    /// `Generate.video.start`: submits the job and returns the provider's job ID. Submitting is paid and not
+    /// idempotent, so it is never retried.
+    pub async fn generate_video_start(
+        self: &Arc<Self>,
+        directory: &str,
+        input: VideoInput,
+    ) -> Result<String, GenerateError> {
+        let model = self.video_model(directory, &input.model).await?;
+        let mut request = aflyx_ai::video::VideoRequest::new(model, input.prompt);
+        request.start = input.start;
+        request.end = input.end;
+        request.references = input.references;
+        request.duration = input.duration;
+        request.aspect = input.aspect;
+        request.resolution = input.resolution;
+        request.sound = input.sound;
+        aflyx_ai::video::start(self.client.http(), request)
+            .await
+            .map_err(|e| provider_error(&input.model, &e))
+    }
+
+    /// `Generate.video.status`.
+    pub async fn generate_video_status(
+        self: &Arc<Self>,
+        directory: &str,
+        model: &ModelRef,
+        id: &str,
+    ) -> Result<aflyx_ai::video::VideoStatus, GenerateError> {
+        let video = self.video_model(directory, model).await?;
+        aflyx_ai::video::status(self.client.http(), &video, id)
+            .await
+            .map_err(|e| provider_error(model, &e))
+    }
+
+    /// `Generate.video.result`: every video the job made, at least one.
+    pub async fn generate_video_result(
+        self: &Arc<Self>,
+        directory: &str,
+        model: &ModelRef,
+        id: &str,
+    ) -> Result<Vec<aflyx_ai::video::VideoOutput>, GenerateError> {
+        let video = self.video_model(directory, model).await?;
+        let response = aflyx_ai::video::result(self.client.http(), &video, id)
+            .await
+            .map_err(|e| provider_error(model, &e))?;
+        if response.videos.is_empty() {
+            return Err(GenerateError::ProviderRequest {
+                provider_id: model.provider_id.clone(),
+                reason: "provider",
+                message: format!("{}/{} returned no video", model.provider_id, model.id),
+                status: None,
+                retry_after_ms: None,
+            });
+        }
+        Ok(response.videos)
+    }
+
+    /// `Generate.video.cancel`: fails as an invalid request when the provider has no way to cancel a job.
+    pub async fn generate_video_cancel(
+        self: &Arc<Self>,
+        directory: &str,
+        model: &ModelRef,
+        id: &str,
+    ) -> Result<(), GenerateError> {
+        let video = self.video_model(directory, model).await?;
+        aflyx_ai::video::cancel(self.client.http(), &video, id)
+            .await
+            .map_err(|e| provider_error(model, &e))
+    }
+
+    /// A finished video's bytes as a stream, downloaded as it is read (`VideoFile.stream`).
+    pub async fn generate_video_open(
+        self: &Arc<Self>,
+        model: &ModelRef,
+        video: &aflyx_ai::video::VideoOutput,
+    ) -> Result<
+        futures::stream::BoxStream<'static, Result<bytes::Bytes, GenerateError>>,
+        GenerateError,
+    > {
+        use futures::StreamExt;
+        let stream = aflyx_ai::video::open(self.client.http(), video)
+            .await
+            .map_err(|e| provider_error(model, &e))?;
+        let model = model.clone();
+        Ok(stream
+            .map(move |chunk| chunk.map_err(|e| provider_error(&model, &e)))
+            .boxed())
+    }
+}
+
+/// `{input, output}` token counts, absent ones left out.
+fn tokens(input: Option<f64>, output: Option<f64>) -> Value {
+    let mut out = Map::new();
+    if let Some(i) = input {
+        out.insert("input".into(), aflyx_ai::json::num(i));
+    }
+    if let Some(o) = output {
+        out.insert("output".into(), aflyx_ai::json::num(o));
+    }
+    Value::Object(out)
+}
+
+/// An answer in the `Generate.DecisionAnswer` shape (`type` first, the schema's fields only).
+fn http_answer(answer: aflyx_ai::json::Object) -> Value {
+    let kind = answer.get("type").cloned().unwrap_or(Value::Null);
+    let mut out = Map::new();
+    out.insert("type".into(), kind.clone());
+    out.insert(
+        "name".into(),
+        answer.get("name").cloned().unwrap_or(Value::Null),
+    );
+    let keys: &[&str] = match kind.as_str() {
+        Some("predicate") => &["probability"],
+        Some("choice") => &["choice", "probabilities", "confidence"],
+        Some("score") => &["score", "probabilities", "confidence"],
+        _ => &["reason", "message"],
+    };
+    for key in keys {
+        if let Some(v) = answer.get(*key) {
+            out.insert((*key).into(), v.clone());
+        }
+    }
+    Value::Object(out)
+}

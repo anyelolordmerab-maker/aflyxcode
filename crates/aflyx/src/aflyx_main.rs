@@ -133,5 +133,5 @@ fn main() {
         }
         return;
     }
-    ocd::main_with_argv(map_core_args(argv));
+    aflyx_cli::main_with_argv(map_core_args(argv));
 }

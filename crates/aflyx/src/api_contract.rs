@@ -1855,7 +1855,7 @@ async fn dispatch(State(state): State<AppState>, request: Request) -> Response {
 }
 
 /// Operaciones experimentales añadidas en versiones posteriores a 2.4.3 y
-/// presentes en el port Rust `ocd` (207 rutas). Se implementan con datos
+/// presentes en el port Rust `aflyx` (207 rutas). Se implementan con datos
 /// locales reales: blobs en disco, archivos del workspace y sesiones SQLite.
 fn query_value(query: &str, key: &str) -> Option<String> {
     query.split('&').find_map(|pair| {

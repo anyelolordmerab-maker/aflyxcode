@@ -1,0 +1,35 @@
+[package]
+name = "aflyx-codemode"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+aflyx-util = { path = "../aflyx-util" }
+serde.workspace = true
+serde_json = { workspace = true, features = ["float_roundtrip"] }
+anyhow.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+async-trait.workspace = true
+futures.workspace = true
+indexmap.workspace = true
+regex.workspace = true
+url.workspace = true
+icu_locale_core = { version = "2", features = ["alloc"] }
+chrono-tz = { version = "0.10", features = ["case-insensitive"] }
+base64.workspace = true
+chrono.workspace = true
+rand.workspace = true
+unicode-ident = "1"
+unicode-normalization = "0.1"
+regress = { version = "0.12", features = ["utf16"] }
+ryu-js = "1"
+num-bigint = "0.4"
+num-traits = "0.2"
+reqwest.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true }
+# The 2.4.5 recordings hold results nested 255 deep, past serde_json's default limit of 128.
+serde_json = { workspace = true, features = ["unbounded_depth"] }

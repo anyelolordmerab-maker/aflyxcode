@@ -1,0 +1,71 @@
+[package]
+name = "aflyx-cli"
+autobins = false
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "AflyxCode — the aflyx-compatible command line interface (port of packages/cli)"
+
+[dependencies]
+aflyx-util = { path = "../aflyx-util" }
+# The global allocator: faster than the system one here and keeps less memory (with the default set in
+# .cargo/config.toml).
+mimalloc = { version = "0.1", default-features = false }
+aflyx-schema = { path = "../aflyx-schema" }
+aflyx-storage = { path = "../aflyx-storage" }
+aflyx-ai = { path = "../aflyx-ai" }
+aflyx-core = { path = "../aflyx-core" }
+aflyx-server = { path = "../aflyx-server" }
+aflyx-backend = { path = "../aflyx-backend" }
+aflyx-tools = { path = "../aflyx-tools" }
+aflyx-config = { path = "../aflyx-config" }
+aflyx-mcp = { path = "../aflyx-mcp" }
+aflyx-plugin = { path = "../aflyx-plugin" }
+aflyx-tui = { path = "../aflyx-tui" }
+aflyx-tunnel = { path = "../aflyx-tunnel" }
+aflyx-persistent-pty = { path = "../aflyx-persistent-pty" }
+tokio.workspace = true
+tokio-util.workspace = true
+futures.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+async-trait.workspace = true
+tracing.workspace = true
+reqwest.workspace = true
+chrono.workspace = true
+base64.workspace = true
+rand.workspace = true
+regex.workspace = true
+url.workspace = true
+indexmap.workspace = true
+parking_lot.workspace = true
+unicode-width.workspace = true
+unicode-normalization = "0.1"
+unicode-segmentation.workspace = true
+mime_guess.workspace = true
+hex.workspace = true
+bytes.workspace = true
+sha2.workspace = true
+sha1 = "0.10"
+uuid = { version = "1", features = ["v4"] }
+libc = "0.2"
+percent-encoding = "2"
+flate2 = "1"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console"] }
+
+[build-dependencies]
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
+brotli = "8"
+axum.workspace = true
+aflyx-tunnel = { path = "../aflyx-tunnel", features = ["fake"] }
+
+
+[lib]
+name = "aflyx_cli"
+path = "src/lib.rs"

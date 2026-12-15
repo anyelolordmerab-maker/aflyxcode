@@ -1,0 +1,80 @@
+[package]
+name = "aflyx-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+aflyx-util = { path = "../aflyx-util" }
+aflyx-schema = { path = "../aflyx-schema" }
+aflyx-storage = { path = "../aflyx-storage" }
+aflyx-tools = { path = "../aflyx-tools" }
+aflyx-codemode = { path = "../aflyx-codemode" }
+aflyx-mcp = { path = "../aflyx-mcp" }
+aflyx-config = { path = "../aflyx-config" }
+aflyx-git = { path = "../aflyx-git" }
+aflyx-ai = { path = "../aflyx-ai" }
+aflyx-plugin = { path = "../aflyx-plugin" }
+aflyx-machine = { path = "../aflyx-machine" }
+tokio.workspace = true
+tokio-util.workspace = true
+tokio-stream.workspace = true
+futures.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+json5.workspace = true
+anyhow.workspace = true
+thiserror.workspace = true
+async-trait.workspace = true
+tracing.workspace = true
+reqwest.workspace = true
+ignore.workspace = true
+globset.workspace = true
+similar.workspace = true
+regex.workspace = true
+unicode-normalization = "0.1"
+chrono.workspace = true
+base64.workspace = true
+sha2.workspace = true
+zstd = "0.13"
+hex.workspace = true
+async-stream = "0.3"
+mime_guess.workspace = true
+which.workspace = true
+shell-words.workspace = true
+html2md.workspace = true
+portable-pty.workspace = true
+parking_lot.workspace = true
+dashmap.workspace = true
+indexmap.workspace = true
+once_cell.workspace = true
+url.workspace = true
+rand.workspace = true
+bytes.workspace = true
+rusqlite.workspace = true
+ring = "0.17"
+uuid = { version = "1", features = ["v4"] }
+percent-encoding = "2"
+ryu = "1"
+notify = "8"
+regress = { version = "0.12", features = ["utf16"] }
+chrono-tz = { version = "0.10", features = ["case-insensitive"] }
+
+[target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
+libc = "0.2"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console", "Win32_System_Threading"] }
+
+[dev-dependencies]
+aflyx-persistent-pty = { path = "../aflyx-persistent-pty", features = ["testing"] }
+tokio-tungstenite = "0.29"
+tempfile = "3"
+axum.workspace = true
+parking_lot.workspace = true
+reqwest.workspace = true
+async-trait.workspace = true
+tokio = { workspace = true, features = ["test-util"] }

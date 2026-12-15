@@ -29,13 +29,13 @@ jobs:
         run: cargo fmt --all --check
       - id: check
         continue-on-error: true
-        run: cargo check --all-targets --keep-going --message-format=short 2>&1 | tee verify-check.txt
+        run: set -o pipefail; cargo check --all-targets --keep-going --message-format=short 2>&1 | tee verify-check.txt
       - id: clippy
         continue-on-error: true
-        run: cargo clippy --all-targets --keep-going --message-format=short -- -D warnings 2>&1 | tee verify-clippy.txt
+        run: set -o pipefail; cargo clippy --all-targets --keep-going --message-format=short -- -D warnings 2>&1 | tee verify-clippy.txt
       - id: test
         continue-on-error: true
-        run: cargo test --all-targets -- --nocapture 2>&1 | tee verify-test.txt
+        run: set -o pipefail; cargo test --all-targets -- --nocapture 2>&1 | tee verify-test.txt
       - name: Veredicto
         if: always()
         env:
