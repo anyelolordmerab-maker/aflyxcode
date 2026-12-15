@@ -861,40 +861,37 @@ fn register_plugin_as_mcp(name: &str) -> std::result::Result<String, String> {
 }
 
 fn input_spans(input: &str, accent: Color) -> Vec<Span<'static>> {
-    let mut spans = Vec::new();
+    let mut spans: Vec<Span<'static>> = Vec::new();
     let mut rest = input;
     while !rest.is_empty() {
-        if let Some(at) = rest.find('@') {
-            if at > 0 {
-                spans.push(Span::raw(rest[..at].to_string()));
-                rest = &rest[at..];
-                continue;
+        let leading = rest.len() - rest.trim_start().len();
+        if leading > 0 {
+            spans.push(Span::raw(rest[..leading].to_string()));
+            rest = &rest[leading..];
+            if rest.is_empty() {
+                break;
             }
-            let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
-            let token = &rest[..end];
-            let is_chip = token == "@"
-                || token.starts_with('@')
-                || (token.starts_with('/') && token.len() > 1)
-                || (token.starts_with('!') && token.len() > 1)
-                || token.starts_with("~/")
-                || token.starts_with("./")
-                || token.starts_with("../");
-            if is_chip {
-                spans.push(Span::styled(
-                    token.to_string(),
-                    Style::new()
-                        .fg(Color::Black)
-                        .bg(accent)
-                        .add_modifier(Modifier::BOLD),
-                ));
-            } else {
-                spans.push(Span::raw(token.to_string()));
-            }
-            rest = &rest[end..];
-        } else {
-            spans.push(Span::raw(rest.to_string()));
-            break;
         }
+        let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+        let token = &rest[..end];
+        let is_chip = token.starts_with('@')
+            || (token.starts_with('/') && token.len() > 1)
+            || (token.starts_with('!') && token.len() > 1)
+            || token.starts_with("~/")
+            || token.starts_with("./")
+            || token.starts_with("../");
+        if is_chip {
+            spans.push(Span::styled(
+                token.to_string(),
+                Style::new()
+                    .fg(Color::Black)
+                    .bg(accent)
+                    .add_modifier(Modifier::BOLD),
+            ));
+        } else {
+            spans.push(Span::raw(token.to_string()));
+        }
+        rest = &rest[end..];
     }
     if spans.is_empty() {
         spans.push(Span::raw(String::new()));
@@ -10082,7 +10079,7 @@ mod tests {
         assert!(permission_lines.iter().any(|l| l.contains("Shell command")));
         let form = include_str!("../../../tests/goldens/rust-compat/form-dock-w80.txt");
         let form_lines: Vec<&str> = form.lines().collect();
-        assert!(form_lines[2].starts_with("  ☐ Question 1/1"));
+        assert!(form_lines[2].starts_with("  ▣ Question 1/1"));
         assert!(form_lines.iter().any(|l| l.contains("Secret")));
         let splash = include_str!("../../../tests/goldens/rust-compat/exit-splash-colored-w80.txt");
         assert!(splash.contains("Session"), "splash de salida");
@@ -10160,5 +10157,24 @@ mod tests {
         assert_eq!(CURRENT.lines().count(), MODEL.lines().count());
         assert!(THEME.contains("Message copied to clipboard!"));
         assert!(RENAME.contains("The outside file says p10-secret."));
+    }
+
+    #[test]
+    fn acciones_numericas_de_sesion_y_pestana_estan_cubiertas() {
+        let mut app = App::new().unwrap();
+        for n in 1..=9 {
+            let action = format!("session.quick_switch.{n}");
+            assert!(app.execute_action(&action), "{action}");
+            assert_eq!(app.overlay, Overlay::List(ListKind::Sessions));
+            assert_eq!(app.overlay_index, n - 1);
+        }
+        for n in 1..=10 {
+            app.phases.new_tab(&format!("tab-{n}"));
+        }
+        for n in 2..=10 {
+            let action = format!("session.tab.select.{n}");
+            assert!(app.execute_action(&action), "{action}");
+            assert_eq!(app.phases.active_tab, n - 1);
+        }
     }
 }
