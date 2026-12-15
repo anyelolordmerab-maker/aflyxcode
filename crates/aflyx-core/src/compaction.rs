@@ -487,7 +487,7 @@ pub fn estimate_prompt_view(view: &PromptView) -> (u64, u64) {
         .filter(|m| m.role != Role::Assistant || m.id.as_deref() != anchor_id.as_deref())
         .collect();
     let tokens = match anchor {
-        Some(Message::Assistant(a)) => a.tokens.clone(),
+        Some(Message::Assistant(a)) => a.tokens,
         _ => None,
     };
     let Some(t) = tokens else {
@@ -554,7 +554,7 @@ pub fn split_conversation(messages: &[Message], keep: u64) -> Option<Split> {
         .enumerate()
         .filter_map(|(index, m)| {
             let text = message_to_text(m);
-            (!text.is_empty()).then(|| Entry {
+            (!text.is_empty()).then_some(Entry {
                 index,
                 text,
                 user: matches!(m, Message::User { .. }),
@@ -1088,14 +1088,14 @@ impl Run<'_> {
                 *c += cost;
                 t.add(tokens);
             }
-            None => *g = Some((cost, tokens.clone())),
+            None => *g = Some((cost, *tokens)),
         }
     }
 
     fn spend(&self, cost: f64, tokens: TokenUsage) -> anyhow::Result<()> {
         match &self.background {
             // A background summary keeps its own total until a compaction takes it.
-            Some(background) => background.usage.lock().push((cost, tokens.clone())),
+            Some(background) => background.usage.lock().push((cost, tokens)),
             None => self.add_spent(cost, &tokens),
         }
         self.engine
@@ -1585,7 +1585,7 @@ impl Run<'_> {
     }
 
     fn publish(&self, outcome: Result<Res, SessionError>) -> anyhow::Result<CompactOutcome> {
-        let (cost, tokens) = match self.spent.lock().clone() {
+        let (cost, tokens) = match *self.spent.lock() {
             Some((c, t)) => (Some(c), Some(t)),
             None => (None, None),
         };

@@ -254,8 +254,8 @@ fn normalize_with(path: &str, sep: char, windows: bool) -> (String, String) {
             } else {
                 (drive, after.to_string())
             }
-        } else if unified.starts_with("\\\\") {
-            let parts: Vec<&str> = unified[2..].splitn(3, '\\').collect();
+        } else if let Some(rest) = unified.strip_prefix("\\\\") {
+            let parts: Vec<&str> = rest.splitn(3, '\\').collect();
             if parts.len() >= 2 && !parts[0].is_empty() && !parts[1].is_empty() {
                 (
                     format!("\\\\{}\\{}\\", parts[0], parts[1]),

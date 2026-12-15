@@ -427,10 +427,7 @@ impl Publisher {
                     tokio::time::sleep(DELTA_BATCH).await;
                     let more = {
                         let mut g = this.inner.lock();
-                        match g.frags(k).chunks.get(&id) {
-                            Some(c) if c.timer && !c.pending.is_empty() => true,
-                            _ => false,
-                        }
+                        matches!(g.frags(k).chunks.get(&id), Some(c) if c.timer && !c.pending.is_empty())
                     };
                     if !more {
                         break;

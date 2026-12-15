@@ -395,7 +395,7 @@ async fn run(key: String) {
                     failures = 0;
                     continue;
                 }
-                Some(Polled::Polled) => failures = 0,
+                Some(Polled::HttpLoop) => failures = 0,
                 Some(Polled::Failed) => {}
             },
             Outcome::Failed => {}
@@ -424,7 +424,7 @@ enum Outcome {
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Polled {
     Websocket,
-    Polled,
+    HttpLoop,
     Failed,
 }
 
@@ -581,14 +581,14 @@ async fn poll(key: &str) -> Option<Polled> {
         .flatten();
         let Some((next, events)) = page else {
             return Some(if polled {
-                Polled::Polled
+                Polled::HttpLoop
             } else {
                 Polled::Failed
             });
         };
         polled = true;
         if settler.handle(&events).await.is_err() {
-            return Some(Polled::Polled);
+            return Some(Polled::HttpLoop);
         }
         // A full page means more is waiting: the next poll after its cursor answers at once.
         cursor = Some(next);

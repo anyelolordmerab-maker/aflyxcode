@@ -500,7 +500,7 @@ impl Runtime {
             self.tools.clone(),
             router.clone(),
             routed_extensions(router, &self.extensions),
-            self.limits.clone(),
+            self.limits,
         )
         .map_err(|e| e.to_string())
     }
@@ -722,7 +722,7 @@ impl Drop for RunGuard {
                 handle.spawn(release);
             }
             Err(_) => {
-                let _ = futures::executor::block_on(release);
+                futures::executor::block_on(release);
             }
         }
     }
@@ -1477,7 +1477,7 @@ impl Repl {
                                 let mut statement = c.prepare("SELECT seq FROM session_message WHERE session_id = ? AND id = ?")?;
                                 let mut out = Vec::new();
                                 for id in &ids {
-                                    if let Some(seq) = statement.query_row(rusqlite::params![session, id], |r| r.get::<_, i64>(0)).ok() {
+                                    if let Ok(seq) = statement.query_row(rusqlite::params![session, id], |r| r.get::<_, i64>(0)) {
                                         out.push(seq);
                                     }
                                 }

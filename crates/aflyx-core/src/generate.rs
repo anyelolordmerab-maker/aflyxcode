@@ -261,7 +261,7 @@ impl Engine {
                 session_id: session_id.to_string(),
                 source: "generate".into(),
                 cost,
-                tokens: tokens.clone(),
+                tokens,
             })?;
         Ok(SessionGenerated {
             text: response.text(),

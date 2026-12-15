@@ -340,9 +340,16 @@ dependencies = [
  "aflyx-schema",
  "aflyx-storage",
  "anyhow",
+ "chrono",
+ "chrono-tz",
+ "libc",
  "rusqlite",
  "serde",
  "serde_json",
+ "serde_yaml",
+ "tempfile",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]

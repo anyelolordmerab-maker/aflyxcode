@@ -2077,7 +2077,7 @@ fn attribute(items: &[Item], prompt: &ResolvedPrompt, top_items: usize) -> Attri
             }
             let cm = *id == "codemode";
             let mut items: Vec<&MutItem> = b.items.iter().map(|i| &arena[*i]).collect();
-            items.sort_by(|a, c| c.tokens.cmp(&a.tokens));
+            items.sort_by_key(|a| std::cmp::Reverse(a.tokens));
             let items = items
                 .into_iter()
                 .take(top_items)
@@ -2101,7 +2101,7 @@ fn attribute(items: &[Item], prompt: &ResolvedPrompt, top_items: usize) -> Attri
             })
         })
         .collect();
-    built.sort_by(|a, b| b.tokens.cmp(&a.tokens));
+    built.sort_by_key(|b| std::cmp::Reverse(b.tokens));
 
     let last = CacheTokens {
         input: last_step.as_ref().map_or(0, |s| s.input),

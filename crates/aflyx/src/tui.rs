@@ -9758,7 +9758,7 @@ mod tests {
         terminal.draw(|frame| draw(frame, &mut app))?;
         let joined = buffer_lines(&terminal).join("\n");
         assert!(joined.contains("which-key"), "panel: {joined}");
-        assert!(joined.contains("agent."), "grupo inicial: {joined}");
+        assert!(joined.contains("aflyx."), "grupo inicial: {joined}");
         Ok(())
     }
 
