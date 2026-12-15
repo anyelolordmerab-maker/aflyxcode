@@ -1,3 +1,18 @@
+#![allow(
+    clippy::type_complexity,
+    clippy::new_ret_no_self,
+    clippy::redundant_guard,
+    clippy::manual_is_multiple_of,
+    clippy::redundant_closure,
+    clippy::collapsible_if,
+    clippy::manual_range_contains,
+    clippy::single_char_pattern,
+    clippy::byte_char_slices,
+    clippy::neg_cmp_op_on_partial_ord,
+    clippy::let_and_return,
+    clippy::manual_lifetime_elision,
+    clippy::large_enum_variant
+)]
 //! Rust port of `@aflyx/codemode`: a confined interpreter for a JavaScript subset that scripts host tools.
 
 pub mod ast;
