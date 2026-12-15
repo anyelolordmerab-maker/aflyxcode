@@ -10115,8 +10115,8 @@ mod tests {
             .map(|span| span.content.to_string())
             .collect();
         assert!(
-            !styled.iter().any(|s| s == "/review"),
-            "el prefijo / no es chip"
+            styled.iter().any(|s| s == "/review"),
+            "los comandos / son chips en la tabla de menciones del binario"
         );
         assert!(styled.iter().any(|s| s == "@src/main.rs:12-20"));
         assert!(styled.iter().any(|s| s == "!git"));
