@@ -290,8 +290,9 @@ pub fn web_search_provider_name(provider: Option<&Value>) -> String {
     let Some(p) = provider.and_then(|p| p.as_str()).filter(|p| !p.is_empty()) else {
         return String::new();
     };
-    if p == "aflyx" {
-        return "AflyxCode".into();
+    // El proveedor `opencode`/Zen se conserva: da acceso a modelos gratuitos.
+    if p.eq_ignore_ascii_case("opencode") {
+        return "OpenCode".into();
     }
     let mut c = p.chars();
     let first = c.next().unwrap();

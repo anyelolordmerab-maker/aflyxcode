@@ -57,6 +57,8 @@ mod tools;
 mod tui;
 #[allow(dead_code)]
 mod util_exact;
+#[allow(dead_code)]
+mod util_locale;
 mod voice;
 mod workflow_authoring;
 mod workflows_io;
