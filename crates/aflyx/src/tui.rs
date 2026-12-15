@@ -3336,25 +3336,34 @@ impl App {
                 if query.is_empty() {
                     vec!["uso: /session-search <texto>".to_string()]
                 } else {
-                    match crate::store::Store::open(&self.config.storage.database) {
+                    let opened = crate::settings::load()
+                        .ok()
+                        .and_then(|(cfg, _)| crate::store::Store::open(&cfg.storage.database).ok());
+                    match opened {
                         Ok(store) => match store.search_messages(&query, 50) {
-                            Ok(rows) if rows.is_empty() => {
+                            Some(Ok(rows)) if rows.is_empty() => {
                                 vec![format!("sin resultados para '{query}'")]
                             }
-                            Ok(rows) => rows
+                            Some(Ok(rows)) => rows
                                 .iter()
                                 .map(|row| {
                                     format!(
                                         "{} [{}]: {}",
-                                        row.get("sessionId").and_then(Value::as_str).unwrap_or("?"),
-                                        row.get("role").and_then(Value::as_str).unwrap_or("?"),
-                                        row.get("content").and_then(Value::as_str).unwrap_or("")
+                                        row.get("sessionId")
+                                            .and_then(serde_json::Value::as_str)
+                                            .unwrap_or("?"),
+                                        row.get("role")
+                                            .and_then(serde_json::Value::as_str)
+                                            .unwrap_or("?"),
+                                        row.get("content")
+                                            .and_then(serde_json::Value::as_str)
+                                            .unwrap_or("")
                                     )
                                 })
                                 .collect(),
-                            Err(error) => vec![format!("búsqueda: {error}")],
+                            Some(Err(error)) => vec![format!("búsqueda: {error}")],
+                            None => vec!["sin base de datos configurada".to_string()],
                         },
-                        Err(error) => vec![format!("store: {error}")],
                     }
                 }
             }
@@ -3781,6 +3790,9 @@ impl App {
                     ListKind::Pairing => {
                         self.overlay = Overlay::None;
                         self.start_pair();
+                    }
+                    ListKind::SessionSearch => {
+                        self.push(item);
                     }
                     ListKind::Search => {
                         // item: ruta:línea: texto
