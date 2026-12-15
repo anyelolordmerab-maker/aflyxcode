@@ -13,6 +13,8 @@ mod dashboard;
 mod error;
 mod ext_compat;
 mod extensions;
+#[allow(dead_code)]
+mod fuzzy;
 mod hooks;
 mod local_automation;
 mod lsp;
