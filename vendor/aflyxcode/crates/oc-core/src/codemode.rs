@@ -1,0 +1,1255 @@
+//! CodeMode exposure as the `execute` tool, its catalog instructions, and the `fetch` extension
+//! (`core/src/codemode/{tool,catalog,instructions,fetch}.ts`). The interpreter lives in `oc-codemode`.
+
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex};
+
+use futures::future::BoxFuture;
+use oc_codemode::catalog::{self, Summary};
+use oc_codemode::codemode::{CodeMode, ExecutionLimits};
+use oc_codemode::execute_tool::{self, ExecuteFile, ProgressRows};
+use oc_codemode::host::{CallResult, ExtensionInvocation, Host, HostValue, Json, ToolCallError, ToolInvocation};
+use oc_codemode::tool_runtime::{ToolDef, ToolEntry};
+use oc_codemode::tool_schema::ToolSchema;
+use oc_schema::{Metadata, ToolContent};
+use oc_tools::registry::{execute_tool as run_tool, ExecuteHooks, NoHooks};
+use oc_tools::tool::{normalized_name, DefinitionContext};
+use oc_tools::host::PermissionError;
+use oc_tools::{Snapshot, Tool, ToolContext, ToolDefinition, ToolError, ToolResult};
+use serde_json::{json, Value};
+
+use crate::instructions::{Read, Source};
+
+pub const KEY: &str = "core/codemode";
+
+/// The `execute` tool definition, when CodeMode is not wholly disabled.
+pub fn execute_definition(snapshot: &Snapshot) -> Option<ToolDefinition> {
+    if !snapshot.execute_enabled {
+        return None;
+    }
+    Some(
+        // Full Code Mode (2.4.5) describes its file APIs and takes `timeout` and `background`.
+        ToolDefinition::new(
+            execute_tool::NAME,
+            execute_tool::description_for(snapshot.full, snapshot.repl),
+            execute_tool::input_schema_for(snapshot.full),
+        )
+            .with_freeform(Some(oc_schema::Freeform::text().with_field("code")))
+            .with_output(Some(output_schema())),
+    )
+}
+
+/// JSON Schema of `ExecuteOutput`.
+fn output_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "output": { "type": "string" },
+            "toolCalls": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "tool": { "type": "string" },
+                        "status": { "type": "string", "enum": ["running", "completed", "error"] },
+                        "input": { "type": "object", "additionalProperties": { "$ref": "#/$defs/Json" } }
+                    },
+                    "required": ["tool", "status"],
+                    "additionalProperties": false
+                }
+            },
+            "error": { "type": "boolean", "enum": [true] },
+            "files": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "data": { "type": "string" },
+                        "mime": { "type": "string" },
+                        "name": { "type": "string" }
+                    },
+                    "required": ["data", "mime"],
+                    "additionalProperties": false
+                }
+            }
+        },
+        "required": ["output", "toolCalls", "files"],
+        "additionalProperties": false
+    })
+}
+
+/// `qualifiedName(registration)`: `<namespace>.<normalized name>` or the normalized name.
+pub(crate) fn qualified_name(tool: &dyn Tool) -> String {
+    let normalized = normalized_name(tool.name());
+    match tool.options().namespace {
+        None => normalized,
+        Some(ns) => format!("{ns}.{normalized}"),
+    }
+}
+
+/// `CodeModeTool.find(inventory, name)`: the snapshot's Code Mode tool with registry ID `name`, else the one whose
+/// path is `name`.
+pub(crate) fn find(snapshot: &Snapshot, name: &str) -> Option<(String, Arc<dyn Tool>)> {
+    snapshot
+        .codemode
+        .iter()
+        .find(|(id, _)| id == name)
+        .or_else(|| snapshot.codemode.iter().find(|(_, tool)| qualified_name(tool.as_ref()) == name))
+        .cloned()
+}
+
+#[derive(Default)]
+struct Node {
+    tool: Option<(String, Arc<dyn Tool>)>,
+    namespace: Option<String>,
+    children: Vec<(String, Node)>,
+}
+
+fn node<'a>(root: &'a mut Node, path: &str) -> &'a mut Node {
+    let mut current = root;
+    for name in path.split('.') {
+        let index = match current.children.iter().position(|(n, _)| n == name) {
+            Some(i) => i,
+            None => {
+                current.children.push((name.to_string(), Node::default()));
+                current.children.len() - 1
+            }
+        };
+        current = &mut current.children[index].1;
+    }
+    current
+}
+
+/// The CodeMode tool tree of a snapshot (core's `runtime()`): namespaces first, then tools at their qualified paths.
+fn entries(snapshot: &Snapshot) -> Vec<ToolEntry> {
+    let mut root = Node::default();
+    for namespace in &snapshot.namespaces {
+        node(&mut root, &namespace.name).namespace = Some(namespace.description.clone());
+    }
+    for (name, tool) in &snapshot.codemode {
+        node(&mut root, &qualified_name(tool.as_ref())).tool = Some((name.clone(), tool.clone()));
+    }
+    fn walk(node: &Node, path: &mut Vec<String>, out: &mut Vec<ToolEntry>) {
+        if let Some(description) = &node.namespace {
+            out.push(ToolEntry::Namespace { path: path.join("."), description: Some(description.clone()) });
+        }
+        if let Some((_, tool)) = &node.tool {
+            let definition = tool.codemode_definition().unwrap_or_else(|| tool.definition(&DefinitionContext::default()));
+            out.push(ToolEntry::Tool(ToolDef {
+                path: path.join("."),
+                description: definition.description,
+                input: ToolSchema::Json(definition.input_schema),
+                freeform: definition.freeform.is_some(),
+                // Without a declared output the value is the joined text or null. JSON Schema, which Code Mode renders
+                // but does not check: a plugin may have renamed the call to a tool with another output (#64333).
+                output: Some(ToolSchema::Json(
+                    definition.output_schema.unwrap_or_else(|| json!({ "type": ["string", "null"] })),
+                )),
+            }));
+        }
+        for (name, child) in &node.children {
+            path.push(name.clone());
+            walk(child, path, out);
+            path.pop();
+        }
+    }
+    let mut out = Vec::new();
+    walk(&root, &mut Vec::new(), &mut out);
+    out
+}
+
+type FetchChecks = (oc_codemode::web::Authorize, oc_codemode::web::CheckRedirect, oc_codemode::web::ApiAuthorize);
+
+fn runtime(
+    snapshot: &Snapshot,
+    host: Arc<dyn Host>,
+    checks: Option<FetchChecks>,
+    path: Option<String>,
+    bun: Option<&Arc<crate::codemode_bun::BunHost>>,
+    agents: Option<Arc<dyn oc_codemode::host::Extension>>,
+    journal: Option<&Arc<crate::codemode_journal::Journal>>,
+) -> CodeMode {
+    let runtime = CodeMode::new(entries(snapshot), host, extensions(checks, path, bun, agents, journal), ExecutionLimits::default())
+        .expect("CodeMode tool names are validated at registration");
+    match journal {
+        Some(journal) => runtime.with_recorder(journal.recorder.clone()),
+        None => runtime,
+    }
+}
+
+/// A run's extension globals: `fetch`, and with full Code Mode `path` and `Bun`, and with Code Mode agents `agent`
+/// and `llm`. A durable full run journals what they do outside the interpreter: each HTTP exchange and fetch check,
+/// and each `Bun`, `agent` and `llm` call.
+fn extensions(
+    checks: Option<FetchChecks>,
+    path: Option<String>,
+    bun: Option<&Arc<crate::codemode_bun::BunHost>>,
+    agents: Option<Arc<dyn oc_codemode::host::Extension>>,
+    journal: Option<&Arc<crate::codemode_journal::Journal>>,
+) -> Vec<Arc<dyn oc_codemode::host::Extension>> {
+    let checks = match (checks, journal) {
+        (Some(checks), Some(journal)) => Some(journaled_checks(checks, journal)),
+        (checks, _) => checks,
+    };
+    let (authorize, redirect, api) = match checks {
+        Some((authorize, redirect, api)) => (Some(authorize), Some(redirect), Some(api)),
+        None => (None, None, None),
+    };
+    let client: Arc<dyn oc_codemode::host::HttpClient> = Arc::new(oc_codemode::web::ReqwestClient::manual());
+    let client: Arc<dyn oc_codemode::host::HttpClient> = match journal {
+        Some(journal) => Arc::new(crate::codemode_journal::JournalClient { inner: client, journal: journal.clone() }),
+        None => client,
+    };
+    let journaled = |extension: Arc<dyn oc_codemode::host::Extension>| match journal {
+        Some(journal) => crate::codemode_journal::extension(extension, journal.clone()),
+        None => extension,
+    };
+    // A session's `aflyx://` request: the local-only `aflyx_api` flag is off in a release build (2.4.1, #65725).
+    let refusal = Some(oc_codemode::web::AFLYX_DISABLED.to_string());
+    let mut extensions = vec![oc_codemode::web::extension_full(client, authorize, redirect, refusal, api)];
+    // `codemode/path.ts` (2.3.1 #64476): with `full_codemode`, the host's `path` module, `resolve` and `relative`
+    // starting from the session's directory. Its calls show no progress rows (only `fetch`'s do).
+    extensions.extend(path.map(oc_codemode::path::extension));
+    // `codemode/bun.ts` (2.4.5): with `full_codemode`, Bun's file APIs over the session's files.
+    extensions.extend(bun.map(crate::codemode_bun::extension).map(journaled));
+    // `codemode/agents.ts` (2.4.5): with `codemode_agents`, `agent` (with `agent.start`) and `llm`.
+    extensions.extend(agents.map(journaled));
+    extensions
+}
+
+/// A journaled run's fetch checks: a permission answered before a restart isn't asked again when the run is re-run.
+fn journaled_checks(checks: FetchChecks, journal: &Arc<crate::codemode_journal::Journal>) -> FetchChecks {
+    use crate::codemode_journal::{args_digest, check, fetch_idempotent};
+    let (authorize, redirect, api) = checks;
+    let authorize: oc_codemode::web::Authorize = {
+        let journal = journal.clone();
+        Arc::new(move |url: String, args: Vec<HostValue>| {
+            let digest = format!("{url} {}", args_digest(&args));
+            let idempotent = fetch_idempotent(&args);
+            let authorize = authorize.clone();
+            check(&journal, "fetch", digest, idempotent, move || authorize(url, args))
+        })
+    };
+    let redirect: oc_codemode::web::CheckRedirect = {
+        let journal = journal.clone();
+        Arc::new(move |next: String, args: Vec<HostValue>, from: String| {
+            let digest = format!("{next} {from} {}", args_digest(&args));
+            let idempotent = fetch_idempotent(&args);
+            let redirect = redirect.clone();
+            check(&journal, "redirect", digest, idempotent, move || redirect(next, args, from))
+        })
+    };
+    let api: oc_codemode::web::ApiAuthorize = {
+        let journal = journal.clone();
+        Arc::new(move |url: String, method: String, path: String, args: Vec<HostValue>| {
+            let digest = format!("{method} {url} {}", args_digest(&args));
+            let idempotent = method.eq_ignore_ascii_case("GET") || method.eq_ignore_ascii_case("HEAD");
+            let api = api.clone();
+            check(&journal, "aflyx", digest, idempotent, move || api(url, method, path, args))
+        })
+    };
+    (authorize, redirect, api)
+}
+
+/// `codemode/fetch.ts`: the same rules as the webfetch tool, so a URL denied there is denied here; "Allow always"
+/// saves the URL's site (2.4.3, #66000). A correction reaches the program as the error's message; a decline ends the
+/// execution like a declined tool call.
+fn fetch_authorize(ctx: ToolContext, stop: Stopper) -> oc_codemode::web::Authorize {
+    Arc::new(move |url: String, args: Vec<HostValue>| {
+        let metadata: Metadata = execute_tool::fetch_display(&args).into_iter().collect();
+        let save = oc_tools::policy::site(&url);
+        let request = ctx.permission("webfetch", vec![url.clone()], Some(save), Some(metadata));
+        fetch_assert(ctx.clone(), stop.clone(), request, url)
+    })
+}
+
+/// `fetchOpencode`'s check (2.4.3, #65931): an `aflyx:///api/...` call is checked as the `aflyx api` command
+/// that would make it, so shell rules for that command cover it too, and "Allow always" saves what the shell tool
+/// saves for it.
+fn aflyx_authorize(ctx: ToolContext, stop: Stopper) -> oc_codemode::web::ApiAuthorize {
+    Arc::new(move |url: String, method: String, path: String, args: Vec<HostValue>| {
+        let path = match path.strip_prefix("/api/session/current") {
+            Some(rest) if rest.is_empty() || rest.starts_with('/') => format!("/api/session/{}{rest}", ctx.session_id),
+            _ => path,
+        };
+        let mut shown = args;
+        match shown.first_mut() {
+            Some(first) => *first = HostValue::String(url.clone()),
+            None => shown.push(HostValue::String(url.clone())),
+        }
+        let metadata: Metadata = execute_tool::fetch_display(&shown).into_iter().collect();
+        let resource = format!("aflyx api {} {path}", method.to_lowercase());
+        let request = ctx.permission("shell", vec![resource], Some(vec!["aflyx *".into()]), Some(metadata));
+        fetch_assert(ctx.clone(), stop.clone(), request, url)
+    })
+}
+
+fn fetch_assert(
+    ctx: ToolContext,
+    stop: Stopper,
+    request: oc_tools::host::PermissionRequest,
+    url: String,
+) -> BoxFuture<'static, Result<(), HostValue>> {
+    Box::pin(async move {
+        match ctx.host.ask_permission(request).await {
+            Ok(()) => Ok(()),
+            Err(PermissionError::Corrected { feedback }) => {
+                Err(HostValue::error("Error", format!("The user rejected fetching {url}: {feedback}")))
+            }
+            Err(PermissionError::Blocked { message }) | Err(PermissionError::Other { message }) => Err(HostValue::error("Error", message)),
+            Err(defect) => {
+                stop.stop(defect.into_tool_error(""));
+                Err(HostValue::error("Error", ""))
+            }
+        }
+    })
+}
+
+/// Redirects are followed by `fetch` so each new URL meets the same deny rules as the webfetch tool's hops
+/// (`assertNotDenied`, which never asks), with the original call's method and the URL it redirected from.
+fn fetch_redirect_check(ctx: ToolContext) -> oc_codemode::web::CheckRedirect {
+    Arc::new(move |next: String, args: Vec<HostValue>, from: String| {
+        let ctx = ctx.clone();
+        Box::pin(async move {
+            let mut call = args.clone();
+            match call.first_mut() {
+                Some(first) => *first = HostValue::String(next.clone()),
+                None => call.push(HostValue::String(next.clone())),
+            }
+            let mut metadata: Metadata = execute_tool::fetch_display(&call).into_iter().collect();
+            metadata.insert("redirectedFrom".into(), Value::String(from));
+            let request = ctx.permission("webfetch", vec![next], None, Some(metadata));
+            ctx.host.check_permission(request).await.map_err(|error| match error {
+                PermissionError::Blocked { message } | PermissionError::Other { message } => HostValue::error("Error", message),
+                PermissionError::Corrected { feedback } => HostValue::error("Error", feedback),
+                other => HostValue::error("Error", other.into_tool_error("").model_message()),
+            })
+        }) as BoxFuture<'static, Result<(), HostValue>>
+    })
+}
+
+/// Ends an execution with a defect (a declined permission) the way upstream's `Effect.die` does: the program
+/// stops and the `execute` call fails with the defect instead of a result.
+#[derive(Clone, Default)]
+struct Stopper {
+    defect: Arc<Mutex<Option<ToolError>>>,
+    token: tokio_util::sync::CancellationToken,
+}
+
+impl Stopper {
+    fn stop(&self, error: ToolError) {
+        self.defect.lock().unwrap().get_or_insert(error);
+        self.token.cancel();
+    }
+}
+
+/// Host used only to render the catalog (no tool may run).
+struct CatalogOnly;
+
+impl Host for CatalogOnly {
+    fn call(&self, _path: &str, _input: Option<Json>) -> BoxFuture<'static, Result<Option<Json>, ToolCallError>> {
+        Box::pin(async { Err(ToolCallError::failure("Execute context is unavailable")) })
+    }
+}
+
+/// The catalog inventory of a snapshot (core's `CodeModeTool.catalog`).
+pub fn catalog_inventory(snapshot: &Snapshot) -> Vec<catalog::CatalogEntry> {
+    let pinned: HashSet<String> = snapshot
+        .codemode
+        .iter()
+        .filter(|(_, tool)| tool.options().pinned)
+        .map(|(_, tool)| qualified_name(tool.as_ref()))
+        .collect();
+    let namespaces: Vec<(String, Option<String>)> =
+        snapshot.namespaces.iter().map(|n| (n.name.clone(), Some(n.description.clone()))).collect();
+    let descriptions = runtime(snapshot, Arc::new(CatalogOnly), None, None, None, None, None).catalog();
+    catalog::inventory(&descriptions, &namespaces, &pinned)
+}
+
+/// The summarized catalog advertised for a snapshot, or `None` when `execute` is wholly disabled.
+pub fn catalog_summary(snapshot: &Snapshot) -> Option<Summary> {
+    if !snapshot.execute_enabled {
+        return None;
+    }
+    Some(catalog::summarize(&catalog_inventory(snapshot), None))
+}
+
+/// The `core/codemode` instruction source (`CodeModeInstructions.make`).
+/// `CodeModeInstructions.render` of a stored catalog summary, `None` when it doesn't decode.
+pub fn render_stored(value: &Value) -> Option<String> {
+    Some(catalog::render(&serde_json::from_value::<Summary>(value.clone()).ok()?))
+}
+
+pub fn instruction_source(snapshot: &Snapshot) -> Source {
+    let inventory = snapshot.execute_enabled.then(|| catalog_inventory(snapshot));
+    let read = match &inventory {
+        Some(inventory) => Read::Value(serde_json::to_value(catalog::summarize(inventory, None)).unwrap_or(Value::Null)),
+        None => Read::Removed,
+    };
+    // Rendered once, against the inventory that produced `current`, and stored with the update.
+    let lookup: Box<dyn Fn(&str) -> Option<catalog::Listing> + Send + Sync> = match &inventory {
+        Some(inventory) => Box::new(catalog::lookup(inventory)),
+        None => Box::new(|_| None),
+    };
+    let parse = |v: &Value| serde_json::from_value::<Summary>(v.clone()).ok();
+    Source {
+        key: KEY.into(),
+        read,
+        initial: Box::new(move |v| Some(catalog::render(&parse(v)?))),
+        // A previous value that no longer decodes (a 2.2.5 summary) restates the whole catalog; an update that names
+        // nothing new is still committed, without a message.
+        changed: Box::new(move |previous, current| {
+            let after = parse(current)?;
+            match parse(previous) {
+                None => Some(catalog::render(&after)),
+                Some(before) => catalog::update(&before, &after, &lookup),
+            }
+        }),
+        removed: Box::new(|_| Some(catalog::REMOVED_CATALOG.into())),
+    }
+}
+
+struct Collected {
+    index: usize,
+    files: Vec<ExecuteFile>,
+}
+
+/// Execute progress throttling: each update replaces the last, so at most one is sent per 100 ms, and a trailing
+/// one carries the latest rows (`codemode/tool.ts` `record`/`publish`).
+const PROGRESS_INTERVAL: std::time::Duration = std::time::Duration::from_millis(100);
+
+#[derive(Default)]
+struct Throttle {
+    published_at: Option<tokio::time::Instant>,
+    /// The pending trailing update.
+    trailing: Option<tokio::task::JoinHandle<()>>,
+}
+
+/// The host bridging programs to the registry's CodeMode tools.
+struct ExecuteHost {
+    tools: Arc<Vec<(String, String, Arc<dyn Tool>)>>,
+    ctx: ToolContext,
+    /// The program's calls, marked as made by the `execute` call until it ends: their permission requests show on its
+    /// row (2.3.1, #64324).
+    nested: Mutex<Vec<crate::permission::Nested>>,
+    /// `tool.execute.before/after` for nested calls (`beforeExecute` → `executeTool`).
+    hooks: Arc<dyn ExecuteHooks>,
+    rows: ProgressRows,
+    throttle: Mutex<Throttle>,
+    calls: Mutex<usize>,
+    files: Arc<Mutex<Vec<Collected>>>,
+    /// The files the program changes, shown under the call as it runs and when it ends in the foreground. A failed
+    /// or stopped one keeps them too, since they really changed (2.4.1, #65002/#65247).
+    diffs: Arc<Mutex<crate::codemode_diffs::Diffs>>,
+    stop: Stopper,
+    this: std::sync::Weak<ExecuteHost>,
+    /// The `Bun` global's side of the run, with `full_codemode`.
+    bun: std::sync::OnceLock<Arc<crate::codemode_bun::BunHost>>,
+    /// A durable full run's journal (S16): each call's outcome, which a re-run after a restart takes from here.
+    journal: Option<Arc<crate::codemode_journal::Journal>>,
+}
+
+/// A nested call's outcome as its journal keeps it: the result, with the name it ran under and the input it ran with
+/// (so a re-run collects the same file changes), or the failure the program saw.
+fn journaled(name: &str, called: &Value, executed: &Result<ToolResult, String>) -> Value {
+    match executed {
+        Ok(result) => json!({
+            "name": name,
+            "called": called,
+            "output": result.output,
+            "content": result.content,
+            "metadata": result.metadata,
+        }),
+        Err(message) => json!({ "error": message }),
+    }
+}
+
+/// A journaled outcome back as the call's result.
+fn rejournaled(outcome: &Value) -> Result<(String, Value, ToolResult), String> {
+    if let Some(message) = outcome.get("error").and_then(Value::as_str) {
+        return Err(message.to_string());
+    }
+    let result = ToolResult {
+        output: outcome.get("output").filter(|v| !v.is_null()).cloned(),
+        content: serde_json::from_value(outcome.get("content").cloned().unwrap_or(Value::Array(Vec::new()))).unwrap_or_default(),
+        metadata: outcome.get("metadata").and_then(Value::as_object).cloned(),
+    };
+    let name = outcome.get("name").and_then(Value::as_str).unwrap_or_default().to_string();
+    Ok((name, outcome.get("called").cloned().unwrap_or(Value::Null), result))
+}
+
+impl ExecuteHost {
+    /// Sends the current rows (the caller holds the throttle lock).
+    fn publish_locked(&self, throttle: &mut Throttle) {
+        throttle.trailing = None;
+        throttle.published_at = Some(tokio::time::Instant::now());
+        let mut metadata = Metadata::new();
+        metadata.insert("toolCalls".into(), serde_json::to_value(self.rows.rows()).unwrap_or(Value::Array(Vec::new())));
+        let diffs = self.diffs.lock().unwrap();
+        if !diffs.is_empty() {
+            metadata.insert("files".into(), diffs.to_json());
+        }
+        drop(diffs);
+        self.ctx.progress(metadata);
+    }
+
+    /// `record`: the rows already changed; publish now, or schedule the trailing update unless one is pending.
+    fn record(&self, changed: bool) {
+        if !changed {
+            return;
+        }
+        let mut throttle = self.throttle.lock().unwrap();
+        if throttle.trailing.is_some() {
+            return;
+        }
+        let now = tokio::time::Instant::now();
+        let due = throttle.published_at.map(|at| at + PROGRESS_INTERVAL).filter(|due| *due > now);
+        let Some(due) = due else { return self.publish_locked(&mut throttle) };
+        let this = self.this.clone();
+        throttle.trailing = Some(tokio::spawn(async move {
+            tokio::time::sleep_until(due).await;
+            if let Some(host) = this.upgrade() {
+                let mut throttle = host.throttle.lock().unwrap();
+                if throttle.trailing.is_some() {
+                    host.publish_locked(&mut throttle);
+                }
+            }
+        }));
+    }
+
+    /// A success drops the pending update, since the result carries the final rows.
+    fn drop_trailing(&self) {
+        if let Some(handle) = self.throttle.lock().unwrap().trailing.take() {
+            handle.abort();
+        }
+    }
+
+    /// The execution ends without a result: running calls settle as errors, and the pending rows are sent.
+    fn interrupt(&self) {
+        self.record(self.rows.interrupt_running());
+        self.flush_trailing();
+    }
+
+    /// A failed or interrupted execution keeps its last progress, so pending rows are sent before it settles.
+    fn flush_trailing(&self) {
+        let mut throttle = self.throttle.lock().unwrap();
+        if let Some(handle) = throttle.trailing.take() {
+            handle.abort();
+            self.publish_locked(&mut throttle);
+        }
+    }
+}
+
+/// The tool a call runs after the plugin hooks: a plugin may rename a call in a Code Mode program, as it may a direct
+/// call, to another of the program's tools (2.3.1, #63633).
+fn renamed(
+    tools: &[(String, String, Arc<dyn Tool>)],
+    name: String,
+    tool: Arc<dyn Tool>,
+    hooked: String,
+) -> Result<(String, Arc<dyn Tool>), ToolError> {
+    if hooked == name {
+        return Ok((name, tool));
+    }
+    match tools.iter().find(|(_, registered, _)| *registered == hooked) {
+        Some((_, registered, tool)) => Ok((registered.clone(), tool.clone())),
+        None => Err(ToolError::new(format!("Tool is not available for this request: {hooked}"))),
+    }
+}
+
+fn output_files(content: &[ToolContent]) -> Vec<ExecuteFile> {
+    content
+        .iter()
+        .filter_map(|part| match part {
+            ToolContent::File { uri, mime, name } => execute_tool::output_file(uri, mime, name.as_deref()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The program-visible value of a nested result: declared output, else the joined text (null when empty).
+fn result_value(result: &ToolResult) -> Value {
+    if let Some(output) = &result.output {
+        return output.clone();
+    }
+    let text = result.text_content();
+    if text.is_empty() { Value::Null } else { Value::String(text) }
+}
+
+impl Host for ExecuteHost {
+    fn call(&self, path: &str, input: Option<Json>) -> BoxFuture<'static, Result<Option<Json>, ToolCallError>> {
+        let found = self.tools.iter().find(|(qualified, _, _)| qualified == path).cloned();
+        let index = {
+            let mut calls = self.calls.lock().unwrap();
+            let index = *calls;
+            *calls += 1;
+            index
+        };
+        let mut ctx = self.ctx.clone();
+        ctx.codemode = true;
+        // Its own ID, so plugin hooks and traces can tell the program's calls apart. It has no row, so until the
+        // program ends its permission requests show on the execute call's (#64324).
+        ctx.call_id = oc_schema::id::ascending("call");
+        ctx.parent_call_id = Some(self.ctx.call_id.clone());
+        self.nested.lock().unwrap().push(crate::permission::nested(&ctx.call_id, &self.ctx.call_id));
+        // Progress replaces the execute call's own, so an inner tool's updates would hide the call rows (#60480).
+        ctx.progress = Arc::new(|_| {});
+        // A stop is the execute call's to handle: a nested call never fails it with its own error (2.3.0).
+        ctx.stop = oc_tools::Stop::none();
+        let files = self.files.clone();
+        let diffs = self.diffs.clone();
+        let this = self.this.clone();
+        let hooks = self.hooks.clone();
+        let stop = self.stop.clone();
+        let tools = self.tools.clone();
+        // A durable full run journals the call: a re-run after a restart answers it from there, and a call that may
+        // run again (`codemode: { idempotent }`) keeps what its before hook produced.
+        let token = match &self.journal {
+            None => None,
+            Some(journal) => {
+                let idempotent = found.as_ref().is_some_and(|(_, _, tool)| tool.options().idempotent);
+                let digest = crate::codemode_journal::digest(input.as_ref().unwrap_or(&Value::Null));
+                match journal.begin("tool", path, &digest, idempotent) {
+                    crate::codemode_journal::Begin::Live(token) => Some(token),
+                    crate::codemode_journal::Begin::Frozen | crate::codemode_journal::Begin::Diverged => {
+                        return Box::pin(std::future::pending());
+                    }
+                    crate::codemode_journal::Begin::Replay(outcome) => {
+                        return Box::pin(async move {
+                            let (name, called, executed) = rejournaled(&outcome).map_err(ToolCallError::Failure)?;
+                            let changed = crate::codemode_diffs::changes(&name, &called, &executed);
+                            if !changed.is_empty() {
+                                let mut collector = diffs.lock().unwrap();
+                                for change in changed {
+                                    collector.record(change);
+                                }
+                                drop(collector);
+                                if let Some(host) = this.upgrade() {
+                                    host.record(true);
+                                }
+                            }
+                            let collected = output_files(&executed.content);
+                            if !collected.is_empty() {
+                                files.lock().unwrap().push(Collected { index, files: collected });
+                            }
+                            Ok(Some(result_value(&executed)))
+                        });
+                    }
+                }
+            }
+        };
+        Box::pin(async move {
+            let Some((_, name, tool)) = found else {
+                return Err(ToolCallError::failure("Execute context is unavailable"));
+            };
+            // The program sees the same failure text the model gets for a direct call (#60109); a defect such as
+            // a declined permission ends the execution instead.
+            let fail = |e: ToolError| {
+                if e.is_defect() {
+                    let message = e.model_message();
+                    stop.stop(e);
+                    return ToolCallError::Failure(message);
+                }
+                ToolCallError::Failure(e.model_message())
+            };
+            let mut input = input.unwrap_or(Value::Null);
+            let mut hooked = name.clone();
+            match token.as_ref().and_then(|token| token.before.clone()) {
+                // Run again after a restart: its before hook already ran, and produced this.
+                Some(before) => {
+                    hooked = before.tool;
+                    input = before.input;
+                }
+                None => {
+                    hooks.before(&mut hooked, &mut input, &ctx).await.map_err(fail)?;
+                    if let Some(token) = &token {
+                        token.record_before(&hooked, &input);
+                    }
+                }
+            }
+            let (name, tool) = renamed(&tools, name, tool, hooked).map_err(fail)?;
+            let called = input.clone();
+            let executed = run_tool(tool.as_ref(), &name, input, ctx, hooks.as_ref()).await;
+            if let Some(token) = token {
+                match &executed {
+                    Ok(result) => token.finish(journaled(&name, &called, &Ok(result.clone()))),
+                    // A defect ends the run: there is nothing to give a re-run.
+                    Err(error) if error.is_defect() => drop(token),
+                    Err(error) => token.finish(journaled(&name, &called, &Err(error.model_message()))),
+                }
+            }
+            let executed = executed.map_err(fail)?;
+            // The name the program called, so a namespaced tool that happens to be named edit or write records nothing.
+            let changed = crate::codemode_diffs::changes(&name, &called, &executed);
+            if !changed.is_empty() {
+                let mut collector = diffs.lock().unwrap();
+                for change in changed {
+                    collector.record(change);
+                }
+                drop(collector);
+                if let Some(host) = this.upgrade() {
+                    host.record(true);
+                }
+            }
+            let collected = output_files(&executed.content);
+            if !collected.is_empty() {
+                files.lock().unwrap().push(Collected { index, files: collected });
+            }
+            Ok(Some(result_value(&executed)))
+        })
+    }
+
+    fn tool_before(&self, call: &ToolInvocation) -> BoxFuture<'static, Result<(), ToolCallError>> {
+        self.rows.tool_started(call);
+        self.record(true);
+        Box::pin(async { Ok(()) })
+    }
+
+    fn tool_after(&self, call: &ToolInvocation, result: &CallResult) {
+        self.record(self.rows.settled(call.id, result).is_some());
+    }
+
+    fn extension_before(&self, call: &ExtensionInvocation) -> BoxFuture<'static, Result<(), HostValue>> {
+        // A Bun call shows as the file tool it stands in for (2.4.5).
+        if call.extension == "bun" {
+            if let Some(bun) = self.bun.get() {
+                let (tool, input) = crate::codemode_bun::display(bun, &call.name, &call.args);
+                self.rows.extension_row(call.id, tool, input);
+                self.record(true);
+            }
+            return Box::pin(async { Ok(()) });
+        }
+        // `agent`, `agent.start` and `llm` show which global ran, and with what (2.4.5).
+        if call.extension == "agents" {
+            let input = crate::codemode_agents::display(&call.name, &call.args);
+            self.rows.extension_row(call.id, call.name.clone(), input);
+            self.record(true);
+            return Box::pin(async { Ok(()) });
+        }
+        self.record(self.rows.extension_started(call).is_some());
+        Box::pin(async { Ok(()) })
+    }
+
+    fn extension_after(&self, call: &ExtensionInvocation, result: &CallResult) {
+        self.record(self.rows.settled(call.id, result).is_some());
+    }
+}
+
+/// Runs the `execute` tool: `{ code }` → `{ output, content, metadata }` like upstream `CodeModeTool.create`.
+pub async fn execute(snapshot: &Snapshot, input: Value, ctx: ToolContext) -> Result<ToolResult, ToolError> {
+    execute_with(snapshot, input, ctx, Arc::new(NoHooks)).await
+}
+
+/// [`execute`] with plugin hooks around every nested tool call.
+pub async fn execute_with(snapshot: &Snapshot, input: Value, ctx: ToolContext, hooks: Arc<dyn ExecuteHooks>) -> Result<ToolResult, ToolError> {
+    execute_in(snapshot, input, ctx, hooks, None).await
+}
+
+/// Runs a prepared program until it ends, the call is cancelled, or a nested call stops it.
+async fn run_prepared(
+    runtime: &CodeMode,
+    code: &str,
+    cancel: &tokio_util::sync::CancellationToken,
+    stop: &Stopper,
+    host: &Arc<ExecuteHost>,
+) -> Result<oc_codemode::codemode::ExecResult, ToolError> {
+    tokio::select! {
+        result = runtime.execute(code) => Ok(result),
+        _ = cancel.cancelled() => {
+            host.interrupt();
+            Err(ToolError::interrupted())
+        }
+        _ = stop.token.cancelled() => {
+            host.interrupt();
+            let defect = stop.defect.lock().unwrap().take();
+            Err(defect.unwrap_or_else(ToolError::declined))
+        }
+    }
+}
+
+/// [`execute_with`] where, with `full_codemode`, programs also get the experimental `path` global resolving against
+/// `path` (the session's directory).
+pub async fn execute_in(
+    snapshot: &Snapshot,
+    input: Value,
+    ctx: ToolContext,
+    hooks: Arc<dyn ExecuteHooks>,
+    path: Option<String>,
+) -> Result<ToolResult, ToolError> {
+    execute_run(snapshot, input, ctx, hooks, path, None, None, None).await
+}
+
+/// What a run's `agent()`, `agent.start()` and `llm()` act through, with `codemode_agents`, and the durable run's ID
+/// their children are marked with.
+pub type Agents = (crate::codemode_agents::Setup, Option<String>);
+
+/// What an `execute` call needs to run as a REPL cell (`codemode_repl`, 2.4.6): where the REPL saves its state.
+#[derive(Clone)]
+pub struct ReplUse {
+    pub db: Option<oc_storage::Database>,
+    pub repl: Arc<crate::codemode_repl::Repl>,
+    /// The durable run's ID, which the cell runs under; a fresh `cmr_<id>` otherwise.
+    pub run_id: Option<String>,
+}
+
+impl ReplUse {
+    /// The process's REPLs, saving to `db`.
+    pub fn new(db: Option<oc_storage::Database>) -> ReplUse {
+        ReplUse { db, repl: crate::codemode_repl::global().clone(), run_id: None }
+    }
+
+    fn with_run(self, run_id: &str) -> ReplUse {
+        ReplUse { run_id: Some(run_id.to_string()), ..self }
+    }
+}
+
+/// [`execute_in`], with Code Mode agents when `agents` is given and the snapshot has them, and as a cell of the
+/// session's REPL when `repl` is given and the snapshot has the REPL. A durable full run journals its calls in
+/// `journal`, and when that journal holds a run saved before a restart, re-runs it from there.
+#[allow(clippy::too_many_arguments)]
+pub async fn execute_run(
+    snapshot: &Snapshot,
+    input: Value,
+    ctx: ToolContext,
+    hooks: Arc<dyn ExecuteHooks>,
+    path: Option<String>,
+    agents: Option<Agents>,
+    repl: Option<ReplUse>,
+    journal: Option<Arc<crate::codemode_journal::Journal>>,
+) -> Result<ToolResult, ToolError> {
+    let Some(code) = input.get("code").and_then(|c| c.as_str()).map(String::from) else {
+        return Err(ToolError::new(
+            "The execute tool was called with invalid arguments: expected { code: string }.".to_string(),
+        ));
+    };
+    let files = Arc::new(Mutex::new(Vec::new()));
+    let tools = Arc::new(
+        snapshot
+            .codemode
+            .iter()
+            .map(|(name, tool)| (qualified_name(tool.as_ref()), name.clone(), tool.clone()))
+            .collect(),
+    );
+    let stop = Stopper::default();
+    let host = Arc::new_cyclic(|this| ExecuteHost {
+        tools,
+        nested: Mutex::new(Vec::new()),
+        ctx: ctx.clone(),
+        hooks,
+        rows: ProgressRows::new(),
+        throttle: Mutex::new(Throttle::default()),
+        calls: Mutex::new(0),
+        files: files.clone(),
+        diffs: Arc::new(Mutex::new(crate::codemode_diffs::Diffs::default())),
+        stop: stop.clone(),
+        this: this.clone(),
+        bun: std::sync::OnceLock::new(),
+        journal: journal.clone(),
+    });
+    // Full Code Mode's `Bun` global writes through the session's files and records its changes with the tools'.
+    let bun = path.is_some().then(|| {
+        let (decline, record) = (stop.clone(), Arc::downgrade(&host));
+        let bun = crate::codemode_bun::BunHost::new(
+            ctx.clone(),
+            Box::new(move |error| decline.stop(error)),
+            Box::new(move |change| {
+                if let Some(host) = record.upgrade() {
+                    host.diffs.lock().unwrap().record(change);
+                    host.record(true);
+                }
+            }),
+        );
+        let _ = host.bun.set(bun.clone());
+        bun
+    });
+    let checks = (
+        fetch_authorize(ctx.clone(), stop.clone()),
+        fetch_redirect_check(ctx.clone()),
+        aflyx_authorize(ctx.clone(), stop.clone()),
+    );
+    // The script's agents: a decline while one starts ends the execution like a declined tool call.
+    let agents = agents.filter(|_| snapshot.agents).map(|(setup, run_id)| {
+        let decline = stop.clone();
+        crate::codemode_agents::Run::new(setup, ctx.clone(), run_id, Arc::new(move |error| decline.stop(error)))
+    });
+    let cancel = ctx.cancel.clone();
+    // The program's calls stop showing on this call's row once it ends, however it ends.
+    struct Unnest(Arc<ExecuteHost>);
+    impl Drop for Unnest {
+        fn drop(&mut self) {
+            self.0.nested.lock().unwrap().clear();
+        }
+    }
+    let _unnest = Unnest(host.clone());
+    let repl = repl.filter(|_| snapshot.full && snapshot.repl);
+    let result = if let Some(repl) = repl {
+        // The REPL (2.4.6): the input blocks are taken out, and the rest runs as a cell of the session's interpreter,
+        // whose parse failure is explained as a program's is.
+        match oc_codemode::input_blocks::parse(&code) {
+            Err(error) => oc_codemode::codemode::ExecResult::Failure { error, logs: None, truncated: false, tool_calls: Vec::new() },
+            Ok(parsed) => {
+                let extensions =
+                    extensions(Some(checks), path, bun.as_ref(), agents.as_ref().map(|run| run.extension()), journal.as_ref());
+                let runtime = crate::codemode_repl::Runtime::new(entries(snapshot), ExecutionLimits::default(), host.clone(), extensions);
+                let bindings = parsed.inputs.as_ref().map(|inputs| {
+                    vec![("inputs".to_string(), Value::Object(inputs.iter().map(|(k, v)| (k.clone(), Value::String(v.clone()))).collect()))]
+                });
+                let explain = parsed.clone();
+                let cell = crate::codemode_repl::Cell {
+                    db: repl.db.clone(),
+                    session_id: ctx.session_id.clone(),
+                    message_id: Some(ctx.message_id.clone()).filter(|id| !id.is_empty()),
+                    run_id: repl.run_id.clone().unwrap_or_else(|| oc_schema::id::ascending("cmr")),
+                    runtime,
+                    mode_key: crate::codemode_repl::mode_key(snapshot.agents),
+                    location: Some(ctx.directory.to_string_lossy().into_owned()),
+                    subagent: Some(snapshot.subagent),
+                    code: parsed.code,
+                    bindings: bindings.unwrap_or_default(),
+                    on_parse_error: Some(Box::new(move |error| oc_codemode::input_blocks::explain(&explain, error))),
+                    journal: journal.clone(),
+                };
+                let result = tokio::select! {
+                    result = repl.repl.run(cell) => Ok(result),
+                    _ = cancel.cancelled() => {
+                        host.interrupt();
+                        Err(ToolError::interrupted())
+                    }
+                    _ = stop.token.cancelled() => {
+                        host.interrupt();
+                        let defect = stop.defect.lock().unwrap().take();
+                        Err(defect.unwrap_or_else(ToolError::declined))
+                    }
+                };
+                if let Some(run) = &agents {
+                    run.finish().await;
+                }
+                result?
+            }
+        }
+    } else {
+        let runtime =
+            runtime(snapshot, host.clone(), Some(checks), path, bun.as_ref(), agents.as_ref().map(|run| run.extension()), journal.as_ref());
+        // Input blocks are taken out and bound as `inputs`, and the rest is checked to compile, in every mode (2.4.5).
+        match oc_codemode::input_blocks::prepare(&code) {
+        Err(error) => oc_codemode::codemode::ExecResult::Failure { error, logs: None, truncated: false, tool_calls: Vec::new() },
+        Ok(prepared) => {
+            let runtime = match prepared.inputs_value() {
+                Some(inputs) => runtime.with_bindings(vec![("inputs".into(), inputs)]),
+                None => runtime,
+            };
+            let result = run_prepared(&runtime, &prepared.code, &cancel, &stop, &host).await;
+            // However the script ends, its workers close and the agents it still waited on stop.
+            if let Some(run) = &agents {
+                run.finish().await;
+            }
+            result?
+        }
+        }
+    };
+    if let Some(defect) = stop.defect.lock().unwrap().take() {
+        host.interrupt();
+        return Err(defect);
+    }
+    host.drop_trailing();
+    let tool_calls = host.rows.rows();
+    let mut collected = std::mem::take(&mut *files.lock().unwrap());
+    collected.sort_by_key(|c| c.index);
+    let files: Vec<ExecuteFile> = collected.into_iter().flat_map(|c| c.files).collect();
+    let value = execute_tool::output(&result, tool_calls, files);
+    let mut content = vec![ToolContent::Text { text: value.output.clone() }];
+    for file in &value.files {
+        content.push(ToolContent::File {
+            uri: format!("data:{};base64,{}", file.mime, file.data),
+            mime: file.mime.clone(),
+            name: file.name.clone(),
+        });
+    }
+    let mut metadata = Metadata::new();
+    metadata.insert("toolCalls".into(), serde_json::to_value(&value.tool_calls).unwrap_or(Value::Array(Vec::new())));
+    if value.error == Some(true) {
+        metadata.insert("error".into(), Value::Bool(true));
+    }
+    let changed = host.diffs.lock().unwrap().clone();
+    if !changed.is_empty() {
+        metadata.insert("files".into(), changed.to_json());
+    }
+    let output = serde_json::to_value(&value).unwrap_or(Value::Null);
+    Ok(ToolResult { output: Some(output), content, metadata: Some(metadata) })
+}
+
+
+/// The host of an automation's code (`CodeModeTool.check`): nested calls get the ids `call_<messageID>_<n>`, run
+/// through the plugin hooks, and see the declared output (or the joined text) like an `execute` call.
+struct CheckHost {
+    tools: Arc<Vec<(String, String, Arc<dyn Tool>)>>,
+    ctx: ToolContext,
+    hooks: Arc<dyn ExecuteHooks>,
+    calls: Mutex<usize>,
+    /// The `Unattended` rules in effect: nested calls run on the interpreter thread, outside the caller's task.
+    unattended: Option<oc_schema::types::Ruleset>,
+}
+
+impl Host for CheckHost {
+    fn call(&self, path: &str, input: Option<Json>) -> BoxFuture<'static, Result<Option<Json>, ToolCallError>> {
+        let found = self.tools.iter().find(|(qualified, _, _)| qualified == path).cloned();
+        let index = {
+            let mut calls = self.calls.lock().unwrap();
+            let index = *calls;
+            *calls += 1;
+            index
+        };
+        let mut ctx = self.ctx.clone();
+        ctx.call_id = format!("call_{}_{index}", ctx.message_id);
+        ctx.codemode = true;
+        ctx.stop = oc_tools::Stop::none();
+        let hooks = self.hooks.clone();
+        let unattended = self.unattended.clone();
+        let tools = self.tools.clone();
+        let run = async move {
+            let Some((_, name, tool)) = found else {
+                return Err(ToolCallError::failure("Execute context is unavailable"));
+            };
+            let mut input = input.unwrap_or(Value::Null);
+            let mut hooked = name.clone();
+            let fail = |e: ToolError| ToolCallError::Failure(e.model_message());
+            hooks.before(&mut hooked, &mut input, &ctx).await.map_err(fail)?;
+            let (name, tool) = renamed(&tools, name, tool, hooked).map_err(fail)?;
+            let executed = run_tool(tool.as_ref(), &name, input, ctx, hooks.as_ref()).await.map_err(fail)?;
+            Ok(Some(result_value(&executed)))
+        };
+        match unattended {
+            Some(rules) => Box::pin(crate::permission::unattended(rules, run)),
+            None => Box::pin(run),
+        }
+    }
+}
+
+/// The fetch checks of an automation's program, under the `Unattended` rules in effect: the interpreter runs them
+/// outside the caller's task.
+fn unattended_authorize(authorize: oc_codemode::web::Authorize, rules: Option<oc_schema::types::Ruleset>) -> oc_codemode::web::Authorize {
+    match rules {
+        None => authorize,
+        Some(rules) => Arc::new(move |url: String, args: Vec<HostValue>| {
+            Box::pin(crate::permission::unattended(rules.clone(), authorize(url, args))) as BoxFuture<'static, Result<(), HostValue>>
+        }),
+    }
+}
+
+fn unattended_api(check: oc_codemode::web::ApiAuthorize, rules: Option<oc_schema::types::Ruleset>) -> oc_codemode::web::ApiAuthorize {
+    match rules {
+        None => check,
+        Some(rules) => Arc::new(move |url: String, method: String, path: String, args: Vec<HostValue>| {
+            Box::pin(crate::permission::unattended(rules.clone(), check(url, method, path, args)))
+                as BoxFuture<'static, Result<(), HostValue>>
+        }),
+    }
+}
+
+fn unattended_redirect(check: oc_codemode::web::CheckRedirect, rules: Option<oc_schema::types::Ruleset>) -> oc_codemode::web::CheckRedirect {
+    match rules {
+        None => check,
+        Some(rules) => Arc::new(move |next: String, args: Vec<HostValue>, from: String| {
+            Box::pin(crate::permission::unattended(rules.clone(), check(next, args, from))) as BoxFuture<'static, Result<(), HostValue>>
+        }),
+    }
+}
+
+/// `CodeModeTool.check`: runs one program over the snapshot's Code Mode tools alone, with no model step, binding
+/// `bindings` as outer globals. Since 2.4.1 (#65236) the program has `fetch`, checked like an `execute` call's as
+/// `call_<messageID>_execute`; it has no AflyxCode API, so `aflyx://` is unavailable.
+pub async fn check(
+    snapshot: &Snapshot,
+    code: &str,
+    bindings: Vec<(String, Value)>,
+    limits: ExecutionLimits,
+    ctx: ToolContext,
+    hooks: Arc<dyn ExecuteHooks>,
+) -> oc_codemode::codemode::ExecResult {
+    let tools = Arc::new(
+        snapshot
+            .codemode
+            .iter()
+            .map(|(name, tool)| (qualified_name(tool.as_ref()), name.clone(), tool.clone()))
+            .collect(),
+    );
+    let unattended = crate::permission::current_unattended();
+    let mut execution = ctx.clone();
+    execution.call_id = format!("call_{}_execute", ctx.message_id);
+    let stop = Stopper::default();
+    let fetch = oc_codemode::web::extension_full(
+        Arc::new(oc_codemode::web::ReqwestClient::manual()),
+        Some(unattended_authorize(fetch_authorize(execution.clone(), stop.clone()), unattended.clone())),
+        Some(unattended_redirect(fetch_redirect_check(execution.clone()), unattended.clone())),
+        None,
+        Some(unattended_api(aflyx_authorize(execution, stop.clone()), unattended.clone())),
+    );
+    // With `full_codemode` an automation's code gets full Code Mode's `path` and `Bun` globals too (2.4.5).
+    let mut extensions = vec![fetch];
+    let mut _bun = None;
+    if snapshot.full {
+        extensions.push(oc_codemode::path::extension(ctx.directory.to_string_lossy().into_owned()));
+        let decline = stop.clone();
+        let bun = crate::codemode_bun::BunHost::new(ctx.clone(), Box::new(move |error| decline.stop(error)), Box::new(|_| {}));
+        extensions.push(crate::codemode_bun::extension(&bun));
+        // The extension holds its host weakly; the run keeps it alive.
+        _bun = Some(bun);
+    }
+    let host = Arc::new(CheckHost { tools, ctx, hooks, calls: Mutex::new(0), unattended });
+    // Automation code is prepared as `execute` prepares it: input blocks are bound as `inputs` (2.4.5).
+    let prepared = match oc_codemode::input_blocks::prepare(code) {
+        Ok(prepared) => prepared,
+        Err(error) => return oc_codemode::codemode::ExecResult::Failure { error, logs: None, truncated: false, tool_calls: Vec::new() },
+    };
+    let mut bindings = bindings;
+    if let Some(inputs) = prepared.inputs_value() {
+        bindings.push(("inputs".into(), inputs));
+    }
+    let runtime = match CodeMode::new(entries(snapshot), host, extensions, limits) {
+        Ok(runtime) => runtime.with_bindings(bindings),
+        Err(e) => {
+            return oc_codemode::codemode::ExecResult::Failure {
+                error: oc_codemode::interp::errors::Diagnostic::new(oc_codemode::interp::errors::DiagnosticKind::ExecutionFailure, e.to_string()),
+                logs: None,
+                truncated: false,
+                tool_calls: Vec::new(),
+            };
+        }
+    };
+    runtime.execute(&prepared.code).await
+}
+
+/// What a full script started during a planned handoff fails with (2.4.6, #68168, #68400).
+pub const RESTARTING: &str =
+    "The server is restarting, so this Code Mode script was not started. Run it again after the restart.";
+
+/// The `execute` tool over a request snapshot, so it runs through the same hooks and normalization as direct tools.
+/// The flag is `full_codemode`, which gives programs the `path` global for the call's directory.
+/// The execute tool: the request's snapshot, the hooks its calls run through, whether `full_codemode` is on, and
+/// with it, for a call the model made, what its durable run needs.
+pub struct ExecuteTool(
+    pub Snapshot,
+    pub Arc<dyn ExecuteHooks>,
+    pub bool,
+    pub Option<crate::codemode_runs::Durable>,
+    /// With `codemode_agents`, what the script's `agent()` and `llm()` act through.
+    pub Option<crate::codemode_agents::Setup>,
+    /// With `codemode_repl`, where the session's REPL keeps its state.
+    pub Option<ReplUse>,
+);
+
+#[async_trait::async_trait]
+impl Tool for ExecuteTool {
+    fn name(&self) -> &str {
+        execute_tool::NAME
+    }
+    fn definition(&self, _ctx: &DefinitionContext) -> ToolDefinition {
+        execute_definition(&self.0).unwrap_or_else(|| {
+            ToolDefinition::new(
+                execute_tool::NAME,
+                execute_tool::description_for(self.0.full, self.0.repl),
+                execute_tool::input_schema_for(self.0.full),
+            )
+        })
+    }
+    async fn execute(&self, input: Value, ctx: ToolContext) -> Result<ToolResult, ToolError> {
+        let path = self.2.then(|| ctx.directory.to_string_lossy().into_owned());
+        // `start`: a planned handoff saves every running script and blocks new ones (2.4.6, #68168).
+        if self.0.full && self.3.as_ref().is_some_and(|durable| durable.app.server_handoff.active()) {
+            return Err(ToolError::new(RESTARTING));
+        }
+        // A direct call runs durably (`runDurable`); nested and Code Mode calls run the execute itself.
+        let Some(durable) = self.3.as_ref().filter(|_| !ctx.codemode && ctx.parent_call_id.is_none()) else {
+            let agents = self.4.clone().map(|setup| (setup, None));
+            return execute_run(&self.0, input, ctx, self.1.clone(), path, agents, self.5.clone(), None).await;
+        };
+        // start: the run is registered under its ID, which the running part saves.
+        let run_id = crate::codemode_runs::run_id(durable.job.as_deref());
+        let (session_id, host) = (ctx.session_id.clone(), ctx.host.clone());
+        // A job's run was saved as the job started (the runner), before its receipt.
+        if durable.job.is_none() {
+            host.tool_durable(&session_id, &ctx.message_id, &ctx.call_id, serde_json::json!({ "runID": run_id })).await;
+        }
+        // wait: the run settles here.
+        let repl = self.5.clone().filter(|_| self.0.full && self.0.repl);
+        self.durable_run(durable, &run_id, input, ctx, path, repl, crate::codemode_journal::Journal::new()).await
+    }
+}
+
+impl ExecuteTool {
+    /// `waitSaved`: runs the durable run `run_id`, journaled so a planned handoff can save it for the next server. One
+    /// that ends without a result is cancelled, unless the handoff saved it (2.4.6: a handoff that could not save the
+    /// run no longer leaves it for the next server). A re-run that goes another way than the run it replays is lost.
+    async fn durable_run(
+        &self,
+        durable: &crate::codemode_runs::Durable,
+        run_id: &str,
+        input: Value,
+        mut ctx: ToolContext,
+        path: Option<String>,
+        repl: Option<ReplUse>,
+        journal: Arc<crate::codemode_journal::Journal>,
+    ) -> Result<ToolResult, ToolError> {
+        let session_id = ctx.session_id.clone();
+        let cache = durable.app.global.cache.clone();
+        ctx.cancel = ctx.cancel.child_token();
+        let repl = repl.map(|repl| repl.with_run(run_id));
+        let full = crate::codemode_runs::Full { journal: journal.clone(), input: input.clone(), cache: cache.clone(), repl: repl.is_some() };
+        let _registered = crate::codemode_runs::register_full(run_id, &session_id, ctx.cancel.clone(), full);
+        // A re-run that went another way stops at once rather than wait on calls that never start.
+        let cancel = ctx.cancel.clone();
+        let stop = journal.stop.clone();
+        let _diverged = tokio::spawn(async move {
+            stop.cancelled().await;
+            cancel.cancel();
+        })
+        .abort_handle();
+        struct Abort(tokio::task::AbortHandle);
+        impl Drop for Abort {
+            fn drop(&mut self) {
+                self.0.abort();
+            }
+        }
+        let _diverged = Abort(_diverged);
+        let agents = self.4.clone().map(|setup| (setup, Some(run_id.to_string())));
+        let replaying = journal.recorder.replaying_now();
+        let result = execute_run(&self.0, input, ctx, self.1.clone(), path, agents, repl, Some(journal.clone())).await;
+        if replaying && result.is_ok() {
+            journal.check_spent();
+        }
+        if let Some(reason) = journal.diverged() {
+            tracing::warn!(runID = run_id, reason = %reason, "a resumed Code Mode script went another way than before the restart");
+            crate::codemode_runs::cancel(&cache, run_id, &session_id);
+            return Err(ToolError::new(crate::codemode_runs::lost(run_id)));
+        }
+        if result.is_err() && !crate::codemode_runs::saved_run(run_id) {
+            crate::codemode_runs::cancel(&cache, run_id, &session_id);
+        }
+        result
+    }
+
+    /// Re-runs the durable run `run_id` a handoff saved before a restart (`resume` + `waitSaved`): from the start, with
+    /// its journaled calls answered from the journal, live from the first call it doesn't hold. A REPL cell re-runs on
+    /// the saved REPL state it started from, and is lost when that state changed since.
+    pub async fn resume(&self, run_id: &str, state: crate::codemode_runs::State, ctx: ToolContext) -> Result<ToolResult, ToolError> {
+        let Some(durable) = self.3.as_ref() else { return Err(ToolError::new(crate::codemode_runs::lost(run_id))) };
+        let path = self.2.then(|| ctx.directory.to_string_lossy().into_owned());
+        let journal = crate::codemode_journal::Journal::resume(state.journal);
+        // A cell re-runs as a cell, on the REPL state it started from; a script as a script.
+        let repl = match &state.repl {
+            None => None,
+            Some(base) => {
+                let repl = self.5.clone().filter(|_| self.0.full && self.0.repl);
+                let current = repl.as_ref().and_then(|repl| repl.repl.base(repl.db.as_ref(), &ctx.session_id));
+                if current.as_ref() != Some(base) {
+                    crate::codemode_runs::cancel(&durable.app.global.cache, run_id, &ctx.session_id);
+                    return Err(ToolError::new(crate::codemode_runs::lost(run_id)));
+                }
+                repl
+            }
+        };
+        // The saved run is spent once resumed; a later handoff saves a new one.
+        crate::codemode_snapshots::Store::new(&durable.app.global.cache).remove(run_id);
+        self.durable_run(durable, run_id, state.input, ctx, path, repl, journal).await
+    }
+}
