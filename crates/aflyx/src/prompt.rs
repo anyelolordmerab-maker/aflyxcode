@@ -2,7 +2,7 @@
 //! frecencia, rangos `@archivo:12-40`, resolución confinada y expansión de
 //! menciones a adjuntos de texto para el modelo.
 //!
-//! Comportamiento de referencia (OpenCode 2.4.3 instalado): el disparador es
+//! Comportamiento de referencia (CLI instalado): el disparador es
 //! `@` en límite de token; el popup mezcla archivos, directorios, agentes y
 //! skills; al seleccionar se inserta la mención y al enviar el contenido se
 //! adjunta (aquí se expande, porque nuestro contrato de chat es texto).
@@ -76,28 +76,13 @@ pub fn fuzzy_score(query: &str, candidate: &str) -> Option<i64> {
     if query.is_empty() {
         return Some(0);
     }
-    let q = query.to_lowercase();
-    let c = candidate.to_lowercase();
-    if c == q {
-        return Some(1000);
-    }
-    if let Some(pos) = c.find(&q) {
-        return Some(800 - pos as i64);
-    }
-    if c.starts_with(&q) {
-        return Some(900);
-    }
-    // Subsecuencia.
-    let mut qi = q.chars().peekable();
-    for ch in c.chars() {
-        if qi.peek() == Some(&ch) {
-            qi.next();
-        }
-    }
-    if qi.next().is_none() {
-        Some(100)
-    } else {
+    let results = crate::fuzzy::go_scored(query, &[candidate], |value| vec![Some(value.clone())]);
+    let best = results.first()?.1;
+    let scaled = (best * 100.0).round() as i64;
+    if scaled <= -100000 {
         None
+    } else {
+        Some(scaled.max(0))
     }
 }
 

@@ -18,6 +18,8 @@ mod dashboard;
 mod error;
 mod ext_compat;
 mod extensions;
+#[allow(dead_code)]
+mod fuzzy;
 mod hooks;
 mod keymap;
 mod local_automation;
@@ -53,6 +55,12 @@ mod telemetry;
 mod tool_registry;
 mod tools;
 mod tui;
+#[allow(dead_code)]
+mod util_exact;
+#[allow(dead_code)]
+mod util_locale;
+#[allow(dead_code)]
+mod util_paths;
 mod voice;
 mod workflow_authoring;
 mod workflows_io;
