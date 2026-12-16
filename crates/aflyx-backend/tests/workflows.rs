@@ -311,7 +311,7 @@ async fn workflow_executes_real_tools_files_and_process_through_engine() {
 
 #[tokio::test]
 async fn workflow_permission_denial_prevents_side_effects() {
-    let api = api(json!({ "*": "allow", "edit": "deny" }));
+    let api = api(json!({ "*": "allow", "write": "deny", "edit": "deny" }));
     let spec = r#"
 name: denied
 trigger: { type: manual }
