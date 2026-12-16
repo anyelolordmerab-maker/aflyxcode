@@ -598,7 +598,7 @@ mod tests {
                 Some("aflyx command line interface"),
                 false
             ),
-            "aflyx v2.2.2 · Command wizard\nocd command line interface\nBuild a command interactively. Press Ctrl+C to cancel.\n"
+            "aflyx v2.2.2 · Command wizard\naflyx command line interface\nBuild a command interactively. Press Ctrl+C to cancel.\n"
         );
         assert_eq!(
             render_completion(&s(&["aflyx", "models"]), false),

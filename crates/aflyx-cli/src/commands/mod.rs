@@ -319,7 +319,7 @@ fn updater_hooks(global: &Global) -> aflyx_tui::UpdaterHooks {
 
 async fn mini(global: &Global, input: &Input) -> anyhow::Result<i32> {
     if !crate::term::stdout_is_tty() {
-        write_stderr("\x1b[91m\x1b[1mError: \x1b[0mocd mini requires a TTY stdout\n");
+        write_stderr("\x1b[91m\x1b[1mError: \x1b[0maflyx mini requires a TTY stdout\n");
         return Ok(1);
     }
     let requested = input.str("server");

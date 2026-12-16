@@ -204,7 +204,7 @@ fn wizard_builds_runs_cancels_and_validates() {
     );
     assert_eq!(out.status.code(), Some(0), "{}", common::text(&out.stderr));
     let stdout = common::text(&out.stdout);
-    assert!(stdout.contains(" · Command wizard\nocd command line interface\nBuild a command interactively. Press Ctrl+C to cancel.\n\n"));
+    assert!(stdout.contains(" · Command wizard\naflyx command line interface\nBuild a command interactively. Press Ctrl+C to cancel.\n\n"));
     assert!(stdout.contains(&figures("Current command\n  $ aflyx debug paths\n\nPATHS · ARGUMENTS\n\x1b[?25l? Set Name? › (y/N)\x1b[2K\x1b[1G")), "{stdout}");
     assert!(
         stdout.contains(&figures(

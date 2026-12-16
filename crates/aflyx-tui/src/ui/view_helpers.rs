@@ -86,16 +86,16 @@ fn styled_row(
                     segs.push(Seg::new(" ", Style::default()));
                     continue;
                 }
-                let appear = (((age - reveal_at) as f32) / 360.0).clamp(0.0, 1.0);
+                let appear = (((age - reveal_at) as f64) / 360.0).clamp(0.0, 1.0);
                 let mut color = tint(background, final_color, appear.max(0.16));
                 if appear < 1.0 {
                     color = tint(color, accent, (1.0 - appear) * 0.5);
                 }
                 // Barrido de brillo azul tras la aparición de las letras.
                 if age > 900 {
-                    let phase = (age - 900) as f32 / 600.0;
-                    let pos = phase * (total_width as f32 + 12.0) - 6.0;
-                    let distance = (col as f32 - pos).abs();
+                    let phase = (age - 900) as f64 / 600.0;
+                    let pos = phase * (total_width as f64 + 12.0) - 6.0;
+                    let distance = (col as f64 - pos).abs();
                     if distance < 3.5 {
                         color = tint(color, accent, (1.0 - distance / 3.5) * 0.9);
                     }
@@ -127,15 +127,15 @@ fn compact_segs(text: &str, t: &Theme, age_ms: Option<u64>) -> Vec<Seg> {
                     segs.push(Seg::new(" ", Style::default()));
                     continue;
                 }
-                let appear = (((age - reveal_at) as f32) / 280.0).clamp(0.0, 1.0);
+                let appear = (((age - reveal_at) as f64) / 280.0).clamp(0.0, 1.0);
                 let mut color = tint(background, final_color, appear.max(0.18));
                 if appear < 1.0 {
                     color = tint(color, accent, (1.0 - appear) * 0.55);
                 }
                 if age > 700 {
-                    let phase = (age - 700) as f32 / 500.0;
-                    let pos = phase * (text.chars().count() as f32 + 4.0) - 2.0;
-                    let distance = (col as f32 - pos).abs();
+                    let phase = (age - 700) as f64 / 500.0;
+                    let pos = phase * (text.chars().count() as f64 + 4.0) - 2.0;
+                    let distance = (col as f64 - pos).abs();
                     if distance < 1.6 {
                         color = tint(color, accent, (1.0 - distance / 1.6) * 0.85);
                     }

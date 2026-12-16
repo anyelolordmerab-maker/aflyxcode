@@ -166,7 +166,7 @@ async fn validate_workflow(State(_app): State<Arc<App>>, Json(body): Json<Value>
     match WorkflowSpec::parse(spec) {
         Ok(parsed) => {
             let next_run_at = parsed
-                .next_run_at(aflyx_schema::id::now_ms() as i64)
+                .next_run_at(Utc::now().timestamp_millis())
                 .map_err(|e| bad(&e))
                 .and_then(|next| match next {
                     Some(ms) => Ok(json!(ms)),
