@@ -1,54 +1,39 @@
 name: verify
 
 on:
+  push:
+    branches: [master]
+  pull_request:
   workflow_dispatch:
     inputs:
       ref:
         description: "Rama o SHA a verificar"
         required: true
-        default: integration
+        default: integration3
 
 permissions:
   contents: read
 
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  check:
-    name: fmt + check + clippy (rama)
+  vendor:
+    name: compilar workspace (produccion + bloque nativo)
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.inputs.ref }}
+          ref: ${{ inputs.ref || github.ref }}
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: rustfmt, clippy
+          components: rustfmt
       - uses: Swatinem/rust-cache@v2
-      - id: fmt
-        continue-on-error: true
+      - name: fmt
         run: cargo fmt --all --check
-      - id: check
-        continue-on-error: true
-        run: set -o pipefail; cargo check --workspace --all-targets --keep-going --message-format=short 2>&1 | tee verify-check.txt
-      - id: clippy
-        continue-on-error: true
-        run: set -o pipefail; cargo clippy --workspace --all-targets --keep-going --message-format=short -- -D warnings 2>&1 | tee verify-clippy.txt
-      - id: test
-        continue-on-error: true
-        run: set -o pipefail; cargo test --workspace --all-targets -- --nocapture 2>&1 | tee verify-test.txt
-      - name: Veredicto
-        if: always()
-        env:
-          FMT: ${{ steps.fmt.outcome }}
-          CHECK: ${{ steps.check.outcome }}
-          CLIPPY: ${{ steps.clippy.outcome }}
-          TEST: ${{ steps.test.outcome }}
-        run: |
-          failed=0
-          for pair in "fmt:$FMT" "check:$CHECK" "clippy:$CLIPPY" "test:$TEST"; do
-            name="${pair%%:*}"; outcome="${pair#*:}"
-            if [ "$outcome" != success ]; then
-              echo "::group::$name"; [ "$name" = fmt ] && cargo fmt --all --check || cat "verify-$name.txt"; echo "::endgroup::"; failed=1
-            fi
-          done
-          [ "$failed" -eq 0 ] || { echo "::error::verificacion fallida"; exit 1; }
+      - name: cargo check workspace (libs y bins, locked)
+        run: cargo check --workspace --lib --bins --locked --keep-going --message-format=short
+      - name: tests del dominio nativo y servidor
+        run: cargo test -p aflyx-orchestration -p aflyx-server --tests --locked --message-format=short

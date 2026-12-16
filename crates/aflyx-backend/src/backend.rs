@@ -75,6 +75,12 @@ fn unavailable(service: &str) -> ApiError {
     )
 }
 
+impl aflyx_server::NativeBackend for Engine {
+    fn database(&self) -> aflyx_storage::Database {
+        self.app.db.clone()
+    }
+}
+
 #[async_trait]
 impl Backend for Engine {
     // ---- location / agent ---------------------------------------------------------------------

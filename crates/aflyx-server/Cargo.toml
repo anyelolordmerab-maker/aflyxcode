@@ -6,7 +6,8 @@ license.workspace = true
 description = "aflyx v2 HTTP API server (wire-compatible with assets/openapi.json)"
 
 [dependencies]
-aflyx-features = { path = "../aflyx-features" }
+aflyx-orchestration = { path = "../aflyx-orchestration" }
+aflyx-storage = { path = "../aflyx-storage" }
 tokio.workspace = true
 tokio-stream.workspace = true
 futures.workspace = true

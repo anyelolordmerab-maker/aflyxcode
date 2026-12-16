@@ -41,19 +41,20 @@ impl Status {
 
 pub(crate) struct App {
     pub backend: Arc<dyn Backend>,
+    pub db: aflyx_storage::Database,
     pub meta: Arc<ServerMeta>,
     pub auth: Auth,
     pub pairing: Pairing,
     pub tickets: Tickets,
     pub cors: Vec<String>,
     pub web_ui: Option<Arc<WebUi>>,
-    pub(crate) features: std::sync::OnceLock<Arc<aflyx_features::Features>>,
     status: AtomicU8,
 }
 
 impl App {
     pub fn new(
         backend: Arc<dyn Backend>,
+        db: aflyx_storage::Database,
         meta: Arc<ServerMeta>,
         auth: Auth,
         cors: Vec<String>,
@@ -61,13 +62,13 @@ impl App {
     ) -> Self {
         Self {
             backend,
+            db,
             meta,
             auth,
             pairing: Pairing::new(),
             tickets: Tickets::new(),
             cors,
             web_ui,
-            features: std::sync::OnceLock::new(),
             status: AtomicU8::new(Status::Starting as u8),
         }
     }

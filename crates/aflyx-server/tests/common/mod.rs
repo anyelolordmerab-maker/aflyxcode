@@ -50,6 +50,7 @@ pub fn from<T: serde::de::DeserializeOwned>(v: Value) -> T {
 
 /// A controllable fake engine.
 pub struct Mock {
+    pub db: aflyx_storage::Database,
     pub events: broadcast::Sender<Value>,
     /// (operation, ctx.location.directory, debug of request) of the last call.
     pub calls: Mutex<Vec<(String, String, String)>>,
@@ -69,6 +70,7 @@ impl Mock {
     pub fn new() -> Arc<Self> {
         let (events, _) = broadcast::channel(16);
         Arc::new(Self {
+            db: aflyx_storage::Database::memory().unwrap(),
             events,
             calls: Mutex::new(Vec::new()),
             sessions: Mutex::new(vec![session("ses_b", 2), session("ses_a", 1)]),
@@ -122,6 +124,12 @@ impl PersistentPtyControl for PersistentCtl {
     }
     async fn control(&self, cols: u16, rows: u16) {
         self.0.lock().push((0, cols, rows, Vec::new()));
+    }
+}
+
+impl NativeBackend for Mock {
+    fn database(&self) -> aflyx_storage::Database {
+        self.db.clone()
     }
 }
 
@@ -531,25 +539,6 @@ pub fn harness(password: Option<&str>) -> Harness {
     let (router, handle) = aflyx_server::router(
         mock.clone(),
         &options(password, dir.path().to_str().unwrap()),
-    )
-    .unwrap();
-    Harness {
-        router,
-        handle,
-        mock,
-        dir,
-    }
-}
-
-/// Servidor de pruebas con el dominio propio (`aflyx_features`) inyectado en una DB en memoria.
-pub fn harness_with_features(password: Option<&str>) -> Harness {
-    let dir = tempfile::tempdir().unwrap();
-    let mock = Mock::new();
-    let features = std::sync::Arc::new(aflyx_features::Features::memory().unwrap());
-    let (router, handle) = aflyx_server::router_with_features(
-        mock.clone(),
-        &options(password, dir.path().to_str().unwrap()),
-        Some(features),
     )
     .unwrap();
     Harness {

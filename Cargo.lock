@@ -119,10 +119,10 @@ dependencies = [
  "aflyx-ai",
  "aflyx-config",
  "aflyx-core",
- "aflyx-features",
  "aflyx-git",
  "aflyx-machine",
  "aflyx-mcp",
+ "aflyx-orchestration",
  "aflyx-persistent-pty",
  "aflyx-plugin",
  "aflyx-schema",
@@ -334,25 +334,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "aflyx-features"
-version = "2.4.6"
-dependencies = [
- "aflyx-schema",
- "aflyx-storage",
- "anyhow",
- "chrono",
- "chrono-tz",
- "libc",
- "rusqlite",
- "serde",
- "serde_json",
- "serde_yaml",
- "tempfile",
- "tokio",
- "uuid",
-]
-
-[[package]]
 name = "aflyx-git"
 version = "2.4.6"
 dependencies = [
@@ -459,6 +440,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "aflyx-orchestration"
+version = "2.4.6"
+dependencies = [
+ "aflyx-core",
+ "aflyx-schema",
+ "aflyx-storage",
+ "anyhow",
+ "chrono",
+ "rusqlite",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "aflyx-persistent-pty"
 version = "2.4.6"
 dependencies = [
@@ -522,7 +517,8 @@ dependencies = [
 name = "aflyx-server"
 version = "2.4.6"
 dependencies = [
- "aflyx-features",
+ "aflyx-orchestration",
+ "aflyx-storage",
  "anyhow",
  "async-trait",
  "axum",

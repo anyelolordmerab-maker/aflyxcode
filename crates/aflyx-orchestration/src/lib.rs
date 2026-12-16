@@ -1,0 +1,9 @@
+//! Dominio propio de AflyxCode sobre el almacenamiento y backend del vendor.
+//!
+//! Todo comparte la misma base SQLite (`aflyx_storage::Database`) y las migraciones
+//! del vendor; no existe una segunda base ni un segundo servidor.
+
+pub mod cron;
+pub mod memory;
+pub mod tasks;
+pub mod workflows;

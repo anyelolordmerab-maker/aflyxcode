@@ -19355,7 +19355,7 @@ pub const OPS: &[OpMeta] = &[
 /// Return values are the *payload*: the server wraps them in the operation's envelope
 /// (`{location,data}`, `{data}` or bare) as listed on each method.
 #[async_trait::async_trait]
-pub trait Backend: Send + Sync + 'static {
+pub trait Backend: crate::NativeBackend + Send + Sync + 'static {
     /// `GET /api/info` — `server.info`: Get server info.
     ///
     /// Return the server identity, connection URLs, paths, and readiness status.

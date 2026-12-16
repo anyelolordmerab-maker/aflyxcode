@@ -27,17 +27,8 @@ fn error(status: StatusCode, message: &str) -> Response {
         .into_response()
 }
 
-fn features(app: &App) -> Result<&aflyx_features::Features, Response> {
-    app.features.get().map(|f| f.as_ref()).ok_or_else(|| {
-        error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "features backend unavailable",
-        )
-    })
-}
-
 fn internal(e: impl std::fmt::Display) -> Response {
-    tracing::error!(error = %e, "aflyx extension operation failed");
+    tracing::error!(error = %e, "aflyx orchestration operation failed");
     error(StatusCode::INTERNAL_SERVER_ERROR, "internal error")
 }
 
@@ -55,80 +46,44 @@ fn parse_limit(query: &HashMap<String, String>, default: u32) -> u32 {
 /// Rutas de extensión propias que `router::api_router` fusiona con las operaciones vendor.
 pub(crate) fn routes() -> Vec<(&'static str, MethodRouter<Arc<App>>)> {
     vec![
+        ("/api/workflow", get(list_workflows).post(create_workflow)),
         (
-            "/api/experimental/aflyx/workflow",
-            get(list_workflows).post(create_workflow),
-        ),
-        (
-            "/api/experimental/aflyx/workflow/{id}",
+            "/api/workflow/{id}",
             get(get_workflow)
                 .patch(update_workflow)
                 .delete(delete_workflow),
         ),
+        ("/api/workflow/{id}/runs", get(list_workflow_runs)),
+        ("/api/workflow/{id}/run", post(start_workflow_run)),
+        ("/api/workflow-runs/{id}", patch(finish_workflow_run)),
+        ("/api/task", get(list_tasks).post(create_task)),
+        ("/api/task/{id}", get(get_task)),
+        ("/api/task/claim", post(claim_task)),
+        ("/api/task/{id}/complete", post(complete_task)),
+        ("/api/task/{id}/fail", post(fail_task)),
         (
-            "/api/experimental/aflyx/workflow/{id}/runs",
-            get(list_workflow_runs),
-        ),
-        (
-            "/api/experimental/aflyx/workflow/{id}/run",
-            post(start_workflow_run),
-        ),
-        (
-            "/api/experimental/aflyx/workflow/{id}/execute",
-            post(execute_workflow),
-        ),
-        (
-            "/api/experimental/aflyx/workflow-runs/{id}",
-            patch(finish_workflow_run),
-        ),
-        (
-            "/api/experimental/aflyx/task",
-            get(list_tasks).post(create_task),
-        ),
-        ("/api/experimental/aflyx/task/{id}", get(get_task)),
-        ("/api/experimental/aflyx/task/claim", post(claim_task)),
-        (
-            "/api/experimental/aflyx/task/{id}/complete",
-            post(complete_task),
-        ),
-        ("/api/experimental/aflyx/task/{id}/fail", post(fail_task)),
-        (
-            "/api/experimental/aflyx/task/{id}/dependencies",
+            "/api/task/{id}/dependencies",
             get(list_dependencies)
                 .post(add_dependency)
                 .delete(remove_dependency),
         ),
         (
-            "/api/experimental/aflyx/memory",
+            "/api/memory",
             get(list_or_search_memory).post(remember_memory),
         ),
-        (
-            "/api/experimental/aflyx/memory/{id}",
-            get(get_memory).delete(forget_memory),
-        ),
-        (
-            "/api/experimental/aflyx/memory/{id}/supersede",
-            patch(supersede_memory),
-        ),
+        ("/api/memory/{id}", get(get_memory).delete(forget_memory)),
+        ("/api/memory/{id}/supersede", patch(supersede_memory)),
     ]
 }
 
 async fn list_workflows(State(app): State<Arc<App>>) -> Response {
-    let features = match features(&app) {
-        Ok(f) => f,
-        Err(r) => return r,
-    };
-    match aflyx_features::workflows::list_workflows(features.db()) {
+    match aflyx_orchestration::workflows::list_workflows(&app.db) {
         Ok(rows) => ok(json!(rows)),
         Err(e) => internal(e),
     }
 }
 
 async fn create_workflow(State(app): State<Arc<App>>, Json(body): Json<Value>) -> Response {
-    let features = match features(&app) {
-        Ok(f) => f,
-        Err(r) => return r,
-    };
     let Some(spec) = body.get("spec").and_then(Value::as_str) else {
         return error(StatusCode::BAD_REQUEST, "spec is required");
     };
@@ -136,18 +91,14 @@ async fn create_workflow(State(app): State<Arc<App>>, Json(body): Json<Value>) -
         .get("enabled")
         .and_then(Value::as_bool)
         .unwrap_or(false);
-    match aflyx_features::workflows::create_workflow(features.db(), spec, enabled) {
+    match aflyx_orchestration::workflows::create_workflow(&app.db, spec, enabled) {
         Ok(w) => ok(json!(w)),
         Err(e) => internal(e),
     }
 }
 
 async fn get_workflow(State(app): State<Arc<App>>, Path(id): Path<String>) -> Response {
-    let features = match features(&app) {
-        Ok(f) => f,
-        Err(r) => return r,
-    };
-    match aflyx_features::workflows::get_workflow(features.db(), &id) {
+    match aflyx_orchestration::workflows::get_workflow(&app.db, &id) {
         Ok(Some(w)) => ok(json!(w)),
         Ok(None) => error(StatusCode::NOT_FOUND, "workflow not found"),
         Err(e) => internal(e),
@@ -159,33 +110,29 @@ async fn update_workflow(
     Path(id): Path<String>,
     Json(body): Json<Value>,
 ) -> Response {
-    let features = match features(&app) {
-        Ok(f) => f,
-        Err(r) => return r,
-    };
-    let db = features.db();
+    let db = &app.db;
     if let Some(spec) = body.get("spec").and_then(Value::as_str) {
-        match aflyx_features::workflows::update_workflow_spec(db, &id, spec) {
+        match aflyx_orchestration::workflows::update_workflow_spec(db, &id, spec) {
             Ok(true) => {}
             Ok(false) => return error(StatusCode::NOT_FOUND, "workflow not found"),
             Err(e) => return internal(e),
         }
     }
     if let Some(approved) = body.get("approved").and_then(Value::as_bool) {
-        match aflyx_features::workflows::approve_workflow(db, &id, approved) {
+        match aflyx_orchestration::workflows::approve_workflow(db, &id, approved) {
             Ok(true) => {}
             Ok(false) => return error(StatusCode::NOT_FOUND, "workflow not found"),
             Err(e) => return internal(e),
         }
     }
     if let Some(enabled) = body.get("enabled").and_then(Value::as_bool) {
-        match aflyx_features::workflows::set_workflow_enabled(db, &id, enabled) {
+        match aflyx_orchestration::workflows::set_workflow_enabled(db, &id, enabled) {
             Ok(true) => {}
             Ok(false) => return error(StatusCode::NOT_FOUND, "workflow not found"),
             Err(e) => return internal(e),
         }
     }
-    match aflyx_features::workflows::get_workflow(db, &id) {
+    match aflyx_orchestration::workflows::get_workflow(db, &id) {
         Ok(Some(w)) => ok(json!(w)),
         Ok(None) => error(StatusCode::NOT_FOUND, "workflow not found"),
         Err(e) => internal(e),
@@ -193,11 +140,7 @@ async fn update_workflow(
 }
 
 async fn delete_workflow(State(app): State<Arc<App>>, Path(id): Path<String>) -> Response {
-    let features = match features(&app) {
-        Ok(f) => f,
-        Err(r) => return r,
-    };
-    match aflyx_features::workflows::delete_workflow(features.db(), &id) {
+    match aflyx_orchestration::workflows::delete_workflow(&app.db, &id) {
         Ok(true) => ok(json!({ "deleted": true })),
         Ok(false) => error(StatusCode::NOT_FOUND, "workflow not found"),
         Err(e) => internal(e),
@@ -209,23 +152,15 @@ async fn list_workflow_runs(
     Path(id): Path<String>,
     Query(query): Query<HashMap<String, String>>,
 ) -> Response {
-    let features = match features(&app) {
-        Ok(f) => f,
-        Err(r) => return r,
-    };
-    match aflyx_features::workflows::list_runs(features.db(), &id, parse_limit(&query, 50)) {
+    match aflyx_orchestration::workflows::list_runs(&app.db, &id, parse_limit(&query, 50)) {
         Ok(rows) => ok(json!(rows)),
         Err(e) => internal(e),
     }
 }
 
 async fn start_workflow_run(State(app): State<Arc<App>>, Path(id): Path<String>) -> Response {
-    let features = match features(&app) {
-        Ok(f) => f,
-        Err(r) => return r,
-    };
-    let db = features.db();
-    match aflyx_features::workflows::get_workflow(db, &id) {
+    let db = &app.db;
+    match aflyx_orchestration::workflows::get_workflow(db, &id) {
         Ok(None) => return error(StatusCode::NOT_FOUND, "workflow not found"),
         Err(e) => return internal(e),
         Ok(Some(w)) if !w.approved => {
@@ -233,37 +168,9 @@ async fn start_workflow_run(State(app): State<Arc<App>>, Path(id): Path<String>)
         }
         Ok(Some(_)) => {}
     }
-    match aflyx_features::workflows::start_run(db, &id) {
+    match aflyx_orchestration::workflows::start_run(db, &id) {
         Ok(run) => ok(json!({ "id": run })),
         Err(e) => internal(e),
-    }
-}
-
-async fn execute_workflow(State(app): State<Arc<App>>, Path(id): Path<String>) -> Response {
-    let features = match features(&app) {
-        Ok(f) => f,
-        Err(r) => return r,
-    };
-    match aflyx_features::workflows::get_workflow(features.db(), &id) {
-        Ok(None) => return error(StatusCode::NOT_FOUND, "workflow not found"),
-        Ok(Some(w)) if !w.approved => {
-            return error(StatusCode::CONFLICT, "workflow requires approval");
-        }
-        Ok(Some(_)) => {}
-        Err(e) => return internal(e),
-    }
-    // Política fail-closed: sin ejecutables ni comandos Termux permitidos por
-    // ahora; solo acciones de archivo/delay dentro del workspace del servidor.
-    let policy = aflyx_features::workflow_engine::RuntimePolicy {
-        workspace_root: std::path::PathBuf::from(&app.meta.cwd),
-        allowed_executables: Vec::new(),
-        allowed_termux_commands: Vec::new(),
-        max_runtime_seconds: 300,
-        max_actions: 32,
-    };
-    match aflyx_features::workflows::execute_stored(features.db(), &id, &policy).await {
-        Ok(result) => ok(json!(result)),
-        Err(e) => error(StatusCode::BAD_REQUEST, &e.to_string()),
     }
 }
 
@@ -272,17 +179,13 @@ async fn finish_workflow_run(
     Path(id): Path<String>,
     Json(body): Json<Value>,
 ) -> Response {
-    let features = match features(&app) {
-        Ok(f) => f,
-        Err(r) => return r,
-    };
     let success = body
         .get("success")
         .and_then(Value::as_bool)
         .unwrap_or(false);
     let result = body.get("result").cloned();
     let error_text = body.get("error").and_then(Value::as_str);
-    match aflyx_features::workflows::finish_run(features.db(), &id, success, result, error_text) {
+    match aflyx_orchestration::workflows::finish_run(&app.db, &id, success, result, error_text) {
         Ok(true) => ok(json!({ "updated": true })),
         Ok(false) => error(StatusCode::NOT_FOUND, "workflow run not found"),
         Err(e) => internal(e),
@@ -293,15 +196,11 @@ async fn list_tasks(
     State(app): State<Arc<App>>,
     Query(query): Query<HashMap<String, String>>,
 ) -> Response {
-    let features = match features(&app) {
-        Ok(f) => f,
-        Err(r) => return r,
-    };
     let Some(project_id) = query.get("project_id") else {
         return error(StatusCode::BAD_REQUEST, "project_id is required");
     };
-    match aflyx_features::tasks::list_tasks(
-        features.db(),
+    match aflyx_orchestration::tasks::list_tasks(
+        &app.db,
         project_id,
         query.get("state").map(String::as_str),
     ) {
@@ -311,10 +210,6 @@ async fn list_tasks(
 }
 
 async fn create_task(State(app): State<Arc<App>>, Json(body): Json<Value>) -> Response {
-    let features = match features(&app) {
-        Ok(f) => f,
-        Err(r) => return r,
-    };
     let Some(project_id) = body.get("project_id").and_then(Value::as_str) else {
         return error(StatusCode::BAD_REQUEST, "project_id is required");
     };
@@ -330,8 +225,8 @@ async fn create_task(State(app): State<Arc<App>>, Json(body): Json<Value>) -> Re
         .get("max_attempts")
         .and_then(Value::as_i64)
         .unwrap_or(3);
-    match aflyx_features::tasks::create_task(
-        features.db(),
+    match aflyx_orchestration::tasks::create_task(
+        &app.db,
         project_id,
         title,
         description,
@@ -344,11 +239,7 @@ async fn create_task(State(app): State<Arc<App>>, Json(body): Json<Value>) -> Re
 }
 
 async fn get_task(State(app): State<Arc<App>>, Path(id): Path<String>) -> Response {
-    let features = match features(&app) {
-        Ok(f) => f,
-        Err(r) => return r,
-    };
-    match aflyx_features::tasks::get_task(features.db(), &id) {
+    match aflyx_orchestration::tasks::get_task(&app.db, &id) {
         Ok(Some(task)) => ok(json!(task)),
         Ok(None) => error(StatusCode::NOT_FOUND, "task not found"),
         Err(e) => internal(e),
@@ -356,10 +247,6 @@ async fn get_task(State(app): State<Arc<App>>, Path(id): Path<String>) -> Respon
 }
 
 async fn claim_task(State(app): State<Arc<App>>, Json(body): Json<Value>) -> Response {
-    let features = match features(&app) {
-        Ok(f) => f,
-        Err(r) => return r,
-    };
     let Some(worker_id) = body.get("worker_id").and_then(Value::as_str) else {
         return error(StatusCode::BAD_REQUEST, "worker_id is required");
     };
@@ -367,7 +254,7 @@ async fn claim_task(State(app): State<Arc<App>>, Json(body): Json<Value>) -> Res
         .get("lease_ms")
         .and_then(Value::as_i64)
         .unwrap_or(60_000);
-    match aflyx_features::tasks::claim_next_task(features.db(), worker_id, lease_ms) {
+    match aflyx_orchestration::tasks::claim_next_task(&app.db, worker_id, lease_ms) {
         Ok(task) => ok(json!(task)),
         Err(e) => internal(e),
     }
@@ -378,12 +265,8 @@ async fn complete_task(
     Path(id): Path<String>,
     Json(body): Json<Value>,
 ) -> Response {
-    let features = match features(&app) {
-        Ok(f) => f,
-        Err(r) => return r,
-    };
     let output = body.get("output").and_then(Value::as_str);
-    match aflyx_features::tasks::complete_task(features.db(), &id, output) {
+    match aflyx_orchestration::tasks::complete_task(&app.db, &id, output) {
         Ok(true) => ok(json!({ "updated": true })),
         Ok(false) => error(StatusCode::NOT_FOUND, "task not found"),
         Err(e) => internal(e),
@@ -395,15 +278,11 @@ async fn fail_task(
     Path(id): Path<String>,
     Json(body): Json<Value>,
 ) -> Response {
-    let features = match features(&app) {
-        Ok(f) => f,
-        Err(r) => return r,
-    };
     let Some(message) = body.get("error").and_then(Value::as_str) else {
         return error(StatusCode::BAD_REQUEST, "error is required");
     };
     let retry_at = body.get("retry_at").and_then(Value::as_i64);
-    match aflyx_features::tasks::fail_task(features.db(), &id, message, retry_at) {
+    match aflyx_orchestration::tasks::fail_task(&app.db, &id, message, retry_at) {
         Ok(true) => ok(json!({ "updated": true })),
         Ok(false) => error(StatusCode::NOT_FOUND, "task not found"),
         Err(e) => internal(e),
@@ -411,11 +290,7 @@ async fn fail_task(
 }
 
 async fn list_dependencies(State(app): State<Arc<App>>, Path(id): Path<String>) -> Response {
-    let features = match features(&app) {
-        Ok(f) => f,
-        Err(r) => return r,
-    };
-    match aflyx_features::tasks::dependencies(features.db(), &id) {
+    match aflyx_orchestration::tasks::dependencies(&app.db, &id) {
         Ok(rows) => ok(json!(rows)),
         Err(e) => internal(e),
     }
@@ -426,14 +301,10 @@ async fn add_dependency(
     Path(id): Path<String>,
     Json(body): Json<Value>,
 ) -> Response {
-    let features = match features(&app) {
-        Ok(f) => f,
-        Err(r) => return r,
-    };
     let Some(depends_on) = body.get("depends_on").and_then(Value::as_str) else {
         return error(StatusCode::BAD_REQUEST, "depends_on is required");
     };
-    match aflyx_features::tasks::add_dependency(features.db(), &id, depends_on) {
+    match aflyx_orchestration::tasks::add_dependency(&app.db, &id, depends_on) {
         Ok(changed) => ok(json!({ "changed": changed })),
         Err(e) => internal(e),
     }
@@ -444,24 +315,16 @@ async fn remove_dependency(
     Path(id): Path<String>,
     Query(query): Query<HashMap<String, String>>,
 ) -> Response {
-    let features = match features(&app) {
-        Ok(f) => f,
-        Err(r) => return r,
-    };
     let Some(depends_on) = query.get("depends_on") else {
         return error(StatusCode::BAD_REQUEST, "depends_on is required");
     };
-    match aflyx_features::tasks::remove_dependency(features.db(), &id, depends_on) {
+    match aflyx_orchestration::tasks::remove_dependency(&app.db, &id, depends_on) {
         Ok(changed) => ok(json!({ "changed": changed })),
         Err(e) => internal(e),
     }
 }
 
 async fn remember_memory(State(app): State<Arc<App>>, Json(body): Json<Value>) -> Response {
-    let features = match features(&app) {
-        Ok(f) => f,
-        Err(r) => return r,
-    };
     let Some(scope) = body.get("scope").and_then(Value::as_str) else {
         return error(StatusCode::BAD_REQUEST, "scope is required");
     };
@@ -478,15 +341,8 @@ async fn remember_memory(State(app): State<Arc<App>>, Json(body): Json<Value>) -
         .and_then(Value::as_f64)
         .unwrap_or(1.0);
     let expires_at = body.get("expires_at").and_then(Value::as_i64);
-    match aflyx_features::memory::remember(
-        features.db(),
-        scope,
-        scope_id,
-        kind,
-        content,
-        source,
-        confidence,
-        expires_at,
+    match aflyx_orchestration::memory::remember(
+        &app.db, scope, scope_id, kind, content, source, confidence, expires_at,
     ) {
         Ok(mem) => ok(json!(mem)),
         Err(e) => internal(e),
@@ -497,14 +353,10 @@ async fn list_or_search_memory(
     State(app): State<Arc<App>>,
     Query(query): Query<HashMap<String, String>>,
 ) -> Response {
-    let features = match features(&app) {
-        Ok(f) => f,
-        Err(r) => return r,
-    };
     let limit = parse_limit(&query, 50);
     if let Some(search) = query.get("search").filter(|q| !q.is_empty()) {
-        return match aflyx_features::memory::search_memories(
-            features.db(),
+        return match aflyx_orchestration::memory::search_memories(
+            &app.db,
             search,
             query.get("scope").map(String::as_str),
             query.get("scope_id").map(String::as_str),
@@ -517,8 +369,8 @@ async fn list_or_search_memory(
     let (Some(scope), Some(scope_id)) = (query.get("scope"), query.get("scope_id")) else {
         return error(StatusCode::BAD_REQUEST, "scope and scope_id are required");
     };
-    match aflyx_features::memory::list_memories(
-        features.db(),
+    match aflyx_orchestration::memory::list_memories(
+        &app.db,
         scope,
         scope_id,
         parse_bool(query.get("include_forgotten")),
@@ -530,11 +382,7 @@ async fn list_or_search_memory(
 }
 
 async fn get_memory(State(app): State<Arc<App>>, Path(id): Path<String>) -> Response {
-    let features = match features(&app) {
-        Ok(f) => f,
-        Err(r) => return r,
-    };
-    match aflyx_features::memory::get_memory(features.db(), &id) {
+    match aflyx_orchestration::memory::get_memory(&app.db, &id) {
         Ok(Some(mem)) => ok(json!(mem)),
         Ok(None) => error(StatusCode::NOT_FOUND, "memory not found"),
         Err(e) => internal(e),
@@ -542,11 +390,7 @@ async fn get_memory(State(app): State<Arc<App>>, Path(id): Path<String>) -> Resp
 }
 
 async fn forget_memory(State(app): State<Arc<App>>, Path(id): Path<String>) -> Response {
-    let features = match features(&app) {
-        Ok(f) => f,
-        Err(r) => return r,
-    };
-    match aflyx_features::memory::forget_memory(features.db(), &id) {
+    match aflyx_orchestration::memory::forget_memory(&app.db, &id) {
         Ok(true) => ok(json!({ "forgotten": true })),
         Ok(false) => error(StatusCode::NOT_FOUND, "memory not found"),
         Err(e) => internal(e),
@@ -558,14 +402,10 @@ async fn supersede_memory(
     Path(id): Path<String>,
     Json(body): Json<Value>,
 ) -> Response {
-    let features = match features(&app) {
-        Ok(f) => f,
-        Err(r) => return r,
-    };
     let Some(new_id) = body.get("new_id").and_then(Value::as_str) else {
         return error(StatusCode::BAD_REQUEST, "new_id is required");
     };
-    match aflyx_features::memory::supersede_memory(features.db(), &id, new_id) {
+    match aflyx_orchestration::memory::supersede_memory(&app.db, &id, new_id) {
         Ok(true) => ok(json!({ "superseded": true })),
         Ok(false) => error(StatusCode::NOT_FOUND, "memory not found"),
         Err(e) => internal(e),
