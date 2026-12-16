@@ -53,6 +53,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 uuid = { version = "1.12", features = ["v4", "serde"] }
 qrcode = "0.14"
 tempfile = "3.15"
+unicode-normalization = "0.1"
 
 
 [lints]

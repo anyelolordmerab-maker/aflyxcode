@@ -13,6 +13,7 @@ use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 use tower_http::compression::{CompressionLayer, Predicate};
 
+use crate::NativeBackend;
 use crate::app::{App, Status};
 use crate::auth::Auth;
 use crate::context::ServerMeta;
