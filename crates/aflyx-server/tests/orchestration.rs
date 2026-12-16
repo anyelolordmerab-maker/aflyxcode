@@ -593,7 +593,7 @@ async fn cron_auth_and_legacy_experimental_routes_http() {
     let r = h.get("/api/cron/next?expression=*%20*%20*%20*%20*").await;
     assert_eq!(r.status, StatusCode::OK);
     let next_ms = r.json()["data"]["next_ms"].as_i64().unwrap();
-    assert!(next_ms > aflyx_schema::id::now_ms() as i64);
+    assert!(next_ms > chrono::Utc::now().timestamp_millis());
     assert!(r.json()["data"]["next"].as_str().unwrap().contains('T'));
     let r = h.get("/api/cron/next?expression=bad").await;
     assert_eq!(r.status, StatusCode::BAD_REQUEST);
