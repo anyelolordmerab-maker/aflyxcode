@@ -1,0 +1,156 @@
+//! Render y flujos reales de los comandos TUI de orquestación contra un servidor HTTP mock.
+
+use super::catchup225_tests::{Handler, drive_until, flow};
+use super::tests::render;
+use serde_json::{Value, json};
+use std::sync::Arc;
+
+fn route() -> Handler {
+    Arc::new(|method: &str, path: &str| match (method, path) {
+        ("GET", "/api/workflow") => (
+            200,
+            json!({"data": [{
+                "id": "wf_1",
+                "spec": "name: demo\ntrigger: { type: manual }\nactions: []",
+                "approved": true,
+                "enabled": true,
+                "next_run_at": 1_700_000_000_000_i64
+            }]}),
+        ),
+        ("POST", "/api/workflow/wf_1/run") => (
+            200,
+            json!({"data": {
+                "id": "run_1",
+                "run_id": "run_1",
+                "success": true,
+                "actions": [
+                    {"index": 0, "kind": "delay", "success": true},
+                    {"index": 1, "kind": "write_file", "success": false, "error": "disk full"}
+                ],
+                "error": null
+            }}),
+        ),
+        ("GET", "/api/task") => (
+            200,
+            json!({"data": [{
+                "id": "task_1",
+                "title": "Portar vendor",
+                "state": "pending",
+                "attempts": 1,
+                "max_attempts": 3
+            }]}),
+        ),
+        ("GET", "/api/memory") => (
+            200,
+            json!({"data": [{
+                "id": "mem_1",
+                "kind": "fact",
+                "content": "AflyxCode ejecuta Rust nativo"
+            }]}),
+        ),
+        ("GET", "/api/cron/next") => (
+            200,
+            json!({"data": {"next": "2026-12-16T10:00:00+00:00", "next_ms": 1_800_000_000_000_i64}}),
+        ),
+        _ => (404, Value::Null),
+    })
+}
+
+fn assert_contains(lines: &[String], needle: &str) {
+    assert!(
+        lines.iter().any(|line| line.contains(needle)),
+        "no se encontró {needle:?} en:\n{}",
+        lines.join("\n")
+    );
+}
+
+#[tokio::test]
+async fn workflows_command_fetches_and_renders_dialog() {
+    let (mut app, mut rx, log) = flow(route()).await;
+    app.run_command("aflyx.workflows", None);
+    drive_until(&mut app, &mut rx, 1000, |app| !app.dialogs.is_empty()).await;
+    assert_eq!(log.calls(), vec!["GET /api/workflow"]);
+    let lines = render(&mut app, 110, 32);
+    assert_contains(&lines, "Workflows");
+    assert_contains(&lines, "wf_1");
+    assert_contains(&lines, "demo");
+    assert_contains(&lines, "approved=true");
+    assert_contains(&lines, "enabled=true");
+}
+
+#[tokio::test]
+async fn workflow_run_command_renders_success_and_action_failures() {
+    let (mut app, mut rx, log) = flow(route()).await;
+    app.run_command("aflyx.workflow_run", Some("wf_1 extra-ignored"));
+    drive_until(&mut app, &mut rx, 1000, |app| !app.dialogs.is_empty()).await;
+    assert_eq!(log.calls(), vec!["POST /api/workflow/wf_1/run"]);
+    let lines = render(&mut app, 110, 32);
+    assert_contains(&lines, "Workflow run");
+    assert_contains(&lines, "success: true");
+    assert_contains(&lines, "run: run_1");
+    assert_contains(&lines, "#0 delay success=true");
+    assert_contains(&lines, "#1 write_file success=false disk full");
+    // El argumento ausente no llama al servidor y muestra el uso.
+    let (mut app, mut rx, log) = flow(route()).await;
+    app.run_command("aflyx.workflow_run", None);
+    let lines = render(&mut app, 110, 32);
+    assert_contains(&lines, "Usage: /workflow-run <workflow-id>");
+    assert!(log.calls().is_empty());
+    let _ = &mut rx;
+}
+
+#[tokio::test]
+async fn tasks_memories_and_cron_commands_fetch_and_render() {
+    let (mut app, mut rx, log) = flow(route()).await;
+    app.run_command("aflyx.tasks", None);
+    drive_until(&mut app, &mut rx, 1000, |app| !app.dialogs.is_empty()).await;
+    let lines = render(&mut app, 110, 32);
+    assert_contains(&lines, "Task queue");
+    assert_contains(&lines, "task_1");
+    assert_contains(&lines, "[pending] Portar vendor");
+    assert_contains(&lines, "attempts=1/3");
+    assert_eq!(log.calls(), vec!["GET /api/task"]);
+
+    let (mut app, mut rx, log) = flow(route()).await;
+    app.run_command("aflyx.memories", None);
+    drive_until(&mut app, &mut rx, 1000, |app| !app.dialogs.is_empty()).await;
+    let lines = render(&mut app, 110, 32);
+    assert_contains(&lines, "Memories");
+    assert_contains(&lines, "mem_1");
+    assert_contains(&lines, "(fact) AflyxCode ejecuta Rust nativo");
+    assert_eq!(log.calls(), vec!["GET /api/memory"]);
+
+    let (mut app, mut rx, log) = flow(route()).await;
+    app.run_command("aflyx.cron_next", Some("*/5 * * * *"));
+    drive_until(&mut app, &mut rx, 1000, |app| !app.dialogs.is_empty()).await;
+    let lines = render(&mut app, 110, 32);
+    assert_contains(&lines, "Cron next run");
+    assert_contains(&lines, "2026-12-16T10:00:00+00:00");
+    assert_eq!(log.calls(), vec!["GET /api/cron/next"]);
+}
+
+#[tokio::test]
+async fn command_palette_lists_orchestration_commands() {
+    let (mut app, mut rx, _log) = flow(route()).await;
+    app.run_command("command.palette.show", None);
+    drive_until(&mut app, &mut rx, 1000, |app| !app.dialogs.is_empty()).await;
+    // La paleta se renderiza sin errores y las entradas nuevas están registradas en el catálogo.
+    let _ = render(&mut app, 110, 32);
+    let ids: Vec<String> = app
+        .commands()
+        .into_iter()
+        .map(|command| command.id)
+        .collect();
+    for expected in [
+        "aflyx.workflows",
+        "aflyx.workflow_run",
+        "aflyx.tasks",
+        "aflyx.memories",
+        "aflyx.cron_next",
+    ] {
+        assert!(
+            ids.iter().any(|id| id.as_str() == expected),
+            "falta {expected} en {ids:?}"
+        );
+    }
+}

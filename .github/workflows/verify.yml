@@ -22,7 +22,7 @@ jobs:
   vendor:
     name: compilar workspace (produccion + bloque nativo)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
         with:
@@ -37,3 +37,11 @@ jobs:
         run: cargo check --workspace --lib --bins --locked --keep-going --message-format=short
       - name: comprobar tests del dominio nativo y servidor (sin ejecutar)
         run: cargo check -p aflyx-orchestration -p aflyx-server --tests --locked --keep-going --message-format=short
+      - name: tests funcionales del bloque 1 (orquestación, servidor, engine real, CLI y TUI)
+        run: |
+          cargo test --locked -p aflyx-orchestration --lib
+          cargo test --locked -p aflyx-server --test orchestration
+          cargo test --locked -p aflyx-backend --test workflows
+          cargo test --locked -p aflyx-cli --test orchestration
+          cargo test --locked -p aflyx-tui --lib orchestration_tests
+          cargo test --locked -p aflyx-tui --lib home_

@@ -22,6 +22,7 @@ aflyx-plugin = { path = "../aflyx-plugin" }
 aflyx-machine = { path = "../aflyx-machine" }
 tower = { workspace = true, features = ["util"] }
 tokio.workspace = true
+tokio-util.workspace = true
 futures.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -50,7 +51,6 @@ tokio-tungstenite = "0.29"
 tower = { workspace = true, features = ["util"] }
 base64.workspace = true
 image = { version = "0.25", default-features = false, features = ["png"] }
-tokio-util.workspace = true
 sha2.workspace = true
 hex.workspace = true
 aflyx-machine = { path = "../aflyx-machine", features = ["worker"] }

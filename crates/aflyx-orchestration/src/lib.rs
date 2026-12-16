@@ -4,6 +4,8 @@
 //! del vendor; no existe una segunda base ni un segundo servidor.
 
 pub mod cron;
+pub mod error;
 pub mod memory;
+pub mod spec;
 pub mod tasks;
 pub mod workflows;

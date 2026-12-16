@@ -564,6 +564,19 @@ impl App {
                 .suggested(true),
         );
         v.push(cmd("aflyx.status", "View status", "System").slash("status"));
+        v.push(cmd("aflyx.workflows", "View workflows", "System").slash("workflows"));
+        v.push(
+            cmd("aflyx.workflow_run", "Run workflow by ID", "System")
+                .slash("workflow-run")
+                .args(),
+        );
+        v.push(cmd("aflyx.tasks", "View task queue", "System").slash("tasks"));
+        v.push(cmd("aflyx.memories", "View project memories", "System").slash("memories"));
+        v.push(
+            cmd("aflyx.cron_next", "Compute next cron run", "System")
+                .slash("cron")
+                .args(),
+        );
         if self.opts.updater.is_some() {
             v.push(cmd("aflyx.update", "Update aflyx", "System").slash("update"));
         }
@@ -1035,6 +1048,11 @@ impl App {
             "provider.connect" => self.open_integrations(true, None, false),
             "aflyx.settings" => self.open_settings(None),
             "aflyx.status" => self.open_status(),
+            "aflyx.workflows" => self.open_workflows(),
+            "aflyx.workflow_run" => self.run_workflow_command(args.as_deref()),
+            "aflyx.tasks" => self.open_tasks(),
+            "aflyx.memories" => self.open_memories(),
+            "aflyx.cron_next" => self.run_cron_next(args.as_deref()),
             "aflyx.update" => self.open_update(false),
             super::update::NOTIFICATION_CLICK => self.update_notification_click(),
             "aflyx.debug" => self.open_debug(),
@@ -2749,6 +2767,178 @@ impl App {
             sel.center = true;
         }
         self.open_dialog(Dialog::select("mcp", sel, Size::Medium));
+    }
+
+    fn orchestration_text(&mut self, title: &str, lines: Vec<String>) {
+        let t = self.theme().clone();
+        use crate::ui::text::{SLine, fg, seg};
+        let rendered = if lines.is_empty() {
+            vec![SLine::new(vec![seg("Nothing to show", fg(t.text.muted))])]
+        } else {
+            lines
+                .into_iter()
+                .map(|line| SLine::new(vec![seg(line, fg(t.text.base))]))
+                .collect()
+        };
+        self.open_dialog(Dialog::text("text", TextDialog::new(title, rendered)));
+    }
+
+    fn project_scope_id(&self) -> String {
+        self.loc()
+            .and_then(|l| l.info.as_ref())
+            .map(|info| info.project.id.clone())
+            .filter(|id| !id.is_empty())
+            .unwrap_or_else(|| self.location_dir())
+    }
+
+    fn open_workflows(&mut self) {
+        let c = self.client.clone();
+        self.call(async move { c.workflows_list().await }, |app, value| {
+            let mut lines = Vec::new();
+            if let Some(items) = value.as_array() {
+                for workflow in items {
+                    let id = workflow.get("id").and_then(Value::as_str).unwrap_or("?");
+                    let name = workflow
+                        .get("spec")
+                        .and_then(Value::as_str)
+                        .and_then(|spec| {
+                            spec.lines()
+                                .find(|line| line.trim_start().starts_with("name:"))
+                                .map(|line| {
+                                    line.trim().trim_start_matches("name:").trim().to_string()
+                                })
+                        })
+                        .unwrap_or_default();
+                    let approved = workflow
+                        .get("approved")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
+                    let enabled = workflow
+                        .get("enabled")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
+                    let next = workflow
+                        .get("next_run_at")
+                        .and_then(Value::as_i64)
+                        .unwrap_or(0);
+                    let next_text = if next > 0 {
+                        locale::iso(next)
+                    } else {
+                        "—".to_string()
+                    };
+                    lines.push(format!(
+                        "{id}  {name}  approved={approved} enabled={enabled} next={next_text}"
+                    ));
+                }
+            }
+            app.orchestration_text("Workflows", lines);
+        });
+    }
+
+    fn run_workflow_command(&mut self, args: Option<&str>) {
+        let Some(id) = args
+            .and_then(|raw| raw.split_whitespace().next())
+            .filter(|id| !id.is_empty())
+            .map(str::to_string)
+        else {
+            self.toast(Toast::new("warning", "Usage: /workflow-run <workflow-id>"));
+            return;
+        };
+        let c = self.client.clone();
+        let directory = self.location_dir();
+        self.call(
+            async move { c.workflow_run(&id, &directory).await },
+            |app, value| {
+                let success = value
+                    .get("success")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                let mut lines = vec![format!("success: {success}")];
+                if let Some(run_id) = value.get("id").and_then(Value::as_str) {
+                    lines.push(format!("run: {run_id}"));
+                }
+                if let Some(actions) = value.get("actions").and_then(Value::as_array) {
+                    for action in actions {
+                        let index = action.get("index").and_then(Value::as_u64).unwrap_or(0);
+                        let kind = action.get("kind").and_then(Value::as_str).unwrap_or("?");
+                        let ok = action
+                            .get("success")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false);
+                        let error = action.get("error").and_then(Value::as_str).unwrap_or("");
+                        lines.push(format!("#{index} {kind} success={ok} {error}"));
+                    }
+                }
+                if let Some(error) = value.get("error").and_then(Value::as_str) {
+                    lines.push(format!("error: {error}"));
+                }
+                app.orchestration_text("Workflow run", lines);
+            },
+        );
+    }
+
+    fn open_tasks(&mut self) {
+        let project = self.project_scope_id();
+        let c = self.client.clone();
+        self.call(async move { c.tasks_list(&project).await }, |app, value| {
+            let mut lines = Vec::new();
+            if let Some(items) = value.as_array() {
+                for task in items {
+                    let id = task.get("id").and_then(Value::as_str).unwrap_or("?");
+                    let title = task.get("title").and_then(Value::as_str).unwrap_or("");
+                    let state = task.get("state").and_then(Value::as_str).unwrap_or("?");
+                    let attempts = task.get("attempts").and_then(Value::as_i64).unwrap_or(0);
+                    let max_attempts = task
+                        .get("max_attempts")
+                        .and_then(Value::as_i64)
+                        .unwrap_or(0);
+                    lines.push(format!(
+                        "{id}  [{state}] {title}  attempts={attempts}/{max_attempts}"
+                    ));
+                }
+            }
+            app.orchestration_text("Task queue", lines);
+        });
+    }
+
+    fn open_memories(&mut self) {
+        let scope_id = self.project_scope_id();
+        let c = self.client.clone();
+        self.call(
+            async move { c.memories_list("project", &scope_id).await },
+            |app, value| {
+                let mut lines = Vec::new();
+                if let Some(items) = value.as_array() {
+                    for memory in items {
+                        let id = memory.get("id").and_then(Value::as_str).unwrap_or("?");
+                        let kind = memory.get("kind").and_then(Value::as_str).unwrap_or("fact");
+                        let content = memory.get("content").and_then(Value::as_str).unwrap_or("");
+                        lines.push(format!("{id}  ({kind}) {content}"));
+                    }
+                }
+                app.orchestration_text("Memories", lines);
+            },
+        );
+    }
+
+    fn run_cron_next(&mut self, args: Option<&str>) {
+        let Some(expression) = args.map(str::trim).filter(|expr| !expr.is_empty()) else {
+            self.toast(Toast::new("warning", "Usage: /cron <5-field-expression>"));
+            return;
+        };
+        let expression = expression.to_string();
+        let c = self.client.clone();
+        self.call(
+            async move { c.cron_next(&expression, "UTC").await },
+            |app, value| {
+                let next = value
+                    .get("next")
+                    .and_then(Value::as_str)
+                    .unwrap_or("unknown");
+                let ms = value.get("next_ms").and_then(Value::as_i64).unwrap_or(0);
+                app.orchestration_text("Cron next run", vec![format!("next: {next} ({ms} ms)")]);
+            },
+        );
     }
 
     fn open_status(&mut self) {

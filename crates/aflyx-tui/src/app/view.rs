@@ -185,7 +185,13 @@ impl App {
         } else {
             0
         };
-        let logo = crate::ui::view_helpers::logo(t, w, h);
+        let intro_age = self.config.animations().then(|| {
+            self.start
+                .elapsed()
+                .as_millis()
+                .min(u128::from(crate::ui::view_helpers::BRAND_INTRO_MS)) as u64
+        });
+        let logo = crate::ui::view_helpers::logo_at(t, w, h, intro_age);
         let prompt_w = (w.saturating_sub(padx * 2)).min(75);
         let prompt_lines = self.prompt_lines(t, prompt_w as usize);
         let prompt_h = prompt_lines.0.len() as u16;

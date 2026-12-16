@@ -135,6 +135,11 @@ impl Client {
             .and_then(|v| v.as_str())
             .map(|s| s.to_string())
             .or_else(|| {
+                body.pointer("/error/message")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string())
+            })
+            .or_else(|| {
                 body.pointer("/data/message")
                     .and_then(|v| v.as_str())
                     .map(|s| s.to_string())
@@ -1236,6 +1241,83 @@ impl Client {
         } else {
             serde_json::from_str(&text)?
         })
+    }
+
+    /// Operación propia de AflyxCode sobre las rutas `/api/*` nativas: devuelve el
+    /// contenido de `data` (o el cuerpo completo si el servidor no lo envuelve).
+    async fn own_operation(
+        &self,
+        method: Method,
+        path: &str,
+        query: &[(&str, String)],
+        body: Option<Value>,
+    ) -> anyhow::Result<Value> {
+        let mut request = self.request(method, path);
+        if !query.is_empty() {
+            request = request.query(query);
+        }
+        if let Some(body) = body {
+            request = request.json(&body);
+        }
+        let response = self.send(request).await?;
+        let text = response.text().await?;
+        let value: Value = if text.trim().is_empty() {
+            Value::Null
+        } else {
+            serde_json::from_str(&text)?
+        };
+        Ok(value.get("data").cloned().unwrap_or(value))
+    }
+
+    pub async fn workflows_list(&self) -> anyhow::Result<Value> {
+        self.own_operation(Method::GET, "/api/workflow", &[], None)
+            .await
+    }
+
+    pub async fn workflow_run(&self, id: &str, directory: &str) -> anyhow::Result<Value> {
+        self.own_operation(
+            Method::POST,
+            &format!("/api/workflow/{}/run", urlencode(id)),
+            &[],
+            Some(json!({ "directory": directory })),
+        )
+        .await
+    }
+
+    pub async fn tasks_list(&self, project_id: &str) -> anyhow::Result<Value> {
+        self.own_operation(
+            Method::GET,
+            "/api/task",
+            &[("project_id", project_id.to_string())],
+            None,
+        )
+        .await
+    }
+
+    pub async fn memories_list(&self, scope: &str, scope_id: &str) -> anyhow::Result<Value> {
+        self.own_operation(
+            Method::GET,
+            "/api/memory",
+            &[
+                ("scope", scope.to_string()),
+                ("scope_id", scope_id.to_string()),
+            ],
+            None,
+        )
+        .await
+    }
+
+    pub async fn cron_next(&self, expression: &str, timezone: &str) -> anyhow::Result<Value> {
+        self.own_operation(
+            Method::GET,
+            "/api/cron/next",
+            &[
+                ("expression", expression.to_string()),
+                ("timezone", timezone.to_string()),
+            ],
+            None,
+        )
+        .await
     }
 
     pub async fn event_stream(&self) -> anyhow::Result<reqwest::Response> {

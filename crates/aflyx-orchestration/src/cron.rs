@@ -83,6 +83,11 @@ impl CronTrigger {
     pub fn next_timestamp(&self, now: DateTime<Utc>) -> Result<i64> {
         Ok(self.next_after(now)?.timestamp())
     }
+
+    /// Próxima ejecución en milisegundos Unix, para `next_run_at` y la API nativa.
+    pub fn next_timestamp_ms(&self, now: DateTime<Utc>) -> Result<i64> {
+        Ok(self.next_after(now)?.timestamp_millis())
+    }
 }
 
 #[cfg(test)]

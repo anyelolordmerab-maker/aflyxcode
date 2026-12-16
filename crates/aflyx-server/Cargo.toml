@@ -26,6 +26,7 @@ sha2.workspace = true
 regex.workspace = true
 indexmap.workspace = true
 bytes.workspace = true
+chrono.workspace = true
 mime_guess.workspace = true
 parking_lot.workspace = true
 url.workspace = true

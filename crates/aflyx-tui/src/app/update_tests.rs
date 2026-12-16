@@ -113,7 +113,10 @@ async fn the_background_notice_shows_under_the_logo_and_skip_remembers_it() {
         .iter()
         .position(|l| l.contains("/update to install v0.2.0"))
         .expect("notice row");
-    let logo_bottom = lines.iter().rposition(|l| l.contains('█')).unwrap();
+    let logo_bottom = lines
+        .iter()
+        .rposition(|l| l.contains("▀▀▀▀▀▀▀"))
+        .expect("fila base de la Delta");
     assert_eq!(
         row,
         logo_bottom + 2,
@@ -212,7 +215,7 @@ async fn update_checks_installs_and_offers_a_restart() {
     // The exit epilogue names the new version.
     let epilogue = a.exit_epilogue().unwrap();
     assert!(
-        epilogue.contains("Run \x1b[0m\x1b[1mocd\x1b[0m\x1b[90m to use \x1b[0m\x1b[1m0.2.0"),
+        epilogue.contains("Run \x1b[0m\x1b[1maflyx\x1b[0m\x1b[90m to use \x1b[0m\x1b[1m0.2.0"),
         "{epilogue:?}"
     );
     assert!(!epilogue.contains("Session"));

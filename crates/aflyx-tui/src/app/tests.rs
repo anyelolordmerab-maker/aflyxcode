@@ -184,14 +184,14 @@ fn home_wide_logo_and_prompt() {
     let mut a = app();
     let lines = render(&mut a, 100, 30);
     let joined = lines.join("\n");
-    // "aflyx-d": "open" + "code" + hyphen + "d".
+    // Marca propia: ΔflyxCode (la A es la Delta griega).
     assert!(
-        joined.contains("█▀▀█ █▀▀█ █▀▀█ █▀▀▄ █▀▀▀ █▀▀█ █▀▀█ █▀▀█     █▀▀█"),
+        joined.contains("  ▄█▄   ▄▀▀▀ █    █  █ █  █ ▄▀▀▀ ▄▀▀▄    █ ▄▀▀▄"),
         "{joined}"
     );
-    assert!(joined.contains("▀▀▀▀ █▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀     ▀▀▀▀"));
+    assert!(joined.contains("▀▀▀▀▀▀▀ ▀    ▀▀▀▀    ▀ █  █ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀"));
     assert!(
-        joined.contains("█  █ █  █ █▀▀▀ █  █ █    █  █ █  █ █▀▀▀ ▀▀▀ █  █"),
+        joined.contains("██   ██ █    █    ▀▀▀█  ██  █    █  █ █  █ █   "),
         "{joined}"
     );
     assert!(
@@ -211,9 +211,12 @@ fn home_wide_logo_and_prompt() {
         "{joined}"
     );
     assert!(contains(&lines, "2.0.26"));
-    // Logo is horizontally centered: 48 wide in 100 columns.
-    let row = lines.iter().find(|l| l.contains("█▀▀█ █▀▀█")).unwrap();
-    assert_eq!(row.chars().position(|c| c == '█').unwrap(), (100 - 48) / 2);
+    // Logo is horizontally centered: 47 wide in 100 columns.
+    let row = lines.iter().find(|l| l.contains("▄█▄")).unwrap();
+    assert_eq!(
+        row.chars().position(|c| c == '▄').unwrap(),
+        (100 - 47) / 2 + 2
+    );
 }
 
 #[test]
@@ -221,8 +224,8 @@ fn home_narrow_stacked_logo() {
     let mut a = app();
     let lines = render(&mut a, 40, 24);
     let joined = lines.join("\n");
-    assert!(joined.contains("█▀▀█ █▀▀█ █▀▀█ █▀▀▄\n"), "{joined}");
-    assert!(joined.contains("▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀     ▀▀▀▀"), "{joined}");
+    assert!(joined.contains("  ▄█▄   ▄▀▀▀ █    █  █ █  █"), "{joined}");
+    assert!(joined.contains("        ▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀"), "{joined}");
     // Narrow: agent label and provider hidden.
     assert!(contains(&lines, "┃ Claude Sonnet 4.5"), "{joined}");
     assert!(!contains(&lines, "shift+tab agents"));
@@ -232,8 +235,40 @@ fn home_narrow_stacked_logo() {
 fn home_tiny_go_logo() {
     let mut a = app();
     let lines = render(&mut a, 20, 14);
-    assert!(contains(&lines, "█▀▀█"));
-    assert!(!contains(&lines, "█▀▀▄"));
+    assert!(contains(&lines, "ΔflyxCode"));
+}
+
+#[test]
+fn home_brand_intro_animation_reveals_delta_then_wordmark() {
+    let mut a = app();
+    a.config.set("animations", Some(json!(true)));
+    a.start = std::time::Instant::now() - std::time::Duration::from_millis(120);
+    let early = render(&mut a, 100, 30).join("\n");
+    assert!(
+        early.contains("▄█▄"),
+        "la Delta debe aparecer primero:\n{early}"
+    );
+    assert!(
+        !early.contains("▄▀▀▀ ▄▀▀▄    █ ▄▀▀▄"),
+        "Code aún no debe estar completo a 120 ms:\n{early}"
+    );
+    assert!(a.brand_intro_animating());
+
+    a.start = std::time::Instant::now() - std::time::Duration::from_millis(1300);
+    let late = render(&mut a, 100, 30).join("\n");
+    assert!(
+        late.contains("  ▄█▄   ▄▀▀▀ █    █  █ █  █ ▄▀▀▀ ▄▀▀▄    █ ▄▀▀▄"),
+        "{late}"
+    );
+    assert!(a.brand_intro_animating());
+
+    a.start = std::time::Instant::now() - std::time::Duration::from_millis(2500);
+    let settled = render(&mut a, 100, 30).join("\n");
+    assert!(
+        settled.contains("  ▄█▄   ▄▀▀▀ █    █  █ █  █ ▄▀▀▀ ▄▀▀▄    █ ▄▀▀▄"),
+        "{settled}"
+    );
+    assert!(!a.brand_intro_animating());
 }
 
 #[test]

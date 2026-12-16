@@ -1853,6 +1853,49 @@ impl Engine {
         Ok(Some(tools.resume(call_id, run_id, state)))
     }
 
+    /// Ejecuta una única llamada de herramienta dentro de una sesión real usando el
+    /// registro, los permisos y el host del vendor. Pensado para ejecuciones
+    /// desatendidas (workflows aprobados): un `ask` sin regla explícita se deniega
+    /// con las reglas `Unattended` vacías en lugar de quedar colgado esperando UI.
+    pub async fn execute_workflow_tool(
+        self: &Arc<Self>,
+        session_id: &str,
+        message_id: &str,
+        call_id: &str,
+        name: &str,
+        input: serde_json::Value,
+        cancel: CancellationToken,
+    ) -> anyhow::Result<ToolRun> {
+        let sel = self.select(session_id).await?;
+        self.app.plugins.await_activation(&sel.location.key).await;
+        let mut advertised: HashMap<String, String> = HashMap::new();
+        for (name, _) in &sel.snapshot.direct {
+            advertised.insert(name.clone(), name.clone());
+        }
+        if sel.snapshot.execute_enabled {
+            for (name, _) in &sel.snapshot.codemode {
+                advertised.insert(name.clone(), name.clone());
+            }
+            advertised.insert(
+                aflyx_codemode::execute_tool::NAME.to_string(),
+                aflyx_codemode::execute_tool::NAME.to_string(),
+            );
+        }
+        let tools = self.local_tools(&sel, message_id, advertised);
+        let call = ToolCall {
+            id: call_id.to_string(),
+            name: name.to_string(),
+            input,
+        };
+        let progress: step::Progress = Arc::new(|_| {});
+        let run = crate::permission::unattended(
+            Vec::new(),
+            tools.run(call, progress, cancel, aflyx_tools::Stop::none()),
+        )
+        .await;
+        Ok(run)
+    }
+
     fn local_tools(
         self: &Arc<Self>,
         sel: &Selected,

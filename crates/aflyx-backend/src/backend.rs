@@ -75,9 +75,21 @@ fn unavailable(service: &str) -> ApiError {
     )
 }
 
+#[async_trait]
 impl aflyx_server::NativeBackend for Engine {
     fn database(&self) -> aflyx_storage::Database {
         self.app.db.clone()
+    }
+
+    async fn execute_workflow(
+        &self,
+        workflow_id: String,
+        run_id: String,
+        session_id: Option<String>,
+        directory: String,
+    ) -> Result<aflyx_orchestration::spec::WorkflowResult, String> {
+        self.execute_workflow_native(&workflow_id, &run_id, session_id.as_deref(), &directory)
+            .await
     }
 }
 

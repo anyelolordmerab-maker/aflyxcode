@@ -1,30 +1,97 @@
-//! Operaciones propias montadas en el router vendor: workflows, tareas y memoria.
+//! Operaciones propias montadas en el router vendor: workflows, tareas, memoria y cron.
 
 mod common;
 
+use aflyx_orchestration::spec::{ActionResult, WorkflowResult};
 use axum::http::StatusCode;
 use common::*;
-use serde_json::json;
+use serde_json::{Value, json};
+
+fn workflow_spec(name: &str) -> String {
+    format!(
+        "name: {name}\ntrigger: {{ type: interval, every_seconds: 60 }}\nactions:\n  - kind: delay\n    milliseconds: 1\n"
+    )
+}
+
+fn success_result(run_id: &str) -> WorkflowResult {
+    WorkflowResult {
+        run_id: run_id.to_string(),
+        success: true,
+        actions: vec![ActionResult {
+            index: 0,
+            kind: "delay".into(),
+            tool: None,
+            success: true,
+            exit_code: None,
+            stdout: String::new(),
+            stderr: String::new(),
+            output: None,
+            error: None,
+            elapsed_ms: 0,
+        }],
+        error: None,
+        session_id: Some("ses_test".into()),
+    }
+}
 
 #[tokio::test]
-async fn workflow_approval_and_runs_http() {
+async fn workflow_validation_crud_approval_execution_and_runs_http() {
     let h = harness(Some(PASSWORD));
+
+    // Especificación inválida: sin acciones.
     let r = h
         .req(
             "POST",
             "/api/workflow",
-            Some(json!({"spec": "name: demo\non: manual\n", "enabled": true})),
+            Some(json!({"spec": "name: bad\ntrigger: {type: manual}\nactions: []"})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+    assert!(
+        r.json()["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("action")
+    );
+
+    // Validación explícita no persiste nada.
+    let r = h
+        .req(
+            "POST",
+            "/api/workflow/validate",
+            Some(json!({"spec": workflow_spec("validate")})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(r.json()["data"]["valid"], true);
+    assert_eq!(r.json()["data"]["actions"], 1);
+
+    let r = h
+        .req(
+            "POST",
+            "/api/workflow",
+            Some(json!({"spec": workflow_spec("demo"), "enabled": true})),
         )
         .await;
     assert_eq!(r.status, StatusCode::OK);
     let id = r.json()["data"]["id"].as_str().unwrap().to_string();
     assert_eq!(r.json()["data"]["approved"], false);
+    assert_eq!(r.json()["data"]["next_run_at"], 0);
 
+    // No aprobado => 409 y sin run persistido.
     let r = h
-        .req("POST", &format!("/api/workflow/{id}/run"), None)
+        .req(
+            "POST",
+            &format!("/api/workflow/{id}/run"),
+            Some(json!({"directory": h.dir()})),
+        )
         .await;
     assert_eq!(r.status, StatusCode::CONFLICT);
+    let r = h.get(&format!("/api/workflow/{id}/runs")).await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(r.json()["data"].as_array().unwrap().len(), 0);
 
+    // Aprobar programa el trigger y no ejecuta por sí solo.
     let r = h
         .req(
             "PATCH",
@@ -34,33 +101,176 @@ async fn workflow_approval_and_runs_http() {
         .await;
     assert_eq!(r.status, StatusCode::OK);
     assert_eq!(r.json()["data"]["approved"], true);
+    assert!(r.json()["data"]["next_run_at"].as_i64().unwrap() > 0);
 
-    let r = h
-        .req("POST", &format!("/api/workflow/{id}/run"), None)
-        .await;
-    assert_eq!(r.status, StatusCode::OK);
-    let run = r.json()["data"]["id"].as_str().unwrap().to_string();
-
+    h.mock.set_workflow_execution(Ok(success_result("ignored")));
     let r = h
         .req(
-            "PATCH",
-            &format!("/api/workflow-runs/{run}"),
-            Some(json!({"success": true, "result": {"steps": 1}})),
+            "POST",
+            &format!("/api/workflow/{id}/run"),
+            Some(json!({"directory": h.dir()})),
         )
         .await;
     assert_eq!(r.status, StatusCode::OK);
+    let body = r.json();
+    let run_id = body["data"]["id"].as_str().unwrap().to_string();
+    assert_eq!(body["data"]["run_id"], run_id);
+    assert_eq!(body["data"]["success"], true);
+    assert_eq!(
+        h.mock.calls.lock().last().cloned().unwrap(),
+        (
+            "workflow.execute".to_string(),
+            h.dir(),
+            format!("{id}:{run_id}")
+        )
+    );
+
     let r = h.get(&format!("/api/workflow/{id}/runs")).await;
     assert_eq!(r.status, StatusCode::OK);
-    assert_eq!(r.json()["data"][0]["success"], true);
+    let runs = r.json();
+    assert_eq!(runs["data"][0]["id"], run_id);
+    assert_eq!(runs["data"][0]["success"], true);
+    assert!(runs["data"][0]["finished_at"].as_i64().is_some());
+    assert!(
+        runs["data"][0]["result_json"]
+            .as_str()
+            .unwrap()
+            .contains("success")
+    );
 
+    // Un run terminado no puede reescribirse.
+    let r = h
+        .req(
+            "PATCH",
+            &format!("/api/workflow-runs/{run_id}"),
+            Some(json!({"success": false, "error": "tamper"})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CONFLICT);
+    let r = h
+        .req(
+            "PATCH",
+            "/api/workflow-runs/missing",
+            Some(json!({"success": true})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+
+    // Cambiar la spec revoca la aprobación y clean next_run_at.
+    let r = h
+        .req(
+            "PATCH",
+            &format!("/api/workflow/{id}"),
+            Some(json!({"spec": workflow_spec("demo2")})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(r.json()["data"]["approved"], false);
+    assert_eq!(r.json()["data"]["next_run_at"], 0);
+
+    // Aprobar y deshabilitar => 409; rehabilitar y aprobar de nuevo.
+    let r = h
+        .req(
+            "PATCH",
+            &format!("/api/workflow/{id}"),
+            Some(json!({"enabled": false, "approved": true})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(r.json()["data"]["next_run_at"], 0);
+    let r = h
+        .req(
+            "POST",
+            &format!("/api/workflow/{id}/run"),
+            Some(json!({"directory": h.dir()})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CONFLICT);
+    let r = h
+        .req(
+            "PATCH",
+            &format!("/api/workflow/{id}"),
+            Some(json!({"enabled": true})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert!(r.json()["data"]["next_run_at"].as_i64().unwrap() > 0);
+
+    // Error del Engine: se persiste el run fallido y se responde 500.
+    h.mock.set_workflow_execution(Err("engine down".into()));
+    let r = h
+        .req(
+            "POST",
+            &format!("/api/workflow/{id}/run"),
+            Some(json!({"directory": h.dir()})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::INTERNAL_SERVER_ERROR);
+    let r = h.get(&format!("/api/workflow/{id}/runs")).await;
+    assert_eq!(r.json()["data"][0]["success"], false);
+    assert!(
+        r.json()["data"][0]["error"]
+            .as_str()
+            .unwrap()
+            .contains("engine down")
+    );
+
+    // Body inválido y directorio inexistente.
+    let r = h
+        .req(
+            "POST",
+            &format!("/api/workflow/{id}/run"),
+            Some(json!({"directory": "/definitely/missing/aflyx-dir"})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+    let r = h
+        .req(
+            "POST",
+            &format!("/api/workflow/{id}/run"),
+            Some(json!([1, 2])),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+
+    // Export / import / list / delete.
+    let r = h.get("/api/workflow/export").await;
+    assert_eq!(r.status, StatusCode::OK);
+    let exported = r.json();
+    assert_eq!(exported["data"]["workflows"].as_array().unwrap().len(), 1);
+    let r = h
+        .req(
+            "POST",
+            "/api/workflow/import",
+            Some(json!({"workflows": [{"spec": workflow_spec("imported"), "enabled": false}]})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(r.json()["data"]["workflows"].as_array().unwrap().len(), 1);
+    let r = h
+        .req(
+            "POST",
+            "/api/workflow/import",
+            Some(json!({"workflows": [{"spec": "name: x\ntrigger: {type: manual}\nactions: []"}]})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+    let r = h.get("/api/workflow").await;
+    assert_eq!(r.json()["data"].as_array().unwrap().len(), 2);
+    let r = h.get(&format!("/api/workflow/{id}")).await;
+    assert_eq!(r.status, StatusCode::OK);
     let r = h.req("DELETE", &format!("/api/workflow/{id}"), None).await;
     assert_eq!(r.status, StatusCode::OK);
     let r = h.get(&format!("/api/workflow/{id}")).await;
     assert_eq!(r.status, StatusCode::NOT_FOUND);
+    let r = h.get(&format!("/api/workflow/{id}/runs")).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    let r = h.get("/api/workflow").await;
+    assert_eq!(r.json()["data"].as_array().unwrap().len(), 1);
 }
 
 #[tokio::test]
-async fn tasks_and_memory_http_roundtrip() {
+async fn tasks_dependencies_lease_and_validation_http() {
     let h = harness(Some(PASSWORD));
     let r = h
         .req(
@@ -72,42 +282,344 @@ async fn tasks_and_memory_http_roundtrip() {
     assert_eq!(r.status, StatusCode::OK);
     let task_id = r.json()["data"]["id"].as_str().unwrap().to_string();
     let r = h
-        .req("POST", "/api/task/claim", Some(json!({"worker_id": "w1"})))
+        .req(
+            "POST",
+            "/api/task",
+            Some(json!({"project_id": "p1", "title": "segunda", "priority": 1, "max_attempts": 2})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK);
+    let second_id = r.json()["data"]["id"].as_str().unwrap().to_string();
+
+    // Validaciones 400 / 404.
+    let r = h
+        .req(
+            "POST",
+            "/api/task",
+            Some(json!({"project_id": "p", "title": "x", "max_attempts": 0})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+    let r = h
+        .req(
+            "POST",
+            "/api/task",
+            Some(json!({"project_id": "p", "title": "x", "priority": "high"})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+    let r = h.get("/api/task?project_id=p").await;
+    assert_eq!(r.status, StatusCode::OK);
+    let r = h.get("/api/task").await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+    let r = h.get("/api/task?project_id=p&state=bogus").await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+    let r = h.get("/api/task/missing").await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+
+    // Dependencias: alta, duplicado, self, missing y ciclo.
+    let r = h
+        .req(
+            "POST",
+            &format!("/api/task/{second_id}/dependencies"),
+            Some(json!({"depends_on": task_id})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(r.json()["data"]["changed"], true);
+    let r = h
+        .req(
+            "POST",
+            &format!("/api/task/{second_id}/dependencies"),
+            Some(json!({"depends_on": task_id})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(r.json()["data"]["changed"], false);
+    let r = h
+        .req(
+            "POST",
+            &format!("/api/task/{second_id}/dependencies"),
+            Some(json!({"depends_on": second_id})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+    let r = h
+        .req(
+            "POST",
+            &format!("/api/task/{second_id}/dependencies"),
+            Some(json!({"depends_on": "missing"})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    let r = h
+        .req(
+            "POST",
+            &format!("/api/task/{task_id}/dependencies"),
+            Some(json!({"depends_on": second_id})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+    assert!(
+        r.json()["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("cycle")
+    );
+    let r = h.get(&format!("/api/task/{second_id}/dependencies")).await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(r.json()["data"], json!([task_id]));
+    let r = h.get("/api/task/missing/dependencies").await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+
+    // Claim: solo la primera está lista; el segundo claim devuelve null.
+    let r = h
+        .req(
+            "POST",
+            "/api/task/claim",
+            Some(json!({"worker_id": "w1", "lease_ms": 5000})),
+        )
         .await;
     assert_eq!(r.status, StatusCode::OK);
     assert_eq!(r.json()["data"]["id"], task_id.as_str());
     let r = h
         .req(
             "POST",
-            &format!("/api/task/{task_id}/complete"),
-            Some(json!({"output": "ok"})),
+            "/api/task/claim",
+            Some(json!({"worker_id": "w2", "lease_ms": 5000})),
         )
         .await;
     assert_eq!(r.status, StatusCode::OK);
-
+    assert!(r.json()["data"].is_null());
     let r = h
         .req(
             "POST",
-            "/api/memory",
-            Some(json!({
-                "scope": "project", "scope_id": "p1", "content": "El backend usa Rust", "source": "user"
-            })),
+            "/api/task/claim",
+            Some(json!({"worker_id": "w1", "lease_ms": 10})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+
+    // Completar/fail: dueño correcto y estados válidos.
+    let r = h
+        .req(
+            "POST",
+            &format!("/api/task/{task_id}/complete"),
+            Some(json!({"worker_id": "w2", "output": "wrong"})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CONFLICT);
+    let r = h
+        .req(
+            "POST",
+            &format!("/api/task/{task_id}/complete"),
+            Some(json!({"worker_id": "w1", "output": "ok"})),
         )
         .await;
     assert_eq!(r.status, StatusCode::OK);
+    let r = h
+        .req(
+            "POST",
+            &format!("/api/task/{task_id}/complete"),
+            Some(json!({})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CONFLICT);
+    let r = h
+        .req(
+            "POST",
+            &format!("/api/task/{task_id}/fail"),
+            Some(json!({"error": "late"})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CONFLICT);
+    let r = h
+        .req(
+            "POST",
+            "/api/task/missing/fail",
+            Some(json!({"error": "x"})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+
+    // Al completar la primera, la segunda ya se puede reclamar.
+    let r = h
+        .req("POST", "/api/task/claim", Some(json!({"worker_id": "w2"})))
+        .await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(r.json()["data"]["id"], second_id.as_str());
+    let r = h
+        .req(
+            "POST",
+            &format!("/api/task/{second_id}/fail"),
+            Some(json!({"worker_id": "w2", "error": "boom", "retry_at": 0})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK);
+    let r = h.get(&format!("/api/task/{second_id}")).await;
+    assert_eq!(r.json()["data"]["state"], "pending");
+    let r = h
+        .req(
+            "DELETE",
+            &format!("/api/task/{second_id}/dependencies?depends_on={task_id}"),
+            None,
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(r.json()["data"]["changed"], true);
+    let r = h.get("/api/task?project_id=p1&state=done").await;
+    assert_eq!(r.json()["data"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn memory_http_validation_fts_scope_expiry_and_supersede() {
+    let h = harness(Some(PASSWORD));
+    let add = |body: Value| {
+        let h = &h;
+        async move { h.req("POST", "/api/memory", Some(body)).await }
+    };
+    let r = add(json!({
+        "scope": "project", "scope_id": "p1", "content": "El backend usa Rust", "source": "user"
+    }))
+    .await;
+    assert_eq!(r.status, StatusCode::OK);
     let mem_id = r.json()["data"]["id"].as_str().unwrap().to_string();
+    assert_eq!(r.json()["data"]["kind"], "fact");
+
+    let r = add(json!({
+        "scope": "project", "scope_id": "p1", "content": "otra", "confidence": "high"
+    }))
+    .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+    let r =
+        add(json!({"scope": "project", "scope_id": "p1", "content": "", "confidence": 1.0})).await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+    let r = add(json!({"scope": "", "scope_id": "p1", "content": "x"})).await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+
+    let r = add(json!({
+        "scope": "project", "scope_id": "p1", "content": "La base es SQLite compartida"
+    }))
+    .await;
+    assert_eq!(r.status, StatusCode::OK);
+    let replacement_id = r.json()["data"]["id"].as_str().unwrap().to_string();
+
     let r = h
         .get("/api/memory?search=Rust&scope=project&scope_id=p1")
         .await;
     assert_eq!(r.status, StatusCode::OK);
     assert_eq!(r.json()["data"][0]["id"], mem_id.as_str());
+    let r = h.get("/api/memory?search=%22%20OR%201%3D1%20--").await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert!(r.json()["data"].as_array().unwrap().is_empty());
+    let r = h.get("/api/memory?search=NEAR(foo%20bar)").await;
+    assert_eq!(r.status, StatusCode::OK);
+    let r = h.get("/api/memory?scope=project").await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+    let r = h.get("/api/memory?scope=project&scope_id=p1&limit=0").await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+    let r = h.get("/api/memory?scope=project&scope_id=p2").await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert!(r.json()["data"].as_array().unwrap().is_empty());
+
+    // Supersede y forget.
     let r = h
-        .req("DELETE", &format!("/api/memory/{mem_id}"), None)
+        .req(
+            "PATCH",
+            &format!("/api/memory/{mem_id}/supersede"),
+            Some(json!({"new_id": replacement_id})),
+        )
         .await;
     assert_eq!(r.status, StatusCode::OK);
+    let r = h
+        .req(
+            "PATCH",
+            &format!("/api/memory/{mem_id}/supersede"),
+            Some(json!({"new_id": replacement_id})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CONFLICT);
+    let r = h
+        .req(
+            "PATCH",
+            &format!("/api/memory/{mem_id}/supersede"),
+            Some(json!({"new_id": mem_id})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+    let r = h
+        .req(
+            "PATCH",
+            "/api/memory/missing/supersede",
+            Some(json!({"new_id": replacement_id})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
     let r = h
         .get("/api/memory?search=Rust&scope=project&scope_id=p1")
         .await;
+    assert!(r.json()["data"].as_array().unwrap().is_empty());
+
+    let r = h
+        .req("DELETE", &format!("/api/memory/{replacement_id}"), None)
+        .await;
     assert_eq!(r.status, StatusCode::OK);
-    assert_eq!(r.json()["data"].as_array().unwrap().len(), 0);
+    // Idempotente mientras la memoria exista.
+    let r = h
+        .req("DELETE", &format!("/api/memory/{replacement_id}"), None)
+        .await;
+    assert_eq!(r.status, StatusCode::OK);
+    let r = h.req("DELETE", "/api/memory/missing", None).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    let r = h.get(&format!("/api/memory/{replacement_id}")).await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert!(r.json()["data"]["forgotten_at"].as_i64().is_some());
+    let r = h
+        .get("/api/memory?scope=project&scope_id=p1&include_forgotten=true")
+        .await;
+    let listed = r.json();
+    assert!(
+        listed["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|m| m["id"] == replacement_id.as_str())
+    );
+}
+
+#[tokio::test]
+async fn cron_auth_and_legacy_experimental_routes_http() {
+    let h = harness(Some(PASSWORD));
+    let r = h.get("/api/cron/next?expression=*%20*%20*%20*%20*").await;
+    assert_eq!(r.status, StatusCode::OK);
+    let next_ms = r.json()["data"]["next_ms"].as_i64().unwrap();
+    assert!(next_ms > aflyx_schema::id::now_ms() as i64);
+    assert!(r.json()["data"]["next"].as_str().unwrap().contains('T'));
+    let r = h.get("/api/cron/next?expression=bad").await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+    let r = h.get("/api/cron/next").await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+    let r = h
+        .get("/api/cron/next?expression=*%20*%20*%20*%20*&timezone=UTC%2B05%3A30")
+        .await;
+    assert_eq!(r.status, StatusCode::OK);
+
+    // Sin autenticación no se exponen rutas propias.
+    let unauth = harness(Some(PASSWORD));
+    let res = unauth
+        .send(
+            axum::http::Request::builder()
+                .method("GET")
+                .uri("/api/workflow")
+                .body(axum::body::Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert!(res.status == StatusCode::UNAUTHORIZED || res.status == StatusCode::FORBIDDEN);
+
+    // Las rutas legacy experimentales no existen.
+    for uri in ["/api/experimental/aflyx/workflow", "/api/ext/workflow"] {
+        let r = h.get(uri).await;
+        assert_eq!(r.status, StatusCode::NOT_FOUND, "{uri}");
+    }
 }

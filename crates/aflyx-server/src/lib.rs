@@ -37,9 +37,23 @@ pub use error::ApiError;
 pub use generated::{Backend, Envelope, OPS, Op, OpMeta, Scope};
 pub use server::{RouterHandle, RunningServer, ServerOptions, router, serve};
 
-/// Dominio nativo obligatorio de Aflyx: todo backend expone la base compartida del vendor.
+/// Dominio nativo obligatorio de Aflyx: todo backend expone la base compartida del vendor
+/// y el ejecutor de workflows del Engine. El método de ejecución tiene implementación por
+/// defecto para dobles de prueba que no levantan runner, pero nunca se usa para simular
+/// una feature: el binario real implementa la ejecución con el registro de herramientas.
+#[async_trait::async_trait]
 pub trait NativeBackend: Send + Sync + 'static {
     fn database(&self) -> aflyx_storage::Database;
+
+    async fn execute_workflow(
+        &self,
+        _workflow_id: String,
+        _run_id: String,
+        _session_id: Option<String>,
+        _directory: String,
+    ) -> Result<aflyx_orchestration::spec::WorkflowResult, String> {
+        Err("workflow execution is not available in this backend".to_string())
+    }
 }
 
 /// The OpenAPI document served at `/openapi.json`.

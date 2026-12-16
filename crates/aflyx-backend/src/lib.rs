@@ -201,3 +201,4 @@ pub fn router(
     plugins::install(&engine, opts);
     aflyx_server::router(engine as Arc<dyn aflyx_server::Backend>, opts)
 }
+mod workflows;

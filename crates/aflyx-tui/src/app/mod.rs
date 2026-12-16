@@ -2025,6 +2025,14 @@ impl App {
         true
     }
 
+    /// Whether the branded opening animation is still running.
+    pub fn brand_intro_animating(&self) -> bool {
+        self.config.animations()
+            && matches!(self.route, Route::Home)
+            && self.start.elapsed().as_millis()
+                < u128::from(crate::ui::view_helpers::BRAND_INTRO_MS)
+    }
+
     /// Whether any animation needs periodic redraws.
     pub fn animating(&self) -> bool {
         self.running()
@@ -2037,6 +2045,7 @@ impl App {
             || self.transcript_pending()
             || self.tab_fx_animating()
             || self.view_retry.0.is_some()
+            || self.brand_intro_animating()
             || self.dialogs.last().is_some_and(|d| match &d.body {
                 crate::ui::dialog::Body::GoUpsell(g) => crate::ui::go_upsell::animating(
                     g,
@@ -2094,6 +2103,8 @@ mod media_tests;
 mod new_designs_tests;
 #[cfg(test)]
 mod opentui094_tests;
+#[cfg(test)]
+mod orchestration_tests;
 #[cfg(test)]
 mod panel_tests;
 #[cfg(test)]

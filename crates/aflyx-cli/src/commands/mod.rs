@@ -1,8 +1,9 @@
 //! Command handlers (`cli/src/commands/handlers/**`).
 
-pub mod auth;
+mod auth;
 pub mod machine;
 pub mod mcp;
+pub mod orchestration;
 pub mod plugin;
 pub mod session;
 pub mod stats;
@@ -96,6 +97,35 @@ pub async fn dispatch(global: &Global, inv: &Invocation) -> anyhow::Result<i32> 
         "plugin check" => plugin::check(global, input).await,
         "plugin update" => plugin::update(global, input).await,
         "plugin remove" => plugin::remove(global, input).await,
+        "workflow list" => orchestration::workflow(global, input, "list").await,
+        "workflow get" => orchestration::workflow(global, input, "get").await,
+        "workflow create" => orchestration::workflow(global, input, "create").await,
+        "workflow update" => orchestration::workflow(global, input, "update").await,
+        "workflow validate" => orchestration::workflow(global, input, "validate").await,
+        "workflow approve" => orchestration::workflow(global, input, "approve").await,
+        "workflow enable" => orchestration::workflow(global, input, "enable").await,
+        "workflow disable" => orchestration::workflow(global, input, "disable").await,
+        "workflow delete" => orchestration::workflow(global, input, "delete").await,
+        "workflow run" => orchestration::workflow(global, input, "run").await,
+        "workflow runs" => orchestration::workflow(global, input, "runs").await,
+        "workflow export" => orchestration::workflow(global, input, "export").await,
+        "workflow import" => orchestration::workflow(global, input, "import").await,
+        "task list" => orchestration::task(global, input, "list").await,
+        "task create" => orchestration::task(global, input, "create").await,
+        "task get" => orchestration::task(global, input, "get").await,
+        "task claim" => orchestration::task(global, input, "claim").await,
+        "task complete" => orchestration::task(global, input, "complete").await,
+        "task fail" => orchestration::task(global, input, "fail").await,
+        "task dependencies" => orchestration::task(global, input, "dependencies").await,
+        "task depend" => orchestration::task(global, input, "depend").await,
+        "task undepend" => orchestration::task(global, input, "undepend").await,
+        "memory list" => orchestration::memory(global, input, "list").await,
+        "memory search" => orchestration::memory(global, input, "search").await,
+        "memory add" => orchestration::memory(global, input, "add").await,
+        "memory get" => orchestration::memory(global, input, "get").await,
+        "memory forget" => orchestration::memory(global, input, "forget").await,
+        "memory supersede" => orchestration::memory(global, input, "supersede").await,
+        "cron next" => orchestration::cron(global, input, "next").await,
         other => anyhow::bail!("Unknown command: {other}"),
     }
 }

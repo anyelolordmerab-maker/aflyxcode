@@ -64,6 +64,9 @@ pub struct Mock {
     pub mcp_client_output: Mutex<Option<mpsc::UnboundedReceiver<McpClientOutbound>>>,
     /// What the client MCP attachment saw: `open`, `deliver <text>` and `ended`.
     pub mcp_client_seen: Arc<Mutex<Vec<String>>>,
+    /// Resultado forzado para la ejecución de workflows del doble de pruebas.
+    pub workflow_execution:
+        Mutex<Option<Result<aflyx_orchestration::spec::WorkflowResult, String>>>,
 }
 
 impl Mock {
@@ -80,6 +83,7 @@ impl Mock {
             persistent_input: Arc::new(Mutex::new(Vec::new())),
             mcp_client_output: Mutex::new(None),
             mcp_client_seen: Arc::new(Mutex::new(Vec::new())),
+            workflow_execution: Mutex::new(None),
         })
     }
 
@@ -93,6 +97,13 @@ impl Mock {
 
     pub fn last_call(&self) -> (String, String, String) {
         self.calls.lock().last().cloned().expect("a backend call")
+    }
+
+    pub fn set_workflow_execution(
+        &self,
+        result: Result<aflyx_orchestration::spec::WorkflowResult, String>,
+    ) {
+        *self.workflow_execution.lock() = Some(result);
     }
 }
 
@@ -127,9 +138,36 @@ impl PersistentPtyControl for PersistentCtl {
     }
 }
 
+#[async_trait::async_trait]
 impl NativeBackend for Mock {
     fn database(&self) -> aflyx_storage::Database {
         self.db.clone()
+    }
+
+    async fn execute_workflow(
+        &self,
+        workflow_id: String,
+        run_id: String,
+        session_id: Option<String>,
+        directory: String,
+    ) -> Result<aflyx_orchestration::spec::WorkflowResult, String> {
+        self.calls.lock().push((
+            "workflow.execute".to_string(),
+            directory.clone(),
+            format!("{workflow_id}:{run_id}"),
+        ));
+        let _ = session_id;
+        match self.workflow_execution.lock().clone() {
+            Some(Ok(mut result)) => {
+                result.run_id = run_id;
+                Ok(result)
+            }
+            Some(Err(error)) => Err(error),
+            None => Err(
+                "Mock does not execute workflows; configure a result or use the real Engine"
+                    .to_string(),
+            ),
+        }
     }
 }
 

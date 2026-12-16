@@ -777,6 +777,340 @@ pub fn root() -> Cmd {
             boolean("service", "service").p(),
             boolean("stdio", "stdio").p(),
         ]),
+        orchestration_workflow_cmd(),
+        orchestration_task_cmd(),
+        orchestration_memory_cmd(),
+        orchestration_cron_cmd(),
     ];
     root
+}
+
+// Comandos propios de AflyxCode para el dominio de orquestación.
+fn orchestration_workflow_cmd() -> Cmd {
+    group(
+        "workflow",
+        "Manage durable AflyxCode workflows",
+        vec![
+            cmd("list", "List workflows", vec![]),
+            cmd(
+                "get",
+                "Get one workflow",
+                vec![arg("id", "id", "Workflow ID", ArgMode::Required)],
+            ),
+            cmd(
+                "create",
+                "Create a workflow from YAML/JSON (use - for stdin)",
+                vec![
+                    arg("file", "file", "Workflow spec file or -", ArgMode::Required),
+                    boolean("enabled", "enabled")
+                        .desc("Create the workflow enabled")
+                        .p(),
+                ],
+            ),
+            cmd(
+                "update",
+                "Replace a workflow spec (requires approval again)",
+                vec![
+                    arg("id", "id", "Workflow ID", ArgMode::Required),
+                    arg("file", "file", "Workflow spec file or -", ArgMode::Required),
+                ],
+            ),
+            cmd(
+                "validate",
+                "Validate a workflow spec without saving it",
+                vec![arg(
+                    "file",
+                    "file",
+                    "Workflow spec file or -",
+                    ArgMode::Required,
+                )],
+            ),
+            cmd(
+                "approve",
+                "Approve a workflow (or revoke with --revoke)",
+                vec![
+                    arg("id", "id", "Workflow ID", ArgMode::Required),
+                    boolean("revoke", "revoke").desc("Revoke approval").p(),
+                ],
+            ),
+            cmd(
+                "enable",
+                "Enable an approved workflow",
+                vec![arg("id", "id", "Workflow ID", ArgMode::Required)],
+            ),
+            cmd(
+                "disable",
+                "Disable a workflow",
+                vec![arg("id", "id", "Workflow ID", ArgMode::Required)],
+            ),
+            cmd(
+                "delete",
+                "Delete a workflow and its runs",
+                vec![arg("id", "id", "Workflow ID", ArgMode::Required)],
+            ),
+            cmd(
+                "run",
+                "Execute an approved and enabled workflow through the vendor Engine",
+                vec![
+                    arg("id", "id", "Workflow ID", ArgMode::Required),
+                    string("directory", "directory")
+                        .desc("Workspace directory for the run")
+                        .p(),
+                    string("session", "session")
+                        .desc("Existing session ID (same workspace)")
+                        .p(),
+                ],
+            ),
+            cmd(
+                "runs",
+                "List recent runs of a workflow",
+                vec![
+                    arg("id", "id", "Workflow ID", ArgMode::Required),
+                    flag(
+                        "limit",
+                        "limit",
+                        Prim::Int(IntCheck::Between(1, 500)),
+                        Arity::Optional,
+                    )
+                    .p(),
+                ],
+            ),
+            cmd("export", "Export workflows as JSON", vec![]),
+            cmd(
+                "import",
+                "Import workflows from JSON (use - or omit for stdin)",
+                vec![arg("file", "file", "JSON file or -", ArgMode::Optional)],
+            ),
+        ],
+    )
+    .globals(server_flags())
+}
+
+fn orchestration_task_cmd() -> Cmd {
+    group(
+        "task",
+        "Manage the durable task queue",
+        vec![
+            cmd(
+                "list",
+                "List tasks in a project",
+                vec![
+                    string("project", "project").desc("Project ID").p(),
+                    string("state", "state").desc("Filter by state").p(),
+                ],
+            ),
+            cmd(
+                "create",
+                "Create a pending task",
+                vec![
+                    string("project", "project").desc("Project ID").p(),
+                    string("title", "title").desc("Task title").p(),
+                    string("description", "description").p(),
+                    flag(
+                        "priority",
+                        "priority",
+                        Prim::Int(IntCheck::Between(-1_000_000, 1_000_000)),
+                        Arity::Optional,
+                    )
+                    .p(),
+                    flag(
+                        "maxAttempts",
+                        "max-attempts",
+                        Prim::Int(IntCheck::Between(1, 100)),
+                        Arity::Optional,
+                    )
+                    .p(),
+                ],
+            ),
+            cmd(
+                "get",
+                "Get a task",
+                vec![arg("id", "id", "Task ID", ArgMode::Required)],
+            ),
+            cmd(
+                "claim",
+                "Claim the next ready task for a worker lease",
+                vec![
+                    string("worker", "worker").desc("Worker ID").p(),
+                    flag(
+                        "leaseMs",
+                        "lease-ms",
+                        Prim::Int(IntCheck::Between(1_000, 86_400_000)),
+                        Arity::Optional,
+                    )
+                    .p(),
+                ],
+            ),
+            cmd(
+                "complete",
+                "Complete a running task",
+                vec![
+                    arg("id", "id", "Task ID", ArgMode::Required),
+                    string("output", "output").p(),
+                    string("worker", "worker").desc("Expected lease owner").p(),
+                ],
+            ),
+            cmd(
+                "fail",
+                "Fail a running task",
+                vec![
+                    arg("id", "id", "Task ID", ArgMode::Required),
+                    string("error", "error").desc("Failure message").p(),
+                    flag(
+                        "retryAt",
+                        "retry-at",
+                        Prim::Int(IntCheck::Min(0)),
+                        Arity::Optional,
+                    )
+                    .p(),
+                    string("worker", "worker").desc("Expected lease owner").p(),
+                ],
+            ),
+            cmd(
+                "dependencies",
+                "List task dependencies",
+                vec![arg("id", "id", "Task ID", ArgMode::Required)],
+            ),
+            cmd(
+                "depend",
+                "Add a dependency (rejects missing tasks and cycles)",
+                vec![
+                    arg("id", "id", "Task ID", ArgMode::Required),
+                    arg(
+                        "dependsOn",
+                        "depends-on",
+                        "Dependency task ID",
+                        ArgMode::Required,
+                    ),
+                ],
+            ),
+            cmd(
+                "undepend",
+                "Remove a dependency",
+                vec![
+                    arg("id", "id", "Task ID", ArgMode::Required),
+                    arg(
+                        "dependsOn",
+                        "depends-on",
+                        "Dependency task ID",
+                        ArgMode::Required,
+                    ),
+                ],
+            ),
+        ],
+    )
+    .globals(server_flags())
+}
+
+fn orchestration_memory_cmd() -> Cmd {
+    group(
+        "memory",
+        "Manage persistent FTS5 memory",
+        vec![
+            cmd(
+                "list",
+                "List memories in a scope",
+                vec![
+                    string("scope", "scope")
+                        .desc("Scope (project, session, global...)")
+                        .p(),
+                    string("scopeId", "scope-id").desc("Scope identifier").p(),
+                    boolean("includeForgotten", "include-forgotten").p(),
+                    flag(
+                        "limit",
+                        "limit",
+                        Prim::Int(IntCheck::Between(1, 500)),
+                        Arity::Optional,
+                    )
+                    .p(),
+                ],
+            ),
+            cmd(
+                "search",
+                "Search memories with FTS5",
+                vec![
+                    arg("query", "query", "Search text", ArgMode::Required),
+                    string("scope", "scope").p(),
+                    string("scopeId", "scope-id").p(),
+                    flag(
+                        "limit",
+                        "limit",
+                        Prim::Int(IntCheck::Between(1, 500)),
+                        Arity::Optional,
+                    )
+                    .p(),
+                ],
+            ),
+            cmd(
+                "add",
+                "Remember a memory",
+                vec![
+                    string("scope", "scope")
+                        .desc("Scope (project, session, global...)")
+                        .p(),
+                    string("scopeId", "scope-id").desc("Scope identifier").p(),
+                    string("content", "content").desc("Memory content").p(),
+                    string("kind", "kind").desc("Kind (default fact)").p(),
+                    string("source", "source").desc("Source (default user)").p(),
+                    string("confidence", "confidence")
+                        .desc("0..1 (default 1)")
+                        .p(),
+                    flag(
+                        "expiresAt",
+                        "expires-at",
+                        Prim::Int(IntCheck::Min(0)),
+                        Arity::Optional,
+                    )
+                    .p(),
+                ],
+            ),
+            cmd(
+                "get",
+                "Get a memory",
+                vec![arg("id", "id", "Memory ID", ArgMode::Required)],
+            ),
+            cmd(
+                "forget",
+                "Forget a memory",
+                vec![arg("id", "id", "Memory ID", ArgMode::Required)],
+            ),
+            cmd(
+                "supersede",
+                "Mark a memory as replaced by another",
+                vec![
+                    arg("id", "id", "Old memory ID", ArgMode::Required),
+                    arg(
+                        "newId",
+                        "new-id",
+                        "Replacement memory ID",
+                        ArgMode::Required,
+                    ),
+                ],
+            ),
+        ],
+    )
+    .globals(server_flags())
+}
+
+fn orchestration_cron_cmd() -> Cmd {
+    group(
+        "cron",
+        "Inspect scheduled triggers",
+        vec![cmd(
+            "next",
+            "Compute the next run of a 5-field cron expression",
+            vec![
+                arg(
+                    "expression",
+                    "expression",
+                    "Cron expression (quote it in the shell)",
+                    ArgMode::Required,
+                ),
+                string("timezone", "timezone")
+                    .desc("IANA timezone or UTC offset (default UTC)")
+                    .p(),
+            ],
+        )],
+    )
+    .globals(server_flags())
 }
