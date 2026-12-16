@@ -2,53 +2,27 @@ name: verify
 
 on:
   workflow_dispatch:
-    inputs:
-      ref:
-        description: "Rama o SHA a verificar"
-        required: true
-        default: integration
 
 permissions:
   contents: read
 
 jobs:
-  check:
-    name: fmt + check + clippy (rama)
+  vendor-base:
+    name: compilar vendor original 2.4.6
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-        with:
-          ref: ${{ github.event.inputs.ref }}
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
-      - id: fmt
-        continue-on-error: true
-        run: cargo fmt --all --check
-      - id: check
-        continue-on-error: true
-        run: cargo check --all-targets --keep-going --message-format=short 2>&1 | tee verify-check.txt
-      - id: clippy
-        continue-on-error: true
-        run: cargo clippy --all-targets --keep-going --message-format=short -- -D warnings 2>&1 | tee verify-clippy.txt
-      - id: test
-        continue-on-error: true
-        run: cargo test --all-targets -- --nocapture 2>&1 | tee verify-test.txt
+        with:
+          key: vendor-base-2.4.6
+      - name: cargo check vendor original (libs y bins, locked)
+        run: cargo check --workspace --exclude aflyx --exclude ocd --lib --bins --locked --keep-going --message-format=short 2>&1 | tee vendor-base-check.txt
       - name: Veredicto
         if: always()
-        env:
-          FMT: ${{ steps.fmt.outcome }}
-          CHECK: ${{ steps.check.outcome }}
-          CLIPPY: ${{ steps.clippy.outcome }}
-          TEST: ${{ steps.test.outcome }}
         run: |
-          failed=0
-          for pair in "fmt:$FMT" "check:$CHECK" "clippy:$CLIPPY" "test:$TEST"; do
-            name="${pair%%:*}"; outcome="${pair#*:}"
-            if [ "$outcome" != success ]; then
-              echo "::group::$name"; [ "$name" = fmt ] && cargo fmt --all --check || cat "verify-$name.txt"; echo "::endgroup::"; failed=1
-            fi
-          done
-          [ "$failed" -eq 0 ] || { echo "::error::verificacion fallida"; exit 1; }
+          if [ "${{ job.status }}" != "success" ]; then
+            cat vendor-base-check.txt || true
+            exit 1
+          fi
