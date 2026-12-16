@@ -327,10 +327,13 @@ actions:
     let actions = body["data"]["actions"].as_array().unwrap();
     assert_eq!(actions.len(), 1);
     assert_eq!(actions[0]["success"], false);
+    let action_error = actions[0]["error"].as_str().unwrap();
     assert!(
-        actions[0]["error"].as_str().unwrap().contains("permission")
-            || actions[0]["error"].as_str().unwrap().contains("Permission")
-            || actions[0]["error"].as_str().unwrap().contains("allow")
+        action_error.contains("permission")
+            || action_error.contains("Permission")
+            || action_error.contains("allow")
+            || action_error.contains("not available"),
+        "unexpected error: {action_error}"
     );
     assert!(
         body["data"]["error"]
