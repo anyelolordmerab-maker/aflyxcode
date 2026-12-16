@@ -8,12 +8,12 @@
 #   . <PATH>\aflyx-completion.ps1
 #
 
-$global:_ocd_Completions = [hashtable]::new([System.StringComparer]::Ordinal)
-$global:_ocd_Completions[''] = @{
+$global:_aflyx_Completions = [hashtable]::new([System.StringComparer]::Ordinal)
+$global:_aflyx_Completions[''] = @{
   subcommands = @(
     @{ name = 'upgrade'; description = 'Upgrade aflyx to the latest GitHub release, or to the given version' }
     @{ name = 'update'; description = 'Upgrade aflyx to the latest GitHub release, or to the given version' }
-    @{ name = 'uninstall'; description = 'Uninstall OpenCode, keeping session data, configuration, and state' }
+    @{ name = 'uninstall'; description = 'Uninstall AflyxCode, keeping session data, configuration, and state' }
     @{ name = 'acp'; description = 'Start an Agent Client Protocol server' }
     @{ name = 'api'; description = 'Make a request to the running server' }
     @{ name = 'debug'; description = 'Debugging and troubleshooting tools' }
@@ -23,13 +23,17 @@ $global:_ocd_Completions[''] = @{
     @{ name = 'models'; description = 'List all available models' }
     @{ name = 'stats'; description = 'Show shareable usage statistics' }
     @{ name = 'mini'; description = 'Start the minimal interactive interface' }
-    @{ name = 'run'; description = 'Run OpenCode with a message' }
+    @{ name = 'run'; description = 'Run AflyxCode with a message' }
     @{ name = 'session'; description = 'Manage sessions' }
     @{ name = 'service'; description = 'Manage the background server' }
     @{ name = 'reload'; description = 'Reload configuration' }
     @{ name = 'machine'; description = 'Manage remote machines' }
     @{ name = 'pair'; description = 'Print one-time links to connect a browser or app' }
     @{ name = 'serve'; description = 'Start the v2 API and web server' }
+    @{ name = 'workflow'; description = 'Manage durable AflyxCode workflows' }
+    @{ name = 'task'; description = 'Manage durable AflyxCode tasks' }
+    @{ name = 'memory'; description = 'Manage durable AflyxCode memories' }
+    @{ name = 'cron'; description = 'Cron scheduling utilities' }
   )
   flags = @(
     @{ name = 'standalone'; forms = @('--standalone'); takesValue = $false; negation = '--no-standalone'; values = @(); pathType = $null; description = 'Run with a private server instead of the background service' }
@@ -40,10 +44,10 @@ $global:_ocd_Completions[''] = @{
     @{ name = 'prompt'; forms = @('--prompt', '-p'); takesValue = $true; values = @(); pathType = $null; description = 'Prompt to use' }
   )
   arguments = @(
-    @{ name = 'directory'; variadic = $false; values = @(); pathType = $null; description = 'Directory to start OpenCode in' }
+    @{ name = 'directory'; variadic = $false; values = @(); pathType = $null; description = 'Directory to start AflyxCode in' }
   )
 }
-$global:_ocd_Completions['upgrade'] = @{
+$global:_aflyx_Completions['upgrade'] = @{
   subcommands = @()
   flags = @(
     @{ name = 'method'; forms = @('--method', '-m'); takesValue = $true; values = @('curl', 'npm', 'pnpm', 'bun', 'yarn', 'vp', 'brew', 'winget'); pathType = $null; description = 'Ignored: aflyx installs only from its GitHub releases' }
@@ -53,7 +57,7 @@ $global:_ocd_Completions['upgrade'] = @{
     @{ name = 'target'; variadic = $false; values = @(); pathType = $null; description = 'Version to upgrade to (with or without a leading v)' }
   )
 }
-$global:_ocd_Completions['update'] = @{
+$global:_aflyx_Completions['update'] = @{
   subcommands = @()
   flags = @(
     @{ name = 'method'; forms = @('--method', '-m'); takesValue = $true; values = @('curl', 'npm', 'pnpm', 'bun', 'yarn', 'vp', 'brew', 'winget'); pathType = $null; description = 'Ignored: aflyx installs only from its GitHub releases' }
@@ -63,7 +67,7 @@ $global:_ocd_Completions['update'] = @{
     @{ name = 'target'; variadic = $false; values = @(); pathType = $null; description = 'Version to upgrade to (with or without a leading v)' }
   )
 }
-$global:_ocd_Completions['uninstall'] = @{
+$global:_aflyx_Completions['uninstall'] = @{
   subcommands = @()
   flags = @(
     @{ name = 'dry-run'; forms = @('--dry-run'); takesValue = $false; negation = '--no-dry-run'; values = @(); pathType = $null; description = 'Show what would be removed without removing' }
@@ -71,14 +75,14 @@ $global:_ocd_Completions['uninstall'] = @{
   )
   arguments = @()
 }
-$global:_ocd_Completions['acp'] = @{
+$global:_aflyx_Completions['acp'] = @{
   subcommands = @()
   flags = @(
     @{ name = 'login'; forms = @('--login'); takesValue = $false; negation = '--no-login'; values = @(); pathType = $null; description = 'Run auth login instead of starting the server' }
   )
   arguments = @()
 }
-$global:_ocd_Completions['api'] = @{
+$global:_aflyx_Completions['api'] = @{
   subcommands = @()
   flags = @(
     @{ name = 'data'; forms = @('--data', '-d'); takesValue = $true; values = @(); pathType = $null; description = 'Request body' }
@@ -89,7 +93,7 @@ $global:_ocd_Completions['api'] = @{
     @{ name = 'operation | method path'; variadic = $true; values = @(); pathType = $null; description = 'OpenAPI operation ID, or an HTTP method followed by a path' }
   )
 }
-$global:_ocd_Completions['debug'] = @{
+$global:_aflyx_Completions['debug'] = @{
   subcommands = @(
     @{ name = 'agents'; description = 'List all agents' }
     @{ name = 'config'; description = 'List configuration sources' }
@@ -99,31 +103,31 @@ $global:_ocd_Completions['debug'] = @{
   flags = @()
   arguments = @()
 }
-$global:_ocd_Completions['debug agents'] = @{
+$global:_aflyx_Completions['debug agents'] = @{
   subcommands = @()
   flags = @()
   arguments = @()
 }
-$global:_ocd_Completions['debug config'] = @{
+$global:_aflyx_Completions['debug config'] = @{
   subcommands = @()
   flags = @()
   arguments = @()
 }
-$global:_ocd_Completions['debug heap-dump'] = @{
+$global:_aflyx_Completions['debug heap-dump'] = @{
   subcommands = @()
   flags = @(
     @{ name = 'directory'; forms = @('--directory'); takesValue = $true; values = @(); pathType = $null; description = 'Directory to write the snapshot into instead of the server''s log directory' }
   )
   arguments = @()
 }
-$global:_ocd_Completions['debug paths'] = @{
+$global:_aflyx_Completions['debug paths'] = @{
   subcommands = @()
   flags = @()
   arguments = @(
     @{ name = 'name'; variadic = $false; values = @('db', 'home', 'data', 'config', 'cache', 'state', 'tmp', 'bin', 'log', 'repos'); pathType = $null; description = 'Print only one path: db, home, data, config, cache, state, tmp, bin, log, repos' }
   )
 }
-$global:_ocd_Completions['auth'] = @{
+$global:_aflyx_Completions['auth'] = @{
   subcommands = @(
     @{ name = 'list'; description = 'list integrations and credentials' }
     @{ name = 'login'; description = 'connect an integration' }
@@ -135,14 +139,14 @@ $global:_ocd_Completions['auth'] = @{
   flags = @()
   arguments = @()
 }
-$global:_ocd_Completions['auth list'] = @{
+$global:_aflyx_Completions['auth list'] = @{
   subcommands = @()
   flags = @(
     @{ name = 'format'; forms = @('--format'); takesValue = $true; values = @('default', 'json'); pathType = $null; description = 'Output format' }
   )
   arguments = @()
 }
-$global:_ocd_Completions['auth login'] = @{
+$global:_aflyx_Completions['auth login'] = @{
   subcommands = @()
   flags = @(
     @{ name = 'method'; forms = @('--method'); takesValue = $true; values = @(); pathType = $null; description = 'Authentication method ID' }
@@ -152,7 +156,7 @@ $global:_ocd_Completions['auth login'] = @{
     @{ name = 'target'; variadic = $false; values = @(); pathType = $null; description = 'Integration ID, name, or well-known provider URL' }
   )
 }
-$global:_ocd_Completions['auth logout'] = @{
+$global:_aflyx_Completions['auth logout'] = @{
   subcommands = @()
   flags = @()
   arguments = @(
@@ -160,21 +164,21 @@ $global:_ocd_Completions['auth logout'] = @{
     @{ name = 'credential'; variadic = $false; values = @(); pathType = $null; description = 'Credential ID or label (opens an account picker when omitted)' }
   )
 }
-$global:_ocd_Completions['auth export'] = @{
+$global:_aflyx_Completions['auth export'] = @{
   subcommands = @()
   flags = @()
   arguments = @(
     @{ name = 'target'; variadic = $false; values = @(); pathType = $null; description = 'Integration ID or name (exports every integration when omitted)' }
   )
 }
-$global:_ocd_Completions['auth import'] = @{
+$global:_aflyx_Completions['auth import'] = @{
   subcommands = @()
   flags = @()
   arguments = @(
     @{ name = 'file'; variadic = $false; values = @(); pathType = $null; description = 'JSON file to import (reads stdin when omitted)' }
   )
 }
-$global:_ocd_Completions['auth switch'] = @{
+$global:_aflyx_Completions['auth switch'] = @{
   subcommands = @()
   flags = @()
   arguments = @(
@@ -182,7 +186,7 @@ $global:_ocd_Completions['auth switch'] = @{
     @{ name = 'credential'; variadic = $false; values = @(); pathType = $null; description = 'Credential ID or label (opens an account picker when omitted)' }
   )
 }
-$global:_ocd_Completions['mcp'] = @{
+$global:_aflyx_Completions['mcp'] = @{
   subcommands = @(
     @{ name = 'list'; description = 'List configured MCP servers and their status' }
     @{ name = 'add'; description = 'Add an MCP server to your configuration' }
@@ -192,12 +196,12 @@ $global:_ocd_Completions['mcp'] = @{
   flags = @()
   arguments = @()
 }
-$global:_ocd_Completions['mcp list'] = @{
+$global:_aflyx_Completions['mcp list'] = @{
   subcommands = @()
   flags = @()
   arguments = @()
 }
-$global:_ocd_Completions['mcp add'] = @{
+$global:_aflyx_Completions['mcp add'] = @{
   subcommands = @()
   flags = @(
     @{ name = 'url'; forms = @('--url'); takesValue = $true; values = @(); pathType = $null; description = 'URL for a remote MCP server' }
@@ -210,21 +214,21 @@ $global:_ocd_Completions['mcp add'] = @{
     @{ name = 'command'; variadic = $true; values = @(); pathType = $null; description = 'Command and arguments for a local server, passed after --' }
   )
 }
-$global:_ocd_Completions['mcp auth'] = @{
+$global:_aflyx_Completions['mcp auth'] = @{
   subcommands = @()
   flags = @()
   arguments = @(
     @{ name = 'name'; variadic = $false; values = @(); pathType = $null; description = 'Name of the MCP server' }
   )
 }
-$global:_ocd_Completions['mcp logout'] = @{
+$global:_aflyx_Completions['mcp logout'] = @{
   subcommands = @()
   flags = @()
   arguments = @(
     @{ name = 'name'; variadic = $false; values = @(); pathType = $null; description = 'Name of the MCP server' }
   )
 }
-$global:_ocd_Completions['plugin'] = @{
+$global:_aflyx_Completions['plugin'] = @{
   subcommands = @(
     @{ name = 'list'; description = 'List plugins' }
     @{ name = 'add'; description = 'Install a plugin and add it to the global configuration' }
@@ -235,47 +239,47 @@ $global:_ocd_Completions['plugin'] = @{
   flags = @()
   arguments = @()
 }
-$global:_ocd_Completions['plugin list'] = @{
+$global:_aflyx_Completions['plugin list'] = @{
   subcommands = @()
   flags = @(
     @{ name = 'builtin'; forms = @('--builtin'); takesValue = $false; negation = '--no-builtin'; values = @(); pathType = $null; description = 'Include built-in server plugins' }
   )
   arguments = @()
 }
-$global:_ocd_Completions['plugin add'] = @{
+$global:_aflyx_Completions['plugin add'] = @{
   subcommands = @()
   flags = @()
   arguments = @(
     @{ name = 'package'; variadic = $false; values = @(); pathType = $null; description = 'npm registry or Git package specifier' }
   )
 }
-$global:_ocd_Completions['plugin check'] = @{
+$global:_aflyx_Completions['plugin check'] = @{
   subcommands = @()
   flags = @()
   arguments = @(
     @{ name = 'target'; variadic = $false; values = @(); pathType = $null; description = 'Configured package target' }
   )
 }
-$global:_ocd_Completions['plugin update'] = @{
+$global:_aflyx_Completions['plugin update'] = @{
   subcommands = @()
   flags = @()
   arguments = @(
     @{ name = 'target'; variadic = $false; values = @(); pathType = $null; description = 'Configured package target; omit to update all outdated plugins' }
   )
 }
-$global:_ocd_Completions['plugin remove'] = @{
+$global:_aflyx_Completions['plugin remove'] = @{
   subcommands = @()
   flags = @()
   arguments = @(
     @{ name = 'package'; variadic = $false; values = @(); pathType = $null; description = 'configured package specifier' }
   )
 }
-$global:_ocd_Completions['models'] = @{
+$global:_aflyx_Completions['models'] = @{
   subcommands = @()
   flags = @()
   arguments = @()
 }
-$global:_ocd_Completions['stats'] = @{
+$global:_aflyx_Completions['stats'] = @{
   subcommands = @()
   flags = @(
     @{ name = 'days'; forms = @('--days'); takesValue = $true; values = @(); pathType = $null; description = 'Show the last N days; 0 means today' }
@@ -291,7 +295,7 @@ $global:_ocd_Completions['stats'] = @{
   )
   arguments = @()
 }
-$global:_ocd_Completions['mini'] = @{
+$global:_aflyx_Completions['mini'] = @{
   subcommands = @()
   flags = @(
     @{ name = 'continue'; forms = @('--continue', '-c'); takesValue = $false; negation = '--no-continue'; values = @(); pathType = $null; description = 'Continue the last session' }
@@ -305,7 +309,7 @@ $global:_ocd_Completions['mini'] = @{
   )
   arguments = @()
 }
-$global:_ocd_Completions['run'] = @{
+$global:_aflyx_Completions['run'] = @{
   subcommands = @()
   flags = @(
     @{ name = 'continue'; forms = @('--continue', '-c'); takesValue = $false; negation = '--no-continue'; values = @(); pathType = $null; description = 'Continue the last session' }
@@ -325,7 +329,7 @@ $global:_ocd_Completions['run'] = @{
     @{ name = 'message'; variadic = $true; values = @(); pathType = $null; description = 'Message to send' }
   )
 }
-$global:_ocd_Completions['session'] = @{
+$global:_aflyx_Completions['session'] = @{
   subcommands = @(
     @{ name = 'list'; description = 'List top-level sessions in the current project, newest first' }
     @{ name = 'delete'; description = 'Delete a session and its child sessions' }
@@ -335,7 +339,7 @@ $global:_ocd_Completions['session'] = @{
   flags = @()
   arguments = @()
 }
-$global:_ocd_Completions['session list'] = @{
+$global:_aflyx_Completions['session list'] = @{
   subcommands = @()
   flags = @(
     @{ name = 'max-count'; forms = @('--max-count', '-n'); takesValue = $true; values = @(); pathType = $null; description = 'Limit to N most recent sessions (default: 100)' }
@@ -343,14 +347,14 @@ $global:_ocd_Completions['session list'] = @{
   )
   arguments = @()
 }
-$global:_ocd_Completions['session delete'] = @{
+$global:_aflyx_Completions['session delete'] = @{
   subcommands = @()
   flags = @()
   arguments = @(
     @{ name = 'sessionID'; variadic = $false; values = @(); pathType = $null; description = 'Session ID to delete' }
   )
 }
-$global:_ocd_Completions['session export'] = @{
+$global:_aflyx_Completions['session export'] = @{
   subcommands = @()
   flags = @(
     @{ name = 'sanitize'; forms = @('--sanitize'); takesValue = $false; negation = '--no-sanitize'; values = @(); pathType = $null; description = 'Redact sensitive transcript and file data' }
@@ -359,7 +363,7 @@ $global:_ocd_Completions['session export'] = @{
     @{ name = 'session'; variadic = $false; values = @(); pathType = $null; description = 'Session ID to export' }
   )
 }
-$global:_ocd_Completions['session import'] = @{
+$global:_aflyx_Completions['session import'] = @{
   subcommands = @()
   flags = @(
     @{ name = 'directory'; forms = @('--directory'); takesValue = $true; values = @(); pathType = $null; description = 'Directory in which to import the session' }
@@ -368,7 +372,7 @@ $global:_ocd_Completions['session import'] = @{
     @{ name = 'file'; variadic = $false; values = @(); pathType = $null; description = 'JSON file or URL to import' }
   )
 }
-$global:_ocd_Completions['service'] = @{
+$global:_aflyx_Completions['service'] = @{
   subcommands = @(
     @{ name = 'start'; description = 'Start the background server' }
     @{ name = 'restart'; description = 'Restart the background server' }
@@ -381,27 +385,27 @@ $global:_ocd_Completions['service'] = @{
   flags = @()
   arguments = @()
 }
-$global:_ocd_Completions['service start'] = @{
+$global:_aflyx_Completions['service start'] = @{
   subcommands = @()
   flags = @()
   arguments = @()
 }
-$global:_ocd_Completions['service restart'] = @{
+$global:_aflyx_Completions['service restart'] = @{
   subcommands = @()
   flags = @()
   arguments = @()
 }
-$global:_ocd_Completions['service status'] = @{
+$global:_aflyx_Completions['service status'] = @{
   subcommands = @()
   flags = @()
   arguments = @()
 }
-$global:_ocd_Completions['service stop'] = @{
+$global:_aflyx_Completions['service stop'] = @{
   subcommands = @()
   flags = @()
   arguments = @()
 }
-$global:_ocd_Completions['service get'] = @{
+$global:_aflyx_Completions['service get'] = @{
   subcommands = @()
   flags = @()
   arguments = @(
@@ -409,7 +413,7 @@ $global:_ocd_Completions['service get'] = @{
     @{ name = 'name'; variadic = $false; values = @(); pathType = $null; description = 'Environment variable name' }
   )
 }
-$global:_ocd_Completions['service set'] = @{
+$global:_aflyx_Completions['service set'] = @{
   subcommands = @()
   flags = @()
   arguments = @(
@@ -418,7 +422,7 @@ $global:_ocd_Completions['service set'] = @{
     @{ name = 'env-value'; variadic = $false; values = @(); pathType = $null; description = 'Environment variable value' }
   )
 }
-$global:_ocd_Completions['service unset'] = @{
+$global:_aflyx_Completions['service unset'] = @{
   subcommands = @()
   flags = @()
   arguments = @(
@@ -426,12 +430,12 @@ $global:_ocd_Completions['service unset'] = @{
     @{ name = 'name'; variadic = $false; values = @(); pathType = $null; description = 'Environment variable name' }
   )
 }
-$global:_ocd_Completions['reload'] = @{
+$global:_aflyx_Completions['reload'] = @{
   subcommands = @()
   flags = @()
   arguments = @()
 }
-$global:_ocd_Completions['machine'] = @{
+$global:_aflyx_Completions['machine'] = @{
   subcommands = @(
     @{ name = 'add'; description = 'Add a machine and print a one-time join string' }
     @{ name = 'list'; description = 'List machines' }
@@ -441,7 +445,7 @@ $global:_ocd_Completions['machine'] = @{
   flags = @()
   arguments = @()
 }
-$global:_ocd_Completions['machine add'] = @{
+$global:_aflyx_Completions['machine add'] = @{
   subcommands = @()
   flags = @(
     @{ name = 'url'; forms = @('--url'); takesValue = $true; values = @(); pathType = $null; description = 'Use an external HTTP(S) server URL in the join string' }
@@ -451,19 +455,19 @@ $global:_ocd_Completions['machine add'] = @{
     @{ name = 'name'; variadic = $false; values = @(); pathType = $null; description = 'Name of the machine' }
   )
 }
-$global:_ocd_Completions['machine list'] = @{
+$global:_aflyx_Completions['machine list'] = @{
   subcommands = @()
   flags = @()
   arguments = @()
 }
-$global:_ocd_Completions['machine remove'] = @{
+$global:_aflyx_Completions['machine remove'] = @{
   subcommands = @()
   flags = @()
   arguments = @(
     @{ name = 'name'; variadic = $false; values = @(); pathType = $null; description = 'Name of the machine' }
   )
 }
-$global:_ocd_Completions['machine update'] = @{
+$global:_aflyx_Completions['machine update'] = @{
   subcommands = @()
   flags = @(
     @{ name = 'all'; forms = @('--all'); takesValue = $false; negation = '--no-all'; values = @(); pathType = $null; description = 'Update every online machine' }
@@ -475,7 +479,7 @@ $global:_ocd_Completions['machine update'] = @{
     @{ name = 'name'; variadic = $false; values = @(); pathType = $null; description = 'Name of the machine' }
   )
 }
-$global:_ocd_Completions['pair'] = @{
+$global:_aflyx_Completions['pair'] = @{
   subcommands = @()
   flags = @(
     @{ name = 'url'; forms = @('--url'); takesValue = $true; values = @(); pathType = $null; description = 'Use an external HTTP(S) server URL in pairing links' }
@@ -484,7 +488,7 @@ $global:_ocd_Completions['pair'] = @{
   )
   arguments = @()
 }
-$global:_ocd_Completions['serve'] = @{
+$global:_aflyx_Completions['serve'] = @{
   subcommands = @()
   flags = @(
     @{ name = 'hostname'; forms = @('--hostname'); takesValue = $true; values = @(); pathType = $null; description = $null }
@@ -499,7 +503,7 @@ $global:_ocd_Completions['serve'] = @{
 Register-ArgumentCompleter -Native -CommandName 'aflyx' -ScriptBlock {
   param($wordToComplete, $commandAst, $cursorPosition)
 
-  $spec = $global:_ocd_Completions
+  $spec = $global:_aflyx_Completions
   $results = [System.Collections.Generic.List[System.Management.Automation.CompletionResult]]::new()
   $booleanLiterals = @('true', 'yes', 'on', '1', 'y', 'false', 'no', 'off', '0', 'n')
 
@@ -690,3 +694,268 @@ Register-ArgumentCompleter -Native -CommandName 'aflyx' -ScriptBlock {
 }
 
 ###-end-aflyx-completions-###
+
+$global:_aflyx_Completions['workflow'] = @{
+  subcommands = @('list', 'get', 'create', 'update', 'validate', 'approve', 'enable', 'disable', 'delete', 'run', 'runs', 'export', 'import')
+  flags = @()
+  arguments = @()
+}
+$global:_aflyx_Completions['workflow list'] = @{
+  subcommands = @()
+  flags =   @()
+  arguments =   @()
+}
+$global:_aflyx_Completions['workflow get'] = @{
+  subcommands = @()
+  flags =   @()
+  arguments =   @(
+    @{ name = 'id'; variadic = $false; values = @(); pathType = $null; description = 'Workflow ID' }
+  )
+}
+$global:_aflyx_Completions['workflow create'] = @{
+  subcommands = @()
+  flags =   @(
+    @{ name = 'enabled'; forms = @('--enabled'); takesValue = $false; negation = '--no-enabled'; values = @(); pathType = $null; description = 'Create the workflow enabled' }
+  )
+  arguments =   @(
+    @{ name = 'file'; variadic = $false; values = @(); pathType = $null; description = 'Workflow spec file or -' }
+  )
+}
+$global:_aflyx_Completions['workflow update'] = @{
+  subcommands = @()
+  flags =   @()
+  arguments =   @(
+    @{ name = 'id'; variadic = $false; values = @(); pathType = $null; description = 'Workflow ID' }
+    @{ name = 'file'; variadic = $false; values = @(); pathType = $null; description = 'Workflow spec file or -' }
+  )
+}
+$global:_aflyx_Completions['workflow validate'] = @{
+  subcommands = @()
+  flags =   @()
+  arguments =   @(
+    @{ name = 'file'; variadic = $false; values = @(); pathType = $null; description = 'Workflow spec file or -' }
+  )
+}
+$global:_aflyx_Completions['workflow approve'] = @{
+  subcommands = @()
+  flags =   @(
+    @{ name = 'revoke'; forms = @('--revoke'); takesValue = $false; negation = '--no-revoke'; values = @(); pathType = $null; description = 'Revoke approval' }
+  )
+  arguments =   @(
+    @{ name = 'id'; variadic = $false; values = @(); pathType = $null; description = 'Workflow ID' }
+  )
+}
+$global:_aflyx_Completions['workflow enable'] = @{
+  subcommands = @()
+  flags =   @()
+  arguments =   @(
+    @{ name = 'id'; variadic = $false; values = @(); pathType = $null; description = 'Workflow ID' }
+  )
+}
+$global:_aflyx_Completions['workflow disable'] = @{
+  subcommands = @()
+  flags =   @()
+  arguments =   @(
+    @{ name = 'id'; variadic = $false; values = @(); pathType = $null; description = 'Workflow ID' }
+  )
+}
+$global:_aflyx_Completions['workflow delete'] = @{
+  subcommands = @()
+  flags =   @()
+  arguments =   @(
+    @{ name = 'id'; variadic = $false; values = @(); pathType = $null; description = 'Workflow ID' }
+  )
+}
+$global:_aflyx_Completions['workflow run'] = @{
+  subcommands = @()
+  flags =   @(
+    @{ name = 'directory'; forms = @('--directory'); takesValue = $true; values = @(); pathType = $null; description = 'Workspace directory for the run' }
+    @{ name = 'session'; forms = @('--session'); takesValue = $true; values = @(); pathType = $null; description = 'Existing session ID (same workspace)' }
+  )
+  arguments =   @(
+    @{ name = 'id'; variadic = $false; values = @(); pathType = $null; description = 'Workflow ID' }
+  )
+}
+$global:_aflyx_Completions['workflow runs'] = @{
+  subcommands = @()
+  flags =   @(
+    @{ name = 'limit'; forms = @('--limit'); takesValue = $true; values = @(); pathType = $null; description = $null }
+  )
+  arguments =   @(
+    @{ name = 'id'; variadic = $false; values = @(); pathType = $null; description = 'Workflow ID' }
+  )
+}
+$global:_aflyx_Completions['workflow export'] = @{
+  subcommands = @()
+  flags =   @()
+  arguments =   @(
+    @{ name = 'id'; variadic = $false; values = @(); pathType = $null; description = 'Workflow ID' }
+  )
+}
+$global:_aflyx_Completions['workflow import'] = @{
+  subcommands = @()
+  flags =   @()
+  arguments =   @(
+    @{ name = 'file'; variadic = $false; values = @(); pathType = $null; description = 'JSON file or -' }
+  )
+}
+$global:_aflyx_Completions['task'] = @{
+  subcommands = @('list', 'create', 'get', 'claim', 'complete', 'fail', 'dependencies', 'depend', 'undepend')
+  flags = @()
+  arguments = @()
+}
+$global:_aflyx_Completions['task list'] = @{
+  subcommands = @()
+  flags =   @(
+    @{ name = 'project'; forms = @('--project'); takesValue = $true; values = @(); pathType = $null; description = 'Project ID' }
+    @{ name = 'state'; forms = @('--state'); takesValue = $true; values = @(); pathType = $null; description = 'Filter by state' }
+  )
+  arguments =   @()
+}
+$global:_aflyx_Completions['task create'] = @{
+  subcommands = @()
+  flags =   @(
+    @{ name = 'project'; forms = @('--project'); takesValue = $true; values = @(); pathType = $null; description = 'Project ID' }
+    @{ name = 'title'; forms = @('--title'); takesValue = $true; values = @(); pathType = $null; description = 'Task title' }
+    @{ name = 'description'; forms = @('--description'); takesValue = $true; values = @(); pathType = $null; description = $null }
+    @{ name = 'priority'; forms = @('--priority'); takesValue = $true; values = @(); pathType = $null; description = $null }
+    @{ name = 'max-attempts'; forms = @('--max-attempts'); takesValue = $true; values = @(); pathType = $null; description = $null }
+  )
+  arguments =   @()
+}
+$global:_aflyx_Completions['task get'] = @{
+  subcommands = @()
+  flags =   @()
+  arguments =   @(
+    @{ name = 'id'; variadic = $false; values = @(); pathType = $null; description = 'Task ID' }
+  )
+}
+$global:_aflyx_Completions['task claim'] = @{
+  subcommands = @()
+  flags =   @(
+    @{ name = 'worker'; forms = @('--worker'); takesValue = $true; values = @(); pathType = $null; description = 'Worker ID' }
+    @{ name = 'lease-ms'; forms = @('--lease-ms'); takesValue = $true; values = @(); pathType = $null; description = $null }
+  )
+  arguments =   @(
+    @{ name = 'id'; variadic = $false; values = @(); pathType = $null; description = 'Task ID' }
+  )
+}
+$global:_aflyx_Completions['task complete'] = @{
+  subcommands = @()
+  flags =   @(
+    @{ name = 'output'; forms = @('--output'); takesValue = $true; values = @(); pathType = $null; description = $null }
+    @{ name = 'worker'; forms = @('--worker'); takesValue = $true; values = @(); pathType = $null; description = $null }
+  )
+  arguments =   @(
+    @{ name = 'id'; variadic = $false; values = @(); pathType = $null; description = 'Task ID' }
+  )
+}
+$global:_aflyx_Completions['task fail'] = @{
+  subcommands = @()
+  flags =   @(
+    @{ name = 'error'; forms = @('--error'); takesValue = $true; values = @(); pathType = $null; description = 'Failure reason' }
+    @{ name = 'retry-at'; forms = @('--retry-at'); takesValue = $true; values = @(); pathType = $null; description = $null }
+    @{ name = 'worker'; forms = @('--worker'); takesValue = $true; values = @(); pathType = $null; description = $null }
+  )
+  arguments =   @(
+    @{ name = 'id'; variadic = $false; values = @(); pathType = $null; description = 'Task ID' }
+  )
+}
+$global:_aflyx_Completions['task dependencies'] = @{
+  subcommands = @()
+  flags =   @()
+  arguments =   @(
+    @{ name = 'id'; variadic = $false; values = @(); pathType = $null; description = 'Task ID' }
+  )
+}
+$global:_aflyx_Completions['task depend'] = @{
+  subcommands = @()
+  flags =   @()
+  arguments =   @(
+    @{ name = 'id'; variadic = $false; values = @(); pathType = $null; description = 'Task ID' }
+    @{ name = 'depends-on'; variadic = $false; values = @(); pathType = $null; description = 'Task ID to depend on' }
+  )
+}
+$global:_aflyx_Completions['task undepend'] = @{
+  subcommands = @()
+  flags =   @()
+  arguments =   @(
+    @{ name = 'id'; variadic = $false; values = @(); pathType = $null; description = 'Task ID' }
+    @{ name = 'depends-on'; variadic = $false; values = @(); pathType = $null; description = 'Task ID to depend on' }
+  )
+}
+$global:_aflyx_Completions['memory'] = @{
+  subcommands = @('list', 'search', 'add', 'get', 'forget', 'supersede')
+  flags = @()
+  arguments = @()
+}
+$global:_aflyx_Completions['memory list'] = @{
+  subcommands = @()
+  flags =   @(
+    @{ name = 'scope'; forms = @('--scope'); takesValue = $true; values = @(); pathType = $null; description = 'Memory scope' }
+    @{ name = 'scope-id'; forms = @('--scope-id'); takesValue = $true; values = @(); pathType = $null; description = 'Scope identifier' }
+    @{ name = 'include-forgotten'; forms = @('--include-forgotten'); takesValue = $false; negation = '--no-include-forgotten'; values = @(); pathType = $null; description = $null }
+    @{ name = 'limit'; forms = @('--limit'); takesValue = $true; values = @(); pathType = $null; description = $null }
+  )
+  arguments =   @()
+}
+$global:_aflyx_Completions['memory search'] = @{
+  subcommands = @()
+  flags =   @(
+    @{ name = 'scope'; forms = @('--scope'); takesValue = $true; values = @(); pathType = $null; description = $null }
+    @{ name = 'scope-id'; forms = @('--scope-id'); takesValue = $true; values = @(); pathType = $null; description = $null }
+    @{ name = 'limit'; forms = @('--limit'); takesValue = $true; values = @(); pathType = $null; description = $null }
+  )
+  arguments =   @(
+    @{ name = 'query'; variadic = $false; values = @(); pathType = $null; description = 'Search query' }
+  )
+}
+$global:_aflyx_Completions['memory add'] = @{
+  subcommands = @()
+  flags =   @(
+    @{ name = 'scope'; forms = @('--scope'); takesValue = $true; values = @(); pathType = $null; description = 'Memory scope' }
+    @{ name = 'scope-id'; forms = @('--scope-id'); takesValue = $true; values = @(); pathType = $null; description = 'Scope identifier' }
+    @{ name = 'content'; forms = @('--content'); takesValue = $true; values = @(); pathType = $null; description = 'Memory content' }
+    @{ name = 'kind'; forms = @('--kind'); takesValue = $true; values = @(); pathType = $null; description = $null }
+    @{ name = 'source'; forms = @('--source'); takesValue = $true; values = @(); pathType = $null; description = $null }
+    @{ name = 'confidence'; forms = @('--confidence'); takesValue = $true; values = @(); pathType = $null; description = $null }
+    @{ name = 'expires-at'; forms = @('--expires-at'); takesValue = $true; values = @(); pathType = $null; description = $null }
+  )
+  arguments =   @()
+}
+$global:_aflyx_Completions['memory get'] = @{
+  subcommands = @()
+  flags =   @()
+  arguments =   @(
+    @{ name = 'id'; variadic = $false; values = @(); pathType = $null; description = 'Memory ID' }
+  )
+}
+$global:_aflyx_Completions['memory forget'] = @{
+  subcommands = @()
+  flags =   @()
+  arguments =   @(
+    @{ name = 'id'; variadic = $false; values = @(); pathType = $null; description = 'Memory ID' }
+  )
+}
+$global:_aflyx_Completions['memory supersede'] = @{
+  subcommands = @()
+  flags =   @()
+  arguments =   @(
+    @{ name = 'id'; variadic = $false; values = @(); pathType = $null; description = 'Memory ID' }
+    @{ name = 'new-id'; variadic = $false; values = @(); pathType = $null; description = 'Replacement memory ID' }
+  )
+}
+$global:_aflyx_Completions['cron'] = @{
+  subcommands = @('next')
+  flags = @()
+  arguments = @()
+}
+$global:_aflyx_Completions['cron next'] = @{
+  subcommands = @()
+  flags =   @(
+    @{ name = 'timezone'; forms = @('--timezone'); takesValue = $true; values = @(); pathType = $null; description = 'IANA timezone name' }
+  )
+  arguments =   @(
+    @{ name = 'expression'; variadic = $false; values = @(); pathType = $null; description = 'Cron expression' }
+  )
+}

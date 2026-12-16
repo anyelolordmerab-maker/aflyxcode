@@ -9,7 +9,7 @@
 complete -c aflyx -n '__fish_use_subcommand' -f
 complete -c aflyx -n '__fish_use_subcommand' -f -a 'upgrade' -d 'Upgrade aflyx to the latest GitHub release, or to the given version'
 complete -c aflyx -n '__fish_use_subcommand' -f -a 'update' -d 'Upgrade aflyx to the latest GitHub release, or to the given version'
-complete -c aflyx -n '__fish_use_subcommand' -f -a 'uninstall' -d 'Uninstall OpenCode, keeping session data, configuration, and state'
+complete -c aflyx -n '__fish_use_subcommand' -f -a 'uninstall' -d 'Uninstall AflyxCode, keeping session data, configuration, and state'
 complete -c aflyx -n '__fish_use_subcommand' -f -a 'acp' -d 'Start an Agent Client Protocol server'
 complete -c aflyx -n '__fish_use_subcommand' -f -a 'api' -d 'Make a request to the running server'
 complete -c aflyx -n '__fish_use_subcommand' -f -a 'debug' -d 'Debugging and troubleshooting tools'
@@ -19,13 +19,17 @@ complete -c aflyx -n '__fish_use_subcommand' -f -a 'plugin' -d 'Manage plugins'
 complete -c aflyx -n '__fish_use_subcommand' -f -a 'models' -d 'List all available models'
 complete -c aflyx -n '__fish_use_subcommand' -f -a 'stats' -d 'Show shareable usage statistics'
 complete -c aflyx -n '__fish_use_subcommand' -f -a 'mini' -d 'Start the minimal interactive interface'
-complete -c aflyx -n '__fish_use_subcommand' -f -a 'run' -d 'Run OpenCode with a message'
+complete -c aflyx -n '__fish_use_subcommand' -f -a 'run' -d 'Run AflyxCode with a message'
 complete -c aflyx -n '__fish_use_subcommand' -f -a 'session' -d 'Manage sessions'
 complete -c aflyx -n '__fish_use_subcommand' -f -a 'service' -d 'Manage the background server'
 complete -c aflyx -n '__fish_use_subcommand' -f -a 'reload' -d 'Reload configuration'
 complete -c aflyx -n '__fish_use_subcommand' -f -a 'machine' -d 'Manage remote machines'
 complete -c aflyx -n '__fish_use_subcommand' -f -a 'pair' -d 'Print one-time links to connect a browser or app'
 complete -c aflyx -n '__fish_use_subcommand' -f -a 'serve' -d 'Start the v2 API and web server'
+complete -c aflyx -n '__fish_use_subcommand' -a 'workflow' -d 'Manage durable AflyxCode workflows'
+complete -c aflyx -n '__fish_use_subcommand' -a 'task' -d 'Manage durable AflyxCode tasks'
+complete -c aflyx -n '__fish_use_subcommand' -a 'memory' -d 'Manage durable AflyxCode memories'
+complete -c aflyx -n '__fish_use_subcommand' -a 'cron' -d 'Cron scheduling utilities'
 complete -c aflyx -n '__fish_use_subcommand; and not __fish_contains_opt standalone no-standalone' -l standalone -d 'Run with a private server instead of the background service'
 complete -c aflyx -n '__fish_use_subcommand; and not __fish_contains_opt standalone no-standalone' -l no-standalone -d 'Disable standalone'
 complete -c aflyx -n '__fish_use_subcommand; and begin; not __fish_contains_opt server; or contains -- (commandline -poc)[-1] --server; end' -l server -d 'Connect to a server URL instead of the background service' -r -f
@@ -327,4 +331,136 @@ complete -c aflyx -n '__fish_seen_subcommand_from serve; and not string match -q
 complete -c aflyx -n '__fish_seen_subcommand_from serve; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt stdio no-stdio' -f -a '--stdio'
 complete -c aflyx -n '__fish_seen_subcommand_from serve; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt stdio no-stdio' -f -a '--no-stdio'
 
+complete -c aflyx -n '__fish_seen_subcommand_from workflow; and not __fish_seen_subcommand_from get create update validate approve enable disable delete run runs export import' -a 'list' -d 'List workflows'
+complete -c aflyx -n '__fish_seen_subcommand_from workflow; and __fish_seen_subcommand_from list' -f
+complete -c aflyx -n '__fish_seen_subcommand_from workflow; and not __fish_seen_subcommand_from list create update validate approve enable disable delete run runs export import' -a 'get' -d 'Get one workflow'
+complete -c aflyx -n '__fish_seen_subcommand_from workflow; and __fish_seen_subcommand_from get' -f
+complete -c aflyx -n '__fish_seen_subcommand_from workflow; and not __fish_seen_subcommand_from list get update validate approve enable disable delete run runs export import' -a 'create' -d 'Create a workflow'
+complete -c aflyx -n '__fish_seen_subcommand_from workflow; and __fish_seen_subcommand_from create' -f
+complete -c aflyx -n '__fish_seen_subcommand_from workflow; and __fish_seen_subcommand_from create; and not __fish_contains_opt enabled no-enabled' -l enabled -d 'Create the workflow enabled'
+complete -c aflyx -n '__fish_seen_subcommand_from workflow; and __fish_seen_subcommand_from create; and not __fish_contains_opt enabled no-enabled' -l no-enabled -d 'Disable enabled'
+complete -c aflyx -n '__fish_seen_subcommand_from workflow; and __fish_seen_subcommand_from create; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt enabled no-enabled' -f -a '--enabled' -d 'Create the workflow enabled'
+complete -c aflyx -n '__fish_seen_subcommand_from workflow; and __fish_seen_subcommand_from create; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt enabled no-enabled' -f -a '--no-enabled' -d 'Disable enabled'
+complete -c aflyx -n '__fish_seen_subcommand_from workflow; and not __fish_seen_subcommand_from list get create validate approve enable disable delete run runs export import' -a 'update' -d 'Replace a workflow spec'
+complete -c aflyx -n '__fish_seen_subcommand_from workflow; and __fish_seen_subcommand_from update' -f
+complete -c aflyx -n '__fish_seen_subcommand_from workflow; and not __fish_seen_subcommand_from list get create update approve enable disable delete run runs export import' -a 'validate' -d 'Validate a workflow spec'
+complete -c aflyx -n '__fish_seen_subcommand_from workflow; and __fish_seen_subcommand_from validate' -f
+complete -c aflyx -n '__fish_seen_subcommand_from workflow; and not __fish_seen_subcommand_from list get create update validate enable disable delete run runs export import' -a 'approve' -d 'Approve or revoke a workflow'
+complete -c aflyx -n '__fish_seen_subcommand_from workflow; and __fish_seen_subcommand_from approve' -f
+complete -c aflyx -n '__fish_seen_subcommand_from workflow; and __fish_seen_subcommand_from approve; and not __fish_contains_opt revoke no-revoke' -l revoke -d 'Revoke approval'
+complete -c aflyx -n '__fish_seen_subcommand_from workflow; and __fish_seen_subcommand_from approve; and not __fish_contains_opt revoke no-revoke' -l no-revoke -d 'Disable revoke'
+complete -c aflyx -n '__fish_seen_subcommand_from workflow; and __fish_seen_subcommand_from approve; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt revoke no-revoke' -f -a '--revoke' -d 'Revoke approval'
+complete -c aflyx -n '__fish_seen_subcommand_from workflow; and __fish_seen_subcommand_from approve; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt revoke no-revoke' -f -a '--no-revoke' -d 'Disable revoke'
+complete -c aflyx -n '__fish_seen_subcommand_from workflow; and not __fish_seen_subcommand_from list get create update validate approve disable delete run runs export import' -a 'enable' -d 'Enable a workflow'
+complete -c aflyx -n '__fish_seen_subcommand_from workflow; and __fish_seen_subcommand_from enable' -f
+complete -c aflyx -n '__fish_seen_subcommand_from workflow; and not __fish_seen_subcommand_from list get create update validate approve enable delete run runs export import' -a 'disable' -d 'Disable a workflow'
+complete -c aflyx -n '__fish_seen_subcommand_from workflow; and __fish_seen_subcommand_from disable' -f
+complete -c aflyx -n '__fish_seen_subcommand_from workflow; and not __fish_seen_subcommand_from list get create update validate approve enable disable run runs export import' -a 'delete' -d 'Delete a workflow'
+complete -c aflyx -n '__fish_seen_subcommand_from workflow; and __fish_seen_subcommand_from delete' -f
+complete -c aflyx -n '__fish_seen_subcommand_from workflow; and not __fish_seen_subcommand_from list get create update validate approve enable disable delete runs export import' -a 'run' -d 'Run a workflow through the native engine'
+complete -c aflyx -n '__fish_seen_subcommand_from workflow; and __fish_seen_subcommand_from run' -f
+complete -c aflyx -n '__fish_seen_subcommand_from workflow; and __fish_seen_subcommand_from run; and begin; not __fish_contains_opt directory; or contains -- (commandline -poc)[-1] --directory; end' -l directory -d 'Workspace directory for the run' -r -f
+complete -c aflyx -n '__fish_seen_subcommand_from workflow; and __fish_seen_subcommand_from run; and begin; not __fish_contains_opt session; or contains -- (commandline -poc)[-1] --session; end' -l session -d 'Existing session ID (same workspace)' -r -f
+complete -c aflyx -n '__fish_seen_subcommand_from workflow; and __fish_seen_subcommand_from run; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt directory' -f -a '--directory' -d 'Workspace directory for the run'
+complete -c aflyx -n '__fish_seen_subcommand_from workflow; and __fish_seen_subcommand_from run; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt session' -f -a '--session' -d 'Existing session ID (same workspace)'
+complete -c aflyx -n '__fish_seen_subcommand_from workflow; and not __fish_seen_subcommand_from list get create update validate approve enable disable delete run export import' -a 'runs' -d 'List workflow runs'
+complete -c aflyx -n '__fish_seen_subcommand_from workflow; and __fish_seen_subcommand_from runs' -f
+complete -c aflyx -n '__fish_seen_subcommand_from workflow; and __fish_seen_subcommand_from runs; and begin; not __fish_contains_opt limit; or contains -- (commandline -poc)[-1] --limit; end' -l limit -r -f
+complete -c aflyx -n '__fish_seen_subcommand_from workflow; and __fish_seen_subcommand_from runs; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt limit' -f -a '--limit'
+complete -c aflyx -n '__fish_seen_subcommand_from workflow; and not __fish_seen_subcommand_from list get create update validate approve enable disable delete run runs import' -a 'export' -d 'Export a workflow as JSON'
+complete -c aflyx -n '__fish_seen_subcommand_from workflow; and __fish_seen_subcommand_from export' -f
+complete -c aflyx -n '__fish_seen_subcommand_from workflow; and not __fish_seen_subcommand_from list get create update validate approve enable disable delete run runs export' -a 'import' -d 'Import a workflow from JSON'
+complete -c aflyx -n '__fish_seen_subcommand_from workflow; and __fish_seen_subcommand_from import' -f
+complete -c aflyx -n '__fish_seen_subcommand_from task; and not __fish_seen_subcommand_from create get claim complete fail dependencies depend undepend' -a 'list' -d 'List tasks'
+complete -c aflyx -n '__fish_seen_subcommand_from task; and __fish_seen_subcommand_from list' -f
+complete -c aflyx -n '__fish_seen_subcommand_from task; and __fish_seen_subcommand_from list; and begin; not __fish_contains_opt project; or contains -- (commandline -poc)[-1] --project; end' -l project -d 'Project ID' -r -f
+complete -c aflyx -n '__fish_seen_subcommand_from task; and __fish_seen_subcommand_from list; and begin; not __fish_contains_opt state; or contains -- (commandline -poc)[-1] --state; end' -l state -d 'Filter by state' -r -f
+complete -c aflyx -n '__fish_seen_subcommand_from task; and __fish_seen_subcommand_from list; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt project' -f -a '--project' -d 'Project ID'
+complete -c aflyx -n '__fish_seen_subcommand_from task; and __fish_seen_subcommand_from list; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt state' -f -a '--state' -d 'Filter by state'
+complete -c aflyx -n '__fish_seen_subcommand_from task; and not __fish_seen_subcommand_from list get claim complete fail dependencies depend undepend' -a 'create' -d 'Create a task'
+complete -c aflyx -n '__fish_seen_subcommand_from task; and __fish_seen_subcommand_from create' -f
+complete -c aflyx -n '__fish_seen_subcommand_from task; and __fish_seen_subcommand_from create; and begin; not __fish_contains_opt project; or contains -- (commandline -poc)[-1] --project; end' -l project -d 'Project ID' -r -f
+complete -c aflyx -n '__fish_seen_subcommand_from task; and __fish_seen_subcommand_from create; and begin; not __fish_contains_opt title; or contains -- (commandline -poc)[-1] --title; end' -l title -d 'Task title' -r -f
+complete -c aflyx -n '__fish_seen_subcommand_from task; and __fish_seen_subcommand_from create; and begin; not __fish_contains_opt description; or contains -- (commandline -poc)[-1] --description; end' -l description -r -f
+complete -c aflyx -n '__fish_seen_subcommand_from task; and __fish_seen_subcommand_from create; and begin; not __fish_contains_opt priority; or contains -- (commandline -poc)[-1] --priority; end' -l priority -r -f
+complete -c aflyx -n '__fish_seen_subcommand_from task; and __fish_seen_subcommand_from create; and begin; not __fish_contains_opt max-attempts; or contains -- (commandline -poc)[-1] --max-attempts; end' -l max-attempts -r -f
+complete -c aflyx -n '__fish_seen_subcommand_from task; and __fish_seen_subcommand_from create; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt project' -f -a '--project' -d 'Project ID'
+complete -c aflyx -n '__fish_seen_subcommand_from task; and __fish_seen_subcommand_from create; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt title' -f -a '--title' -d 'Task title'
+complete -c aflyx -n '__fish_seen_subcommand_from task; and __fish_seen_subcommand_from create; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt description' -f -a '--description'
+complete -c aflyx -n '__fish_seen_subcommand_from task; and __fish_seen_subcommand_from create; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt priority' -f -a '--priority'
+complete -c aflyx -n '__fish_seen_subcommand_from task; and __fish_seen_subcommand_from create; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt max-attempts' -f -a '--max-attempts'
+complete -c aflyx -n '__fish_seen_subcommand_from task; and not __fish_seen_subcommand_from list create claim complete fail dependencies depend undepend' -a 'get' -d 'Get one task'
+complete -c aflyx -n '__fish_seen_subcommand_from task; and __fish_seen_subcommand_from get' -f
+complete -c aflyx -n '__fish_seen_subcommand_from task; and not __fish_seen_subcommand_from list create get complete fail dependencies depend undepend' -a 'claim' -d 'Claim a task'
+complete -c aflyx -n '__fish_seen_subcommand_from task; and __fish_seen_subcommand_from claim' -f
+complete -c aflyx -n '__fish_seen_subcommand_from task; and __fish_seen_subcommand_from claim; and begin; not __fish_contains_opt worker; or contains -- (commandline -poc)[-1] --worker; end' -l worker -d 'Worker ID' -r -f
+complete -c aflyx -n '__fish_seen_subcommand_from task; and __fish_seen_subcommand_from claim; and begin; not __fish_contains_opt lease-ms; or contains -- (commandline -poc)[-1] --lease-ms; end' -l lease-ms -r -f
+complete -c aflyx -n '__fish_seen_subcommand_from task; and __fish_seen_subcommand_from claim; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt worker' -f -a '--worker' -d 'Worker ID'
+complete -c aflyx -n '__fish_seen_subcommand_from task; and __fish_seen_subcommand_from claim; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt lease-ms' -f -a '--lease-ms'
+complete -c aflyx -n '__fish_seen_subcommand_from task; and not __fish_seen_subcommand_from list create get claim fail dependencies depend undepend' -a 'complete' -d 'Complete a task'
+complete -c aflyx -n '__fish_seen_subcommand_from task; and __fish_seen_subcommand_from complete' -f
+complete -c aflyx -n '__fish_seen_subcommand_from task; and __fish_seen_subcommand_from complete; and begin; not __fish_contains_opt output; or contains -- (commandline -poc)[-1] --output; end' -l output -r -f
+complete -c aflyx -n '__fish_seen_subcommand_from task; and __fish_seen_subcommand_from complete; and begin; not __fish_contains_opt worker; or contains -- (commandline -poc)[-1] --worker; end' -l worker -r -f
+complete -c aflyx -n '__fish_seen_subcommand_from task; and __fish_seen_subcommand_from complete; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt output' -f -a '--output'
+complete -c aflyx -n '__fish_seen_subcommand_from task; and __fish_seen_subcommand_from complete; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt worker' -f -a '--worker'
+complete -c aflyx -n '__fish_seen_subcommand_from task; and not __fish_seen_subcommand_from list create get claim complete dependencies depend undepend' -a 'fail' -d 'Fail a task'
+complete -c aflyx -n '__fish_seen_subcommand_from task; and __fish_seen_subcommand_from fail' -f
+complete -c aflyx -n '__fish_seen_subcommand_from task; and __fish_seen_subcommand_from fail; and begin; not __fish_contains_opt error; or contains -- (commandline -poc)[-1] --error; end' -l error -d 'Failure reason' -r -f
+complete -c aflyx -n '__fish_seen_subcommand_from task; and __fish_seen_subcommand_from fail; and begin; not __fish_contains_opt retry-at; or contains -- (commandline -poc)[-1] --retry-at; end' -l retry-at -r -f
+complete -c aflyx -n '__fish_seen_subcommand_from task; and __fish_seen_subcommand_from fail; and begin; not __fish_contains_opt worker; or contains -- (commandline -poc)[-1] --worker; end' -l worker -r -f
+complete -c aflyx -n '__fish_seen_subcommand_from task; and __fish_seen_subcommand_from fail; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt error' -f -a '--error' -d 'Failure reason'
+complete -c aflyx -n '__fish_seen_subcommand_from task; and __fish_seen_subcommand_from fail; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt retry-at' -f -a '--retry-at'
+complete -c aflyx -n '__fish_seen_subcommand_from task; and __fish_seen_subcommand_from fail; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt worker' -f -a '--worker'
+complete -c aflyx -n '__fish_seen_subcommand_from task; and not __fish_seen_subcommand_from list create get claim complete fail depend undepend' -a 'dependencies' -d 'List task dependencies'
+complete -c aflyx -n '__fish_seen_subcommand_from task; and __fish_seen_subcommand_from dependencies' -f
+complete -c aflyx -n '__fish_seen_subcommand_from task; and not __fish_seen_subcommand_from list create get claim complete fail dependencies undepend' -a 'depend' -d 'Add a task dependency'
+complete -c aflyx -n '__fish_seen_subcommand_from task; and __fish_seen_subcommand_from depend' -f
+complete -c aflyx -n '__fish_seen_subcommand_from task; and not __fish_seen_subcommand_from list create get claim complete fail dependencies depend' -a 'undepend' -d 'Remove a task dependency'
+complete -c aflyx -n '__fish_seen_subcommand_from task; and __fish_seen_subcommand_from undepend' -f
+complete -c aflyx -n '__fish_seen_subcommand_from memory; and not __fish_seen_subcommand_from search add get forget supersede' -a 'list' -d 'List memories'
+complete -c aflyx -n '__fish_seen_subcommand_from memory; and __fish_seen_subcommand_from list' -f
+complete -c aflyx -n '__fish_seen_subcommand_from memory; and __fish_seen_subcommand_from list; and begin; not __fish_contains_opt scope; or contains -- (commandline -poc)[-1] --scope; end' -l scope -d 'Memory scope' -r -f
+complete -c aflyx -n '__fish_seen_subcommand_from memory; and __fish_seen_subcommand_from list; and begin; not __fish_contains_opt scope-id; or contains -- (commandline -poc)[-1] --scope-id; end' -l scope-id -d 'Scope identifier' -r -f
+complete -c aflyx -n '__fish_seen_subcommand_from memory; and __fish_seen_subcommand_from list; and not __fish_contains_opt include-forgotten no-include-forgotten' -l include-forgotten
+complete -c aflyx -n '__fish_seen_subcommand_from memory; and __fish_seen_subcommand_from list; and not __fish_contains_opt include-forgotten no-include-forgotten' -l no-include-forgotten
+complete -c aflyx -n '__fish_seen_subcommand_from memory; and __fish_seen_subcommand_from list; and begin; not __fish_contains_opt limit; or contains -- (commandline -poc)[-1] --limit; end' -l limit -r -f
+complete -c aflyx -n '__fish_seen_subcommand_from memory; and __fish_seen_subcommand_from list; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt scope' -f -a '--scope' -d 'Memory scope'
+complete -c aflyx -n '__fish_seen_subcommand_from memory; and __fish_seen_subcommand_from list; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt scope-id' -f -a '--scope-id' -d 'Scope identifier'
+complete -c aflyx -n '__fish_seen_subcommand_from memory; and __fish_seen_subcommand_from list; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt include-forgotten no-include-forgotten' -f -a '--include-forgotten'
+complete -c aflyx -n '__fish_seen_subcommand_from memory; and __fish_seen_subcommand_from list; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt include-forgotten no-include-forgotten' -f -a '--no-include-forgotten'
+complete -c aflyx -n '__fish_seen_subcommand_from memory; and __fish_seen_subcommand_from list; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt limit' -f -a '--limit'
+complete -c aflyx -n '__fish_seen_subcommand_from memory; and not __fish_seen_subcommand_from list add get forget supersede' -a 'search' -d 'Search memories'
+complete -c aflyx -n '__fish_seen_subcommand_from memory; and __fish_seen_subcommand_from search' -f
+complete -c aflyx -n '__fish_seen_subcommand_from memory; and __fish_seen_subcommand_from search; and begin; not __fish_contains_opt scope; or contains -- (commandline -poc)[-1] --scope; end' -l scope -r -f
+complete -c aflyx -n '__fish_seen_subcommand_from memory; and __fish_seen_subcommand_from search; and begin; not __fish_contains_opt scope-id; or contains -- (commandline -poc)[-1] --scope-id; end' -l scope-id -r -f
+complete -c aflyx -n '__fish_seen_subcommand_from memory; and __fish_seen_subcommand_from search; and begin; not __fish_contains_opt limit; or contains -- (commandline -poc)[-1] --limit; end' -l limit -r -f
+complete -c aflyx -n '__fish_seen_subcommand_from memory; and __fish_seen_subcommand_from search; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt scope' -f -a '--scope'
+complete -c aflyx -n '__fish_seen_subcommand_from memory; and __fish_seen_subcommand_from search; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt scope-id' -f -a '--scope-id'
+complete -c aflyx -n '__fish_seen_subcommand_from memory; and __fish_seen_subcommand_from search; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt limit' -f -a '--limit'
+complete -c aflyx -n '__fish_seen_subcommand_from memory; and not __fish_seen_subcommand_from list search get forget supersede' -a 'add' -d 'Add a memory'
+complete -c aflyx -n '__fish_seen_subcommand_from memory; and __fish_seen_subcommand_from add' -f
+complete -c aflyx -n '__fish_seen_subcommand_from memory; and __fish_seen_subcommand_from add; and begin; not __fish_contains_opt scope; or contains -- (commandline -poc)[-1] --scope; end' -l scope -d 'Memory scope' -r -f
+complete -c aflyx -n '__fish_seen_subcommand_from memory; and __fish_seen_subcommand_from add; and begin; not __fish_contains_opt scope-id; or contains -- (commandline -poc)[-1] --scope-id; end' -l scope-id -d 'Scope identifier' -r -f
+complete -c aflyx -n '__fish_seen_subcommand_from memory; and __fish_seen_subcommand_from add; and begin; not __fish_contains_opt content; or contains -- (commandline -poc)[-1] --content; end' -l content -d 'Memory content' -r -f
+complete -c aflyx -n '__fish_seen_subcommand_from memory; and __fish_seen_subcommand_from add; and begin; not __fish_contains_opt kind; or contains -- (commandline -poc)[-1] --kind; end' -l kind -r -f
+complete -c aflyx -n '__fish_seen_subcommand_from memory; and __fish_seen_subcommand_from add; and begin; not __fish_contains_opt source; or contains -- (commandline -poc)[-1] --source; end' -l source -r -f
+complete -c aflyx -n '__fish_seen_subcommand_from memory; and __fish_seen_subcommand_from add; and begin; not __fish_contains_opt confidence; or contains -- (commandline -poc)[-1] --confidence; end' -l confidence -r -f
+complete -c aflyx -n '__fish_seen_subcommand_from memory; and __fish_seen_subcommand_from add; and begin; not __fish_contains_opt expires-at; or contains -- (commandline -poc)[-1] --expires-at; end' -l expires-at -r -f
+complete -c aflyx -n '__fish_seen_subcommand_from memory; and __fish_seen_subcommand_from add; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt scope' -f -a '--scope' -d 'Memory scope'
+complete -c aflyx -n '__fish_seen_subcommand_from memory; and __fish_seen_subcommand_from add; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt scope-id' -f -a '--scope-id' -d 'Scope identifier'
+complete -c aflyx -n '__fish_seen_subcommand_from memory; and __fish_seen_subcommand_from add; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt content' -f -a '--content' -d 'Memory content'
+complete -c aflyx -n '__fish_seen_subcommand_from memory; and __fish_seen_subcommand_from add; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt kind' -f -a '--kind'
+complete -c aflyx -n '__fish_seen_subcommand_from memory; and __fish_seen_subcommand_from add; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt source' -f -a '--source'
+complete -c aflyx -n '__fish_seen_subcommand_from memory; and __fish_seen_subcommand_from add; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt confidence' -f -a '--confidence'
+complete -c aflyx -n '__fish_seen_subcommand_from memory; and __fish_seen_subcommand_from add; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt expires-at' -f -a '--expires-at'
+complete -c aflyx -n '__fish_seen_subcommand_from memory; and not __fish_seen_subcommand_from list search add forget supersede' -a 'get' -d 'Get one memory'
+complete -c aflyx -n '__fish_seen_subcommand_from memory; and __fish_seen_subcommand_from get' -f
+complete -c aflyx -n '__fish_seen_subcommand_from memory; and not __fish_seen_subcommand_from list search add get supersede' -a 'forget' -d 'Forget a memory'
+complete -c aflyx -n '__fish_seen_subcommand_from memory; and __fish_seen_subcommand_from forget' -f
+complete -c aflyx -n '__fish_seen_subcommand_from memory; and not __fish_seen_subcommand_from list search add get forget' -a 'supersede' -d 'Supersede a memory'
+complete -c aflyx -n '__fish_seen_subcommand_from memory; and __fish_seen_subcommand_from supersede' -f
+complete -c aflyx -n '__fish_seen_subcommand_from cron; and not __fish_seen_subcommand_from ' -a 'next' -d 'Evaluate the next cron occurrence'
+complete -c aflyx -n '__fish_seen_subcommand_from cron; and __fish_seen_subcommand_from next' -f
+complete -c aflyx -n '__fish_seen_subcommand_from cron; and __fish_seen_subcommand_from next; and begin; not __fish_contains_opt timezone; or contains -- (commandline -poc)[-1] --timezone; end' -l timezone -d 'IANA timezone name' -r -f
+complete -c aflyx -n '__fish_seen_subcommand_from cron; and __fish_seen_subcommand_from next; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt timezone' -f -a '--timezone' -d 'IANA timezone name'
 ###-end-aflyx-completions-###

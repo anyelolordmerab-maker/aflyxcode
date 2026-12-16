@@ -4,11 +4,11 @@
 # Static completion script for Zsh
 #
 # Installation:
-#   aflyx --completions zsh > ~/.zsh/completions/_ocd
+#   aflyx --completions zsh > ~/.zsh/completions/_aflyx
 #   then add ~/.zsh/completions to your fpath
 #
 
-_ocd() {
+_aflyx() {
   local context state state_descr line
   typeset -A opt_args
 
@@ -16,7 +16,7 @@ _ocd() {
   commands=(
     'upgrade:Upgrade aflyx to the latest GitHub release, or to the given version'
     'update:Upgrade aflyx to the latest GitHub release, or to the given version'
-    'uninstall:Uninstall OpenCode, keeping session data, configuration, and state'
+    'uninstall:Uninstall AflyxCode, keeping session data, configuration, and state'
     'acp:Start an Agent Client Protocol server'
     'api:Make a request to the running server'
     'debug:Debugging and troubleshooting tools'
@@ -26,13 +26,17 @@ _ocd() {
     'models:List all available models'
     'stats:Show shareable usage statistics'
     'mini:Start the minimal interactive interface'
-    'run:Run OpenCode with a message'
+    'run:Run AflyxCode with a message'
     'session:Manage sessions'
     'service:Manage the background server'
     'reload:Reload configuration'
     'machine:Manage remote machines'
     'pair:Print one-time links to connect a browser or app'
     'serve:Start the v2 API and web server'
+    'workflow:Manage durable AflyxCode workflows'
+    'task:Manage durable AflyxCode tasks'
+    'memory:Manage durable AflyxCode memories'
+    'cron:Cron scheduling utilities'
   )
 
   local -a specs
@@ -51,7 +55,7 @@ _ocd() {
     '(--prompt -p)-p[Prompt to use]:value:'
     -
     parent-arguments
-    ':Directory to start OpenCode in:'
+    ':Directory to start AflyxCode in:'
     -
     subcommands
     '1:command:->command'
@@ -67,68 +71,80 @@ _ocd() {
     args)
       case "$words[1]" in
         upgrade)
-          _ocd_upgrade
+          _aflyx_upgrade
           ;;
         update)
-          _ocd_update
+          _aflyx_update
           ;;
         uninstall)
-          _ocd_uninstall
+          _aflyx_uninstall
           ;;
         acp)
-          _ocd_acp
+          _aflyx_acp
           ;;
         api)
-          _ocd_api
+          _aflyx_api
           ;;
         debug)
-          _ocd_debug
+          _aflyx_debug
           ;;
         auth)
-          _ocd_auth
+          _aflyx_auth
           ;;
         mcp)
-          _ocd_mcp
+          _aflyx_mcp
           ;;
         plugin)
-          _ocd_plugin
+          _aflyx_plugin
           ;;
         models)
-          _ocd_models
+          _aflyx_models
           ;;
         stats)
-          _ocd_stats
+          _aflyx_stats
           ;;
         mini)
-          _ocd_mini
+          _aflyx_mini
           ;;
         run)
-          _ocd_run
+          _aflyx_run
           ;;
         session)
-          _ocd_session
+          _aflyx_session
           ;;
         service)
-          _ocd_service
+          _aflyx_service
           ;;
         reload)
-          _ocd_reload
+          _aflyx_reload
           ;;
         machine)
-          _ocd_machine
+          _aflyx_machine
           ;;
         pair)
-          _ocd_pair
+          _aflyx_pair
           ;;
         serve)
-          _ocd_serve
+          _aflyx_serve
+          ;;
+        workflow)
+          _aflyx_workflow
+          ;;
+        task)
+          _aflyx_task
+          ;;
+        memory)
+          _aflyx_memory
+          ;;
+        cron)
+          _aflyx_cron
           ;;
       esac
       ;;
   esac
 }
 
-_ocd_upgrade() {
+_aflyx_upgrade() {
   local -a specs
   specs=(
     '(--method -m)--method[Ignored\: aflyx installs only from its GitHub releases]:value:(curl npm pnpm bun yarn vp brew winget)'
@@ -141,7 +157,7 @@ _ocd_upgrade() {
   _arguments "${specs[@]}"
 }
 
-_ocd_update() {
+_aflyx_update() {
   local -a specs
   specs=(
     '(--method -m)--method[Ignored\: aflyx installs only from its GitHub releases]:value:(curl npm pnpm bun yarn vp brew winget)'
@@ -154,7 +170,7 @@ _ocd_update() {
   _arguments "${specs[@]}"
 }
 
-_ocd_uninstall() {
+_aflyx_uninstall() {
   local -a specs
   specs=(
     '(--dry-run --no-dry-run)--dry-run[Show what would be removed without removing]'
@@ -166,7 +182,7 @@ _ocd_uninstall() {
   _arguments "${specs[@]}"
 }
 
-_ocd_acp() {
+_aflyx_acp() {
   local -a specs
   specs=(
     '(--login --no-login)--login[Run auth login instead of starting the server]'
@@ -175,7 +191,7 @@ _ocd_acp() {
   _arguments "${specs[@]}"
 }
 
-_ocd_api() {
+_aflyx_api() {
   local -a specs
   specs=(
     '(--data -d)--data[Request body]:value:'
@@ -188,7 +204,7 @@ _ocd_api() {
   _arguments "${specs[@]}"
 }
 
-_ocd_debug() {
+_aflyx_debug() {
   local context state state_descr line
   typeset -A opt_args
 
@@ -215,29 +231,29 @@ _ocd_debug() {
     args)
       case "$words[1]" in
         agents)
-          _ocd_debug_agents
+          _aflyx_debug_agents
           ;;
         config)
-          _ocd_debug_config
+          _aflyx_debug_config
           ;;
         heap-dump)
-          _ocd_debug_heap_dump
+          _aflyx_debug_heap_dump
           ;;
         paths)
-          _ocd_debug_paths
+          _aflyx_debug_paths
           ;;
       esac
       ;;
   esac
 }
 
-_ocd_debug_agents() {
+_aflyx_debug_agents() {
 }
 
-_ocd_debug_config() {
+_aflyx_debug_config() {
 }
 
-_ocd_debug_heap_dump() {
+_aflyx_debug_heap_dump() {
   local -a specs
   specs=(
     '(--directory)--directory[Directory to write the snapshot into instead of the server'\''s log directory]:value:'
@@ -245,7 +261,7 @@ _ocd_debug_heap_dump() {
   _arguments "${specs[@]}"
 }
 
-_ocd_debug_paths() {
+_aflyx_debug_paths() {
   local -a specs
   specs=(
     ':Print only one path\: db, home, data, config, cache, state, tmp, bin, log, repos:(db home data config cache state tmp bin log repos)'
@@ -253,7 +269,7 @@ _ocd_debug_paths() {
   _arguments "${specs[@]}"
 }
 
-_ocd_auth() {
+_aflyx_auth() {
   local context state state_descr line
   typeset -A opt_args
 
@@ -282,29 +298,29 @@ _ocd_auth() {
     args)
       case "$words[1]" in
         list)
-          _ocd_auth_list
+          _aflyx_auth_list
           ;;
         login)
-          _ocd_auth_login
+          _aflyx_auth_login
           ;;
         logout)
-          _ocd_auth_logout
+          _aflyx_auth_logout
           ;;
         export)
-          _ocd_auth_export
+          _aflyx_auth_export
           ;;
         import)
-          _ocd_auth_import
+          _aflyx_auth_import
           ;;
         switch)
-          _ocd_auth_switch
+          _aflyx_auth_switch
           ;;
       esac
       ;;
   esac
 }
 
-_ocd_auth_list() {
+_aflyx_auth_list() {
   local -a specs
   specs=(
     '(--format)--format[Output format]:value:(default json)'
@@ -312,7 +328,7 @@ _ocd_auth_list() {
   _arguments "${specs[@]}"
 }
 
-_ocd_auth_login() {
+_aflyx_auth_login() {
   local -a specs
   specs=(
     '(--method)--method[Authentication method ID]:value:'
@@ -322,7 +338,7 @@ _ocd_auth_login() {
   _arguments "${specs[@]}"
 }
 
-_ocd_auth_logout() {
+_aflyx_auth_logout() {
   local -a specs
   specs=(
     ':Integration ID or name:'
@@ -331,7 +347,7 @@ _ocd_auth_logout() {
   _arguments "${specs[@]}"
 }
 
-_ocd_auth_export() {
+_aflyx_auth_export() {
   local -a specs
   specs=(
     ':Integration ID or name (exports every integration when omitted):'
@@ -339,7 +355,7 @@ _ocd_auth_export() {
   _arguments "${specs[@]}"
 }
 
-_ocd_auth_import() {
+_aflyx_auth_import() {
   local -a specs
   specs=(
     ':JSON file to import (reads stdin when omitted):'
@@ -347,7 +363,7 @@ _ocd_auth_import() {
   _arguments "${specs[@]}"
 }
 
-_ocd_auth_switch() {
+_aflyx_auth_switch() {
   local -a specs
   specs=(
     ':Integration ID or name:'
@@ -356,7 +372,7 @@ _ocd_auth_switch() {
   _arguments "${specs[@]}"
 }
 
-_ocd_mcp() {
+_aflyx_mcp() {
   local context state state_descr line
   typeset -A opt_args
 
@@ -383,26 +399,26 @@ _ocd_mcp() {
     args)
       case "$words[1]" in
         list)
-          _ocd_mcp_list
+          _aflyx_mcp_list
           ;;
         add)
-          _ocd_mcp_add
+          _aflyx_mcp_add
           ;;
         auth)
-          _ocd_mcp_auth
+          _aflyx_mcp_auth
           ;;
         logout)
-          _ocd_mcp_logout
+          _aflyx_mcp_logout
           ;;
       esac
       ;;
   esac
 }
 
-_ocd_mcp_list() {
+_aflyx_mcp_list() {
 }
 
-_ocd_mcp_add() {
+_aflyx_mcp_add() {
   local -a specs
   specs=(
     '(--url)--url[URL for a remote MCP server]:value:'
@@ -416,7 +432,7 @@ _ocd_mcp_add() {
   _arguments "${specs[@]}"
 }
 
-_ocd_mcp_auth() {
+_aflyx_mcp_auth() {
   local -a specs
   specs=(
     ':Name of the MCP server:'
@@ -424,7 +440,7 @@ _ocd_mcp_auth() {
   _arguments "${specs[@]}"
 }
 
-_ocd_mcp_logout() {
+_aflyx_mcp_logout() {
   local -a specs
   specs=(
     ':Name of the MCP server:'
@@ -432,7 +448,7 @@ _ocd_mcp_logout() {
   _arguments "${specs[@]}"
 }
 
-_ocd_plugin() {
+_aflyx_plugin() {
   local context state state_descr line
   typeset -A opt_args
 
@@ -460,26 +476,26 @@ _ocd_plugin() {
     args)
       case "$words[1]" in
         list)
-          _ocd_plugin_list
+          _aflyx_plugin_list
           ;;
         add)
-          _ocd_plugin_add
+          _aflyx_plugin_add
           ;;
         check)
-          _ocd_plugin_check
+          _aflyx_plugin_check
           ;;
         update)
-          _ocd_plugin_update
+          _aflyx_plugin_update
           ;;
         remove)
-          _ocd_plugin_remove
+          _aflyx_plugin_remove
           ;;
       esac
       ;;
   esac
 }
 
-_ocd_plugin_list() {
+_aflyx_plugin_list() {
   local -a specs
   specs=(
     '(--builtin --no-builtin)--builtin[Include built-in server plugins]'
@@ -488,7 +504,7 @@ _ocd_plugin_list() {
   _arguments "${specs[@]}"
 }
 
-_ocd_plugin_add() {
+_aflyx_plugin_add() {
   local -a specs
   specs=(
     ':npm registry or Git package specifier:'
@@ -496,7 +512,7 @@ _ocd_plugin_add() {
   _arguments "${specs[@]}"
 }
 
-_ocd_plugin_check() {
+_aflyx_plugin_check() {
   local -a specs
   specs=(
     ':Configured package target:'
@@ -504,7 +520,7 @@ _ocd_plugin_check() {
   _arguments "${specs[@]}"
 }
 
-_ocd_plugin_update() {
+_aflyx_plugin_update() {
   local -a specs
   specs=(
     ':Configured package target; omit to update all outdated plugins:'
@@ -512,7 +528,7 @@ _ocd_plugin_update() {
   _arguments "${specs[@]}"
 }
 
-_ocd_plugin_remove() {
+_aflyx_plugin_remove() {
   local -a specs
   specs=(
     ':configured package specifier:'
@@ -520,10 +536,10 @@ _ocd_plugin_remove() {
   _arguments "${specs[@]}"
 }
 
-_ocd_models() {
+_aflyx_models() {
 }
 
-_ocd_stats() {
+_aflyx_stats() {
   local -a specs
   specs=(
     '(--days)--days[Show the last N days; 0 means today]:integer:'
@@ -546,7 +562,7 @@ _ocd_stats() {
   _arguments "${specs[@]}"
 }
 
-_ocd_mini() {
+_aflyx_mini() {
   local -a specs
   specs=(
     '(--continue -c --no-continue)--continue[Continue the last session]'
@@ -568,7 +584,7 @@ _ocd_mini() {
   _arguments "${specs[@]}"
 }
 
-_ocd_run() {
+_aflyx_run() {
   local -a specs
   specs=(
     '(--continue -c --no-continue)--continue[Continue the last session]'
@@ -598,7 +614,7 @@ _ocd_run() {
   _arguments "${specs[@]}"
 }
 
-_ocd_session() {
+_aflyx_session() {
   local context state state_descr line
   typeset -A opt_args
 
@@ -625,23 +641,23 @@ _ocd_session() {
     args)
       case "$words[1]" in
         list)
-          _ocd_session_list
+          _aflyx_session_list
           ;;
         delete)
-          _ocd_session_delete
+          _aflyx_session_delete
           ;;
         export)
-          _ocd_session_export
+          _aflyx_session_export
           ;;
         import)
-          _ocd_session_import
+          _aflyx_session_import
           ;;
       esac
       ;;
   esac
 }
 
-_ocd_session_list() {
+_aflyx_session_list() {
   local -a specs
   specs=(
     '(--max-count -n)--max-count[Limit to N most recent sessions (default\: 100)]:integer:'
@@ -651,7 +667,7 @@ _ocd_session_list() {
   _arguments "${specs[@]}"
 }
 
-_ocd_session_delete() {
+_aflyx_session_delete() {
   local -a specs
   specs=(
     ':Session ID to delete:'
@@ -659,7 +675,7 @@ _ocd_session_delete() {
   _arguments "${specs[@]}"
 }
 
-_ocd_session_export() {
+_aflyx_session_export() {
   local -a specs
   specs=(
     '(--sanitize --no-sanitize)--sanitize[Redact sensitive transcript and file data]'
@@ -669,7 +685,7 @@ _ocd_session_export() {
   _arguments "${specs[@]}"
 }
 
-_ocd_session_import() {
+_aflyx_session_import() {
   local -a specs
   specs=(
     '(--directory)--directory[Directory in which to import the session]:value:'
@@ -678,7 +694,7 @@ _ocd_session_import() {
   _arguments "${specs[@]}"
 }
 
-_ocd_service() {
+_aflyx_service() {
   local context state state_descr line
   typeset -A opt_args
 
@@ -708,44 +724,44 @@ _ocd_service() {
     args)
       case "$words[1]" in
         start)
-          _ocd_service_start
+          _aflyx_service_start
           ;;
         restart)
-          _ocd_service_restart
+          _aflyx_service_restart
           ;;
         status)
-          _ocd_service_status
+          _aflyx_service_status
           ;;
         stop)
-          _ocd_service_stop
+          _aflyx_service_stop
           ;;
         get)
-          _ocd_service_get
+          _aflyx_service_get
           ;;
         set)
-          _ocd_service_set
+          _aflyx_service_set
           ;;
         unset)
-          _ocd_service_unset
+          _aflyx_service_unset
           ;;
       esac
       ;;
   esac
 }
 
-_ocd_service_start() {
+_aflyx_service_start() {
 }
 
-_ocd_service_restart() {
+_aflyx_service_restart() {
 }
 
-_ocd_service_status() {
+_aflyx_service_status() {
 }
 
-_ocd_service_stop() {
+_aflyx_service_stop() {
 }
 
-_ocd_service_get() {
+_aflyx_service_get() {
   local -a specs
   specs=(
     ':Service setting or env:'
@@ -754,7 +770,7 @@ _ocd_service_get() {
   _arguments "${specs[@]}"
 }
 
-_ocd_service_set() {
+_aflyx_service_set() {
   local -a specs
   specs=(
     ':Service setting or env:'
@@ -764,7 +780,7 @@ _ocd_service_set() {
   _arguments "${specs[@]}"
 }
 
-_ocd_service_unset() {
+_aflyx_service_unset() {
   local -a specs
   specs=(
     ':Service setting or env:'
@@ -773,10 +789,10 @@ _ocd_service_unset() {
   _arguments "${specs[@]}"
 }
 
-_ocd_reload() {
+_aflyx_reload() {
 }
 
-_ocd_machine() {
+_aflyx_machine() {
   local context state state_descr line
   typeset -A opt_args
 
@@ -803,23 +819,23 @@ _ocd_machine() {
     args)
       case "$words[1]" in
         add)
-          _ocd_machine_add
+          _aflyx_machine_add
           ;;
         list)
-          _ocd_machine_list
+          _aflyx_machine_list
           ;;
         remove)
-          _ocd_machine_remove
+          _aflyx_machine_remove
           ;;
         update)
-          _ocd_machine_update
+          _aflyx_machine_update
           ;;
       esac
       ;;
   esac
 }
 
-_ocd_machine_add() {
+_aflyx_machine_add() {
   local -a specs
   specs=(
     '(--url)--url[Use an external HTTP(S) server URL in the join string]:value:'
@@ -830,10 +846,10 @@ _ocd_machine_add() {
   _arguments "${specs[@]}"
 }
 
-_ocd_machine_list() {
+_aflyx_machine_list() {
 }
 
-_ocd_machine_remove() {
+_aflyx_machine_remove() {
   local -a specs
   specs=(
     ':Name of the machine:'
@@ -841,7 +857,7 @@ _ocd_machine_remove() {
   _arguments "${specs[@]}"
 }
 
-_ocd_machine_update() {
+_aflyx_machine_update() {
   local -a specs
   specs=(
     '(--all --no-all)--all[Update every online machine]'
@@ -856,7 +872,7 @@ _ocd_machine_update() {
   _arguments "${specs[@]}"
 }
 
-_ocd_pair() {
+_aflyx_pair() {
   local -a specs
   specs=(
     '(--url)--url[Use an external HTTP(S) server URL in pairing links]:value:'
@@ -869,7 +885,7 @@ _ocd_pair() {
   _arguments "${specs[@]}"
 }
 
-_ocd_serve() {
+_aflyx_serve() {
   local -a specs
   specs=(
     '(--hostname)--hostname:value:'
@@ -885,8 +901,500 @@ _ocd_serve() {
 
 # Handle both direct invocation and autoload
 if [[ "${zsh_eval_context[-1]}" == "loadautofunc" ]]; then
-  _ocd "$@"
+  _aflyx "$@"
 else
-  compdef _ocd aflyx
+  compdef _aflyx aflyx
 fi
 ###-end-aflyx-completions-###
+
+_aflyx_workflow() {
+  local context state state_descr line
+  typeset -A opt_args
+
+  local -a commands
+  commands=(
+    'list:List workflows'
+    'get:Get one workflow'
+    'create:Create a workflow'
+    'update:Replace a workflow spec'
+    'validate:Validate a workflow spec'
+    'approve:Approve or revoke a workflow'
+    'enable:Enable a workflow'
+    'disable:Disable a workflow'
+    'delete:Delete a workflow'
+    'run:Run a workflow through the native engine'
+    'runs:List workflow runs'
+    'export:Export a workflow as JSON'
+    'import:Import a workflow from JSON'
+  )
+
+  local -a specs
+  specs=(
+    '1:command:->command'
+    '*::arg:->args'
+  )
+
+  _arguments -C "${specs[@]}"
+
+  case "$state" in
+    command)
+      _describe -t commands 'commands' commands
+      ;;
+    args)
+      case "$words[1]" in
+        list)
+          _aflyx_workflow_list
+          ;;
+        get)
+          _aflyx_workflow_get
+          ;;
+        create)
+          _aflyx_workflow_create
+          ;;
+        update)
+          _aflyx_workflow_update
+          ;;
+        validate)
+          _aflyx_workflow_validate
+          ;;
+        approve)
+          _aflyx_workflow_approve
+          ;;
+        enable)
+          _aflyx_workflow_enable
+          ;;
+        disable)
+          _aflyx_workflow_disable
+          ;;
+        delete)
+          _aflyx_workflow_delete
+          ;;
+        run)
+          _aflyx_workflow_run
+          ;;
+        runs)
+          _aflyx_workflow_runs
+          ;;
+        export)
+          _aflyx_workflow_export
+          ;;
+        import)
+          _aflyx_workflow_import
+          ;;
+      esac
+      ;;
+  esac
+}
+
+_aflyx_workflow_list() {
+  local -a specs
+  specs=(
+  )
+  _arguments "${specs[@]}"
+}
+
+_aflyx_workflow_get() {
+  local -a specs
+  specs=(
+    ':Workflow ID:'
+  )
+  _arguments "${specs[@]}"
+}
+
+_aflyx_workflow_create() {
+  local -a specs
+  specs=(
+    '(--enabled --no-enabled)--enabled[Create the workflow enabled]'
+    '(--enabled --no-enabled)--no-enabled[Disable enabled]'
+    ':Workflow spec file or -:'
+  )
+  _arguments "${specs[@]}"
+}
+
+_aflyx_workflow_update() {
+  local -a specs
+  specs=(
+    ':Workflow ID:'
+    ':Workflow spec file or -:'
+  )
+  _arguments "${specs[@]}"
+}
+
+_aflyx_workflow_validate() {
+  local -a specs
+  specs=(
+    ':Workflow spec file or -:'
+  )
+  _arguments "${specs[@]}"
+}
+
+_aflyx_workflow_approve() {
+  local -a specs
+  specs=(
+    '(--revoke --no-revoke)--revoke[Revoke approval]'
+    '(--revoke --no-revoke)--no-revoke[Disable revoke]'
+    ':Workflow ID:'
+  )
+  _arguments "${specs[@]}"
+}
+
+_aflyx_workflow_enable() {
+  local -a specs
+  specs=(
+    ':Workflow ID:'
+  )
+  _arguments "${specs[@]}"
+}
+
+_aflyx_workflow_disable() {
+  local -a specs
+  specs=(
+    ':Workflow ID:'
+  )
+  _arguments "${specs[@]}"
+}
+
+_aflyx_workflow_delete() {
+  local -a specs
+  specs=(
+    ':Workflow ID:'
+  )
+  _arguments "${specs[@]}"
+}
+
+_aflyx_workflow_run() {
+  local -a specs
+  specs=(
+    '(--directory)--directory[Workspace directory for the run]:value:'
+    '(--session)--session[Existing session ID (same workspace)]:value:'
+    ':Workflow ID:'
+  )
+  _arguments "${specs[@]}"
+}
+
+_aflyx_workflow_runs() {
+  local -a specs
+  specs=(
+    '(--limit)--limit:integer:'
+    ':Workflow ID:'
+  )
+  _arguments "${specs[@]}"
+}
+
+_aflyx_workflow_export() {
+  local -a specs
+  specs=(
+    ':Workflow ID:'
+  )
+  _arguments "${specs[@]}"
+}
+
+_aflyx_workflow_import() {
+  local -a specs
+  specs=(
+    ':JSON file or -:'
+  )
+  _arguments "${specs[@]}"
+}
+
+_aflyx_task() {
+  local context state state_descr line
+  typeset -A opt_args
+
+  local -a commands
+  commands=(
+    'list:List tasks'
+    'create:Create a task'
+    'get:Get one task'
+    'claim:Claim a task'
+    'complete:Complete a task'
+    'fail:Fail a task'
+    'dependencies:List task dependencies'
+    'depend:Add a task dependency'
+    'undepend:Remove a task dependency'
+  )
+
+  local -a specs
+  specs=(
+    '1:command:->command'
+    '*::arg:->args'
+  )
+
+  _arguments -C "${specs[@]}"
+
+  case "$state" in
+    command)
+      _describe -t commands 'commands' commands
+      ;;
+    args)
+      case "$words[1]" in
+        list)
+          _aflyx_task_list
+          ;;
+        create)
+          _aflyx_task_create
+          ;;
+        get)
+          _aflyx_task_get
+          ;;
+        claim)
+          _aflyx_task_claim
+          ;;
+        complete)
+          _aflyx_task_complete
+          ;;
+        fail)
+          _aflyx_task_fail
+          ;;
+        dependencies)
+          _aflyx_task_dependencies
+          ;;
+        depend)
+          _aflyx_task_depend
+          ;;
+        undepend)
+          _aflyx_task_undepend
+          ;;
+      esac
+      ;;
+  esac
+}
+
+_aflyx_task_list() {
+  local -a specs
+  specs=(
+    '(--project)--project[Project ID]:value:'
+    '(--state)--state[Filter by state]:value:'
+  )
+  _arguments "${specs[@]}"
+}
+
+_aflyx_task_create() {
+  local -a specs
+  specs=(
+    '(--project)--project[Project ID]:value:'
+    '(--title)--title[Task title]:value:'
+    '(--description)--description:value:'
+    '(--priority)--priority:integer:'
+    '(--max-attempts)--max-attempts:integer:'
+  )
+  _arguments "${specs[@]}"
+}
+
+_aflyx_task_get() {
+  local -a specs
+  specs=(
+    ':Task ID:'
+  )
+  _arguments "${specs[@]}"
+}
+
+_aflyx_task_claim() {
+  local -a specs
+  specs=(
+    '(--worker)--worker[Worker ID]:value:'
+    '(--lease-ms)--lease-ms:integer:'
+    ':Task ID:'
+  )
+  _arguments "${specs[@]}"
+}
+
+_aflyx_task_complete() {
+  local -a specs
+  specs=(
+    '(--output)--output:value:'
+    '(--worker)--worker:value:'
+    ':Task ID:'
+  )
+  _arguments "${specs[@]}"
+}
+
+_aflyx_task_fail() {
+  local -a specs
+  specs=(
+    '(--error)--error[Failure reason]:value:'
+    '(--retry-at)--retry-at:integer:'
+    '(--worker)--worker:value:'
+    ':Task ID:'
+  )
+  _arguments "${specs[@]}"
+}
+
+_aflyx_task_dependencies() {
+  local -a specs
+  specs=(
+    ':Task ID:'
+  )
+  _arguments "${specs[@]}"
+}
+
+_aflyx_task_depend() {
+  local -a specs
+  specs=(
+    ':Task ID:'
+    ':Task ID to depend on:'
+  )
+  _arguments "${specs[@]}"
+}
+
+_aflyx_task_undepend() {
+  local -a specs
+  specs=(
+    ':Task ID:'
+    ':Task ID to depend on:'
+  )
+  _arguments "${specs[@]}"
+}
+
+_aflyx_memory() {
+  local context state state_descr line
+  typeset -A opt_args
+
+  local -a commands
+  commands=(
+    'list:List memories'
+    'search:Search memories'
+    'add:Add a memory'
+    'get:Get one memory'
+    'forget:Forget a memory'
+    'supersede:Supersede a memory'
+  )
+
+  local -a specs
+  specs=(
+    '1:command:->command'
+    '*::arg:->args'
+  )
+
+  _arguments -C "${specs[@]}"
+
+  case "$state" in
+    command)
+      _describe -t commands 'commands' commands
+      ;;
+    args)
+      case "$words[1]" in
+        list)
+          _aflyx_memory_list
+          ;;
+        search)
+          _aflyx_memory_search
+          ;;
+        add)
+          _aflyx_memory_add
+          ;;
+        get)
+          _aflyx_memory_get
+          ;;
+        forget)
+          _aflyx_memory_forget
+          ;;
+        supersede)
+          _aflyx_memory_supersede
+          ;;
+      esac
+      ;;
+  esac
+}
+
+_aflyx_memory_list() {
+  local -a specs
+  specs=(
+    '(--scope)--scope[Memory scope]:value:'
+    '(--scope-id)--scope-id[Scope identifier]:value:'
+    '(--include-forgotten --no-include-forgotten)--include-forgotten'
+    '(--include-forgotten --no-include-forgotten)--no-include-forgotten'
+    '(--limit)--limit:integer:'
+  )
+  _arguments "${specs[@]}"
+}
+
+_aflyx_memory_search() {
+  local -a specs
+  specs=(
+    '(--scope)--scope:value:'
+    '(--scope-id)--scope-id:value:'
+    '(--limit)--limit:integer:'
+    ':Search query:'
+  )
+  _arguments "${specs[@]}"
+}
+
+_aflyx_memory_add() {
+  local -a specs
+  specs=(
+    '(--scope)--scope[Memory scope]:value:'
+    '(--scope-id)--scope-id[Scope identifier]:value:'
+    '(--content)--content[Memory content]:value:'
+    '(--kind)--kind:value:'
+    '(--source)--source:value:'
+    '(--confidence)--confidence:value:'
+    '(--expires-at)--expires-at:integer:'
+  )
+  _arguments "${specs[@]}"
+}
+
+_aflyx_memory_get() {
+  local -a specs
+  specs=(
+    ':Memory ID:'
+  )
+  _arguments "${specs[@]}"
+}
+
+_aflyx_memory_forget() {
+  local -a specs
+  specs=(
+    ':Memory ID:'
+  )
+  _arguments "${specs[@]}"
+}
+
+_aflyx_memory_supersede() {
+  local -a specs
+  specs=(
+    ':Memory ID:'
+    ':Replacement memory ID:'
+  )
+  _arguments "${specs[@]}"
+}
+
+_aflyx_cron() {
+  local context state state_descr line
+  typeset -A opt_args
+
+  local -a commands
+  commands=(
+    'next:Evaluate the next cron occurrence'
+  )
+
+  local -a specs
+  specs=(
+    '1:command:->command'
+    '*::arg:->args'
+  )
+
+  _arguments -C "${specs[@]}"
+
+  case "$state" in
+    command)
+      _describe -t commands 'commands' commands
+      ;;
+    args)
+      case "$words[1]" in
+        next)
+          _aflyx_cron_next
+          ;;
+      esac
+      ;;
+  esac
+}
+
+_aflyx_cron_next() {
+  local -a specs
+  specs=(
+    '(--timezone)--timezone[IANA timezone name]:value:'
+    ':Cron expression:'
+  )
+  _arguments "${specs[@]}"
+}

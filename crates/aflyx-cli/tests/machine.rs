@@ -269,7 +269,7 @@ fn the_commands_refuse_a_server_that_does_not_keep_running() {
 /// are disabled there; with the flag on (2.4.5's home side over HTTP) it lists, adds and removes machines. Nothing
 /// links: the server listens on loopback only.
 #[test]
-fn ocd_servers_have_machines_only_with_the_flag_on() {
+fn aflyx_servers_have_machines_only_with_the_flag_on() {
     for flags in [None, Some("machines"), Some("all")] {
         let env = common::Env::new();
         let mut serve = env.command(&["serve", "--port", "0"]);

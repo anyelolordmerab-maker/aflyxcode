@@ -353,6 +353,7 @@ async fn run_actions(
                 return Err(format!("actions[{index}] failed: {error}"));
             }
         };
+        drop(future);
         let elapsed = started.elapsed();
         let (success, exit_code, stdout, stderr, output, error) = match outcome {
             Ok(run) => classify_tool_run(run, check_exit),
@@ -503,7 +504,7 @@ fn classify_tool_run(
                 .and_then(|m| m.get("exit"))
                 .and_then(Value::as_i64)
                 .and_then(|v| i32::try_from(v).ok());
-            let output = serde_json::to_value(&content).ok().map(|mut content_json| {
+            let output = serde_json::to_value(&content).ok().map(|content_json| {
                 if let Some(metadata) = metadata {
                     json!({"content": content_json, "metadata": metadata})
                 } else {
