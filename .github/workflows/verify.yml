@@ -42,6 +42,7 @@ jobs:
           cargo test --locked -p aflyx-orchestration --lib
           cargo test --locked -p aflyx-server --test orchestration
           cargo test --locked -p aflyx-backend --test workflows
-          cargo test --locked -p aflyx-cli --test orchestration
+          cargo build --locked --bin aflyx
+          AFLYX_TEST_BIN="$PWD/target/debug/aflyx" cargo test --locked -p aflyx-cli --test orchestration
           cargo test --locked -p aflyx-tui --lib orchestration_tests
           cargo test --locked -p aflyx-tui --lib home_

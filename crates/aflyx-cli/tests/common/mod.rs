@@ -13,6 +13,29 @@ pub struct Env {
     base: PathBuf,
 }
 
+/// Resolve the built `aflyx` binary across package/workspace test targets.
+pub fn binary() -> PathBuf {
+    if let Ok(explicit) = std::env::var("AFLYX_TEST_BIN") {
+        return PathBuf::from(explicit);
+    }
+    if let Some(path) = option_env!("CARGO_BIN_EXE_aflyx") {
+        return PathBuf::from(path);
+    }
+    if let Some(path) = option_env!("CARGO_BIN_EXE_aflyx_cli") {
+        return PathBuf::from(path);
+    }
+    let exe = if cfg!(windows) { "aflyx.exe" } else { "aflyx" };
+    if let Ok(target_dir) = std::env::var("CARGO_TARGET_DIR") {
+        return PathBuf::from(target_dir).join("debug").join(exe);
+    }
+    let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    manifest
+        .parent()
+        .and_then(Path::parent)
+        .map(|root| root.join("target").join("debug").join(exe))
+        .unwrap_or_else(|| PathBuf::from(exe))
+}
+
 impl Env {
     pub fn new() -> Env {
         let root = tempfile::tempdir().unwrap();
@@ -28,7 +51,7 @@ impl Env {
     }
 
     pub fn command(&self, args: &[&str]) -> Command {
-        let mut c = Command::new(env!("CARGO_BIN_EXE_aflyx_cli"));
+        let mut c = Command::new(binary());
         c.args(args)
             .current_dir(self.path("work"))
             .env("HOME", self.path("home"))
