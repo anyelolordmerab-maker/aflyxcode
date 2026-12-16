@@ -578,7 +578,7 @@ impl App {
                 .args(),
         );
         if self.opts.updater.is_some() {
-            v.push(cmd("aflyx.update", "Update aflyx", "System").slash("update"));
+            v.push(cmd("aflyx.update", "Update AflyxCode", "System").slash("update"));
         }
         v.push(
             cmd("server.pair", "Pair device", "System")

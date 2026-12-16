@@ -322,38 +322,39 @@ async fn run_actions(
             _ => (remaining, workflow_timeout()),
         };
         let call_id = format!("{run_id}:{index}");
-        let future = runner.execute_workflow_tool(
-            session_id,
-            run_id,
-            &call_id,
-            &tool,
-            input,
-            cancel.clone(),
-        );
-        tokio::pin!(future);
-        let outcome = tokio::select! {
-            outcome = future.as_mut() => Some(outcome),
-            _ = tokio::time::sleep(effective_timeout.0) => None,
-        };
-        let outcome = match outcome {
-            Some(outcome) => outcome,
-            None => {
-                let error = effective_timeout.1;
-                cancel.cancel();
-                // Deja que la herramienta observe la cancelación y termine su proceso antes de soltar el future.
-                let _ = timeout(Duration::from_secs(2), future.as_mut()).await;
-                push_failure(
-                    result,
-                    index,
-                    &kind,
-                    Some(&tool),
-                    error.clone(),
-                    started.elapsed(),
-                );
-                return Err(format!("actions[{index}] failed: {error}"));
+        let outcome = {
+            let future = runner.execute_workflow_tool(
+                session_id,
+                run_id,
+                &call_id,
+                &tool,
+                input,
+                cancel.clone(),
+            );
+            tokio::pin!(future);
+            let outcome = tokio::select! {
+                outcome = future.as_mut() => Some(outcome),
+                _ = tokio::time::sleep(effective_timeout.0) => None,
+            };
+            match outcome {
+                Some(outcome) => outcome,
+                None => {
+                    let error = effective_timeout.1;
+                    cancel.cancel();
+                    // Deja que la herramienta observe la cancelación y termine su proceso antes de soltar el future.
+                    let _ = timeout(Duration::from_secs(2), future.as_mut()).await;
+                    push_failure(
+                        result,
+                        index,
+                        &kind,
+                        Some(&tool),
+                        error.clone(),
+                        started.elapsed(),
+                    );
+                    return Err(format!("actions[{index}] failed: {error}"));
+                }
             }
         };
-        drop(future);
         let elapsed = started.elapsed();
         let (success, exit_code, stdout, stderr, output, error) = match outcome {
             Ok(run) => classify_tool_run(run, check_exit),

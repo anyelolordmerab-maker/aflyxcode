@@ -352,7 +352,7 @@ The modules below cover the main session and home screens and all dialogs. They 
   `UpdateNotification`; `app/update.rs`): with `TuiOptions.updater` set, the newest notice from `notices` shows
   one row under the home logo, centered on it: `/update` (or `/exit`) in `text.action.primary.selected`, then
   ` to install vX` (or ` restart to use vX` after an automatic install) in `text.muted`. Clicking it opens the
-  dialog, or quits after an install. `/update` (palette "Update aflyx", after "View status") opens the dialog:
+  dialog, or quits after an install. `/update` (palette "Update AflyxCode", after "View status") opens the dialog:
   "Checking for updates…" while `check` runs, then "Update available", "aflyx is already up to date.", the
   unavailable message or the error. The buttons are `Skip` plus `Update` or `Restart` (2.2.7 `DialogButtons`, see
   above); Enter runs the active one. `Update` calls `apply` ("Updating aflyx" / "Installing aflyx X…"), then offers
