@@ -1,6 +1,6 @@
 //! Command handlers (`cli/src/commands/handlers/**`).
 
-mod auth;
+pub(crate) mod auth;
 pub mod machine;
 pub mod mcp;
 pub mod orchestration;
