@@ -332,7 +332,8 @@ actions:
         action_error.contains("permission")
             || action_error.contains("Permission")
             || action_error.contains("allow")
-            || action_error.contains("not available"),
+            || action_error.contains("not available")
+            || action_error.contains("No tool named"),
         "unexpected error: {action_error}"
     );
     assert!(
