@@ -10,6 +10,7 @@ use aflyx_core::session::CreateInput;
 use aflyx_core::step::ToolRun;
 use aflyx_orchestration::spec::{Action, ActionResult, WorkflowResult, WorkflowSpec};
 use aflyx_orchestration::workflows;
+use aflyx_sandbox::{Sandbox, shell_quote};
 use aflyx_schema::types::{LocationRef, ToolContent};
 use serde_json::{Value, json};
 use tokio::time::timeout;
@@ -45,6 +46,10 @@ impl Engine {
         let (session_id, root) = self
             .resolve_workflow_session(session_id, directory, &spec)
             .await?;
+        let sandbox = Sandbox::for_workspace(&root).map_err(|e| e.to_string())?;
+        let effective_runtime = spec
+            .max_runtime_seconds
+            .min(sandbox.config().max_runtime_seconds);
 
         let mut result = WorkflowResult {
             run_id: run_id.to_string(),
@@ -53,7 +58,7 @@ impl Engine {
             error: None,
             session_id: Some(session_id.clone()),
         };
-        let deadline = Instant::now() + Duration::from_secs(spec.max_runtime_seconds);
+        let deadline = Instant::now() + Duration::from_secs(effective_runtime);
         let actions = spec.actions.clone();
         let cancel = CancellationToken::new();
         if let Err(error) = run_actions(
@@ -61,10 +66,11 @@ impl Engine {
             &session_id,
             run_id,
             &root,
+            &sandbox,
             actions,
             &mut result,
             deadline,
-            spec.max_runtime_seconds,
+            effective_runtime,
             &cancel,
         )
         .await
@@ -132,103 +138,7 @@ fn canonical_workspace(directory: &str) -> Result<PathBuf, String> {
     if !path.is_dir() {
         return Err(format!("directory does not exist: {directory}"));
     }
-    std::fs::canonicalize(path)
-        .map_err(|e| format!("cannot canonicalize workspace {directory}: {e}"))
-}
-
-/// Resuelve una ruta relativa validada dentro del workspace recorriendo cada
-/// componente y siguiendo enlaces simbólicos existentes. Rechaza enlaces rotos,
-/// escapes y ancestros fuera del workspace; las hojas inexistentes se añaden
-/// sobre el ancestro canónico más cercano.
-fn workspace_path(root: &Path, relative: &Path) -> Result<PathBuf, String> {
-    if relative.is_absolute()
-        || relative.components().any(|c| {
-            matches!(
-                c,
-                std::path::Component::ParentDir | std::path::Component::RootDir
-            )
-        })
-    {
-        return Err(format!("path escapes workspace: {}", relative.display()));
-    }
-    let root = std::fs::canonicalize(root)
-        .map_err(|e| format!("cannot canonicalize workspace {}: {e}", root.display()))?;
-    let mut resolved = root.clone();
-    let components: Vec<_> = relative
-        .components()
-        .filter_map(|component| match component {
-            std::path::Component::Normal(part) => Some(part.to_os_string()),
-            std::path::Component::CurDir => None,
-            _ => Some(std::ffi::OsString::new()),
-        })
-        .collect();
-    for (index, name) in components.into_iter().enumerate() {
-        if name.is_empty() {
-            return Err(format!("path escapes workspace: {}", relative.display()));
-        }
-        let candidate = resolved.join(&name);
-        match std::fs::symlink_metadata(&candidate) {
-            Ok(metadata) => {
-                if metadata.file_type().is_symlink() {
-                    let canonical = std::fs::canonicalize(&candidate).map_err(|_| {
-                        format!("path contains a broken symlink: {}", relative.display())
-                    })?;
-                    if !canonical.starts_with(&root) {
-                        return Err(format!("path escapes workspace: {}", relative.display()));
-                    }
-                    resolved = canonical;
-                } else {
-                    resolved = candidate;
-                }
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                // El resto de componentes tampoco existe: se construye bajo este ancestro.
-                let mut rest = PathBuf::from(&name);
-                for remaining in components_after(relative, index + 1) {
-                    rest.push(remaining);
-                }
-                resolved.push(rest);
-                break;
-            }
-            Err(error) => {
-                return Err(format!(
-                    "cannot inspect workspace path {}: {error}",
-                    relative.display()
-                ));
-            }
-        }
-    }
-    if !resolved.starts_with(&root) {
-        return Err(format!("path escapes workspace: {}", relative.display()));
-    }
-    Ok(resolved)
-}
-
-fn components_after(relative: &Path, skip: usize) -> Vec<std::ffi::OsString> {
-    relative
-        .components()
-        .filter_map(|component| match component {
-            std::path::Component::Normal(part) => Some(part.to_os_string()),
-            std::path::Component::CurDir => None,
-            _ => Some(std::ffi::OsString::new()),
-        })
-        .skip(skip)
-        .collect()
-}
-
-fn shell_quote(value: &str) -> String {
-    if !value.is_empty()
-        && value.bytes().all(|b| {
-            b.is_ascii_alphanumeric()
-                || matches!(
-                    b,
-                    b'_' | b'-' | b'.' | b'/' | b':' | b'@' | b'%' | b'+' | b'=' | b','
-                )
-        })
-    {
-        return value.to_string();
-    }
-    format!("'{}'", value.replace('\'', "'\\''"))
+    aflyx_sandbox::canonical_workspace(path).map_err(|e| e.to_string())
 }
 
 fn shell_command(program: &str, args: &[String]) -> String {
@@ -268,6 +178,7 @@ async fn run_actions(
     session_id: &str,
     run_id: &str,
     root: &Path,
+    sandbox: &Sandbox,
     actions: Vec<Action>,
     result: &mut WorkflowResult,
     deadline: Instant,
@@ -306,14 +217,15 @@ async fn run_actions(
             continue;
         }
 
-        let (tool, input, action_timeout, check_exit) = match build_invocation(&action, root) {
-            Ok(invocation) => invocation,
-            Err(error) => {
-                let elapsed = started.elapsed();
-                push_failure(result, index, &kind, None, error.clone(), elapsed);
-                return Err(format!("actions[{index}] failed: {error}"));
-            }
-        };
+        let (tool, input, action_timeout, check_exit) =
+            match build_invocation(&action, root, sandbox) {
+                Ok(invocation) => invocation,
+                Err(error) => {
+                    let elapsed = started.elapsed();
+                    push_failure(result, index, &kind, None, error.clone(), elapsed);
+                    return Err(format!("actions[{index}] failed: {error}"));
+                }
+            };
         let effective_timeout = match action_timeout {
             Some(seconds) if Duration::from_secs(seconds) < remaining => (
                 Duration::from_secs(seconds),
@@ -391,6 +303,7 @@ async fn run_actions(
 fn build_invocation(
     action: &Action,
     root: &Path,
+    sandbox: &Sandbox,
 ) -> Result<(String, Value, Option<u64>, bool), String> {
     match action {
         Action::WriteFile {
@@ -398,7 +311,7 @@ fn build_invocation(
             content,
             create_parents,
         } => {
-            let target = workspace_path(root, path)?;
+            let target = sandbox.resolve_write(path).map_err(|e| e.to_string())?;
             if !*create_parents {
                 let parent_exists = target.parent().is_some_and(Path::exists);
                 if !parent_exists {
@@ -419,17 +332,18 @@ fn build_invocation(
             ))
         }
         Action::CopyFile { from, to } => {
-            let source = workspace_path(root, from)?;
-            let destination = workspace_path(root, to)?;
+            let source = sandbox.resolve(from).map_err(|e| e.to_string())?;
+            let destination = sandbox.resolve_write(to).map_err(|e| e.to_string())?;
             let command = format!(
                 "exec cp -- {} {}",
                 shell_quote(&source.to_string_lossy()),
                 shell_quote(&destination.to_string_lossy())
             );
+            let wrapped = sandbox.wrap_shell(&command).map_err(|e| e.to_string())?;
             Ok((
                 "shell".to_string(),
                 json!({
-                    "command": command,
+                    "command": wrapped.command,
                     "workdir": root.to_string_lossy(),
                 }),
                 None,
@@ -442,39 +356,73 @@ fn build_invocation(
             cwd,
             timeout_seconds,
         } => {
-            let workdir = workspace_path(root, cwd)?;
+            let workdir = sandbox.resolve(cwd).map_err(|e| e.to_string())?;
             if !workdir.is_dir() {
                 return Err(format!("process cwd is not a directory: {}", cwd.display()));
             }
+            let command = format!(
+                "cd {} && {}",
+                shell_quote(&workdir.to_string_lossy()),
+                shell_command(program, args)
+            );
+            let wrapped = sandbox.wrap_shell(&command).map_err(|e| e.to_string())?;
             Ok((
                 "shell".to_string(),
                 json!({
-                    "command": shell_command(program, args),
-                    "workdir": workdir.to_string_lossy(),
+                    "command": wrapped.command,
+                    "workdir": root.to_string_lossy(),
                 }),
                 *timeout_seconds,
                 true,
             ))
         }
-        Action::TermuxApi { command, args } => Ok((
-            "shell".to_string(),
-            json!({
-                "command": shell_command(command, args),
-                "workdir": root.to_string_lossy(),
-            }),
-            None,
-            true,
-        )),
-        Action::Tool { tool, input } => Ok((
-            tool.clone(),
-            if input.is_null() {
+        Action::TermuxApi { command, args } => {
+            let wrapped = sandbox
+                .wrap_shell(&shell_command(command, args))
+                .map_err(|e| e.to_string())?;
+            Ok((
+                "shell".to_string(),
+                json!({
+                    "command": wrapped.command,
+                    "workdir": root.to_string_lossy(),
+                }),
+                None,
+                true,
+            ))
+        }
+        Action::Tool { tool, input } => {
+            let mut tool_input = if input.is_null() {
                 json!({})
             } else {
                 input.clone()
-            },
-            None,
-            tool == "shell",
-        )),
+            };
+            if tool == "shell" {
+                if let Some(command) = tool_input.get("command").and_then(Value::as_str) {
+                    let wrapped = sandbox.wrap_shell(command).map_err(|e| e.to_string())?;
+                    tool_input["command"] = Value::String(wrapped.command);
+                }
+                if let Some(workdir) = tool_input.get("workdir").and_then(Value::as_str) {
+                    let resolved = if Path::new(workdir).is_absolute() {
+                        aflyx_sandbox::resolve_inside_root(root, Path::new(workdir), true)
+                    } else {
+                        sandbox.resolve(Path::new(workdir))
+                    }
+                    .map_err(|e| e.to_string())?;
+                    tool_input["workdir"] = Value::String(resolved.to_string_lossy().into_owned());
+                }
+            } else if tool == "write" {
+                if let Some(path) = tool_input.get("path").and_then(Value::as_str) {
+                    let resolved = if Path::new(path).is_absolute() {
+                        aflyx_sandbox::resolve_inside_root(root, Path::new(path), false)
+                    } else {
+                        sandbox.resolve_write(Path::new(path))
+                    }
+                    .map_err(|e| e.to_string())?;
+                    tool_input["path"] = Value::String(resolved.to_string_lossy().into_owned());
+                }
+            }
+            Ok((tool.clone(), tool_input, None, tool == "shell"))
+        }
         Action::Delay { .. } => Err("delay is handled by the executor".to_string()),
     }
 }

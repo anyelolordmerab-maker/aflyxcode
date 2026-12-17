@@ -781,6 +781,9 @@ pub fn root() -> Cmd {
         orchestration_task_cmd(),
         orchestration_memory_cmd(),
         orchestration_cron_cmd(),
+        policy_cmd(),
+        context_cmd(),
+        sandbox_cmd(),
     ];
     root
 }
@@ -1113,4 +1116,103 @@ fn orchestration_cron_cmd() -> Cmd {
         )],
     )
     .globals(server_flags())
+}
+
+fn policy_cmd() -> Cmd {
+    cmd(
+        "policy",
+        "Show sandbox policy, isolation capabilities and vendor permission statements",
+        vec![
+            arg(
+                "directory",
+                "directory",
+                "Workspace directory (defaults to current directory)",
+                ArgMode::Optional,
+            ),
+            boolean("json", "json").desc("Print raw JSON").p(),
+        ],
+    )
+    .globals(server_flags())
+}
+
+fn context_cmd() -> Cmd {
+    group(
+        "context",
+        "Inspect or create pre-run context plans",
+        vec![cmd(
+            "plan",
+            "Build a bounded context plan from .aflyx/context.md and project files",
+            vec![
+                arg(
+                    "directory",
+                    "directory",
+                    "Workspace directory (defaults to current directory)",
+                    ArgMode::Optional,
+                ),
+                flag(
+                    "budgetBytes",
+                    "budget-bytes",
+                    Prim::Int(IntCheck::Min(1024)),
+                    Arity::Optional,
+                )
+                .desc("Maximum context bytes")
+                .p(),
+                flag("file", "file", Prim::Str, Arity::Many { max: Some(100) })
+                    .desc("Additional workspace-relative context file")
+                    .p(),
+                boolean("create", "create")
+                    .desc("Create .aflyx/context.md if missing")
+                    .p(),
+                boolean("overwrite", "overwrite")
+                    .desc("Overwrite an existing .aflyx/context.md")
+                    .p(),
+                boolean("json", "json").desc("Print raw JSON").p(),
+            ],
+        )],
+    )
+    .globals(server_flags())
+}
+
+fn sandbox_cmd() -> Cmd {
+    group(
+        "sandbox",
+        "Rootless fail-closed sandbox for Termux and desktop",
+        vec![
+            cmd(
+                "status",
+                "Show sandbox policy and isolation capabilities",
+                vec![
+                    arg(
+                        "directory",
+                        "directory",
+                        "Workspace directory (defaults to current directory)",
+                        ArgMode::Optional,
+                    ),
+                    boolean("json", "json").desc("Print raw JSON").p(),
+                ],
+            )
+            .globals(server_flags()),
+            cmd(
+                "exec",
+                "Execute a command inside the rootless sandbox",
+                vec![
+                    string("workspace", "workspace")
+                        .desc("Workspace directory (defaults to current directory)")
+                        .p(),
+                    string("scratch", "scratch")
+                        .desc("Existing scratch directory")
+                        .p(),
+                    boolean("requireIsolation", "require-isolation")
+                        .desc("Fail if Landlock isolation is unavailable")
+                        .p(),
+                    arg(
+                        "command",
+                        "command",
+                        "Command and arguments after --",
+                        ArgMode::Variadic { min: 1, max: None },
+                    ),
+                ],
+            ),
+        ],
+    )
 }
