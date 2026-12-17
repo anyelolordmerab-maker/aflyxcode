@@ -19,7 +19,7 @@ fn ok(data: Value) -> Response {
     (StatusCode::OK, Json(json!({ "data": data }))).into_response()
 }
 
-fn error(status: StatusCode, message: &str) -> Response {
+fn error_response(status: StatusCode, message: &str) -> Response {
     (
         status,
         Json(json!({ "error": { "code": status.as_u16(), "message": message } })),
@@ -48,7 +48,7 @@ async fn status(
 ) -> Response {
     let directory = query_directory(&app, &query);
     if directory.contains('\0') {
-        return error(
+        return error_response(
             StatusCode::BAD_REQUEST,
             "directory contains an invalid character",
         );
@@ -57,8 +57,8 @@ async fn status(
     let path = PathBuf::from(directory);
     match tokio::task::spawn_blocking(move || manager.status(&path)).await {
         Ok(Ok(value)) => ok(value),
-        Ok(Err(error)) => error(StatusCode::BAD_REQUEST, &error.to_string()),
-        Err(error) => error(
+        Ok(Err(error)) => error_response(StatusCode::BAD_REQUEST, &error.to_string()),
+        Err(error) => error_response(
             StatusCode::INTERNAL_SERVER_ERROR,
             &format!("LSP status task failed: {error}"),
         ),
@@ -71,17 +71,17 @@ async fn query(State(app): State<Arc<App>>, body: Bytes) -> Response {
     } else {
         match serde_json::from_slice(&body) {
             Ok(value) => value,
-            Err(_) => return error(StatusCode::BAD_REQUEST, "invalid JSON body"),
+            Err(_) => return error_response(StatusCode::BAD_REQUEST, "invalid JSON body"),
         }
     };
     let Some(object) = value.as_object() else {
-        return error(StatusCode::BAD_REQUEST, "JSON body must be an object");
+        return error_response(StatusCode::BAD_REQUEST, "JSON body must be an object");
     };
     let string_field = |key: &str| -> Result<Option<String>, Response> {
         match object.get(key) {
             None | Some(Value::Null) => Ok(None),
             Some(Value::String(value)) => Ok(Some(value.clone())),
-            Some(_) => Err(error(
+            Some(_) => Err(error_response(
                 StatusCode::BAD_REQUEST,
                 &format!("{key} must be a string"),
             )),
@@ -92,12 +92,12 @@ async fn query(State(app): State<Arc<App>>, body: Bytes) -> Response {
             None | Some(Value::Null) => Ok(None),
             Some(Value::Number(number)) => match number.as_u64() {
                 Some(value) if value >= 1 && value <= u32::MAX as u64 => Ok(Some(value as u32)),
-                _ => Err(error(
+                _ => Err(error_response(
                     StatusCode::BAD_REQUEST,
                     &format!("{key} must be an integer >= 1"),
                 )),
             },
-            Some(_) => Err(error(
+            Some(_) => Err(error_response(
                 StatusCode::BAD_REQUEST,
                 &format!("{key} must be an integer >= 1"),
             )),
@@ -109,19 +109,19 @@ async fn query(State(app): State<Arc<App>>, body: Bytes) -> Response {
         Err(response) => return response,
     };
     if directory.contains('\0') {
-        return error(
+        return error_response(
             StatusCode::BAD_REQUEST,
             "directory contains an invalid character",
         );
     }
     let operation = match string_field("operation") {
         Ok(Some(value)) if !value.trim().is_empty() => value,
-        Ok(_) => return error(StatusCode::BAD_REQUEST, "operation is required"),
+        Ok(_) => return error_response(StatusCode::BAD_REQUEST, "operation is required"),
         Err(response) => return response,
     };
     let path = match string_field("path") {
         Ok(Some(value)) if !value.trim().is_empty() => value,
-        Ok(_) => return error(StatusCode::BAD_REQUEST, "path is required"),
+        Ok(_) => return error_response(StatusCode::BAD_REQUEST, "path is required"),
         Err(response) => return response,
     };
     let line = match position_field("line") {
@@ -152,8 +152,8 @@ async fn query(State(app): State<Arc<App>>, body: Bytes) -> Response {
     let workspace = PathBuf::from(directory);
     match tokio::task::spawn_blocking(move || manager.query(&workspace, &request)).await {
         Ok(Ok(value)) => ok(value),
-        Ok(Err(error)) => error(StatusCode::BAD_REQUEST, &error.to_string()),
-        Err(error) => error(
+        Ok(Err(error)) => error_response(StatusCode::BAD_REQUEST, &error.to_string()),
+        Err(error) => error_response(
             StatusCode::INTERNAL_SERVER_ERROR,
             &format!("LSP query task failed: {error}"),
         ),
