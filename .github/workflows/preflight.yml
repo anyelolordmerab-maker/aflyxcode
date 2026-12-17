@@ -1,0 +1,44 @@
+name: preflight
+
+# Gate rápido (sin código máquina, solo checks): lista TODOS los errores de
+# compilación estáticos y de tests que harían fallar verify antes de lanzarlo.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Ref a verificar
+        required: false
+        default: integration3
+        type: string
+  push:
+    branches:
+      - 'integration**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: preflight-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Formato
+        run: cargo fmt --all --check
+
+      - name: Preflight estático y cargo check
+        shell: bash
+        run: bash .github/scripts/preflight.sh

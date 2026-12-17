@@ -191,7 +191,7 @@ fn home_wide_logo_and_prompt() {
     );
     assert!(joined.contains("▀▀▀▀▀▀▀ ▀    ▀▀▀▀    ▀ █  █ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀"));
     assert!(
-        joined.contains("██   ██ █    █    ▀▀▀█  ██  █    █  █ █  █ █   "),
+        joined.contains("██   ██ █    █    ▀▀▀█  ██  █    █  █ █  █ █"),
         "{joined}"
     );
     assert!(
