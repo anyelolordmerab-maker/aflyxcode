@@ -42,7 +42,7 @@ pub async fn policy(global: &Global, input: &Input) -> anyhow::Result<i32> {
         let data = fetch_policy(global, input).await?;
         if input.flag("json") {
             print_json(&data);
-            return Ok(());
+            return Ok::<(), anyhow::Error>(());
         }
         let sandbox = &data["sandbox"];
         let caps = &data["capabilities"];
@@ -102,7 +102,7 @@ pub async fn policy(global: &Global, input: &Input) -> anyhow::Result<i32> {
             ));
         }
         write_stdout(&out);
-        Ok(())
+        Ok::<(), anyhow::Error>(())
     };
     match inner.await {
         Ok(()) => Ok(0),
@@ -125,7 +125,7 @@ pub async fn context(global: &Global, input: &Input, sub: &str) -> anyhow::Resul
         let data = call(global, input, "POST", "/api/context/plan", Some(body)).await?;
         if input.flag("json") {
             print_json(&data);
-            return Ok(());
+            return Ok::<(), anyhow::Error>(());
         }
         let mut out = String::new();
         out.push_str(&format!(
@@ -159,7 +159,7 @@ pub async fn context(global: &Global, input: &Input, sub: &str) -> anyhow::Resul
             }
         }
         write_stdout(&out);
-        Ok(())
+        Ok::<(), anyhow::Error>(())
     };
     match inner.await {
         Ok(()) => Ok(0),
