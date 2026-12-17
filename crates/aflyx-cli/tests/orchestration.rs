@@ -46,11 +46,12 @@ fn orchestration_cli_commands_roundtrip_through_real_service() {
     let env = common::Env::new();
     write_config(&env);
     let port = free_port();
+    let set_port = env.run(&["service", "set", "port", &port.to_string()]);
     assert_eq!(
-        env.run(&["service", "set", "port", &port.to_string()])
-            .status
-            .code(),
-        Some(0)
+        set_port.status.code(),
+        Some(0),
+        "stderr: {}",
+        common::text(&set_port.stderr)
     );
     let start = env.run(&["service", "start"]);
     assert_eq!(

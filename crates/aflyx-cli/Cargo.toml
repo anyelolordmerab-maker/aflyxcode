@@ -66,6 +66,10 @@ axum.workspace = true
 aflyx-tunnel = { path = "../aflyx-tunnel", features = ["fake"] }
 
 
+[[bin]]
+name = "aflyx_cli"
+path = "src/bin/aflyx_cli.rs"
+
 [lib]
 name = "aflyx_cli"
 path = "src/lib.rs"
