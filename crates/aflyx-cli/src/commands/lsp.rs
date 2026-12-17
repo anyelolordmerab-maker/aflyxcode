@@ -84,9 +84,9 @@ fn render_status(value: &Value) -> String {
                 format!(": {command}")
             },
             if extensions.is_empty() {
-                String::new()
+                String::from("")
             } else {
-                "  ext="
+                String::from("  ext=")
             },
             extensions
         ));

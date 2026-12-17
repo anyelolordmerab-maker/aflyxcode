@@ -33,6 +33,12 @@ jobs:
             cmd: cargo test --locked -p aflyx-core --lib project_context
           - name: lsp
             cmd: cargo test --locked -p aflyx-lsp --lib --test lsp_flow
+          - name: stream
+            cmd: cargo test --locked -p aflyx-server --test stream
+          - name: mcp
+            cmd: cargo test --locked -p aflyx-mcp --lib --test stdio
+          - name: integrations
+            cmd: cargo test --locked -p aflyx-backend --test client_mcp --test credential_events --test v2_2_5
           - name: server
             cmd: cargo test --locked -p aflyx-server --test orchestration --test lsp
           - name: backend

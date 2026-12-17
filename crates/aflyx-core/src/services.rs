@@ -102,6 +102,7 @@ pub fn default_services(app: &Arc<App>) -> aflyx_tools::tools::Services {
             http.clone(),
         )),
         http,
+        lsp: Arc::new(aflyx_lsp::Manager::new()),
     }
 }
 

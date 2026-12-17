@@ -278,6 +278,7 @@ dependencies = [
  "aflyx-codemode",
  "aflyx-config",
  "aflyx-git",
+ "aflyx-lsp",
  "aflyx-machine",
  "aflyx-mcp",
  "aflyx-persistent-pty",
@@ -614,6 +615,7 @@ dependencies = [
 name = "aflyx-tools"
 version = "2.4.6"
 dependencies = [
+ "aflyx-lsp",
  "aflyx-machine",
  "aflyx-persistent-pty",
  "aflyx-sandbox",

@@ -2004,6 +2004,7 @@ async fn registry_snapshot_and_execute() {
         shell: crate::shell::service::ShellService::new(dir.path().to_path_buf(), None),
         websearch: Arc::new(crate::websearch::WebSearch::new(store, http.clone())),
         http,
+        lsp: Arc::new(aflyx_lsp::Manager::new()),
     };
     let mut registry = Registry::new();
     tools::register_builtins(&mut registry, &services);

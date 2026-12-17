@@ -12,6 +12,7 @@ aflyx-tools = { path = "../aflyx-tools" }
 aflyx-codemode = { path = "../aflyx-codemode" }
 aflyx-mcp = { path = "../aflyx-mcp" }
 aflyx-config = { path = "../aflyx-config" }
+aflyx-lsp = { path = "../aflyx-lsp" }
 aflyx-git = { path = "../aflyx-git" }
 aflyx-ai = { path = "../aflyx-ai" }
 aflyx-plugin = { path = "../aflyx-plugin" }

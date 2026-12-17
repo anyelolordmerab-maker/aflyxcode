@@ -1256,3 +1256,68 @@ async fn pty_create_honors_project_policy_and_rejects_workspace_escape() {
         "unexpected error: {body}"
     );
 }
+
+#[tokio::test]
+async fn lsp_tool_runs_through_engine_and_returns_real_language_server_results() {
+    let api = api(json!({ "*": "allow" }));
+    let config_path = api.cwd.join("aflyx.json");
+    let mut config: Value = serde_json::from_str(&std::fs::read_to_string(&config_path).unwrap())
+        .unwrap_or_else(|_| json!({}));
+    if !config.is_object() {
+        config = json!({});
+    }
+    let mock = std::fs::canonicalize(
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../aflyx-lsp/tests/fixtures/mock_lsp.py"),
+    )
+    .unwrap();
+    config["lsp"] = json!({
+        "mock": {
+            "command": ["python3", mock.to_string_lossy()],
+            "extensions": [".txt"]
+        }
+    });
+    std::fs::write(&config_path, config.to_string()).unwrap();
+    std::fs::write(api.cwd.join("doc.txt"), "hello world\nBROKEN here\n").unwrap();
+
+    let spec = r#"
+name: lsp-tool
+trigger: { type: manual }
+actions:
+  - kind: tool
+    tool: lsp
+    input:
+      operation: hover
+      path: doc.txt
+      line: 2
+      character: 3
+"#;
+    let id = api.create_approved(spec).await;
+    let (status, body) = api.run(&id).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["data"]["success"], true, "{body}");
+    let action = &body["data"]["actions"][0];
+    assert_eq!(action["success"], true, "{action}");
+    let output = action.to_string();
+    assert!(
+        output.contains("SERVER-REQUEST-OK") && output.contains("Mock hover"),
+        "unexpected lsp tool output: {output}"
+    );
+
+    let diag_spec = r#"
+name: lsp-tool-diagnostics
+trigger: { type: manual }
+actions:
+  - kind: tool
+    tool: lsp
+    input:
+      operation: diagnostics
+      path: doc.txt
+"#;
+    let id = api.create_approved(diag_spec).await;
+    let (status, body) = api.run(&id).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["data"]["success"], true, "{body}");
+    let output = body["data"]["actions"][0].to_string();
+    assert!(output.contains("mock broken token"), "{output}");
+}

@@ -8,6 +8,7 @@ license.workspace = true
 aflyx-util = { path = "../aflyx-util" }
 aflyx-schema = { path = "../aflyx-schema" }
 aflyx-sandbox = { path = "../aflyx-sandbox" }
+aflyx-lsp = { path = "../aflyx-lsp" }
 aflyx-persistent-pty = { path = "../aflyx-persistent-pty" }
 aflyx-machine = { path = "../aflyx-machine" }
 uuid = { version = "1", features = ["v4"] }

@@ -7,6 +7,7 @@ pub mod edit;
 pub mod glob;
 pub mod grep;
 pub mod image_generate;
+pub mod lsp;
 pub mod machine;
 pub mod mcp;
 pub mod mcp_resource;
@@ -91,6 +92,7 @@ pub struct Services {
     pub shell: Arc<crate::shell::service::ShellService>,
     pub websearch: Arc<crate::websearch::WebSearch>,
     pub http: reqwest::Client,
+    pub lsp: Arc<aflyx_lsp::Manager>,
 }
 
 /// Built-in tools in upstream registration order (`core/src/plugin/internal.ts`):
@@ -113,6 +115,7 @@ pub fn builtin(
         // Core keeps it only while a decision model is available (2.4.6).
         Arc::new(classify::ClassifyTool),
     ];
+    tools.push(Arc::new(lsp::LspTool::new(services.lsp.clone())));
     tools.extend(aflyx::tools());
     tools.extend(mcp_resource::tools());
     tools.push(Arc::new(question::QuestionTool));
