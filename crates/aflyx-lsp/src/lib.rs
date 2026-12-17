@@ -811,7 +811,7 @@ impl Client {
             }
             let now = Instant::now();
             if now >= deadline {
-                return latest.unwrap_or_else(|| json!([]));
+                return if latest.is_null() { json!([]) } else { latest };
             }
             let remaining = (deadline - now).min(Duration::from_millis(50));
             std::thread::sleep(remaining);

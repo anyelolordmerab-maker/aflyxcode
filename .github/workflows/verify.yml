@@ -34,11 +34,11 @@ jobs:
           - name: lsp
             cmd: cargo test --locked -p aflyx-lsp --lib --test lsp_flow
           - name: server
-            cmd: cargo test --locked -p aflyx-server --test orchestration
+            cmd: cargo test --locked -p aflyx-server --test orchestration --test lsp
           - name: backend
             cmd: cargo test --locked -p aflyx-backend --test workflows
           - name: cli
-            cmd: cargo test --locked -p aflyx-cli --test orchestration --test security --test golden
+            cmd: cargo test --locked -p aflyx-cli --test orchestration --test security --test lsp --test golden
           - name: tui
             cmd: |
               cargo test --locked -p aflyx-tui --lib orchestration_tests

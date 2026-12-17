@@ -33,6 +33,7 @@ complete -c aflyx -n '__fish_use_subcommand' -a 'cron' -d 'Cron scheduling utili
 complete -c aflyx -n '__fish_use_subcommand' -a 'policy' -d 'Show sandbox policy, isolation capabilities and vendor permission statements'
 complete -c aflyx -n '__fish_use_subcommand' -a 'context' -d 'Inspect or create pre-run context plans'
 complete -c aflyx -n '__fish_use_subcommand' -a 'sandbox' -d 'Rootless fail-closed sandbox for Termux and desktop'
+complete -c aflyx -n '__fish_use_subcommand' -a 'lsp' -d 'Native Language Server Protocol client'
 complete -c aflyx -n '__fish_use_subcommand; and not __fish_contains_opt standalone no-standalone' -l standalone -d 'Run with a private server instead of the background service'
 complete -c aflyx -n '__fish_use_subcommand; and not __fish_contains_opt standalone no-standalone' -l no-standalone -d 'Disable standalone'
 complete -c aflyx -n '__fish_use_subcommand; and begin; not __fish_contains_opt server; or contains -- (commandline -poc)[-1] --server; end' -l server -d 'Connect to a server URL instead of the background service' -r -f
@@ -497,3 +498,16 @@ complete -c aflyx -n '__fish_seen_subcommand_from sandbox; and __fish_seen_subco
 complete -c aflyx -n '__fish_seen_subcommand_from sandbox; and __fish_seen_subcommand_from exec; and not __fish_contains_opt require-isolation no-require-isolation'' -l require-isolation -d 'Fail if Landlock isolation is unavailable'
 complete -c aflyx -n '__fish_seen_subcommand_from sandbox; and __fish_seen_subcommand_from exec; and not __fish_contains_opt require-isolation no-require-isolation'' -l no-require-isolation -d 'Disable require-isolation'
 complete -c aflyx -n '__fish_seen_subcommand_from sandbox; and __fish_seen_subcommand_from exec; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt require-isolation no-require-isolation' -f -a '--require-isolation' -d 'Fail if Landlock isolation is unavailable'
+
+complete -c aflyx -n '__fish_seen_subcommand_from lsp; and not __fish_seen_subcommand_from status query' -a 'status' -d 'Show configured, available and running LSP servers'
+complete -c aflyx -n '__fish_seen_subcommand_from lsp; and not __fish_seen_subcommand_from status query' -a 'query' -d 'Query a language server through the native LSP client'
+complete -c aflyx -n '__fish_seen_subcommand_from lsp; and __fish_seen_subcommand_from status' -f
+complete -c aflyx -n '__fish_seen_subcommand_from lsp; and __fish_seen_subcommand_from status' -l json -d 'Print raw JSON'
+complete -c aflyx -n '__fish_seen_subcommand_from lsp; and __fish_seen_subcommand_from status' -l no-json -d 'Disable json'
+complete -c aflyx -n '__fish_seen_subcommand_from lsp; and __fish_seen_subcommand_from query' -f
+complete -c aflyx -n '__fish_seen_subcommand_from lsp; and __fish_seen_subcommand_from query' -l line -d '1-based line' -r -f
+complete -c aflyx -n '__fish_seen_subcommand_from lsp; and __fish_seen_subcommand_from query' -l character -d '1-based character' -r -f
+complete -c aflyx -n '__fish_seen_subcommand_from lsp; and __fish_seen_subcommand_from query' -l server -d 'LSP server id' -r -f
+complete -c aflyx -n '__fish_seen_subcommand_from lsp; and __fish_seen_subcommand_from query' -l query -d 'Query or new symbol name' -r -f
+complete -c aflyx -n '__fish_seen_subcommand_from lsp; and __fish_seen_subcommand_from query' -l json -d 'Print raw JSON'
+complete -c aflyx -n '__fish_seen_subcommand_from lsp; and __fish_seen_subcommand_from query' -l no-json -d 'Disable json'

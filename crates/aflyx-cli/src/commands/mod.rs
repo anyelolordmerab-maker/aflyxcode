@@ -1,6 +1,7 @@
 //! Command handlers (`cli/src/commands/handlers/**`).
 
 pub(crate) mod auth;
+pub mod lsp;
 pub mod machine;
 pub mod mcp;
 pub mod orchestration;
@@ -131,6 +132,8 @@ pub async fn dispatch(global: &Global, inv: &Invocation) -> anyhow::Result<i32> 
         "context plan" => security::context(global, input, "plan").await,
         "sandbox status" => security::sandbox(global, input, "status").await,
         "sandbox exec" => security::sandbox(global, input, "exec").await,
+        "lsp status" => lsp::status(global, input).await,
+        "lsp query" => lsp::query(global, input).await,
         other => anyhow::bail!("Unknown command: {other}"),
     }
 }

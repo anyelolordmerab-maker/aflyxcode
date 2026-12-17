@@ -544,6 +544,7 @@ name = "aflyx-server"
 version = "2.4.6"
 dependencies = [
  "aflyx-config",
+ "aflyx-lsp",
  "aflyx-orchestration",
  "aflyx-sandbox",
  "aflyx-storage",

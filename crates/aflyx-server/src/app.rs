@@ -48,6 +48,7 @@ pub(crate) struct App {
     pub tickets: Tickets,
     pub cors: Vec<String>,
     pub web_ui: Option<Arc<WebUi>>,
+    pub lsp: Arc<aflyx_lsp::Manager>,
     status: AtomicU8,
 }
 
@@ -69,6 +70,7 @@ impl App {
             tickets: Tickets::new(),
             cors,
             web_ui,
+            lsp: Arc::new(aflyx_lsp::Manager::new()),
             status: AtomicU8::new(Status::Starting as u8),
         }
     }

@@ -37,6 +37,7 @@ $global:_aflyx_Completions[''] = @{
     @{ name = 'policy'; description = 'Show sandbox policy, isolation capabilities and vendor permission statements' }
     @{ name = 'context'; description = 'Inspect or create pre-run context plans' }
     @{ name = 'sandbox'; description = 'Rootless fail-closed sandbox for Termux and desktop' }
+    @{ name = 'lsp'; description = 'Native Language Server Protocol client' }
   )
   flags = @(
     @{ name = 'standalone'; forms = @('--standalone'); takesValue = $false; negation = '--no-standalone'; values = @(); pathType = $null; description = 'Run with a private server instead of the background service' }
@@ -1014,5 +1015,35 @@ $global:_aflyx_Completions['sandbox exec'] = @{
   )
   arguments =   @(
     @{ name = 'command'; variadic = $true; values = @(); pathType = $null; description = 'Command and arguments after --' }
+  )
+}
+
+$global:_aflyx_Completions['lsp'] = @{
+  subcommands = @('status', 'query')
+  flags = @()
+  arguments = @()
+}
+$global:_aflyx_Completions['lsp status'] = @{
+  subcommands = @()
+  flags =   @(
+    @{ name = 'json'; forms = @('--json'); takesValue = $false; negation = '--no-json'; values = @(); pathType = $null; description = 'Print raw JSON' }
+  )
+  arguments =   @(
+    @{ name = 'directory'; variadic = $false; values = @(); pathType = $null; description = 'Workspace directory (defaults to current directory)' }
+  )
+}
+$global:_aflyx_Completions['lsp query'] = @{
+  subcommands = @()
+  flags =   @(
+    @{ name = 'line'; forms = @('--line'); takesValue = $true; values = @(); pathType = $null; description = '1-based line' }
+    @{ name = 'character'; forms = @('--character'); takesValue = $true; values = @(); pathType = $null; description = '1-based character' }
+    @{ name = 'server'; forms = @('--server'); takesValue = $true; values = @(); pathType = $null; description = 'LSP server id' }
+    @{ name = 'query'; forms = @('--query'); takesValue = $true; values = @(); pathType = $null; description = 'Query or new symbol name' }
+    @{ name = 'json'; forms = @('--json'); takesValue = $false; negation = '--no-json'; values = @(); pathType = $null; description = 'Print raw JSON' }
+  )
+  arguments =   @(
+    @{ name = 'operation'; variadic = $false; values = @('hover','definition','declaration','type_definition','implementation','references','symbols','workspace_symbol','diagnostics','code_action','rename','prepare_rename','formatting','completion'); pathType = $null; description = 'LSP operation' }
+    @{ name = 'path'; variadic = $false; values = @(); pathType = $null; description = 'File inside the workspace' }
+    @{ name = 'directory'; variadic = $false; values = @(); pathType = $null; description = 'Workspace directory (defaults to current directory)' }
   )
 }

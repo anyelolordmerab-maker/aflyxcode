@@ -1,0 +1,227 @@
+mod common;
+
+use std::path::PathBuf;
+
+use axum::http::StatusCode;
+use common::*;
+use serde_json::json;
+
+fn fixture_server() -> String {
+    let path =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../aflyx-lsp/tests/fixtures/mock_lsp.py");
+    std::fs::canonicalize(path)
+        .expect("mock_lsp.py fixture exists")
+        .to_string_lossy()
+        .into_owned()
+}
+
+fn workspace_with_config() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("aflyx.json"),
+        json!({
+            "lsp": {
+                "mock": {
+                    "command": ["python3", fixture_server()],
+                    "extensions": [".txt"]
+                }
+            }
+        })
+        .to_string(),
+    )
+    .unwrap();
+    std::fs::write(dir.path().join("doc.txt"), "hello world\nBROKEN here\n").unwrap();
+    dir
+}
+
+#[tokio::test]
+async fn lsp_status_and_query_routes_work_over_http() {
+    let h = harness(Some(PASSWORD));
+    let dir = workspace_with_config();
+    let encoded = enc(dir.path().to_str().unwrap());
+
+    let r = h.get(&format!("/api/lsp?directory={encoded}")).await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let body = r.json();
+    let data = &body["data"];
+    assert_eq!(data["enabled"], true);
+    assert_eq!(
+        data["workspace"],
+        std::fs::canonicalize(dir.path())
+            .unwrap()
+            .to_string_lossy()
+            .as_ref()
+    );
+    let mock = data["servers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|server| server["id"] == "mock")
+        .expect("mock server listed");
+    assert_eq!(mock["available"], true);
+    assert_eq!(mock["running"], false);
+
+    let r = h
+        .req(
+            "POST",
+            "/api/lsp/query",
+            Some(json!({
+                "directory": dir.path().to_string_lossy(),
+                "operation": "hover",
+                "path": "doc.txt",
+                "line": 2,
+                "character": 3
+            })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let body = r.json();
+    assert_eq!(body["data"]["server"], "mock");
+    assert_eq!(body["data"]["path"], "doc.txt");
+    assert_eq!(body["data"]["line"], 2);
+    let hover = body["data"]["result"]["contents"]["value"]
+        .as_str()
+        .unwrap();
+    assert!(
+        hover.contains("Mock hover SERVER-REQUEST-OK at 1:2"),
+        "{hover}"
+    );
+
+    let r = h
+        .req(
+            "POST",
+            "/api/lsp/query",
+            Some(json!({
+                "directory": dir.path().to_string_lossy(),
+                "operation": "diagnostics",
+                "path": "doc.txt"
+            })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let body = r.json();
+    let diagnostics = body["data"]["result"].as_array().unwrap();
+    assert_eq!(diagnostics.len(), 1, "{body}");
+    assert_eq!(diagnostics[0]["message"], "mock broken token");
+
+    let r = h
+        .req(
+            "POST",
+            "/api/lsp/query",
+            Some(json!({
+                "directory": dir.path().to_string_lossy(),
+                "operation": "rename",
+                "path": "doc.txt",
+                "line": 1,
+                "character": 1,
+                "query": "renamed_symbol"
+            })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let body = r.json();
+    assert!(
+        body["data"]["result"]["changes"]
+            .to_string()
+            .contains("renamed_symbol")
+    );
+
+    // Server process is now reported as running.
+    let r = h.get(&format!("/api/lsp?directory={encoded}")).await;
+    let body = r.json();
+    let mock = body["data"]["servers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|server| server["id"] == "mock")
+        .unwrap();
+    assert_eq!(mock["running"], true);
+}
+
+#[tokio::test]
+async fn lsp_routes_validate_inputs_and_fail_closed() {
+    let h = harness(Some(PASSWORD));
+    let dir = workspace_with_config();
+    let encoded = enc(dir.path().to_str().unwrap());
+
+    let r = h
+        .get(&format!(
+            "/api/lsp?directory={}",
+            enc("/definitely/missing/workspace")
+        ))
+        .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{:?}", r.body);
+
+    let r = h.get("/api/lsp/query").await;
+    assert_eq!(r.status, StatusCode::METHOD_NOT_ALLOWED, "{:?}", r.body);
+
+    for body in [
+        json!({"directory": dir.path().to_string_lossy()}),
+        json!({"directory": dir.path().to_string_lossy(), "operation": "hover"}),
+        json!({"directory": dir.path().to_string_lossy(), "operation": "hover", "path": "doc.txt", "line": 0}),
+        json!({"directory": dir.path().to_string_lossy(), "operation": "hover", "path": "doc.txt", "line": "2"}),
+        json!({"directory": dir.path().to_string_lossy(), "operation": "hover", "path": "doc.txt", "server": 3}),
+        json!({"directory": dir.path().to_string_lossy(), "operation": "not-real", "path": "doc.txt"}),
+        json!({"directory": dir.path().to_string_lossy(), "operation": "hover", "path": "../outside.txt"}),
+        json!({"directory": dir.path().to_string_lossy(), "operation": "rename", "path": "doc.txt"}),
+    ] {
+        let r = h.req("POST", "/api/lsp/query", Some(body.clone())).await;
+        assert_eq!(
+            r.status,
+            StatusCode::BAD_REQUEST,
+            "body {body}: {:?}",
+            r.body
+        );
+    }
+
+    // Invalid JSON body is rejected.
+    let request = axum::http::Request::builder()
+        .method("POST")
+        .uri("/api/lsp/query")
+        .header("content-type", "application/json")
+        .header("authorization", basic(PASSWORD))
+        .body(axum::body::Body::from("{ not json"))
+        .unwrap();
+    let response = h.send(request).await;
+    assert_eq!(response.status, StatusCode::BAD_REQUEST);
+
+    // Malformed config fails closed (does not silently fall back to builtins).
+    std::fs::write(dir.path().join("aflyx.json"), "{ not json").unwrap();
+    let r = h.get(&format!("/api/lsp?directory={encoded}")).await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{:?}", r.body);
+    let r = h
+        .req(
+            "POST",
+            "/api/lsp/query",
+            Some(json!({
+                "directory": dir.path().to_string_lossy(),
+                "operation": "hover",
+                "path": "doc.txt"
+            })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{:?}", r.body);
+
+    // lsp: false disables queries cleanly.
+    std::fs::write(
+        dir.path().join("aflyx.json"),
+        json!({ "lsp": false }).to_string(),
+    )
+    .unwrap();
+    let r = h.get(&format!("/api/lsp?directory={encoded}")).await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(r.json()["data"]["enabled"], false);
+    assert!(r.json()["data"]["servers"].as_array().unwrap().is_empty());
+    let r = h
+        .req(
+            "POST",
+            "/api/lsp/query",
+            Some(json!({
+                "directory": dir.path().to_string_lossy(),
+                "operation": "hover",
+                "path": "doc.txt"
+            })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{:?}", r.body);
+}

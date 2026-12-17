@@ -249,6 +249,10 @@ _aflyx()
         _aflyx_sandbox "$i"
         return
         ;;
+      lsp)
+        _aflyx_lsp "$i"
+        return
+        ;;
     esac
   done
 
@@ -277,7 +281,7 @@ _aflyx()
     return
   fi
 
-  COMPREPLY=( $(compgen -W 'upgrade update uninstall acp api debug auth mcp plugin models stats mini run session service reload machine pair serve workflow task memory cron policy context sandbox' -- "$cur") )
+  COMPREPLY=( $(compgen -W 'upgrade update uninstall acp api debug auth mcp plugin models stats mini run session service reload machine pair serve workflow task memory cron policy context sandbox lsp' -- "$cur") )
 }
 
 _aflyx_upgrade()
@@ -2440,6 +2444,72 @@ _aflyx_sandbox_exec()
     return
   fi
 
+}
+
+
+_aflyx_lsp()
+{
+  local cur prev words cword i
+  local _command_index="$1"
+  _init_completion -n "$COMP_WORDBREAKS" || return
+
+  local _sub_index=0
+  for ((i = 1; i < cword; i++)); do
+    case "${words[i]}" in
+      status|query) _sub_index=$i ;;
+    esac
+  done
+  if [[ $_sub_index -gt 0 ]]; then
+    case "${words[_sub_index]}" in
+      status) _aflyx_lsp_status "$_sub_index"; return ;;
+      query) _aflyx_lsp_query "$_sub_index"; return ;;
+    esac
+  fi
+  if [[ "$cur" == -* ]]; then return; fi
+  COMPREPLY=( $(compgen -W 'status query' -- "$cur") )
+}
+
+_aflyx_lsp_status()
+{
+  local cur prev words cword i
+  local _command_index="$1"
+  _init_completion -n "$COMP_WORDBREAKS" || return
+  local _used_0=""
+  for ((i = 1; i < cword; i++)); do
+    case "${words[i]%%=*}" in
+      --json|--no-json) _used_0=1 ;;
+    esac
+  done
+  local _filtered_flags=""
+  [[ -n "$_used_0" ]] || _filtered_flags+=" --json --no-json"
+  if [[ "$cur" == -* ]]; then
+    COMPREPLY=( $(compgen -W "$_filtered_flags" -- "$cur") )
+    return
+  fi
+}
+
+_aflyx_lsp_query()
+{
+  local cur prev words cword i
+  local _command_index="$1"
+  _init_completion -n "$COMP_WORDBREAKS" || return
+  local _used_0="" _used_1="" _used_2=""
+  for ((i = 1; i < cword; i++)); do
+    case "${words[i]%%=*}" in
+      --line) _used_0=1 ;;
+      --character) _used_1=1 ;;
+      --server) _used_2=1 ;;
+    esac
+  done
+  local _filtered_flags=""
+  [[ -n "$_used_0" ]] || _filtered_flags+=" --line"
+  [[ -n "$_used_1" ]] || _filtered_flags+=" --character"
+  [[ -n "$_used_2" ]] || _filtered_flags+=" --server"
+  _filtered_flags+=" --query --json --no-json"
+  if [[ "$cur" == -* ]]; then
+    COMPREPLY=( $(compgen -W "$_filtered_flags" -- "$cur") )
+    return
+  fi
 }
 
 complete -F _aflyx aflyx

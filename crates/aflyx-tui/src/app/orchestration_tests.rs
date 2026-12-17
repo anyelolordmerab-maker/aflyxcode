@@ -17,6 +17,33 @@ fn route() -> Handler {
                 "vendorPolicy": {"statements": [{"permission": "edit", "action": "deny"}]}
             }}),
         ),
+        ("GET", "/api/lsp") => (
+            200,
+            json!({"data": {
+                "workspace": "/workspace",
+                "enabled": true,
+                "servers": [
+                    {
+                        "id": "mock",
+                        "source": "config",
+                        "command": ["python3", "mock_lsp.py"],
+                        "extensions": [".txt"],
+                        "available": true,
+                        "disabled": false,
+                        "running": true
+                    },
+                    {
+                        "id": "rust-analyzer",
+                        "source": "builtin",
+                        "command": ["rust-analyzer"],
+                        "extensions": [".rs"],
+                        "available": false,
+                        "disabled": false,
+                        "running": false
+                    }
+                ]
+            }}),
+        ),
         ("GET", "/api/workflow") => (
             200,
             json!({"data": [{
@@ -84,6 +111,19 @@ async fn policy_command_fetches_and_renders_dialog() {
     assert_contains(&lines, "Security policy");
     assert_contains(&lines, "effective isolation: landlock");
     assert_contains(&lines, "degraded: false");
+}
+
+#[tokio::test]
+async fn lsp_command_fetches_and_renders_dialog() {
+    let (mut app, mut rx, log) = flow(route()).await;
+    app.run_command("aflyx.lsp", None);
+    drive_until(&mut app, &mut rx, 1000, |app| !app.dialogs.is_empty()).await;
+    assert_eq!(log.calls(), vec!["GET /api/lsp"]);
+    let lines = render(&mut app, 110, 32);
+    assert_contains(&lines, "LSP servers");
+    assert_contains(&lines, "enabled: true");
+    assert_contains(&lines, "[OK] mock [config] (running)");
+    assert_contains(&lines, "[MISS] rust-analyzer [builtin]");
 }
 
 #[tokio::test]

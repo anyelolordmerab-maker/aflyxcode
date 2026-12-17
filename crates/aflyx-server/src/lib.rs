@@ -18,6 +18,7 @@ pub mod generated;
 mod handlers;
 pub mod ids;
 pub mod location;
+mod lsp;
 mod machine_link;
 mod mcp_client;
 mod orchestration;

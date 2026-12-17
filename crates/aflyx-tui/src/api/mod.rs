@@ -1274,6 +1274,10 @@ impl Client {
             .await
     }
 
+    pub async fn lsp_status(&self) -> anyhow::Result<Value> {
+        self.own_operation(Method::GET, "/api/lsp", &[], None).await
+    }
+
     pub async fn workflows_list(&self) -> anyhow::Result<Value> {
         self.own_operation(Method::GET, "/api/workflow", &[], None)
             .await

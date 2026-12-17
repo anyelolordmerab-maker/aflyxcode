@@ -784,6 +784,7 @@ pub fn root() -> Cmd {
         policy_cmd(),
         context_cmd(),
         sandbox_cmd(),
+        lsp_cmd(),
     ];
     root
 }
@@ -1219,6 +1220,77 @@ fn sandbox_cmd() -> Cmd {
                     ),
                 ],
             ),
+        ],
+    )
+}
+
+fn lsp_cmd() -> Cmd {
+    group(
+        "lsp",
+        "Native Language Server Protocol client",
+        vec![
+            cmd(
+                "status",
+                "Show configured, available and running LSP servers",
+                vec![
+                    arg(
+                        "directory",
+                        "directory",
+                        "Workspace directory (defaults to current directory)",
+                        ArgMode::Optional,
+                    ),
+                    boolean("json", "json").desc("Print raw JSON").p(),
+                ],
+            )
+            .globals(server_flags()),
+            cmd(
+                "query",
+                "Query a language server through the native LSP client",
+                vec![
+                    arg(
+                        "operation",
+                        "operation",
+                        "hover|definition|declaration|type_definition|implementation|references|symbols|workspace_symbol|diagnostics|code_action|rename|prepare_rename|formatting|completion",
+                        ArgMode::Required,
+                    ),
+                    arg(
+                        "path",
+                        "file",
+                        "File inside the workspace",
+                        ArgMode::Required,
+                    ),
+                    arg(
+                        "directory",
+                        "directory",
+                        "Workspace directory (defaults to current directory)",
+                        ArgMode::Optional,
+                    ),
+                    flag(
+                        "line",
+                        "line",
+                        Prim::Int(IntCheck::Min(1)),
+                        Arity::Optional,
+                    )
+                    .desc("1-based line")
+                    .p(),
+                    flag(
+                        "character",
+                        "character",
+                        Prim::Int(IntCheck::Min(1)),
+                        Arity::Optional,
+                    )
+                    .desc("1-based character")
+                    .p(),
+                    string("server", "server")
+                        .desc("LSP server id (defaults to one matching the file extension)")
+                        .p(),
+                    string("query", "query")
+                        .desc("Query or new symbol name (workspace_symbol/rename)")
+                        .p(),
+                    boolean("json", "json").desc("Print raw JSON").p(),
+                ],
+            )
+            .globals(server_flags()),
         ],
     )
 }

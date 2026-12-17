@@ -565,6 +565,7 @@ impl App {
         );
         v.push(cmd("aflyx.status", "View status", "System").slash("status"));
         v.push(cmd("aflyx.policy", "View sandbox security policy", "System").slash("policy"));
+        v.push(cmd("aflyx.lsp", "View LSP servers", "System").slash("lsp"));
         v.push(cmd("aflyx.workflows", "View workflows", "System").slash("workflows"));
         v.push(
             cmd("aflyx.workflow_run", "Run workflow by ID", "System")
@@ -1050,6 +1051,7 @@ impl App {
             "aflyx.settings" => self.open_settings(None),
             "aflyx.status" => self.open_status(),
             "aflyx.policy" => self.open_policy(),
+            "aflyx.lsp" => self.open_lsp(),
             "aflyx.workflows" => self.open_workflows(),
             "aflyx.workflow_run" => self.run_workflow_command(args.as_deref()),
             "aflyx.tasks" => self.open_tasks(),
@@ -2847,6 +2849,90 @@ impl App {
                 ));
             }
             app.orchestration_text("Security policy", lines);
+        });
+    }
+
+    fn open_lsp(&mut self) {
+        let c = self.client.clone();
+        self.call(async move { c.lsp_status().await }, |app, value| {
+            let mut lines = Vec::new();
+            lines.push(format!(
+                "enabled: {}",
+                value
+                    .get("enabled")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true)
+            ));
+            if let Some(workspace) = value.get("workspace").and_then(Value::as_str) {
+                lines.push(format!("workspace: {workspace}"));
+            }
+            let servers = value
+                .get("servers")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            if servers.is_empty() {
+                lines.push("no LSP servers configured".to_string());
+            } else {
+                lines.push(format!("LSP servers: {}", servers.len()));
+            }
+            for server in servers {
+                let badge = if server
+                    .get("disabled")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false)
+                {
+                    "[OFF]"
+                } else if server
+                    .get("available")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false)
+                {
+                    "[OK]"
+                } else {
+                    "[MISS]"
+                };
+                let running = if server
+                    .get("running")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false)
+                {
+                    " (running)"
+                } else {
+                    ""
+                };
+                let command = server
+                    .get("command")
+                    .and_then(Value::as_array)
+                    .map(|parts| {
+                        parts
+                            .iter()
+                            .filter_map(Value::as_str)
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                    })
+                    .unwrap_or_default();
+                let extensions = server
+                    .get("extensions")
+                    .and_then(Value::as_array)
+                    .map(|items| {
+                        items
+                            .iter()
+                            .filter_map(Value::as_str)
+                            .collect::<Vec<_>>()
+                            .join(",")
+                    })
+                    .unwrap_or_default();
+                lines.push(format!(
+                    "{badge} {} [{}]{running}  {}{}{}",
+                    server.get("id").and_then(Value::as_str).unwrap_or("?"),
+                    server.get("source").and_then(Value::as_str).unwrap_or("?"),
+                    command,
+                    if extensions.is_empty() { "" } else { "  ext=" },
+                    extensions
+                ));
+            }
+            app.orchestration_text("LSP servers", lines);
         });
     }
 

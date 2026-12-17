@@ -40,6 +40,7 @@ _aflyx() {
     'policy:Show sandbox policy, isolation capabilities and vendor permission statements'
     'context:Inspect or create pre-run context plans'
     'sandbox:Rootless fail-closed sandbox for Termux and desktop'
+    'lsp:Native Language Server Protocol client'
   )
 
   local -a specs
@@ -160,6 +161,13 @@ _aflyx() {
           else
             _aflyx_sandbox
           fi
+          ;;
+        lsp)
+          case "${words[2]}" in
+            status) _aflyx_lsp_status ;;
+            query) _aflyx_lsp_query ;;
+            *) _aflyx_lsp ;;
+          esac
           ;;
       esac
       ;;
@@ -1481,6 +1489,41 @@ _aflyx_sandbox_exec() {
     '(--require-isolation --no-require-isolation)--require-isolation[Fail closed when kernel isolation is unavailable]'
     '(--require-isolation --no-require-isolation)--no-require-isolation[Disable require isolation]'
     '*:command:'
+  )
+  _arguments "${specs[@]}"
+}
+
+_aflyx_lsp() {
+  local -a commands
+  commands=(
+    'status:Show configured, available and running LSP servers'
+    'query:Query a language server through the native LSP client'
+  )
+  _describe 'command' commands
+}
+
+_aflyx_lsp_status() {
+  local -a specs
+  specs=(
+    '(--json --no-json)--json[Print raw JSON]'
+    '(--json --no-json)--no-json[Disable json]'
+    ':Workspace directory:'
+  )
+  _arguments "${specs[@]}"
+}
+
+_aflyx_lsp_query() {
+  local -a specs
+  specs=(
+    '1:operation:(hover definition declaration type_definition implementation references symbols workspace_symbol diagnostics code_action rename prepare_rename formatting completion)'
+    '2:file:_files'
+    '--line[1-based line]:line:'
+    '--character[1-based character]:character:'
+    '--server[LSP server id]:server:'
+    '--query[Query or new symbol name]:query:'
+    '(--json --no-json)--json[Print raw JSON]'
+    '(--json --no-json)--no-json[Disable json]'
+    ':Workspace directory:_files -/'
   )
   _arguments "${specs[@]}"
 }
