@@ -1362,7 +1362,7 @@ mod tests {
         assert_eq!(wrapped.isolation, "workspace-confined");
         assert!(wrapped.command.contains("AFLYX_SANDBOX=workspace-confined"));
         assert!(
-            wrapped.command.ends_with(" git status"),
+            wrapped.command.contains(" git status "),
             "{}",
             wrapped.command
         );

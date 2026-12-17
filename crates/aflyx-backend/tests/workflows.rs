@@ -1146,3 +1146,113 @@ actions:
         "unexpected error: {error}"
     );
 }
+
+#[tokio::test]
+async fn scheduler_background_loop_executes_due_workflows() {
+    unsafe { std::env::set_var("AFLYX_WORKFLOW_SCHEDULER_MS", "50") };
+    let api = api(json!({ "*": "allow" }));
+    let spec = r#"
+name: loop-startup
+trigger: { type: startup }
+actions:
+  - kind: write_file
+    path: loop.txt
+    content: auto-ran
+"#;
+    let id = api.create_approved(spec).await;
+    aflyx_backend::workflow_scheduler::start(&api.engine);
+    let mut executed = false;
+    for _ in 0..80 {
+        if api.cwd.join("loop.txt").exists() {
+            executed = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    unsafe { std::env::remove_var("AFLYX_WORKFLOW_SCHEDULER_MS") };
+    assert!(
+        executed,
+        "background scheduler did not execute the workflow"
+    );
+    assert_eq!(
+        std::fs::read_to_string(api.cwd.join("loop.txt")).unwrap(),
+        "auto-ran"
+    );
+    let runs = workflow_runs(&api, &id).await;
+    assert_eq!(runs.len(), 1, "{runs:?}");
+    assert_eq!(runs[0]["success"], true);
+}
+
+#[tokio::test]
+async fn pty_create_honors_project_policy_and_rejects_workspace_escape() {
+    let api = api(json!({ "*": "allow" }));
+    std::fs::create_dir_all(api.cwd.join(".aflyx")).unwrap();
+    let policy_path = api.cwd.join(".aflyx/policy.json");
+    std::fs::write(
+        &policy_path,
+        json!({ "profile": "workspace", "allowCommands": ["cat"] }).to_string(),
+    )
+    .unwrap();
+
+    // shell is not allowlisted: the PTY request is rejected before spawning.
+    let (status, body) = api
+        .req(
+            "POST",
+            "/api/pty",
+            Some(json!({
+                "command": "sh",
+                "args": ["-c", "echo pwned"],
+                "cwd": "."
+            })),
+        )
+        .await;
+    assert_eq!(status, 400, "{body}");
+    let text = body.to_string();
+    assert!(
+        text.contains("not allowed") || text.contains("denied"),
+        "unexpected error: {text}"
+    );
+
+    // shell allowed but cwd outside the bound workspace: fail closed.
+    std::fs::write(
+        &policy_path,
+        json!({ "profile": "workspace", "allowCommands": ["sh", "bash"] }).to_string(),
+    )
+    .unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let (status, body) = api
+        .req(
+            "POST",
+            "/api/pty",
+            Some(json!({
+                "command": "sh",
+                "args": ["-c", "echo pwned"],
+                "cwd": outside.path().to_string_lossy(),
+                "title": "escape"
+            })),
+        )
+        .await;
+    assert_eq!(status, 400, "{body}");
+    assert!(
+        body.to_string().contains("escapes"),
+        "unexpected error: {body}"
+    );
+
+    // Relative cwd that does not exist fails closed.
+    let (status, body) = api
+        .req(
+            "POST",
+            "/api/pty",
+            Some(json!({
+                "command": "sh",
+                "args": ["-c", "true"],
+                "cwd": "missing-subdir"
+            })),
+        )
+        .await;
+    assert_eq!(status, 400, "{body}");
+    assert!(
+        body.to_string().contains("invalid pty cwd"),
+        "unexpected error: {body}"
+    );
+}
