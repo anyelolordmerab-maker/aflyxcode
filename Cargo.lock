@@ -605,6 +605,7 @@ version = "2.4.6"
 dependencies = [
  "aflyx-machine",
  "aflyx-persistent-pty",
+ "aflyx-sandbox",
  "aflyx-schema",
  "aflyx-storage",
  "aflyx-util",

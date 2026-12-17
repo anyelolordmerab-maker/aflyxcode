@@ -233,6 +233,13 @@ fn sandbox_exec(input: &Input) -> anyhow::Result<i32> {
     let Some((program, args)) = command.split_first() else {
         anyhow::bail!("missing command after --");
     };
+    let mut env = Vec::new();
+    for entry in input.list("env") {
+        let Some((key, value)) = entry.split_once('=') else {
+            anyhow::bail!("--env expects KEY=VALUE");
+        };
+        env.push((key.to_string(), value.to_string()));
+    }
     let code = run_confined(&ExecRequest {
         workspace: root,
         scratch,
@@ -240,6 +247,7 @@ fn sandbox_exec(input: &Input) -> anyhow::Result<i32> {
         require_isolation: input.flag("requireIsolation"),
         program: program.clone(),
         args: args.to_vec(),
+        env,
     })?;
     Ok(code)
 }

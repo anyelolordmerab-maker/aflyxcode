@@ -276,6 +276,64 @@ fn sandbox_cli_status_and_exec_enforce_rootless_confinement() {
         ws.join("sub").display().to_string()
     );
 
+    // --env propaga variables explícitas y rechaza nombres reservados o mal formados.
+    let with_env = env.run(&[
+        "sandbox",
+        "exec",
+        "--workspace",
+        &ws_arg,
+        "--env",
+        "FOO=bar",
+        "--",
+        "sh",
+        "-c",
+        "printf %s \"$FOO\"",
+    ]);
+    assert_eq!(
+        with_env.status.code(),
+        Some(0),
+        "stderr: {}",
+        common::text(&with_env.stderr)
+    );
+    assert_eq!(common::text(&with_env.stdout), "bar");
+
+    let reserved = env.run(&[
+        "sandbox",
+        "exec",
+        "--workspace",
+        &ws_arg,
+        "--env",
+        "HOME=/tmp/evil",
+        "--",
+        "sh",
+        "-c",
+        "true",
+    ]);
+    assert_eq!(reserved.status.code(), Some(1));
+    assert!(
+        common::text(&reserved.stderr).contains("environment variable"),
+        "{}",
+        common::text(&reserved.stderr)
+    );
+    let malformed = env.run(&[
+        "sandbox",
+        "exec",
+        "--workspace",
+        &ws_arg,
+        "--env",
+        "MISSING_EQUALS",
+        "--",
+        "sh",
+        "-c",
+        "true",
+    ]);
+    assert_eq!(malformed.status.code(), Some(1));
+    assert!(
+        common::text(&malformed.stderr).contains("KEY=VALUE"),
+        "{}",
+        common::text(&malformed.stderr)
+    );
+
     // --require-isolation falla cerrado cuando no hay backend, y funciona si lo hay.
     let isolated = env.run(&[
         "sandbox",

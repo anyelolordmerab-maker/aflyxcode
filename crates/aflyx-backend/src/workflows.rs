@@ -422,9 +422,15 @@ fn build_invocation(
                 input.clone()
             };
             if tool == "shell" {
-                if let Some(command) = tool_input.get("command").and_then(Value::as_str) {
-                    let wrapped = sandbox.wrap_shell(command).map_err(|e| e.to_string())?;
-                    tool_input["command"] = Value::String(wrapped.command);
+                // When the project has a `.aflyx/policy.json`, the shell tool itself wraps
+                // the command with the fail-closed sandbox; avoid double wrapping.
+                let policy_active =
+                    std::fs::symlink_metadata(root.join(".aflyx").join("policy.json")).is_ok();
+                if !policy_active {
+                    if let Some(command) = tool_input.get("command").and_then(Value::as_str) {
+                        let wrapped = sandbox.wrap_shell(command).map_err(|e| e.to_string())?;
+                        tool_input["command"] = Value::String(wrapped.command);
+                    }
                 }
                 if let Some(workdir) = tool_input.get("workdir").and_then(Value::as_str) {
                     let resolved = if Path::new(workdir).is_absolute() {

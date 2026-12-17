@@ -924,6 +924,51 @@ impl Tool for ShellTool {
         let working_local = placed
             .as_ref()
             .is_none_or(|(_, _, working)| working.is_local());
+        // Project sandbox policy: when the worktree has `.aflyx/policy.json`, every local
+        // shell command is wrapped with the rootless fail-closed sandbox (workspace
+        // confinement, allowlist, minimal environment and available kernel isolation).
+        if machine.is_none() && working_local {
+            let policy_file = ctx.worktree.join(".aflyx").join("policy.json");
+            if std::fs::symlink_metadata(&policy_file).is_ok() {
+                let sandbox =
+                    aflyx_sandbox::Sandbox::for_workspace(&ctx.worktree).map_err(|error| {
+                        ToolError::with_cause(
+                            leaf.clone(),
+                            ErrorCause::Error(format!("sandbox policy rejected command: {error}")),
+                        )
+                    })?;
+                let safe_keys = [
+                    "AGENT",
+                    "AFLYX",
+                    "AI_AGENT",
+                    "AFLYX_SESSION_ID",
+                    "TERM",
+                    "AFLYX_TERMINAL",
+                ];
+                let extra_env: Vec<(String, String)> = safe_keys
+                    .iter()
+                    .filter_map(|key| {
+                        invocation
+                            .env
+                            .get(*key)
+                            .map(|value| ((*key).to_string(), value.clone()))
+                    })
+                    .collect();
+                let wrapped = sandbox
+                    .wrap_shell_at_env(
+                        &invocation.command,
+                        std::path::Path::new(&invocation.cwd),
+                        &extra_env,
+                    )
+                    .map_err(|error| {
+                        ToolError::with_cause(
+                            leaf.clone(),
+                            ErrorCause::Error(format!("sandbox policy rejected command: {error}")),
+                        )
+                    })?;
+                invocation.command = wrapped.command;
+            }
+        }
         let created = match &machine {
             // On a paired machine, its worker writes the output file there.
             Some(machine) => {

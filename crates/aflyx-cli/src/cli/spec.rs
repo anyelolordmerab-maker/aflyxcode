@@ -1205,6 +1205,9 @@ fn sandbox_cmd() -> Cmd {
                     string("cwd", "cwd")
                         .desc("Working directory relative to the workspace")
                         .p(),
+                    flag("env", "env", Prim::Str, Arity::Many { max: Some(100) })
+                        .desc("Environment variable KEY=VALUE passed inside the sandbox")
+                        .p(),
                     boolean("requireIsolation", "require-isolation")
                         .desc("Fail if Landlock isolation is unavailable")
                         .p(),

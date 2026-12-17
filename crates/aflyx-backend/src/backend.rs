@@ -2805,18 +2805,68 @@ impl Backend for Engine {
         let loc = self.locations.get(&ctx.location.directory).await?;
         let b = req.body;
         // `{...body.env, ...PtyEnvironment.get()}` — the PTY environment contributes nothing locally.
-        let input = aflyx_core::pty::CreateInput {
+        let shell = aflyx_tools::shell::select::resolve(
+            aflyx_tools::shell::select::Priority::Config,
+            aflyx_config::fold::shell(&loc.location.entries),
+            Some(&self.app.global.bin),
+        );
+        let mut input = aflyx_core::pty::CreateInput {
             command: b.command,
             args: b.args,
             cwd: b.cwd.filter(|c| !c.is_empty()),
             title: b.title,
             env: b.env.map(|e| e.into_iter().collect()),
         };
-        let shell = aflyx_tools::shell::select::resolve(
-            aflyx_tools::shell::select::Priority::Config,
-            aflyx_config::fold::shell(&loc.location.entries),
-            Some(&self.app.global.bin),
-        );
+        // Project sandbox policy also governs terminals when `.aflyx/policy.json` exists:
+        // the PTY command is validated by the allowlist and wrapped by the rootless sandbox.
+        let workspace = std::path::Path::new(&loc.key);
+        let policy_file = workspace.join(".aflyx").join("policy.json");
+        if std::fs::symlink_metadata(&policy_file).is_ok() {
+            let sandbox = aflyx_sandbox::Sandbox::for_workspace(workspace)
+                .map_err(|error| ApiError::invalid_request(error.to_string()))?;
+            let cwd_abs = match &input.cwd {
+                Some(cwd) if std::path::Path::new(cwd).is_absolute() => {
+                    std::path::PathBuf::from(cwd)
+                }
+                Some(cwd) => sandbox.root().join(cwd),
+                None => sandbox.root().to_path_buf(),
+            };
+            let canonical_cwd = std::fs::canonicalize(&cwd_abs)
+                .map_err(|error| ApiError::invalid_request(format!("invalid pty cwd: {error}")))?;
+            if !canonical_cwd.starts_with(sandbox.root()) {
+                return Err(ApiError::invalid_request(
+                    "pty working directory escapes the workspace",
+                ));
+            }
+            let relative = canonical_cwd
+                .strip_prefix(sandbox.root())
+                .unwrap_or(std::path::Path::new(""));
+            let relative = if relative.as_os_str().is_empty() {
+                std::path::Path::new(".")
+            } else {
+                relative
+            };
+            let original_command = input
+                .command
+                .clone()
+                .filter(|command| !command.is_empty())
+                .unwrap_or_else(|| shell.clone());
+            let args = input.args.clone().unwrap_or_default();
+            let wrapped = sandbox
+                .wrap_program_env(
+                    &original_command,
+                    &args,
+                    relative,
+                    &[
+                        ("TERM".to_string(), "xterm-256color".to_string()),
+                        ("AFLYX_TERMINAL".to_string(), "1".to_string()),
+                    ],
+                )
+                .map_err(|error| ApiError::invalid_request(error.to_string()))?;
+            input.command = Some(shell.clone());
+            input.args = Some(vec!["-c".to_string(), wrapped.command]);
+            input.cwd = Some(sandbox.root().to_string_lossy().into_owned());
+        }
         let info = self
             .app
             .ptys

@@ -1073,3 +1073,76 @@ actions:
     );
     assert_eq!(workflow_runs(&api, &id).await.len(), 1);
 }
+
+#[tokio::test]
+async fn shell_tool_policy_wraps_commands_strips_secrets_and_denies_disallowed_shell() {
+    let api = api(json!({ "*": "allow" }));
+    std::fs::create_dir_all(api.cwd.join(".aflyx")).unwrap();
+    let policy_path = api.cwd.join(".aflyx/policy.json");
+    std::fs::write(
+        &policy_path,
+        json!({
+            "profile": "workspace",
+            "maxRuntimeSeconds": 20,
+            "allowCommands": ["sh", "bash"],
+            "minimalEnvironment": true,
+            "envAllowlist": []
+        })
+        .to_string(),
+    )
+    .unwrap();
+    unsafe { std::env::set_var("AFLYX_SHELL_TEST_SECRET", "must-not-leak") };
+    let spec = r#"
+name: policy-shell
+trigger: { type: manual }
+actions:
+  - kind: tool
+    tool: shell
+    input:
+      command: 'printf "shell-ok:%s:%s" "$AFLYX_SANDBOX" "${AFLYX_SHELL_TEST_SECRET:-clean}"'
+"#;
+    let id = api.create_approved(spec).await;
+    let (status, body) = api.run(&id).await;
+    unsafe { std::env::remove_var("AFLYX_SHELL_TEST_SECRET") };
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["data"]["success"], true, "{body}");
+    let action = &body["data"]["actions"][0];
+    assert_eq!(action["success"], true, "{action}");
+    let stdout = action["stdout"].as_str().unwrap();
+    assert!(stdout.contains("shell-ok:"), "{stdout}");
+    assert!(stdout.contains(":clean"), "{stdout}");
+    assert!(!stdout.contains("must-not-leak"), "{stdout}");
+    assert!(
+        stdout.contains("workspace-confined")
+            || stdout.contains("landlock")
+            || stdout.contains("bwrap"),
+        "{stdout}"
+    );
+
+    // Restricting allowCommands removes shell execution for the shell tool (fail closed).
+    std::fs::write(
+        &policy_path,
+        json!({ "allowCommands": ["cat"] }).to_string(),
+    )
+    .unwrap();
+    let denied_spec = r#"
+name: policy-shell-denied
+trigger: { type: manual }
+actions:
+  - kind: tool
+    tool: shell
+    input:
+      command: 'echo should-not-run'
+"#;
+    let id = api.create_approved(denied_spec).await;
+    let (status, body) = api.run(&id).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["data"]["success"], false, "{body}");
+    let action = &body["data"]["actions"][0];
+    assert_eq!(action["success"], false, "{action}");
+    let error = action["error"].as_str().unwrap_or("");
+    assert!(
+        error.contains("not allowed") || error.contains("denied"),
+        "unexpected error: {error}"
+    );
+}

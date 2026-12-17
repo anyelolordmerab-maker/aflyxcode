@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::confinement::{canonical_workspace, is_protected_policy_path, resolve_from_canonical};
 use crate::error::SandboxError;
 use crate::landlock;
-use crate::policy::{SandboxConfig, SandboxProfile};
+use crate::policy::{SandboxConfig, SandboxProfile, valid_env_name};
 
 static SCRATCH_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -368,7 +368,7 @@ impl Sandbox {
         Ok(resolved)
     }
 
-    fn env_pairs(&self, isolation: &str) -> BTreeMap<String, String> {
+    fn env_pairs(&self, isolation: &str, extra: &[(String, String)]) -> BTreeMap<String, String> {
         let mut pairs = BTreeMap::new();
         let path = std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin".to_string());
         pairs.insert("PATH".to_string(), path);
@@ -382,6 +382,10 @@ impl Sandbox {
             std::env::var("USER").unwrap_or_else(|_| "aflyx".to_string()),
         );
         pairs.insert("LANG".to_string(), "C.UTF-8".to_string());
+        pairs.insert(
+            "TERM".to_string(),
+            std::env::var("TERM").unwrap_or_else(|_| "xterm-256color".to_string()),
+        );
         pairs.insert(
             "AFLYX_SANDBOX".to_string(),
             if isolation == "bwrap" && self.config.allow_network {
@@ -403,6 +407,9 @@ impl Sandbox {
                 pairs.insert(name.clone(), value);
             }
         }
+        for (key, value) in filter_extra_env(extra) {
+            pairs.insert(key, value);
+        }
         pairs
     }
 
@@ -415,9 +422,68 @@ impl Sandbox {
                 "shell execution is not permitted by allowCommands".to_string(),
             ));
         }
-        let argv = vec!["/bin/sh".to_string(), "-c".to_string(), command.to_string()];
         let helper = find_exec_helper();
-        self.wrap_argv(&argv, &self.root, Path::new("."), helper)
+        self.wrap_shell_at_with_env(command, &self.root, helper, &[])
+    }
+
+    /// Wrap a shell command running in `cwd` (absolute inside the workspace or relative to
+    /// its root), preserving selected safe environment variables in the sandboxed process.
+    pub fn wrap_shell_at(&self, command: &str, cwd: &Path) -> Result<WrappedShell, SandboxError> {
+        self.wrap_shell_at_with_env(command, cwd, find_exec_helper(), &[])
+    }
+
+    /// Like [`Sandbox::wrap_shell_at`] while preserving selected safe environment variables.
+    pub fn wrap_shell_at_env(
+        &self,
+        command: &str,
+        cwd: &Path,
+        extra_env: &[(String, String)],
+    ) -> Result<WrappedShell, SandboxError> {
+        self.wrap_shell_at_with_env(command, cwd, find_exec_helper(), extra_env)
+    }
+
+    pub fn wrap_shell_at_with_env(
+        &self,
+        command: &str,
+        cwd: &Path,
+        helper: Option<PathBuf>,
+        extra_env: &[(String, String)],
+    ) -> Result<WrappedShell, SandboxError> {
+        if !self.config.allows_shell() {
+            return Err(SandboxError::CommandDenied(
+                "shell execution is not permitted by allowCommands".to_string(),
+            ));
+        }
+        let chdir = if cwd.is_absolute() {
+            std::fs::canonicalize(cwd).map_err(|error| {
+                SandboxError::Workspace(format!(
+                    "working directory does not exist inside the workspace: {}: {error}",
+                    cwd.display()
+                ))
+            })?
+        } else {
+            resolve_from_canonical(&self.root, cwd)?
+        };
+        if !chdir.starts_with(&self.root) {
+            return Err(SandboxError::PathEscape(cwd.display().to_string()));
+        }
+        if !chdir.is_dir() {
+            return Err(SandboxError::Workspace(format!(
+                "working directory does not exist inside the workspace: {}",
+                cwd.display()
+            )));
+        }
+        let relative = chdir
+            .strip_prefix(&self.root)
+            .unwrap_or(Path::new(""))
+            .to_path_buf();
+        let relative = if relative.as_os_str().is_empty() {
+            PathBuf::from(".")
+        } else {
+            relative
+        };
+        let argv = vec!["/bin/sh".to_string(), "-c".to_string(), command.to_string()];
+        self.wrap_argv(&argv, &chdir, &relative, helper, extra_env)
     }
 
     /// Wrap a structured program invocation (validated against `allowCommands`) without
@@ -427,6 +493,17 @@ impl Sandbox {
         program: &str,
         args: &[String],
         cwd: &Path,
+    ) -> Result<WrappedShell, SandboxError> {
+        self.wrap_program_env(program, args, cwd, &[])
+    }
+
+    /// Like [`Sandbox::wrap_program`] while preserving selected safe environment variables.
+    pub fn wrap_program_env(
+        &self,
+        program: &str,
+        args: &[String],
+        cwd: &Path,
+        extra_env: &[(String, String)],
     ) -> Result<WrappedShell, SandboxError> {
         if program.is_empty() || program.contains('\0') {
             return Err(SandboxError::CommandDenied(program.to_string()));
@@ -456,7 +533,7 @@ impl Sandbox {
         argv.push(program.to_string());
         argv.extend(args.iter().cloned());
         let helper = find_exec_helper();
-        self.wrap_argv(&argv, &chdir, &relative, helper)
+        self.wrap_argv(&argv, &chdir, &relative, helper, extra_env)
     }
 
     fn wrap_argv(
@@ -465,6 +542,7 @@ impl Sandbox {
         chdir_abs: &Path,
         chdir_rel: &Path,
         helper: Option<PathBuf>,
+        extra_env: &[(String, String)],
     ) -> Result<WrappedShell, SandboxError> {
         let root = shell_quote(&self.root.to_string_lossy());
         let scratch = shell_quote(&self.scratch.path().to_string_lossy());
@@ -472,7 +550,7 @@ impl Sandbox {
         // 1. bubblewrap: real user/mount/pid/ipc/uts/net namespace isolation when usable.
         if let Some(bwrap) = &self.caps.bwrap_path {
             let chdir = shell_quote(&chdir_abs.to_string_lossy());
-            let pairs = self.env_pairs("bwrap");
+            let pairs = self.env_pairs("bwrap", extra_env);
             let mut parts: Vec<String> = vec![
                 shell_quote(bwrap),
                 "--die-with-parent".to_string(),
@@ -536,6 +614,10 @@ impl Sandbox {
                 if self.config.profile == SandboxProfile::Strict {
                     parts.push("--require-isolation".to_string());
                 }
+                for (key, value) in filter_extra_env(extra_env) {
+                    parts.push("--env".to_string());
+                    parts.push(shell_quote(&format!("{key}={value}")));
+                }
                 parts.push("--".to_string());
                 for arg in argv {
                     parts.push(shell_quote(arg));
@@ -564,7 +646,7 @@ impl Sandbox {
         }
 
         // 3. Explicit degraded fallback: workspace confinement + scratch + minimal env.
-        let pairs = self.env_pairs("workspace-confined");
+        let pairs = self.env_pairs("workspace-confined", extra_env);
         let mut env_parts = if self.config.minimal_environment {
             vec!["env".to_string(), "-i".to_string()]
         } else {
@@ -598,8 +680,38 @@ impl Sandbox {
 
     /// Environment pairs exposed to child processes.
     pub fn environment(&self, isolation: &str) -> BTreeMap<String, String> {
-        self.env_pairs(isolation)
+        self.env_pairs(isolation, &[])
     }
+}
+
+/// Environment names owned by the sandbox that callers must not override.
+pub fn reserved_env_name(name: &str) -> bool {
+    matches!(
+        name,
+        "PATH"
+            | "HOME"
+            | "TMPDIR"
+            | "TMP"
+            | "TEMP"
+            | "USER"
+            | "LANG"
+            | "AFLYX_SANDBOX"
+            | "AFLYX_WORKSPACE"
+            | "AFLYX_SCRATCH"
+    )
+}
+
+fn filter_extra_env(extra: &[(String, String)]) -> Vec<(String, String)> {
+    extra
+        .iter()
+        .filter(|(key, value)| {
+            valid_env_name(key)
+                && !reserved_env_name(key)
+                && !value.contains('\0')
+                && value.len() <= 4096
+        })
+        .cloned()
+        .collect()
 }
 
 fn is_shell_name(program: &str) -> bool {
@@ -635,6 +747,8 @@ pub struct ExecRequest {
     pub require_isolation: bool,
     pub program: String,
     pub args: Vec<String>,
+    /// Extra environment variables validated against reserved names and NUL bytes.
+    pub env: Vec<(String, String)>,
 }
 
 fn validate_scratch(
@@ -800,6 +914,17 @@ pub fn run_confined(request: &ExecRequest) -> Result<i32, SandboxError> {
             pairs.push((name.clone(), value));
         }
     }
+    for (key, value) in &request.env {
+        if !valid_env_name(key)
+            || reserved_env_name(key)
+            || value.contains('\0')
+            || value.len() > 4096
+        {
+            return Err(SandboxError::InvalidPolicy(format!(
+                "invalid sandbox environment variable: {key:?}"
+            )));
+        }
+    }
     for note in &notes {
         eprintln!("aflyx sandbox: {note}");
     }
@@ -838,6 +963,9 @@ pub fn run_confined(request: &ExecRequest) -> Result<i32, SandboxError> {
         for (key, value) in &pairs {
             command.arg("--setenv").arg(key).arg(value);
         }
+        for (key, value) in &request.env {
+            command.arg("--setenv").arg(key).arg(value);
+        }
         command.arg("--").arg(&request.program).args(&request.args);
         command
     } else {
@@ -848,6 +976,9 @@ pub fn run_confined(request: &ExecRequest) -> Result<i32, SandboxError> {
             command.env_clear();
         }
         for (key, value) in &pairs {
+            command.env(key, value);
+        }
+        for (key, value) in &request.env {
             command.env(key, value);
         }
         command
@@ -1140,6 +1271,7 @@ mod tests {
                 &sandbox.root,
                 Path::new("."),
                 helper.clone(),
+                &[],
             )
             .unwrap();
         assert_eq!(wrapped.isolation, "landlock");
@@ -1177,6 +1309,7 @@ mod tests {
                 &strict.root,
                 Path::new("."),
                 None,
+                &[],
             ),
             Err(SandboxError::IsolationUnavailable(_))
         ));
@@ -1222,6 +1355,105 @@ mod tests {
     }
 
     #[test]
+    fn wrap_shell_at_env_confines_cwd_and_filters_environment() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = canonical_workspace(dir.path()).unwrap();
+        std::fs::create_dir(root.join("sub")).unwrap();
+        let sandbox = sandbox_with_caps(dir.path(), SandboxConfig::default(), no_caps());
+        let sub = root.join("sub");
+        let wrapped = sandbox
+            .wrap_shell_at_env(
+                "echo hi",
+                &sub,
+                &[
+                    ("AFLYX_SESSION_ID".to_string(), "ses_1".to_string()),
+                    ("HOME".to_string(), "/evil".to_string()),
+                    ("BAD-NAME".to_string(), "x".to_string()),
+                    ("SECRET".to_string(), "leak".to_string()),
+                ],
+            )
+            .unwrap();
+        assert!(
+            wrapped.command.contains(&sub.display().to_string()),
+            "{}",
+            wrapped.command
+        );
+        assert!(
+            wrapped.command.contains("AFLYX_SESSION_ID=ses_1"),
+            "{}",
+            wrapped.command
+        );
+        assert!(
+            wrapped.command.contains("SECRET=leak"),
+            "{}",
+            wrapped.command
+        );
+        assert!(
+            !wrapped.command.contains("HOME=/evil"),
+            "reserved HOME must not be overridden: {}",
+            wrapped.command
+        );
+        assert!(
+            !wrapped.command.contains("BAD-NAME"),
+            "invalid env names must be dropped: {}",
+            wrapped.command
+        );
+
+        // cwd outside the workspace fails closed.
+        let outside = tempfile::tempdir().unwrap();
+        assert!(matches!(
+            sandbox.wrap_shell_at("true", outside.path()),
+            Err(SandboxError::PathEscape(_))
+        ));
+        assert!(matches!(
+            sandbox.wrap_shell_at("true", &root.join("missing")),
+            Err(SandboxError::Workspace(_))
+        ));
+        let mut restricted = SandboxConfig::default();
+        restricted.allow_commands = vec!["cat".to_string()];
+        let strict = sandbox_with_caps(dir.path(), restricted, no_caps());
+        assert!(matches!(
+            strict.wrap_shell_at("echo hi", &root),
+            Err(SandboxError::CommandDenied(_))
+        ));
+    }
+
+    #[test]
+    fn wrap_program_env_preserves_terminal_markers() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = canonical_workspace(dir.path()).unwrap();
+        let sandbox = sandbox_with_caps(dir.path(), SandboxConfig::default(), no_caps());
+        let wrapped = sandbox
+            .wrap_program_env(
+                "sh",
+                &["-c".to_string(), "true".to_string()],
+                Path::new("."),
+                &[
+                    ("TERM".to_string(), "xterm-256color".to_string()),
+                    ("AFLYX_TERMINAL".to_string(), "1".to_string()),
+                    ("TMPDIR".to_string(), "/evil".to_string()),
+                ],
+            )
+            .unwrap();
+        assert!(
+            wrapped.command.contains("AFLYX_TERMINAL=1"),
+            "{}",
+            wrapped.command
+        );
+        assert!(
+            wrapped.command.contains("TERM=xterm-256color"),
+            "{}",
+            wrapped.command
+        );
+        assert!(
+            !wrapped.command.contains("TMPDIR=/evil"),
+            "{}",
+            wrapped.command
+        );
+        assert!(root.is_dir());
+    }
+
+    #[test]
     fn run_confined_rejects_bad_scratch_before_isolating() {
         let dir = tempfile::tempdir().unwrap();
         let root = canonical_workspace(dir.path()).unwrap();
@@ -1239,6 +1471,7 @@ mod tests {
             require_isolation: false,
             program: "sh".to_string(),
             args: vec!["-c".to_string(), "true".to_string()],
+            env: Vec::new(),
         };
         assert!(matches!(
             run_confined(&request),
