@@ -442,6 +442,8 @@ pub(crate) fn api_router(app: Arc<App>) -> Router {
         }
     }
     by_route.extend(crate::orchestration::routes());
+    by_route.extend(crate::security::routes());
+    by_route.extend(crate::context_plan::routes());
     let mut router = Router::new();
     for (route, mr) in by_route {
         router = router.route(route, mr.fallback(not_found));

@@ -107,11 +107,11 @@ fn use_local_cli(argv: &[String]) -> bool {
     }
     match cmd {
         "new" | "port" | "reverse" | "diff" | "settings" | "checkpoint" | "lsp" | "agent"
-        | "plugins" | "skills" | "status" | "capabilities" | "policy" | "workflows"
-        | "workflow-create" | "workflow-validate" | "workflows-export" | "workflows-import"
-        | "approve" | "workflow-run" | "run-workflow" | "mcp-tools" | "mcp-call" | "disable"
-        | "runs" | "events" | "providers" | "connect" | "pair" | "completions" | "acp-server"
-        | "code" | "post" | "service" | "auth" => true,
+        | "plugins" | "skills" | "status" | "capabilities" | "workflows" | "workflow-create"
+        | "workflow-validate" | "workflows-export" | "workflows-import" | "approve"
+        | "workflow-run" | "run-workflow" | "mcp-tools" | "mcp-call" | "disable" | "runs"
+        | "events" | "providers" | "connect" | "pair" | "completions" | "acp-server" | "code"
+        | "post" | "auth" => true,
         "models" | "stats" => argv.iter().any(|a| a == "--json"),
         "tui" => false,
         _ => false,

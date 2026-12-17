@@ -1269,6 +1269,11 @@ impl Client {
         Ok(value.get("data").cloned().unwrap_or(value))
     }
 
+    pub async fn security_policy(&self) -> anyhow::Result<Value> {
+        self.own_operation(Method::GET, "/api/security/policy", &[], None)
+            .await
+    }
+
     pub async fn workflows_list(&self) -> anyhow::Result<Value> {
         self.own_operation(Method::GET, "/api/workflow", &[], None)
             .await

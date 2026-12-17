@@ -58,7 +58,7 @@ async fn request(
     Ok(value.get("data").cloned().unwrap_or(value))
 }
 
-async fn call(
+pub(crate) async fn call(
     global: &Global,
     input: &Input,
     method: &str,
@@ -69,7 +69,7 @@ async fn call(
     request(&server, method, path_and_query, body).await
 }
 
-fn print_json(value: &Value) {
+pub(crate) fn print_json(value: &Value) {
     write_stdout(&format!("{}{EOL}", pretty(value)));
 }
 

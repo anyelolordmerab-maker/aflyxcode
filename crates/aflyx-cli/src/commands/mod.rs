@@ -5,6 +5,7 @@ pub mod machine;
 pub mod mcp;
 pub mod orchestration;
 pub mod plugin;
+pub mod security;
 pub mod session;
 pub mod stats;
 pub mod upgrade;
@@ -126,6 +127,10 @@ pub async fn dispatch(global: &Global, inv: &Invocation) -> anyhow::Result<i32> 
         "memory forget" => orchestration::memory(global, input, "forget").await,
         "memory supersede" => orchestration::memory(global, input, "supersede").await,
         "cron next" => orchestration::cron(global, input, "next").await,
+        "policy" => security::policy(global, input).await,
+        "context plan" => security::context(global, input, "plan").await,
+        "sandbox status" => security::sandbox(global, input, "status").await,
+        "sandbox exec" => security::sandbox(global, input, "exec").await,
         other => anyhow::bail!("Unknown command: {other}"),
     }
 }

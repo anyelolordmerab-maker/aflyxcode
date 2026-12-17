@@ -7,6 +7,8 @@ description = "aflyx v2 HTTP API server (wire-compatible with assets/openapi.jso
 
 [dependencies]
 aflyx-orchestration = { path = "../aflyx-orchestration" }
+aflyx-sandbox = { path = "../aflyx-sandbox" }
+aflyx-config = { path = "../aflyx-config" }
 aflyx-storage = { path = "../aflyx-storage" }
 tokio.workspace = true
 tokio-stream.workspace = true

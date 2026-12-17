@@ -12,6 +12,7 @@ aflyx-storage = { path = "../aflyx-storage" }
 aflyx-orchestration = { path = "../aflyx-orchestration" }
 aflyx-core = { path = "../aflyx-core" }
 aflyx-server = { path = "../aflyx-server" }
+aflyx-sandbox = { path = "../aflyx-sandbox" }
 aflyx-config = { path = "../aflyx-config" }
 aflyx-git = { path = "../aflyx-git" }
 aflyx-mcp = { path = "../aflyx-mcp" }

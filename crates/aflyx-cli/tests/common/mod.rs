@@ -15,13 +15,13 @@ pub struct Env {
 
 /// Resolve the built `aflyx` binary across package/workspace test targets.
 pub fn binary() -> PathBuf {
+    if let Some(path) = option_env!("CARGO_BIN_EXE_aflyx_cli") {
+        return PathBuf::from(path);
+    }
     if let Ok(explicit) = std::env::var("AFLYX_TEST_BIN") {
         return PathBuf::from(explicit);
     }
     if let Some(path) = option_env!("CARGO_BIN_EXE_aflyx") {
-        return PathBuf::from(path);
-    }
-    if let Some(path) = option_env!("CARGO_BIN_EXE_aflyx_cli") {
         return PathBuf::from(path);
     }
     let exe = if cfg!(windows) { "aflyx.exe" } else { "aflyx" };

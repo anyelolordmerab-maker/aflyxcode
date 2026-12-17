@@ -564,6 +564,7 @@ impl App {
                 .suggested(true),
         );
         v.push(cmd("aflyx.status", "View status", "System").slash("status"));
+        v.push(cmd("aflyx.policy", "View sandbox security policy", "System").slash("policy"));
         v.push(cmd("aflyx.workflows", "View workflows", "System").slash("workflows"));
         v.push(
             cmd("aflyx.workflow_run", "Run workflow by ID", "System")
@@ -1048,6 +1049,7 @@ impl App {
             "provider.connect" => self.open_integrations(true, None, false),
             "aflyx.settings" => self.open_settings(None),
             "aflyx.status" => self.open_status(),
+            "aflyx.policy" => self.open_policy(),
             "aflyx.workflows" => self.open_workflows(),
             "aflyx.workflow_run" => self.run_workflow_command(args.as_deref()),
             "aflyx.tasks" => self.open_tasks(),
@@ -2789,6 +2791,63 @@ impl App {
             .map(|info| info.project.id.clone())
             .filter(|id| !id.is_empty())
             .unwrap_or_else(|| self.location_dir())
+    }
+
+    fn open_policy(&mut self) {
+        let c = self.client.clone();
+        self.call(async move { c.security_policy().await }, |app, value| {
+            let mut lines = Vec::new();
+            let sandbox = &value["sandbox"];
+            let caps = &value["capabilities"];
+            lines.push(format!(
+                "profile: {}",
+                sandbox
+                    .get("profile")
+                    .and_then(Value::as_str)
+                    .unwrap_or("workspace")
+            ));
+            lines.push(format!(
+                "effective isolation: {}",
+                caps.get("effective")
+                    .and_then(Value::as_str)
+                    .unwrap_or("workspace-confined")
+            ));
+            lines.push(format!(
+                "degraded: {}",
+                caps.get("degraded")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true)
+            ));
+            lines.push(format!(
+                "max runtime: {}s",
+                sandbox
+                    .get("maxRuntimeSeconds")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0)
+            ));
+            if let Some(abi) = caps.get("landlockAbi").and_then(Value::as_u64) {
+                lines.push(format!("landlock ABI: {abi}"));
+            }
+            if let Some(bwrap) = caps.get("bwrapPath").and_then(Value::as_str) {
+                lines.push(format!("bwrap: {bwrap}"));
+            }
+            if let Some(notes) = caps.get("notes").and_then(Value::as_array) {
+                for note in notes.iter().filter_map(Value::as_str) {
+                    lines.push(format!("note: {note}"));
+                }
+            }
+            if let Some(statements) = value
+                .get("vendorPolicy")
+                .and_then(|v| v.get("statements"))
+                .and_then(Value::as_array)
+            {
+                lines.push(format!(
+                    "vendor permission statements: {}",
+                    statements.len()
+                ));
+            }
+            app.orchestration_text("Security policy", lines);
+        });
     }
 
     fn open_workflows(&mut self) {

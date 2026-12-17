@@ -7,6 +7,16 @@ use std::sync::Arc;
 
 fn route() -> Handler {
     Arc::new(|method: &str, path: &str| match (method, path) {
+        ("GET", "/api/security/policy") => (
+            200,
+            json!({"data": {
+                "directory": "/workspace",
+                "policyFile": null,
+                "sandbox": {"profile": "workspace", "maxRuntimeSeconds": 300},
+                "capabilities": {"effective": "landlock", "degraded": false, "landlockAbi": 4, "notes": []},
+                "vendorPolicy": {"statements": [{"permission": "edit", "action": "deny"}]}
+            }}),
+        ),
         ("GET", "/api/workflow") => (
             200,
             json!({"data": [{
@@ -62,6 +72,18 @@ fn assert_contains(lines: &[String], needle: &str) {
         "no se encontró {needle:?} en:\n{}",
         lines.join("\n")
     );
+}
+
+#[tokio::test]
+async fn policy_command_fetches_and_renders_dialog() {
+    let (mut app, mut rx, log) = flow(route()).await;
+    app.run_command("aflyx.policy", None);
+    drive_until(&mut app, &mut rx, 1000, |app| !app.dialogs.is_empty()).await;
+    assert_eq!(log.calls(), vec!["GET /api/security/policy"]);
+    let lines = render(&mut app, 110, 32);
+    assert_contains(&lines, "Security policy");
+    assert_contains(&lines, "effective isolation: landlock");
+    assert_contains(&lines, "degraded: false");
 }
 
 #[tokio::test]
