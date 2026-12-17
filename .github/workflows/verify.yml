@@ -29,6 +29,8 @@ jobs:
             cmd: cargo test --locked -p aflyx-orchestration --lib
           - name: sandbox
             cmd: cargo test --locked -p aflyx-sandbox --lib
+          - name: core
+            cmd: cargo test --locked -p aflyx-core --lib project_context
           - name: server
             cmd: cargo test --locked -p aflyx-server --test orchestration
           - name: backend

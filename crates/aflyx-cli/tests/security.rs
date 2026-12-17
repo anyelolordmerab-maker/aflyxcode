@@ -179,7 +179,7 @@ fn security_policy_and_context_cli_roundtrip_through_real_service() {
     ]));
     assert_eq!(inspected["created"], false, "{inspected}");
     assert_eq!(inspected["budgetBytes"], 2048);
-    assert!(inspected["contextMdExists"], "{inspected}");
+    assert_eq!(inspected["contextMdExists"], true, "{inspected}");
 
     let context_human = common::text(
         &env.run(&[

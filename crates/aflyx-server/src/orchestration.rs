@@ -159,6 +159,33 @@ async fn list_workflows(State(app): State<Arc<App>>) -> Response {
     }
 }
 
+/// Resolve the workspace directory a workflow is bound to. Defaults to the server
+/// working directory; when provided it must be an existing directory and is stored
+/// canonicalized. `Err(None)` means the value had the wrong type; `Err(Some(response))`
+/// is a ready-to-return validation error.
+fn resolve_directory(app: &App, body: &Value) -> Result<String, Option<Response>> {
+    let raw = match body.get("directory") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(value)) => Some(value.trim().to_string()),
+        Some(_) => return Err(None),
+    };
+    let directory = match raw {
+        Some(value) if !value.is_empty() => value,
+        _ => app.meta.cwd.clone(),
+    };
+    if directory.contains('\0') {
+        return Err(Some(bad("directory contains an invalid character")));
+    }
+    let path = FsPath::new(&directory);
+    if !path.is_dir() {
+        return Err(Some(bad("directory does not exist")));
+    }
+    match std::fs::canonicalize(path) {
+        Ok(canonical) => Ok(canonical.to_string_lossy().into_owned()),
+        Err(_) => Err(Some(bad("directory cannot be resolved"))),
+    }
+}
+
 async fn validate_workflow(State(_app): State<Arc<App>>, Json(body): Json<Value>) -> Response {
     let Some(spec) = body.get("spec").and_then(Value::as_str) else {
         return bad("spec is required");
@@ -192,7 +219,13 @@ async fn export_workflows(State(app): State<Arc<App>>) -> Response {
         Ok(rows) => {
             let items: Vec<Value> = rows
                 .into_iter()
-                .map(|w| json!({ "spec": w.spec, "enabled": w.enabled }))
+                .map(|w| {
+                    json!({
+                        "spec": w.spec,
+                        "enabled": w.enabled,
+                        "directory": w.directory,
+                    })
+                })
                 .collect();
             ok(json!({ "workflows": items }))
         }
@@ -226,11 +259,20 @@ async fn import_workflows(State(app): State<Arc<App>>, Json(body): Json<Value>) 
                 None => return bad(&format!("workflows[{index}].enabled must be a boolean")),
             },
         };
-        parsed.push((spec.to_string(), enabled));
+        let directory = match resolve_directory(&app, item) {
+            Ok(directory) => directory,
+            Err(response) => {
+                return match response {
+                    Some(response) => response,
+                    None => bad(&format!("workflows[{index}].directory is invalid")),
+                };
+            }
+        };
+        parsed.push((spec.to_string(), enabled, directory));
     }
     let mut created = Vec::with_capacity(parsed.len());
-    for (spec, enabled) in parsed {
-        match aflyx_orchestration::workflows::create_workflow(&app.db, &spec, enabled) {
+    for (spec, enabled, directory) in parsed {
+        match aflyx_orchestration::workflows::create_workflow(&app.db, &spec, enabled, &directory) {
             Ok(w) => created.push(w),
             Err(e) => return domain_or_internal(e),
         }
@@ -250,7 +292,12 @@ async fn create_workflow(State(app): State<Arc<App>>, Json(body): Json<Value>) -
         },
         Err(response) => return response,
     };
-    match aflyx_orchestration::workflows::create_workflow(&app.db, spec, enabled) {
+    let directory = match resolve_directory(&app, &body) {
+        Ok(directory) => directory,
+        Err(Some(response)) => return response,
+        Err(None) => return bad("directory does not exist"),
+    };
+    match aflyx_orchestration::workflows::create_workflow(&app.db, spec, enabled, &directory) {
         Ok(w) => ok(json!(w)),
         Err(e) => domain_or_internal(e),
     }
@@ -352,7 +399,7 @@ async fn start_workflow_run(
         Err(response) => return response,
     };
     let db = &app.db;
-    match aflyx_orchestration::workflows::get_workflow(db, &id) {
+    let workflow = match aflyx_orchestration::workflows::get_workflow(db, &id) {
         Ok(None) => return error(StatusCode::NOT_FOUND, "workflow not found"),
         Err(e) => return domain_or_internal(e),
         Ok(Some(w)) if !w.approved => {
@@ -361,17 +408,19 @@ async fn start_workflow_run(
         Ok(Some(w)) if !w.enabled => {
             return error(StatusCode::CONFLICT, "workflow is disabled");
         }
-        Ok(Some(_)) => {}
-    }
-    let directory = match optional_str(&body, "directory") {
+        Ok(Some(w)) => w,
+    };
+    let requested = match optional_str(&body, "directory") {
         Ok(Some(value)) => value.trim().to_string(),
-        Ok(None) => app.meta.cwd.clone(),
+        Ok(None) => String::new(),
         Err(response) => return response,
     };
-    let directory = if directory.is_empty() {
-        app.meta.cwd.clone()
+    let directory = if !requested.is_empty() {
+        requested
+    } else if !workflow.directory.trim().is_empty() {
+        workflow.directory.clone()
     } else {
-        directory
+        app.meta.cwd.clone()
     };
     if !FsPath::new(&directory).is_dir() {
         return bad("directory does not exist");

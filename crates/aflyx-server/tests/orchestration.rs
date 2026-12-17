@@ -802,3 +802,104 @@ async fn security_policy_and_context_plan_routes() {
         .await;
     assert_eq!(r.status, StatusCode::BAD_REQUEST);
 }
+
+#[tokio::test]
+async fn workflow_directory_binding_is_validated_and_exported() {
+    let h = harness(Some(PASSWORD));
+    let dir = tempfile::tempdir().unwrap();
+    let dir_text = dir.path().to_string_lossy().into_owned();
+    let canonical = std::fs::canonicalize(dir.path()).unwrap();
+
+    let r = h
+        .req(
+            "POST",
+            "/api/workflow",
+            Some(json!({
+                "spec": workflow_spec("bound"),
+                "enabled": true,
+                "directory": dir_text
+            })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let body = r.json();
+    let id = body["data"]["id"].as_str().unwrap().to_string();
+    assert_eq!(
+        body["data"]["directory"],
+        canonical.to_string_lossy().as_ref()
+    );
+
+    let r = h
+        .req(
+            "POST",
+            "/api/workflow",
+            Some(json!({
+                "spec": workflow_spec("missing-dir"),
+                "directory": "/definitely/missing/workspace"
+            })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{:?}", r.body);
+
+    let r = h
+        .req(
+            "POST",
+            "/api/workflow",
+            Some(json!({
+                "spec": workflow_spec("bad-type"),
+                "directory": 42
+            })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{:?}", r.body);
+
+    let r = h.get("/api/workflow/export").await;
+    assert_eq!(r.status, StatusCode::OK);
+    let exported = r.json();
+    let exported_workflows = exported["data"]["workflows"].as_array().unwrap();
+    assert_eq!(exported_workflows.len(), 1);
+    assert_eq!(
+        exported_workflows[0]["directory"],
+        canonical.to_string_lossy().as_ref()
+    );
+
+    let dir2 = tempfile::tempdir().unwrap();
+    let canonical2 = std::fs::canonicalize(dir2.path()).unwrap();
+    let r = h
+        .req(
+            "POST",
+            "/api/workflow/import",
+            Some(json!({
+                "workflows": [{
+                    "spec": workflow_spec("imported-bound"),
+                    "enabled": false,
+                    "directory": dir2.path().to_string_lossy()
+                }]
+            })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let body = r.json();
+    let imported = &body["data"]["workflows"][0];
+    assert_eq!(imported["directory"], canonical2.to_string_lossy().as_ref());
+
+    // Invalid import item rejects the whole batch before creating anything.
+    let r = h
+        .req(
+            "POST",
+            "/api/workflow/import",
+            Some(json!({
+                "workflows": [
+                    {"spec": workflow_spec("would-be-created")},
+                    {"spec": workflow_spec("bad-dir"), "directory": "/definitely/missing"}
+                ]
+            })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{:?}", r.body);
+    let r = h.get("/api/workflow").await;
+    assert_eq!(r.json()["data"].as_array().unwrap().len(), 2);
+
+    let r = h.req("DELETE", &format!("/api/workflow/{id}"), None).await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+}

@@ -1369,6 +1369,14 @@ impl Engine {
                 value.and_then(|v| serde_json::from_str(&v).ok()),
             ));
         }
+        let project_directory = location.project.canonical.display().to_string();
+        list.push(crate::project_context::context_md_source(
+            &project_directory,
+        ));
+        list.push(crate::project_context::memory_source(
+            &self.app.db,
+            &project_directory,
+        ));
         Ok(list)
     }
 

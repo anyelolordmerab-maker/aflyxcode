@@ -776,3 +776,273 @@ actions:
         "policy maxRuntimeSeconds was not enforced: {elapsed:?}"
     );
 }
+
+fn force_next_run(api: &Api, id: &str, next: i64) {
+    api.engine
+        .app
+        .db
+        .with(|c| {
+            c.execute(
+                "UPDATE aflyx_local_workflow SET next_run_at = ?2 WHERE id = ?1",
+                rusqlite::params![id, next],
+            )
+        })
+        .unwrap();
+}
+
+async fn workflow_runs(api: &Api, id: &str) -> Vec<Value> {
+    let (status, body) = api
+        .req("GET", &format!("/api/workflow/{id}/runs"), None)
+        .await;
+    assert_eq!(status, 200, "{body}");
+    body["data"].as_array().cloned().unwrap_or_default()
+}
+
+#[tokio::test]
+async fn scheduler_runs_startup_once_and_rearms_for_a_new_process() {
+    let api = api(json!({ "*": "allow" }));
+    let spec = r#"
+name: scheduled-startup
+trigger: { type: startup }
+actions:
+  - kind: write_file
+    path: startup.txt
+    content: booted
+"#;
+    let id = api.create_approved(spec).await;
+    force_next_run(&api, &id, 1_000);
+    let executed = aflyx_backend::workflow_scheduler::tick(&api.engine, 10_000)
+        .await
+        .unwrap();
+    assert_eq!(executed, 1);
+    assert_eq!(
+        std::fs::read_to_string(api.cwd.join("startup.txt")).unwrap(),
+        "booted"
+    );
+    let runs = workflow_runs(&api, &id).await;
+    assert_eq!(runs.len(), 1, "{runs:?}");
+    assert_eq!(runs[0]["success"], true);
+    assert!(runs[0]["finished_at"].as_i64().is_some());
+
+    // One-shot per process: the next tick must not run it again.
+    assert_eq!(
+        aflyx_backend::workflow_scheduler::tick(&api.engine, 20_000)
+            .await
+            .unwrap(),
+        0
+    );
+    assert_eq!(workflow_runs(&api, &id).await.len(), 1);
+
+    // A new process re-arms startup triggers once.
+    let armed =
+        aflyx_orchestration::workflows::arm_startup_triggers(&api.engine.app.db, 30_000).unwrap();
+    assert_eq!(armed, 1);
+    assert_eq!(
+        aflyx_backend::workflow_scheduler::tick(&api.engine, 30_000)
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(workflow_runs(&api, &id).await.len(), 2);
+    assert_eq!(
+        aflyx_backend::workflow_scheduler::tick(&api.engine, 40_000)
+            .await
+            .unwrap(),
+        0
+    );
+}
+
+#[tokio::test]
+async fn scheduler_runs_interval_and_cron_and_advances_schedules() {
+    let api = api(json!({ "*": "allow" }));
+    let interval_spec = r#"
+name: scheduled-interval
+trigger: { type: interval, every_seconds: 30 }
+actions:
+  - kind: write_file
+    path: interval.txt
+    content: ticked
+"#;
+    let interval_id = api.create_approved(interval_spec).await;
+    force_next_run(&api, &interval_id, 1_000);
+    let now = 10_000_000i64;
+    assert_eq!(
+        aflyx_backend::workflow_scheduler::tick(&api.engine, now)
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        std::fs::read_to_string(api.cwd.join("interval.txt")).unwrap(),
+        "ticked"
+    );
+    assert_eq!(workflow_runs(&api, &interval_id).await.len(), 1);
+    let (status, body) = api
+        .req("GET", &format!("/api/workflow/{interval_id}"), None)
+        .await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["data"]["next_run_at"], now + 30_000);
+    assert_eq!(
+        aflyx_backend::workflow_scheduler::tick(&api.engine, now)
+            .await
+            .unwrap(),
+        0
+    );
+
+    // Disable the interval workflow so the cron tick only claims the cron workflow.
+    let (status, body) = api
+        .req(
+            "PATCH",
+            &format!("/api/workflow/{interval_id}"),
+            Some(json!({"enabled": false})),
+        )
+        .await;
+    assert_eq!(status, 200, "{body}");
+
+    let cron_spec = r#"
+name: scheduled-cron
+trigger: { type: cron, expression: "*/5 * * * *" }
+actions:
+  - kind: write_file
+    path: cron.txt
+    content: cron-ticked
+"#;
+    let cron_id = api.create_approved(cron_spec).await;
+    force_next_run(&api, &cron_id, 1_000);
+    let now = 1_700_000_000_000i64;
+    assert_eq!(
+        aflyx_backend::workflow_scheduler::tick(&api.engine, now)
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        std::fs::read_to_string(api.cwd.join("cron.txt")).unwrap(),
+        "cron-ticked"
+    );
+    let (status, body) = api
+        .req("GET", &format!("/api/workflow/{cron_id}"), None)
+        .await;
+    assert_eq!(status, 200, "{body}");
+    let next = body["data"]["next_run_at"].as_i64().unwrap();
+    assert!(next > now, "cron next_run_at not advanced: {next} <= {now}");
+    assert_eq!(
+        (next / 60_000) % 5,
+        0,
+        "cron next is not on a 5-min boundary"
+    );
+    assert_eq!(workflow_runs(&api, &cron_id).await.len(), 1);
+}
+
+#[tokio::test]
+async fn scheduler_polls_file_changed_after_baseline_and_runs_on_change() {
+    let api = api(json!({ "*": "allow" }));
+    std::fs::write(api.cwd.join("watched.txt"), "one").unwrap();
+    let spec = r#"
+name: scheduled-watch
+trigger: { type: file_changed, path: watched.txt, poll_seconds: 10 }
+actions:
+  - kind: write_file
+    path: changed.txt
+    content: detected
+"#;
+    let id = api.create_approved(spec).await;
+
+    // Baseline poll: records fingerprint, does not execute.
+    force_next_run(&api, &id, 1_000);
+    assert_eq!(
+        aflyx_backend::workflow_scheduler::tick(&api.engine, 5_000_000)
+            .await
+            .unwrap(),
+        0
+    );
+    assert!(!api.cwd.join("changed.txt").exists());
+    assert!(workflow_runs(&api, &id).await.is_empty());
+    let (_, body) = api.req("GET", &format!("/api/workflow/{id}"), None).await;
+    assert_eq!(body["data"]["next_run_at"], 5_010_000);
+    assert!(
+        body["data"]["trigger_state"]
+            .as_str()
+            .unwrap()
+            .contains("fingerprint")
+    );
+
+    // Unchanged file: rescheduled only.
+    force_next_run(&api, &id, 1_000);
+    assert_eq!(
+        aflyx_backend::workflow_scheduler::tick(&api.engine, 5_005_000)
+            .await
+            .unwrap(),
+        0
+    );
+
+    // Content change executes once.
+    std::fs::write(api.cwd.join("watched.txt"), "two").unwrap();
+    force_next_run(&api, &id, 1_000);
+    assert_eq!(
+        aflyx_backend::workflow_scheduler::tick(&api.engine, 5_006_000)
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        std::fs::read_to_string(api.cwd.join("changed.txt")).unwrap(),
+        "detected"
+    );
+    assert_eq!(workflow_runs(&api, &id).await.len(), 1);
+    force_next_run(&api, &id, 1_000);
+    assert_eq!(
+        aflyx_backend::workflow_scheduler::tick(&api.engine, 5_007_000)
+            .await
+            .unwrap(),
+        0
+    );
+    assert_eq!(workflow_runs(&api, &id).await.len(), 1);
+}
+
+#[tokio::test]
+async fn scheduler_records_failures_and_manual_run_uses_bound_directory() {
+    let api = api(json!({ "*": "allow" }));
+    let bad_spec = r#"
+name: scheduled-failure
+trigger: { type: startup }
+actions:
+  - kind: write_file
+    path: ../escape.txt
+    content: nope
+"#;
+    let bad_id = api.create_approved(bad_spec).await;
+    force_next_run(&api, &bad_id, 1_000);
+    assert_eq!(
+        aflyx_backend::workflow_scheduler::tick(&api.engine, 10_000)
+            .await
+            .unwrap(),
+        1
+    );
+    let runs = workflow_runs(&api, &bad_id).await;
+    assert_eq!(runs.len(), 1, "{runs:?}");
+    assert_eq!(runs[0]["success"], false, "{runs:?}");
+    assert!(runs[0]["finished_at"].as_i64().is_some());
+    assert!(runs[0]["error"].as_str().unwrap_or("").contains("escapes"));
+
+    // Manual run without an explicit directory uses the workflow's bound workspace.
+    let spec = r#"
+name: bound-manual
+trigger: { type: manual }
+actions:
+  - kind: write_file
+    path: manual.txt
+    content: bound
+"#;
+    let id = api.create_approved(spec).await;
+    let (status, body) = api
+        .req("POST", &format!("/api/workflow/{id}/run"), Some(json!({})))
+        .await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["data"]["success"], true, "{body}");
+    assert_eq!(
+        std::fs::read_to_string(api.cwd.join("manual.txt")).unwrap(),
+        "bound"
+    );
+    assert_eq!(workflow_runs(&api, &id).await.len(), 1);
+}

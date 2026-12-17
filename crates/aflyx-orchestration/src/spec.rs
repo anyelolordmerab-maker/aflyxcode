@@ -182,7 +182,15 @@ impl WorkflowSpec {
                     format!("invalid cron trigger: {error}")
                 })?))
             }
-            Trigger::Manual | Trigger::Startup | Trigger::FileChanged { .. } => Ok(None),
+            Trigger::Startup => Ok(Some(now_ms)),
+            Trigger::FileChanged { poll_seconds, .. } => {
+                let millis = i64::try_from(*poll_seconds)
+                    .ok()
+                    .and_then(|s| s.checked_mul(1000))
+                    .ok_or_else(|| "file_changed poll interval overflows".to_string())?;
+                Ok(Some(now_ms.saturating_add(millis)))
+            }
+            Trigger::Manual => Ok(None),
         }
     }
 }
@@ -432,5 +440,32 @@ actions:
         assert!(next > now);
         assert_eq!(next / 1000 % 60, 0);
         assert_eq!(spec.next_run_at(next).unwrap().unwrap(), next + 60_000);
+    }
+
+    #[test]
+    fn schedules_startup_and_file_changed_and_rejects_unsafe_paths() {
+        let startup = WorkflowSpec::parse(
+            "name: s\ntrigger: {type: startup}\nactions:\n  - kind: delay\n    milliseconds: 1\n",
+        )
+        .unwrap();
+        assert_eq!(startup.next_run_at(5_000).unwrap(), Some(5_000));
+        let manual = WorkflowSpec::parse(
+            "name: m\ntrigger: {type: manual}\nactions:\n  - kind: delay\n    milliseconds: 1\n",
+        )
+        .unwrap();
+        assert_eq!(manual.next_run_at(5_000).unwrap(), None);
+        let file = WorkflowSpec::parse(
+            "name: f\ntrigger: {type: file_changed, path: src/lib.rs, poll_seconds: 30}\nactions:\n  - kind: delay\n    milliseconds: 1\n",
+        )
+        .unwrap();
+        assert_eq!(file.next_run_at(5_000).unwrap(), Some(35_000));
+        for bad in [
+            "name: f\ntrigger: {type: file_changed, path: ../escape, poll_seconds: 30}\nactions:\n  - kind: delay\n    milliseconds: 1\n",
+            "name: f\ntrigger: {type: file_changed, path: /etc/passwd, poll_seconds: 30}\nactions:\n  - kind: delay\n    milliseconds: 1\n",
+            "name: f\ntrigger: {type: file_changed, path: a.txt, poll_seconds: 0}\nactions:\n  - kind: delay\n    milliseconds: 1\n",
+            "name: f\ntrigger: {type: file_changed, path: a.txt, poll_seconds: 999999}\nactions:\n  - kind: delay\n    milliseconds: 1\n",
+        ] {
+            assert!(WorkflowSpec::parse(bad).is_err(), "accepted: {bad}");
+        }
     }
 }

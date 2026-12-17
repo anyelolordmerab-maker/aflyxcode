@@ -24,6 +24,7 @@ pub mod stats;
 pub mod store;
 pub mod util;
 pub mod vcs_watch;
+pub mod workflow_scheduler;
 
 use std::sync::Arc;
 
@@ -84,6 +85,8 @@ pub async fn start(
     }
     // Automations run from any server process (`service`, `serve` or `--standalone`); the table holds their state.
     automations::start(&engine);
+    // Native workflows: interval/cron/startup/file_changed triggers run through the real runner.
+    workflow_scheduler::start(&engine);
     // Likewise the one-time session search build, once a location has `sqlite_fts` on.
     tokio::spawn(engine.app.search_build.clone().run());
     Ok((server, engine))
@@ -201,4 +204,4 @@ pub fn router(
     plugins::install(&engine, opts);
     aflyx_server::router(engine as Arc<dyn aflyx_server::Backend>, opts)
 }
-mod workflows;
+pub mod workflows;
