@@ -24,7 +24,7 @@ static_checks() {
   python3 - <<'PY' 2>&1 | tee -a "$details"
 import pathlib, re, sys
 root = pathlib.Path('.')
-forbidden = ('_ocd_', 'router_with_features', 'serve_with_features')
+forbidden = ('_ocd_', 'oc_codemode', 'router_with_features', 'serve_with_features')
 binary = {'.png','.jpg','.jpeg','.gif','.ico','.woff','.woff2','.ttf','.zip','.gz','.wasm'}
 errors = []
 for p in sorted(root.rglob('*')):
@@ -45,7 +45,7 @@ for p in sorted(root.rglob('*')):
 if errors:
     print('\n'.join(errors))
     sys.exit(1)
-print('sin patrones prohibidos (_ocd_, router_with_features, serve_with_features)')
+print('sin patrones prohibidos (_ocd_, oc_codemode, router_with_features, serve_with_features)')
 PY
   record "static-checks" "${PIPESTATUS[0]:-1}"
 }
