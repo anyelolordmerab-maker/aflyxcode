@@ -365,6 +365,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "aflyx-lsp"
+version = "2.4.6"
+dependencies = [
+ "aflyx-config",
+ "anyhow",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "aflyx-machine"
 version = "2.4.6"
 dependencies = [

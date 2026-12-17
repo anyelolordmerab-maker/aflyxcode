@@ -31,6 +31,8 @@ jobs:
             cmd: cargo test --locked -p aflyx-sandbox --lib
           - name: core
             cmd: cargo test --locked -p aflyx-core --lib project_context
+          - name: lsp
+            cmd: cargo test --locked -p aflyx-lsp --lib --test lsp_flow
           - name: server
             cmd: cargo test --locked -p aflyx-server --test orchestration
           - name: backend

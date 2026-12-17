@@ -1,0 +1,16 @@
+[package]
+name = "aflyx-lsp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+aflyx-config = { path = "../aflyx-config" }
+anyhow.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true
