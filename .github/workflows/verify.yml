@@ -36,7 +36,7 @@ jobs:
       - name: cargo check workspace (libs y bins, locked)
         run: cargo check --workspace --lib --bins --locked --keep-going --message-format=short
       - name: comprobar tests del dominio nativo y servidor (sin ejecutar)
-        run: cargo check -p aflyx-orchestration -p aflyx-server --tests --locked --keep-going --message-format=short
+        run: cargo check -p aflyx-orchestration -p aflyx-server -p aflyx-tui --tests --locked --keep-going --message-format=short
       - name: tests funcionales del bloque 1 (orquestación, servidor, engine real, CLI y TUI)
         run: |
           cargo test --locked -p aflyx-orchestration --lib

@@ -81,7 +81,7 @@ async fn workflows_command_fetches_and_renders_dialog() {
 #[tokio::test]
 async fn workflow_run_command_renders_success_and_action_failures() {
     let (mut app, mut rx, log) = flow(route()).await;
-    app.run_command("aflyx.workflow_run", Some("wf_1 extra-ignored"));
+    app.run_command("aflyx.workflow_run", Some("wf_1 extra-ignored".to_string()));
     drive_until(&mut app, &mut rx, 1000, |app| !app.dialogs.is_empty()).await;
     assert_eq!(log.calls(), vec!["POST /api/workflow/wf_1/run"]);
     let lines = render(&mut app, 110, 32);
@@ -121,7 +121,7 @@ async fn tasks_memories_and_cron_commands_fetch_and_render() {
     assert_eq!(log.calls(), vec!["GET /api/memory"]);
 
     let (mut app, mut rx, log) = flow(route()).await;
-    app.run_command("aflyx.cron_next", Some("*/5 * * * *"));
+    app.run_command("aflyx.cron_next", Some("*/5 * * * *".to_string()));
     drive_until(&mut app, &mut rx, 1000, |app| !app.dialogs.is_empty()).await;
     let lines = render(&mut app, 110, 32);
     assert_contains(&lines, "Cron next run");
