@@ -81,7 +81,7 @@ fn security_policy_and_context_cli_roundtrip_through_real_service() {
     );
     assert!(default_policy["vendorPolicy"]["statements"].is_array());
 
-    let human = env.run(&["policy", "--directory", &work_arg]);
+    let human = env.run(&["policy", &work_arg]);
     assert_eq!(human.status.code(), Some(0));
     let human_text = common::text(&human.stdout);
     assert!(
@@ -188,7 +188,7 @@ fn security_policy_and_context_cli_roundtrip_through_real_service() {
 
     // Una política corrupta falla cerrada y explica el error por stderr.
     std::fs::write(&policy_path, "not-json").unwrap();
-    let broken = env.run(&["policy", "--directory", &work_arg, "--json"]);
+    let broken = env.run(&["policy", &work_arg, "--json"]);
     assert_eq!(broken.status.code(), Some(1));
     let broken_err = common::text(&broken.stderr);
     assert!(broken_err.to_lowercase().contains("policy"), "{broken_err}");
@@ -205,8 +205,7 @@ fn sandbox_cli_status_and_exec_enforce_rootless_confinement() {
     let ws_arg = ws.display().to_string();
 
     // sandbox status es local (no requiere servidor).
-    let status_json =
-        json_stdout(&env.run(&["sandbox", "status", "--directory", &ws_arg, "--json"]));
+    let status_json = json_stdout(&env.run(&["sandbox", "status", &ws_arg, "--json"]));
     assert_eq!(status_json["sandbox"]["profile"], "workspace");
     let effective = status_json["capabilities"]["effective"].as_str().unwrap();
     assert!(
