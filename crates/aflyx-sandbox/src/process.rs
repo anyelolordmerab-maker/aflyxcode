@@ -474,7 +474,7 @@ impl Sandbox {
             let chdir = shell_quote(&chdir_abs.to_string_lossy());
             let pairs = self.env_pairs("bwrap");
             let mut parts: Vec<String> = vec![
-                shell_quote(&bwrap.to_string_lossy()),
+                shell_quote(bwrap),
                 "--die-with-parent".to_string(),
                 "--unshare-user".to_string(),
                 "--unshare-pid".to_string(),
