@@ -358,7 +358,8 @@ CREATE TABLE IF NOT EXISTS `aflyx_local_workflow` (
   `next_run_at` integer DEFAULT 0 NOT NULL,
   `trigger_state` text,
   `time_created` integer NOT NULL,
-  `time_updated` integer NOT NULL
+  `time_updated` integer NOT NULL,
+  `directory` text DEFAULT '' NOT NULL
 );
 CREATE INDEX IF NOT EXISTS `aflyx_local_workflow_due_idx` ON `aflyx_local_workflow` (`enabled`,`approved`,`next_run_at`);
 CREATE TABLE IF NOT EXISTS `aflyx_local_workflow_run` (

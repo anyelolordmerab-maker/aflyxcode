@@ -551,6 +551,7 @@ async fn sandbox_policy_governs_process_env_scratch_and_protected_files() {
     })
     .to_string();
     std::fs::write(&policy_path, &original_policy).unwrap();
+    unsafe { std::env::set_var("AFLYX_SANDBOX_TEST_SECRET", "must-not-leak") };
 
     let spec = r#"
 name: sandbox-env
@@ -558,31 +559,54 @@ trigger: { type: manual }
 max_runtime_seconds: 30
 actions:
   - kind: process
-    program: sh
-    args:
-      - -c
-      - 'test -d "$AFLYX_SCRATCH" && touch "$AFLYX_SCRATCH/probe" && printf "%s|%s|%s" "$AFLYX_SANDBOX" "$HOME" "$AFLYX_SCRATCH"'
+    program: env
+    args: []
     cwd: .
 "#;
     let id = api.create_approved(spec).await;
     let (status, body) = api.run(&id).await;
+    unsafe { std::env::remove_var("AFLYX_SANDBOX_TEST_SECRET") };
     assert_eq!(status, 200, "{body}");
     assert_eq!(body["data"]["success"], true, "{body}");
     let action = &body["data"]["actions"][0];
     assert_eq!(action["success"], true, "{action}");
     let stdout = action["stdout"].as_str().unwrap();
-    let parts: Vec<&str> = stdout.split('|').collect();
-    assert_eq!(parts.len(), 3, "{stdout}");
+    let pairs: std::collections::HashMap<&str, &str> = stdout
+        .lines()
+        .filter_map(|line| line.split_once('='))
+        .collect();
+    let isolation = pairs.get("AFLYX_SANDBOX").copied().unwrap_or("");
     assert!(
-        matches!(parts[0], "bwrap" | "landlock" | "workspace-confined"),
+        matches!(isolation, "bwrap" | "landlock" | "workspace-confined"),
         "unexpected isolation marker: {stdout}"
     );
-    assert_eq!(parts[1], api.cwd.display().to_string(), "{stdout}");
-    assert!(!parts[2].is_empty(), "{stdout}");
-    assert_ne!(parts[2], api.cwd.display().to_string(), "{stdout}");
+    assert_eq!(
+        pairs.get("HOME").copied(),
+        Some(api.cwd.display().to_string().as_str()),
+        "{stdout}"
+    );
+    assert_eq!(
+        pairs.get("AFLYX_WORKSPACE").copied(),
+        Some(api.cwd.display().to_string().as_str()),
+        "{stdout}"
+    );
+    let scratch = pairs.get("TMPDIR").copied().unwrap_or("");
+    assert!(!scratch.is_empty(), "{stdout}");
+    assert_eq!(
+        pairs.get("AFLYX_SCRATCH").copied(),
+        Some(scratch),
+        "{stdout}"
+    );
+    assert_eq!(pairs.get("TMP").copied(), Some(scratch), "{stdout}");
+    assert_eq!(pairs.get("TEMP").copied(), Some(scratch), "{stdout}");
     assert!(
-        !std::path::Path::new(parts[2]).starts_with(&api.cwd),
+        !std::path::Path::new(scratch).starts_with(&api.cwd),
         "scratch must be a per-run directory outside the workspace: {stdout}"
+    );
+    assert!(stdout.contains("PATH="), "{stdout}");
+    assert!(
+        !stdout.contains("AFLYX_SANDBOX_TEST_SECRET"),
+        "minimal environment leaked a secret: {stdout}"
     );
 
     // Policies protected from workflow writes (direct and via copy_file).
@@ -676,8 +700,8 @@ name: deny-shell
 trigger: { type: manual }
 actions:
   - kind: process
-    program: sh
-    args: ["-c", "true"]
+    program: cat
+    args: ["missing.txt"]
     cwd: .
 "#;
     let id = api.create_approved(spec).await;
@@ -706,16 +730,14 @@ async fn sandbox_output_limit_truncates_action_output() {
         .to_string(),
     )
     .unwrap();
+    std::fs::write(api.cwd.join("big.txt"), "abcdefghij".repeat(300)).unwrap();
     let spec = r#"
 name: capped-output
 trigger: { type: manual }
 actions:
   - kind: process
-    program: sh
-    args:
-      - -c
-      - |
-        i=0; while [ $i -lt 300 ]; do printf abcdefghij; i=$((i+1)); done
+    program: cat
+    args: ["big.txt"]
     cwd: .
 "#;
     let id = api.create_approved(spec).await;
@@ -756,8 +778,8 @@ trigger: { type: manual }
 max_runtime_seconds: 30
 actions:
   - kind: process
-    program: sh
-    args: ["-c", "sleep 10"]
+    program: sleep
+    args: ["10"]
     cwd: .
 "#;
     let id = api.create_approved(spec).await;
@@ -1008,7 +1030,7 @@ name: scheduled-failure
 trigger: { type: startup }
 actions:
   - kind: write_file
-    path: ../escape.txt
+    path: .aflyx/policy.json
     content: nope
 "#;
     let bad_id = api.create_approved(bad_spec).await;
