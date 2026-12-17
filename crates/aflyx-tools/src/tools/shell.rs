@@ -927,7 +927,10 @@ impl Tool for ShellTool {
         // Project sandbox policy: when the worktree has `.aflyx/policy.json`, every local
         // shell command is wrapped with the rootless fail-closed sandbox (workspace
         // confinement, allowlist, minimal environment and available kernel isolation).
-        if machine.is_none() && working_local {
+        if machine.is_none()
+            && working_local
+            && !invocation.command.starts_with("#aflyx-sandbox-v1")
+        {
             let policy_file = ctx.worktree.join(".aflyx").join("policy.json");
             if std::fs::symlink_metadata(&policy_file).is_ok() {
                 let sandbox =

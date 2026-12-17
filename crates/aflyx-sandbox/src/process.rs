@@ -590,7 +590,13 @@ impl Sandbox {
                 parts.push(shell_quote(arg));
             }
             return Ok(WrappedShell {
-                command: format!("exec {}", parts.join(" ")),
+                // The scratch directory is recreated 0700 for the command lifetime and
+                // removed afterwards, so wrapper commands stay valid even after the
+                // constructing Sandbox handle is dropped (async shell/PTY execution).
+                command: format!(
+                    "#aflyx-sandbox-v1\nmkdir -p -m 700 {scratch} 2>/dev/null || true; ( exec {} ); status=$?; rm -rf {scratch}; exit $status",
+                    parts.join(" ")
+                ),
                 isolation: "bwrap".to_string(),
                 degraded: false,
                 notes: Vec::new(),
@@ -630,7 +636,10 @@ impl Sandbox {
                     );
                 }
                 return Ok(WrappedShell {
-                    command: format!("exec {}", parts.join(" ")),
+                    command: format!(
+                        "#aflyx-sandbox-v1\nmkdir -p -m 700 {scratch} 2>/dev/null || true; ( exec {} ); status=$?; rm -rf {scratch}; exit $status",
+                        parts.join(" ")
+                    ),
                     isolation: "landlock".to_string(),
                     degraded: false,
                     notes,
@@ -659,7 +668,7 @@ impl Sandbox {
             env_parts.push(shell_quote(arg));
         }
         let wrapped = format!(
-            "cd {} && exec {}",
+            "#aflyx-sandbox-v1\nmkdir -p -m 700 {scratch} 2>/dev/null || true; ( cd {} && exec {} ); status=$?; rm -rf {scratch}; exit $status",
             shell_quote(&chdir_abs.to_string_lossy()),
             env_parts.join(" ")
         );
@@ -1173,7 +1182,12 @@ mod tests {
         let wrapped = sandbox.wrap_shell("printf ok").unwrap();
         assert_eq!(wrapped.isolation, "workspace-confined");
         assert!(wrapped.degraded);
-        assert!(wrapped.command.starts_with("cd "), "{}", wrapped.command);
+        assert!(
+            wrapped.command.contains("mkdir -p -m 700"),
+            "{}",
+            wrapped.command
+        );
+        assert!(wrapped.command.contains("cd "), "{}", wrapped.command);
         assert!(
             wrapped.command.contains("exec env -i"),
             "{}",
@@ -1233,7 +1247,7 @@ mod tests {
             wrapped.command
         );
         assert!(
-            wrapped.command.ends_with("/bin/sh -c 'echo hi'"),
+            wrapped.command.contains("/bin/sh -c 'echo hi'"),
             "{}",
             wrapped.command
         );
