@@ -1045,7 +1045,12 @@ actions:
     assert_eq!(runs.len(), 1, "{runs:?}");
     assert_eq!(runs[0]["success"], false, "{runs:?}");
     assert!(runs[0]["finished_at"].as_i64().is_some());
-    assert!(runs[0]["error"].as_str().unwrap_or("").contains("escapes"));
+    assert!(
+        runs[0]["error"]
+            .as_str()
+            .unwrap_or("")
+            .contains("protected")
+    );
 
     // Manual run without an explicit directory uses the workflow's bound workspace.
     let spec = r#"

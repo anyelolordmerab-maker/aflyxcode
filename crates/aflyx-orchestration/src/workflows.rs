@@ -547,7 +547,7 @@ actions:
     fn approved(db: &Database, spec: &str, directory: &str) -> Workflow {
         let workflow = create_workflow(db, spec, true, directory).unwrap();
         assert!(approve_workflow(db, &workflow.id, true).unwrap());
-        workflow
+        get_workflow(db, &workflow.id).unwrap().unwrap()
     }
 
     fn force_next(db: &Database, id: &str, next: i64) {

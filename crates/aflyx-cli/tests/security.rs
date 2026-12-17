@@ -60,7 +60,7 @@ fn security_policy_and_context_cli_roundtrip_through_real_service() {
     let work_arg = work.display().to_string();
 
     // Política por defecto: sin archivo, perfil workspace y capabilities honestas.
-    let default_policy = json_stdout(&env.run(&["policy", "--directory", &work_arg, "--json"]));
+    let default_policy = json_stdout(&env.run(&["policy", &work_arg, "--json"]));
     assert_eq!(
         default_policy["sandbox"]["profile"], "workspace",
         "{default_policy}"
@@ -105,7 +105,7 @@ fn security_policy_and_context_cli_roundtrip_through_real_service() {
         .to_string(),
     )
     .unwrap();
-    let strict = json_stdout(&env.run(&["policy", "--directory", &work_arg, "--json"]));
+    let strict = json_stdout(&env.run(&["policy", &work_arg, "--json"]));
     assert_eq!(strict["sandbox"]["profile"], "strict", "{strict}");
     assert_eq!(strict["sandbox"]["maxRuntimeSeconds"], 45);
     assert_eq!(strict["sandbox"]["allowCommands"], json!(["git"]));
@@ -117,7 +117,7 @@ fn security_policy_and_context_cli_roundtrip_through_real_service() {
             .ends_with(".aflyx/policy.json"),
         "{strict}"
     );
-    let strict_human = common::text(&env.run(&["policy", "--directory", &work_arg]).stdout);
+    let strict_human = common::text(&env.run(&["policy", &work_arg]).stdout);
     assert!(strict_human.contains("profile: strict"), "{strict_human}");
     assert!(
         strict_human.contains("minimal environment: true"),
@@ -129,7 +129,6 @@ fn security_policy_and_context_cli_roundtrip_through_real_service() {
     let created = json_stdout(&env.run(&[
         "context",
         "plan",
-        "--directory",
         &work_arg,
         "--file",
         "README.md",
@@ -171,7 +170,6 @@ fn security_policy_and_context_cli_roundtrip_through_real_service() {
     let inspected = json_stdout(&env.run(&[
         "context",
         "plan",
-        "--directory",
         &work_arg,
         "--budget-bytes",
         "2048",
@@ -182,15 +180,8 @@ fn security_policy_and_context_cli_roundtrip_through_real_service() {
     assert_eq!(inspected["contextMdExists"], true, "{inspected}");
 
     let context_human = common::text(
-        &env.run(&[
-            "context",
-            "plan",
-            "--directory",
-            &work_arg,
-            "--file",
-            "README.md",
-        ])
-        .stdout,
+        &env.run(&["context", "plan", &work_arg, "--file", "README.md"])
+            .stdout,
     );
     assert!(context_human.contains("Context plan"), "{context_human}");
     assert!(context_human.contains("README.md"), "{context_human}");
@@ -226,10 +217,7 @@ fn sandbox_cli_status_and_exec_enforce_rootless_confinement() {
         status_json["capabilities"]["degraded"],
         effective == "workspace-confined"
     );
-    let status_human = common::text(
-        &env.run(&["sandbox", "status", "--directory", &ws_arg])
-            .stdout,
-    );
+    let status_human = common::text(&env.run(&["sandbox", "status", &ws_arg]).stdout);
     assert!(status_human.contains("AflyxCode sandbox"), "{status_human}");
     assert!(
         status_human.contains(&format!("effective isolation: {effective}")),
