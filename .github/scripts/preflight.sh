@@ -11,8 +11,8 @@ details="$out_dir/details.txt"
 : > "$details"
 fail=0
 
-record() { # nombre estado
-  if [ "$2" = "ok" ]; then
+record() { # nombre rc
+  if [ "$2" = "0" ] || [ "$2" = "ok" ]; then
     echo "- $1: ok" >> "$summary"
   else
     echo "- $1: FALLO" >> "$summary"
@@ -48,13 +48,6 @@ if errors:
 print('sin patrones prohibidos (_ocd_, router_with_features, serve_with_features)')
 PY
   record "static-checks" "${PIPESTATUS[0]:-1}"
-}
-
-lockfile_check() {
-  cargo metadata --locked --no-deps --format-version 1 >/dev/null 2>>"$details"
-  local rc=$?
-  if [ $rc -ne 0 ]; then echo "Cargo.lock desactualizado o inválido (cargo metadata --locked)" >> "$details"; fi
-  record "lockfile" "$rc"
 }
 
 check_cargo() { # nombre, args...
@@ -99,12 +92,8 @@ PY
 
 echo "== static-checks =="
 static_checks
-echo "== lockfile =="
-lockfile_check
-check_cargo workspace-libs-bins check --workspace --lib --bins
-check_cargo domain-tests check --tests -p aflyx-orchestration -p aflyx-server -p aflyx-tui
-check_cargo backend-workflows check -p aflyx-backend --test workflows
-check_cargo cli-orchestration-golden check -p aflyx-cli --test orchestration --test golden
+# Una sola invocación de cargo (feature unification única): workspace completo con tests.
+check_cargo workspace-all-targets check --workspace --lib --bins --tests
 
 echo
 echo "== resumen preflight =="

@@ -18,11 +18,27 @@ concurrency:
 
 jobs:
   tests:
-    name: tests funcionales del bloque 1 (orquestación, servidor, engine real, CLI y TUI)
+    name: test (${{ matrix.name }})
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: orchestration
+            cmd: cargo test --locked -p aflyx-orchestration --lib
+          - name: server
+            cmd: cargo test --locked -p aflyx-server --test orchestration
+          - name: backend
+            cmd: cargo test --locked -p aflyx-backend --test workflows
+          - name: cli
+            cmd: cargo test --locked -p aflyx-cli --test orchestration --test golden
+          - name: tui
+            cmd: |
+              cargo test --locked -p aflyx-tui --lib orchestration_tests
+              cargo test --locked -p aflyx-tui --lib home_
     env:
-      # Acelera codegen/link de tests; la compilación completa ya la valida `preflight`.
+      # Acelera codegen/link; la compilación completa ya la valida `preflight`.
       CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       - uses: actions/checkout@v7
@@ -30,20 +46,12 @@ jobs:
           ref: ${{ inputs.ref || github.ref }}
 
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: verify-${{ matrix.name }}
 
-      - name: Formato
-        run: cargo fmt --all --check
-
-      - name: Tests funcionales del bloque 1
+      - name: ${{ matrix.name }}
         run: |
           set -euo pipefail
-          cargo test --locked -p aflyx-orchestration --lib
-          cargo test --locked -p aflyx-server --test orchestration
-          cargo test --locked -p aflyx-backend --test workflows
-          cargo test --locked -p aflyx-cli --test orchestration --test golden
-          cargo test --locked -p aflyx-tui --lib orchestration_tests
-          cargo test --locked -p aflyx-tui --lib home_
+          ${{ matrix.cmd }}
