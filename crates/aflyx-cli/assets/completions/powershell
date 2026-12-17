@@ -34,6 +34,9 @@ $global:_aflyx_Completions[''] = @{
     @{ name = 'task'; description = 'Manage durable AflyxCode tasks' }
     @{ name = 'memory'; description = 'Manage durable AflyxCode memories' }
     @{ name = 'cron'; description = 'Cron scheduling utilities' }
+    @{ name = 'policy'; description = 'Show sandbox policy, isolation capabilities and vendor permission statements' }
+    @{ name = 'context'; description = 'Inspect or create pre-run context plans' }
+    @{ name = 'sandbox'; description = 'Rootless fail-closed sandbox for Termux and desktop' }
   )
   flags = @(
     @{ name = 'standalone'; forms = @('--standalone'); takesValue = $false; negation = '--no-standalone'; values = @(); pathType = $null; description = 'Run with a private server instead of the background service' }
@@ -957,5 +960,59 @@ $global:_aflyx_Completions['cron next'] = @{
   )
   arguments =   @(
     @{ name = 'expression'; variadic = $false; values = @(); pathType = $null; description = 'Cron expression' }
+  )
+}
+
+$global:_aflyx_Completions['policy'] = @{
+  subcommands = @()
+  flags =   @(
+    @{ name = 'json'; forms = @('--json'); takesValue = $false; negation = '--no-json'; values = @(); pathType = $null; description = 'Print raw JSON' }
+  )
+  arguments =   @(
+    @{ name = 'directory'; variadic = $false; values = @(); pathType = $null; description = 'Workspace directory (defaults to current directory)' }
+  )
+}
+$global:_aflyx_Completions['context'] = @{
+  subcommands = @('plan')
+  flags = @()
+  arguments = @()
+}
+$global:_aflyx_Completions['context plan'] = @{
+  subcommands = @()
+  flags =   @(
+    @{ name = 'budget-bytes'; forms = @('--budget-bytes'); takesValue = $true; values = @(); pathType = $null; description = 'Maximum context bytes' }
+    @{ name = 'file'; forms = @('--file'); takesValue = $true; values = @(); pathType = $null; description = 'Additional workspace-relative context file' }
+    @{ name = 'create'; forms = @('--create'); takesValue = $false; negation = '--no-create'; values = @(); pathType = $null; description = 'Create .aflyx/context.md if missing' }
+    @{ name = 'overwrite'; forms = @('--overwrite'); takesValue = $false; negation = '--no-overwrite'; values = @(); pathType = $null; description = 'Overwrite an existing .aflyx/context.md' }
+    @{ name = 'json'; forms = @('--json'); takesValue = $false; negation = '--no-json'; values = @(); pathType = $null; description = 'Print raw JSON' }
+  )
+  arguments =   @(
+    @{ name = 'directory'; variadic = $false; values = @(); pathType = $null; description = 'Workspace directory (defaults to current directory)' }
+  )
+}
+$global:_aflyx_Completions['sandbox'] = @{
+  subcommands = @('status', 'exec')
+  flags = @()
+  arguments = @()
+}
+$global:_aflyx_Completions['sandbox status'] = @{
+  subcommands = @()
+  flags =   @(
+    @{ name = 'json'; forms = @('--json'); takesValue = $false; negation = '--no-json'; values = @(); pathType = $null; description = 'Print raw JSON' }
+  )
+  arguments =   @(
+    @{ name = 'directory'; variadic = $false; values = @(); pathType = $null; description = 'Workspace directory (defaults to current directory)' }
+  )
+}
+$global:_aflyx_Completions['sandbox exec'] = @{
+  subcommands = @()
+  flags =   @(
+    @{ name = 'workspace'; forms = @('--workspace'); takesValue = $true; values = @(); pathType = $null; description = 'Workspace directory (defaults to current directory)' }
+    @{ name = 'scratch'; forms = @('--scratch'); takesValue = $true; values = @(); pathType = $null; description = 'Existing per-run scratch directory (0700)' }
+    @{ name = 'cwd'; forms = @('--cwd'); takesValue = $true; values = @(); pathType = $null; description = 'Working directory relative to the workspace' }
+    @{ name = 'require-isolation'; forms = @('--require-isolation'); takesValue = $false; negation = '--no-require-isolation'; values = @(); pathType = $null; description = 'Fail if Landlock isolation is unavailable' }
+  )
+  arguments =   @(
+    @{ name = 'command'; variadic = $true; values = @(); pathType = $null; description = 'Command and arguments after --' }
   )
 }

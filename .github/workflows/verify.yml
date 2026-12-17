@@ -27,12 +27,14 @@ jobs:
         include:
           - name: orchestration
             cmd: cargo test --locked -p aflyx-orchestration --lib
+          - name: sandbox
+            cmd: cargo test --locked -p aflyx-sandbox --lib
           - name: server
             cmd: cargo test --locked -p aflyx-server --test orchestration
           - name: backend
             cmd: cargo test --locked -p aflyx-backend --test workflows
           - name: cli
-            cmd: cargo test --locked -p aflyx-cli --test orchestration --test golden
+            cmd: cargo test --locked -p aflyx-cli --test orchestration --test security --test golden
           - name: tui
             cmd: |
               cargo test --locked -p aflyx-tui --lib orchestration_tests

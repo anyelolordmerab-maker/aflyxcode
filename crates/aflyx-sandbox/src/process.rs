@@ -9,7 +9,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-use crate::confinement::{canonical_workspace, resolve_from_canonical};
+use crate::confinement::{canonical_workspace, is_protected_policy_path, resolve_from_canonical};
 use crate::error::SandboxError;
 use crate::landlock;
 use crate::policy::{SandboxConfig, SandboxProfile};
@@ -55,20 +55,119 @@ fn seccomp_available() -> bool {
     }
 }
 
+fn default_scratch_base() -> PathBuf {
+    #[cfg(unix)]
+    {
+        // SAFETY: geteuid is always successful and has no side effects.
+        let uid = unsafe { libc::geteuid() };
+        std::env::temp_dir().join(format!("aflyx-sandbox-{uid}"))
+    }
+    #[cfg(not(unix))]
+    {
+        std::env::temp_dir().join("aflyx-sandbox")
+    }
+}
+
+/// Probe that bubblewrap can really create a rootless user/mount/PID/network namespace.
+/// Merely having the binary installed is not enough (userns may be disabled, e.g. some
+/// Android/Termux kernels or locked-down CI containers), so we never report it as usable
+/// unless a trivial command succeeds inside the namespace.
+fn bwrap_works(bwrap: &Path) -> bool {
+    let shell = ["/bin/sh", "/system/bin/sh"]
+        .into_iter()
+        .map(PathBuf::from)
+        .find(|candidate| candidate.is_file())
+        .or_else(|| find_in_path("sh"))
+        .or_else(|| find_in_path("bash"));
+    let Some(shell) = shell else {
+        return false;
+    };
+    let mut command = Command::new(bwrap);
+    command.args([
+        "--die-with-parent",
+        "--unshare-user",
+        "--unshare-pid",
+        "--unshare-ipc",
+        "--unshare-uts",
+        "--ro-bind",
+        "/",
+        "/",
+        "--dev",
+        "/dev",
+        "--proc",
+        "/proc",
+        "--unshare-net",
+        "--",
+    ]);
+    command.arg(&shell).args(["-c", "true"]);
+    command
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    let Ok(mut child) = command.spawn() else {
+        return false;
+    };
+    let deadline = Instant::now() + Duration::from_millis(1500);
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return status.success(),
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return false;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return false;
+            }
+        }
+    }
+}
+
 /// Detect available isolation backends without requiring root.
 pub fn detect_capabilities() -> Capabilities {
-    let bwrap = find_in_path("bwrap");
+    let bwrap_found = find_in_path("bwrap");
     let proot = find_in_path("proot");
     let unshare = find_in_path("unshare");
     let landlock_abi = landlock::abi();
     let seccomp = seccomp_available();
+    let helper = find_exec_helper();
     let mut notes = Vec::new();
-    let effective = if bwrap.is_some() {
-        "bwrap".to_string()
-    } else if landlock_abi.is_some() {
-        "landlock".to_string()
+
+    let bwrap_usable = bwrap_found.clone().filter(|path| bwrap_works(path));
+    if let Some(found) = &bwrap_found {
+        if bwrap_usable.is_none() {
+            notes.push(format!(
+                "bubblewrap found at {} but it cannot create a rootless namespace on this device; ignoring it",
+                found.display()
+            ));
+        }
+    }
+    let landlock_usable = landlock_abi.is_some() && helper.is_some();
+    if landlock_abi.is_some() && helper.is_none() {
+        notes.push(
+            "Landlock is supported by the kernel but no sandbox helper binary is reachable from this process; using fail-closed workspace confinement"
+                .to_string(),
+        );
+    }
+    if let Some(abi) = landlock_abi {
+        if abi < 4 {
+            notes.push(format!(
+                "Landlock ABI {abi} can restrict filesystem writes but not TCP network; TCP network is only blocked with bwrap or ABI >= 4"
+            ));
+        }
+    }
+
+    let effective = if bwrap_usable.is_some() {
+        "bwrap"
+    } else if landlock_usable {
+        "landlock"
     } else {
-        "workspace-confined".to_string()
+        "workspace-confined"
     };
     if effective == "workspace-confined" {
         notes.push(
@@ -87,13 +186,13 @@ pub fn detect_capabilities() -> Capabilities {
     Capabilities {
         platform: std::env::consts::OS.to_string(),
         arch: std::env::consts::ARCH.to_string(),
-        bwrap_path: bwrap.map(|p| p.to_string_lossy().into_owned()),
+        bwrap_path: bwrap_usable.map(|p| p.to_string_lossy().into_owned()),
         proot_path: proot.map(|p| p.to_string_lossy().into_owned()),
         unshare_path: unshare.map(|p| p.to_string_lossy().into_owned()),
         landlock_abi,
         seccomp,
         degraded: effective == "workspace-confined",
-        effective,
+        effective: effective.to_string(),
         notes,
     }
 }
@@ -122,11 +221,47 @@ pub struct ScratchDir {
 
 impl ScratchDir {
     pub fn create(root: &Path, config: &SandboxConfig) -> Result<Self, SandboxError> {
+        let root = canonical_workspace(root)?;
+        let explicit = config.scratch_root.is_some();
         let base = match &config.scratch_root {
-            Some(raw) => resolve_from_canonical(root, Path::new(raw))?,
-            None => std::env::temp_dir().join("aflyx-sandbox"),
+            Some(raw) => {
+                let resolved = resolve_from_canonical(&root, Path::new(raw))?;
+                std::fs::create_dir_all(&resolved)?;
+                resolved
+            }
+            None => default_scratch_base(),
         };
-        std::fs::create_dir_all(&base)?;
+        if !explicit {
+            std::fs::create_dir_all(&base)?;
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::{MetadataExt, PermissionsExt};
+            let metadata = std::fs::symlink_metadata(&base)?;
+            if metadata.file_type().is_symlink() || !metadata.is_dir() {
+                return Err(SandboxError::Workspace(format!(
+                    "scratch base {} must be a real directory",
+                    base.display()
+                )));
+            }
+            if !explicit {
+                // SAFETY: geteuid is always successful and has no side effects.
+                let uid = unsafe { libc::geteuid() };
+                if metadata.uid() != uid {
+                    return Err(SandboxError::Workspace(format!(
+                        "scratch base {} is not owned by the current user",
+                        base.display()
+                    )));
+                }
+                if metadata.permissions().mode() & 0o077 != 0 {
+                    std::fs::set_permissions(&base, std::fs::Permissions::from_mode(0o700))?;
+                }
+            }
+        }
+        let canonical_base = std::fs::canonicalize(&base)?;
+        if explicit && !canonical_base.starts_with(&root) {
+            return Err(SandboxError::PathEscape(base.display().to_string()));
+        }
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_nanos())
@@ -137,7 +272,7 @@ impl ScratchDir {
             nanos,
             SCRATCH_COUNTER.fetch_add(1, Ordering::Relaxed)
         );
-        let path = base.join(unique);
+        let path = canonical_base.join(unique);
         let mut builder = std::fs::DirBuilder::new();
         #[cfg(unix)]
         {
@@ -220,14 +355,17 @@ impl Sandbox {
         resolve_from_canonical(&self.root, relative)
     }
 
-    /// Resolve a path that is going to be written, enforcing protected policy files.
+    /// Resolve a path that is going to be written, enforcing protected policy files
+    /// both lexically and after canonical resolution (symlink-safe).
     pub fn resolve_write(&self, relative: &Path) -> Result<PathBuf, SandboxError> {
-        if self.config.protect_policy_files
-            && crate::confinement::is_protected_policy_path(relative)
-        {
-            return Err(SandboxError::ProtectedPath(relative.to_path_buf()));
+        let resolved = self.resolve(relative)?;
+        if self.config.protect_policy_files {
+            let resolved_relative = resolved.strip_prefix(&self.root).unwrap_or(&resolved);
+            if is_protected_policy_path(relative) || is_protected_policy_path(resolved_relative) {
+                return Err(SandboxError::ProtectedPath(relative.to_path_buf()));
+            }
         }
-        self.resolve(relative)
+        Ok(resolved)
     }
 
     fn env_pairs(&self, isolation: &str) -> BTreeMap<String, String> {
@@ -268,24 +406,80 @@ impl Sandbox {
         pairs
     }
 
-    /// Wrap a shell command with the strongest available isolation and fail closed when
-    /// the policy is `strict` and no kernel isolation backend can be applied.
+    /// Wrap an arbitrary shell command with the strongest available isolation and fail
+    /// closed when the policy does not allow shell execution or strict isolation is
+    /// required but unavailable.
     pub fn wrap_shell(&self, command: &str) -> Result<WrappedShell, SandboxError> {
-        if self.config.profile == SandboxProfile::Strict && !self.config.allows_shell() {
+        if !self.config.allows_shell() {
             return Err(SandboxError::CommandDenied(
-                "shell execution is not permitted by allowCommands in strict profile".to_string(),
+                "shell execution is not permitted by allowCommands".to_string(),
             ));
         }
+        let argv = vec!["/bin/sh".to_string(), "-c".to_string(), command.to_string()];
+        let helper = find_exec_helper();
+        self.wrap_argv(&argv, &self.root, Path::new("."), helper)
+    }
 
+    /// Wrap a structured program invocation (validated against `allowCommands`) without
+    /// going through an extra shell. `cwd` must be relative to the workspace.
+    pub fn wrap_program(
+        &self,
+        program: &str,
+        args: &[String],
+        cwd: &Path,
+    ) -> Result<WrappedShell, SandboxError> {
+        if program.is_empty() || program.contains('\0') {
+            return Err(SandboxError::CommandDenied(program.to_string()));
+        }
+        let allowed = self.config.allows_program(program)
+            || (is_shell_name(program) && self.config.allows_shell());
+        if !allowed {
+            return Err(SandboxError::CommandDenied(program.to_string()));
+        }
+        let chdir = resolve_from_canonical(&self.root, cwd)?;
+        if !chdir.is_dir() {
+            return Err(SandboxError::Workspace(format!(
+                "working directory does not exist inside the workspace: {}",
+                cwd.display()
+            )));
+        }
+        let relative = chdir
+            .strip_prefix(&self.root)
+            .unwrap_or(Path::new(""))
+            .to_path_buf();
+        let relative = if relative.as_os_str().is_empty() {
+            PathBuf::from(".")
+        } else {
+            relative
+        };
+        let mut argv = Vec::with_capacity(args.len() + 1);
+        argv.push(program.to_string());
+        argv.extend(args.iter().cloned());
+        let helper = find_exec_helper();
+        self.wrap_argv(&argv, &chdir, &relative, helper)
+    }
+
+    fn wrap_argv(
+        &self,
+        argv: &[String],
+        chdir_abs: &Path,
+        chdir_rel: &Path,
+        helper: Option<PathBuf>,
+    ) -> Result<WrappedShell, SandboxError> {
         let root = shell_quote(&self.root.to_string_lossy());
-        let scratch_path = shell_quote(&self.scratch.path().to_string_lossy());
-        let pairs = self.env_pairs("bwrap");
+        let scratch = shell_quote(&self.scratch.path().to_string_lossy());
 
-        // 1. bubblewrap: real mount/pid/net namespace isolation when installed.
+        // 1. bubblewrap: real user/mount/pid/ipc/uts/net namespace isolation when usable.
         if let Some(bwrap) = &self.caps.bwrap_path {
+            let chdir = shell_quote(&chdir_abs.to_string_lossy());
+            let pairs = self.env_pairs("bwrap");
             let mut parts: Vec<String> = vec![
-                shell_quote(bwrap),
+                shell_quote(&bwrap.to_string_lossy()),
                 "--die-with-parent".to_string(),
+                "--unshare-user".to_string(),
+                "--unshare-pid".to_string(),
+                "--unshare-ipc".to_string(),
+                "--unshare-uts".to_string(),
                 "--ro-bind".to_string(),
                 "/".to_string(),
                 "/".to_string(),
@@ -297,10 +491,10 @@ impl Sandbox {
                 root.clone(),
                 root.clone(),
                 "--bind".to_string(),
-                scratch_path.clone(),
-                scratch_path.clone(),
+                scratch.clone(),
+                scratch.clone(),
                 "--chdir".to_string(),
-                root.clone(),
+                chdir,
             ];
             if !self.config.allow_network {
                 parts.push("--unshare-net".to_string());
@@ -314,9 +508,9 @@ impl Sandbox {
                 parts.push(shell_quote(value));
             }
             parts.push("--".to_string());
-            parts.push("/bin/sh".to_string());
-            parts.push("-c".to_string());
-            parts.push(shell_quote(command));
+            for arg in argv {
+                parts.push(shell_quote(arg));
+            }
             return Ok(WrappedShell {
                 command: format!("exec {}", parts.join(" ")),
                 isolation: "bwrap".to_string(),
@@ -327,7 +521,7 @@ impl Sandbox {
 
         // 2. Landlock through our own CLI helper when the kernel exposes the LSM.
         if self.caps.landlock_abi.is_some() {
-            if let Some(helper) = find_exec_helper() {
+            if let Some(helper) = helper {
                 let mut parts: Vec<String> = vec![
                     shell_quote(&helper.to_string_lossy()),
                     "sandbox".to_string(),
@@ -335,45 +529,65 @@ impl Sandbox {
                     "--workspace".to_string(),
                     root.clone(),
                     "--scratch".to_string(),
-                    scratch_path.clone(),
+                    scratch.clone(),
+                    "--cwd".to_string(),
+                    shell_quote(&chdir_rel.to_string_lossy()),
                 ];
                 if self.config.profile == SandboxProfile::Strict {
                     parts.push("--require-isolation".to_string());
                 }
                 parts.push("--".to_string());
-                parts.push("/bin/sh".to_string());
-                parts.push("-c".to_string());
-                parts.push(shell_quote(command));
+                for arg in argv {
+                    parts.push(shell_quote(arg));
+                }
+                let mut notes = Vec::new();
+                if !self.config.allow_network && self.caps.landlock_abi.unwrap_or(0) < 4 {
+                    notes.push(
+                        "Landlock ABI < 4 cannot restrict TCP network; network is not blocked"
+                            .to_string(),
+                    );
+                }
                 return Ok(WrappedShell {
                     command: format!("exec {}", parts.join(" ")),
                     isolation: "landlock".to_string(),
                     degraded: false,
-                    notes: Vec::new(),
+                    notes,
                 });
             }
         }
 
         if self.config.profile == SandboxProfile::Strict {
             return Err(SandboxError::IsolationUnavailable(
-                "strict profile requires bwrap or landlock helper; none is available".to_string(),
+                "strict profile requires bwrap or the Landlock helper; none is available"
+                    .to_string(),
             ));
         }
 
         // 3. Explicit degraded fallback: workspace confinement + scratch + minimal env.
+        let pairs = self.env_pairs("workspace-confined");
         let mut env_parts = if self.config.minimal_environment {
             vec!["env".to_string(), "-i".to_string()]
         } else {
             vec!["env".to_string()]
         };
         for (key, value) in &pairs {
-            env_parts.push(format!("{}={}", key, shell_quote(value)));
+            env_parts.push(shell_quote(&format!("{key}={value}")));
         }
-        env_parts.push("/bin/sh".to_string());
-        env_parts.push("-c".to_string());
-        env_parts.push(shell_quote(command));
-        let wrapped = format!("cd {} && {}", root, env_parts.join(" "));
+        for arg in argv {
+            env_parts.push(shell_quote(arg));
+        }
+        let wrapped = format!(
+            "cd {} && exec {}",
+            shell_quote(&chdir_abs.to_string_lossy()),
+            env_parts.join(" ")
+        );
         let mut notes = self.caps.notes.clone();
-        notes.push("no kernel isolation backend available; running workspace-confined".to_string());
+        notes.push(
+            "no kernel isolation backend can be applied; running workspace-confined".to_string(),
+        );
+        if !self.config.allow_network {
+            notes.push("network blocking unavailable in workspace-confined fallback".to_string());
+        }
         Ok(WrappedShell {
             command: wrapped,
             isolation: "workspace-confined".to_string(),
@@ -386,6 +600,15 @@ impl Sandbox {
     pub fn environment(&self, isolation: &str) -> BTreeMap<String, String> {
         self.env_pairs(isolation)
     }
+}
+
+fn is_shell_name(program: &str) -> bool {
+    matches!(
+        Path::new(program)
+            .file_name()
+            .and_then(|name| name.to_str()),
+        Some("sh" | "bash")
+    )
 }
 
 fn find_exec_helper() -> Option<PathBuf> {
@@ -408,85 +631,231 @@ fn find_exec_helper() -> Option<PathBuf> {
 pub struct ExecRequest {
     pub workspace: PathBuf,
     pub scratch: PathBuf,
+    pub cwd: Option<PathBuf>,
     pub require_isolation: bool,
     pub program: String,
     pub args: Vec<String>,
 }
 
-/// Execute a child with Landlock when available, minimal environment, workspace cwd,
-/// process isolation and runtime limit. Returns the child exit code.
-pub fn run_confined(request: &ExecRequest) -> Result<i32, SandboxError> {
-    let root = canonical_workspace(&request.workspace)?;
-    let (config, _) = SandboxConfig::load(&root)?;
-    if !config.allows_program(&request.program) {
-        return Err(SandboxError::CommandDenied(request.program.clone()));
-    }
-    let scratch = std::fs::canonicalize(&request.scratch).map_err(|e| {
+fn validate_scratch(
+    root: &Path,
+    config: &SandboxConfig,
+    scratch: &Path,
+) -> Result<PathBuf, SandboxError> {
+    let base = match &config.scratch_root {
+        Some(raw) => {
+            let resolved = resolve_from_canonical(root, Path::new(raw))?;
+            std::fs::canonicalize(&resolved).map_err(|error| {
+                SandboxError::Workspace(format!(
+                    "cannot access scratch base {}: {error}",
+                    resolved.display()
+                ))
+            })?
+        }
+        None => {
+            let base = default_scratch_base();
+            std::fs::canonicalize(&base).map_err(|error| {
+                SandboxError::Workspace(format!(
+                    "cannot access scratch base {}: {error} (create it first or omit --scratch)",
+                    base.display()
+                ))
+            })?
+        }
+    };
+    let canonical = std::fs::canonicalize(scratch).map_err(|error| {
         SandboxError::Workspace(format!(
-            "cannot access scratch directory {}: {e}",
-            request.scratch.display()
+            "cannot access scratch directory {}: {error}",
+            scratch.display()
         ))
     })?;
-    if !scratch.is_dir() {
+    if canonical == base || !canonical.starts_with(&base) {
+        return Err(SandboxError::Workspace(format!(
+            "scratch directory {} must be a per-run directory inside {}",
+            scratch.display(),
+            base.display()
+        )));
+    }
+    let metadata = std::fs::metadata(&canonical)?;
+    if !metadata.is_dir() {
         return Err(SandboxError::Workspace(
             "scratch path is not a directory".to_string(),
         ));
     }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if metadata.permissions().mode() & 0o077 != 0 {
+            return Err(SandboxError::Workspace(format!(
+                "scratch directory {} must have 0700 permissions",
+                canonical.display()
+            )));
+        }
+    }
+    Ok(canonical)
+}
+
+/// Execute a child with Landlock (including TCP network denial on ABI >= 4 when the
+/// policy disallows network), minimal environment, workspace-confined cwd, process
+/// group isolation and runtime limit. Returns the child exit code.
+pub fn run_confined(request: &ExecRequest) -> Result<i32, SandboxError> {
+    let root = canonical_workspace(&request.workspace)?;
+    let (config, _) = SandboxConfig::load(&root)?;
+    if request.program.is_empty() || request.program.contains('\0') {
+        return Err(SandboxError::CommandDenied(request.program.clone()));
+    }
+    let program_allowed = config.allows_program(&request.program)
+        || (is_shell_name(&request.program) && config.allows_shell());
+    if !program_allowed {
+        return Err(SandboxError::CommandDenied(request.program.clone()));
+    }
+    let scratch = validate_scratch(&root, &config, &request.scratch)?;
+    let workdir = match &request.cwd {
+        Some(raw) => resolve_from_canonical(&root, raw)?,
+        None => root.clone(),
+    };
+    if !workdir.is_dir() {
+        return Err(SandboxError::Workspace(format!(
+            "working directory does not exist inside the workspace: {}",
+            workdir.display()
+        )));
+    }
 
     let mut notes = Vec::new();
-    let applied = if landlock::abi().is_some() {
-        match landlock::apply(&[PathBuf::from("/")], &[root.clone(), scratch.clone()]) {
+    let landlock_abi = landlock::abi();
+    let applied = if landlock_abi.is_some() {
+        match landlock::apply(
+            &[PathBuf::from("/")],
+            &[root.clone(), scratch.clone()],
+            config.allow_network,
+        ) {
             Ok(()) => Some("landlock"),
-            Err(error) if request.require_isolation => return Err(error),
             Err(error) => {
                 notes.push(format!("landlock unavailable: {error}"));
                 None
             }
         }
     } else {
-        if request.require_isolation {
-            return Err(SandboxError::IsolationUnavailable(
-                "Landlock is not supported by this kernel".to_string(),
-            ));
-        }
         notes.push("Landlock is not supported by this kernel".to_string());
         None
     };
-    let isolation = applied.unwrap_or("workspace-confined");
-
-    let mut command = Command::new(&request.program);
-    command.args(&request.args);
-    command.current_dir(&root);
-    if config.minimal_environment {
-        command.env_clear();
+    let bwrap = if applied.is_none() {
+        match find_in_path("bwrap") {
+            Some(path) if bwrap_works(&path) => Some(path),
+            _ => None,
+        }
+    } else {
+        None
+    };
+    if applied.is_none() && bwrap.is_none() {
+        if request.require_isolation {
+            return Err(SandboxError::IsolationUnavailable(
+                "no usable isolation backend (Landlock or bubblewrap) is available on this device"
+                    .to_string(),
+            ));
+        }
+        notes.push("no kernel isolation backend usable; running workspace-confined".to_string());
     }
-    command.env(
-        "PATH",
-        std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin".to_string()),
-    );
-    command.env("HOME", &root);
-    command.env("TMPDIR", &scratch);
-    command.env("TMP", &scratch);
-    command.env("TEMP", &scratch);
-    command.env(
-        "USER",
-        std::env::var("USER").unwrap_or_else(|_| "aflyx".to_string()),
-    );
-    command.env("LANG", "C.UTF-8");
-    command.env("AFLYX_SANDBOX", isolation);
-    command.env("AFLYX_WORKSPACE", &root);
-    command.env("AFLYX_SCRATCH", &scratch);
+    let isolation = if applied.is_some() {
+        "landlock"
+    } else if bwrap.is_some() {
+        if config.allow_network {
+            "bwrap-network"
+        } else {
+            "bwrap"
+        }
+    } else {
+        "workspace-confined"
+    };
+    if applied.is_some() && !config.allow_network && landlock_abi.unwrap_or(0) < 4 {
+        notes.push(
+            "Landlock ABI < 4 cannot restrict TCP network; network is not blocked".to_string(),
+        );
+    }
+    if bwrap.is_some() && !config.allow_network {
+        notes.push("network blocked by bubblewrap network namespace".to_string());
+    }
+
+    let path_env = std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin".to_string());
+    let user_env = std::env::var("USER").unwrap_or_else(|_| "aflyx".to_string());
+    let mut pairs: Vec<(String, String)> = vec![
+        ("PATH".to_string(), path_env),
+        ("HOME".to_string(), root.to_string_lossy().into_owned()),
+        ("TMPDIR".to_string(), scratch.to_string_lossy().into_owned()),
+        ("TMP".to_string(), scratch.to_string_lossy().into_owned()),
+        ("TEMP".to_string(), scratch.to_string_lossy().into_owned()),
+        ("USER".to_string(), user_env),
+        ("LANG".to_string(), "C.UTF-8".to_string()),
+        ("AFLYX_SANDBOX".to_string(), isolation.to_string()),
+        (
+            "AFLYX_WORKSPACE".to_string(),
+            root.to_string_lossy().into_owned(),
+        ),
+        (
+            "AFLYX_SCRATCH".to_string(),
+            scratch.to_string_lossy().into_owned(),
+        ),
+    ];
     for name in &config.env_allowlist {
         if let Ok(value) = std::env::var(name) {
-            command.env(name, value);
+            pairs.push((name.clone(), value));
         }
     }
     for note in &notes {
         eprintln!("aflyx sandbox: {note}");
     }
 
+    let mut command = if let Some(bwrap) = &bwrap {
+        let mut command = Command::new(bwrap);
+        command.args([
+            "--die-with-parent",
+            "--unshare-user",
+            "--unshare-pid",
+            "--unshare-ipc",
+            "--unshare-uts",
+            "--ro-bind",
+            "/",
+            "/",
+            "--dev",
+            "/dev",
+            "--proc",
+            "/proc",
+        ]);
+        command
+            .arg("--bind")
+            .arg(&root)
+            .arg(&root)
+            .arg("--bind")
+            .arg(&scratch)
+            .arg(&scratch)
+            .arg("--chdir")
+            .arg(&workdir);
+        if !config.allow_network {
+            command.arg("--unshare-net");
+        }
+        if config.minimal_environment {
+            command.arg("--clearenv");
+        }
+        for (key, value) in &pairs {
+            command.arg("--setenv").arg(key).arg(value);
+        }
+        command.arg("--").arg(&request.program).args(&request.args);
+        command
+    } else {
+        let mut command = Command::new(&request.program);
+        command.args(&request.args);
+        command.current_dir(&workdir);
+        if config.minimal_environment {
+            command.env_clear();
+        }
+        for (key, value) in &pairs {
+            command.env(key, value);
+        }
+        command
+    };
+
+    let own_group = bwrap.is_none();
     #[cfg(unix)]
-    {
+    if own_group {
         use std::os::unix::process::CommandExt;
         command.process_group(0);
     }
@@ -498,16 +867,20 @@ pub fn run_confined(request: &ExecRequest) -> Result<i32, SandboxError> {
         }
         if Instant::now() >= deadline {
             #[cfg(unix)]
-            {
+            if own_group {
                 // SAFETY: negative pid targets the process group created above.
                 unsafe {
                     libc::kill(-(child.id() as i32), libc::SIGKILL);
                 }
                 let _ = child.wait();
+            } else {
+                let _ = child.kill();
+                let _ = child.wait();
             }
             #[cfg(not(unix))]
             {
                 let _ = child.kill();
+                let _ = child.wait();
             }
             return Err(SandboxError::InvalidPolicy(format!(
                 "command exceeded maxRuntimeSeconds={}",
@@ -522,6 +895,33 @@ pub fn run_confined(request: &ExecRequest) -> Result<i32, SandboxError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn sandbox_with_caps(root: &Path, config: SandboxConfig, caps: Capabilities) -> Sandbox {
+        let root = canonical_workspace(root).unwrap();
+        let scratch = ScratchDir::create(&root, &config).unwrap();
+        Sandbox {
+            root,
+            config,
+            policy_path: None,
+            scratch,
+            caps,
+        }
+    }
+
+    fn no_caps() -> Capabilities {
+        Capabilities {
+            platform: std::env::consts::OS.to_string(),
+            arch: std::env::consts::ARCH.to_string(),
+            bwrap_path: None,
+            proot_path: None,
+            unshare_path: None,
+            landlock_abi: None,
+            seccomp: false,
+            effective: "workspace-confined".to_string(),
+            degraded: true,
+            notes: Vec::new(),
+        }
+    }
 
     #[test]
     fn shell_quote_neutralizes_metacharacters() {
@@ -540,6 +940,18 @@ mod tests {
             scratch_path = sandbox.scratch().to_path_buf();
             assert!(scratch_path.is_dir());
             assert!(std::fs::metadata(&scratch_path).unwrap().is_dir());
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                assert_eq!(
+                    std::fs::metadata(&scratch_path)
+                        .unwrap()
+                        .permissions()
+                        .mode()
+                        & 0o777,
+                    0o700
+                );
+            }
             assert!(
                 sandbox
                     .resolve_write(Path::new(".aflyx/policy.json"))
@@ -555,8 +967,282 @@ mod tests {
         let root = canonical_workspace(dir.path()).unwrap();
         let sandbox = Sandbox::for_workspace(&root).unwrap();
         let wrapped = sandbox.wrap_shell("echo hello").unwrap();
-        assert!(wrapped.command.contains("/bin/sh"));
-        assert!(wrapped.command.contains("echo hello"));
+        assert!(wrapped.command.contains("/bin/sh"), "{}", wrapped.command);
+        assert!(
+            wrapped.command.contains("echo hello"),
+            "{}",
+            wrapped.command
+        );
         assert!(!wrapped.isolation.is_empty());
+    }
+
+    #[test]
+    fn scratch_root_must_stay_inside_workspace() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = canonical_workspace(dir.path()).unwrap();
+        let mut config = SandboxConfig::default();
+        config.scratch_root = Some("../outside-scratch".to_string());
+        assert!(matches!(
+            ScratchDir::create(&root, &config),
+            Err(SandboxError::PathEscape(_))
+        ));
+        config.scratch_root = Some(".scratch".to_string());
+        let scratch = ScratchDir::create(&root, &config).unwrap();
+        assert!(scratch.path().starts_with(root.join(".scratch")));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                std::fs::metadata(scratch.path())
+                    .unwrap()
+                    .permissions()
+                    .mode()
+                    & 0o777,
+                0o700
+            );
+        }
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn resolve_write_is_symlink_safe_for_policy() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = canonical_workspace(dir.path()).unwrap();
+        std::fs::create_dir_all(root.join(".aflyx")).unwrap();
+        std::fs::write(root.join(".aflyx/policy.json"), b"{}").unwrap();
+        std::fs::write(root.join("real.json"), b"{}").unwrap();
+        let sandbox = Sandbox::for_workspace(&root).unwrap();
+        // Symlink pointing TO the policy file cannot be used to modify it.
+        std::os::unix::fs::symlink(root.join(".aflyx/policy.json"), root.join("alias.json"))
+            .unwrap();
+        assert!(matches!(
+            sandbox.resolve_write(Path::new("alias.json")),
+            Err(SandboxError::ProtectedPath(_))
+        ));
+        // A symlink inside root pointing elsewhere must not let writes bypass protection
+        // when the resolved target itself is a protected policy path.
+        std::os::unix::fs::symlink(root.join("real.json"), root.join(".aflyx/policy.jsonc"))
+            .unwrap();
+        assert!(matches!(
+            sandbox.resolve_write(Path::new(".aflyx/policy.jsonc")),
+            Err(SandboxError::ProtectedPath(_))
+        ));
+        // Writing unrelated files still works.
+        assert_eq!(
+            sandbox.resolve_write(Path::new("ok.txt")).unwrap(),
+            root.join("ok.txt")
+        );
+    }
+
+    #[test]
+    fn fallback_is_honest_about_isolation_and_environment() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = SandboxConfig::default();
+        let sandbox = sandbox_with_caps(dir.path(), config, no_caps());
+        let wrapped = sandbox.wrap_shell("printf ok").unwrap();
+        assert_eq!(wrapped.isolation, "workspace-confined");
+        assert!(wrapped.degraded);
+        assert!(wrapped.command.starts_with("cd "), "{}", wrapped.command);
+        assert!(
+            wrapped.command.contains("exec env -i"),
+            "{}",
+            wrapped.command
+        );
+        assert!(
+            wrapped.command.contains("AFLYX_SANDBOX=workspace-confined"),
+            "{}",
+            wrapped.command
+        );
+        assert!(!wrapped.command.contains("AFLYX_SANDBOX=bwrap"));
+        assert!(
+            wrapped
+                .notes
+                .iter()
+                .any(|note| note.contains("network blocking")),
+            "{:?}",
+            wrapped.notes
+        );
+    }
+
+    #[test]
+    fn bwrap_wrapping_enforces_namespaces_env_and_network_policy() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = SandboxConfig::default();
+        let mut caps = no_caps();
+        caps.bwrap_path = Some("/usr/bin/bwrap".to_string());
+        caps.effective = "bwrap".to_string();
+        caps.degraded = false;
+        let sandbox = sandbox_with_caps(dir.path(), config, caps);
+        let wrapped = sandbox.wrap_shell("echo hi").unwrap();
+        assert_eq!(wrapped.isolation, "bwrap");
+        assert!(!wrapped.degraded);
+        assert!(
+            wrapped.command.contains("--unshare-user"),
+            "{}",
+            wrapped.command
+        );
+        assert!(
+            wrapped.command.contains("--unshare-pid"),
+            "{}",
+            wrapped.command
+        );
+        assert!(
+            wrapped.command.contains("--unshare-net"),
+            "{}",
+            wrapped.command
+        );
+        assert!(
+            wrapped.command.contains("--clearenv"),
+            "{}",
+            wrapped.command
+        );
+        assert!(
+            wrapped.command.contains("AFLYX_SANDBOX bwrap"),
+            "{}",
+            wrapped.command
+        );
+        assert!(
+            wrapped.command.ends_with("/bin/sh -c 'echo hi'"),
+            "{}",
+            wrapped.command
+        );
+
+        let mut permissive = SandboxConfig::default();
+        permissive.allow_network = true;
+        let sandbox = sandbox_with_caps(dir.path(), permissive, sandbox.caps.clone());
+        let wrapped = sandbox.wrap_shell("echo hi").unwrap();
+        assert!(
+            !wrapped.command.contains("--unshare-net"),
+            "{}",
+            wrapped.command
+        );
+        assert!(
+            wrapped.command.contains("AFLYX_SANDBOX bwrap-network"),
+            "{}",
+            wrapped.command
+        );
+    }
+
+    #[test]
+    fn landlock_wrapping_uses_helper_and_strict_fails_closed() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = SandboxConfig::default();
+        config.profile = SandboxProfile::Strict;
+        let mut caps = no_caps();
+        caps.landlock_abi = Some(4);
+        caps.effective = "landlock".to_string();
+        caps.degraded = false;
+        let sandbox = sandbox_with_caps(dir.path(), config, caps.clone());
+        let helper = Some(PathBuf::from("/usr/bin/aflyx"));
+        let wrapped = sandbox
+            .wrap_argv(
+                &["echo".to_string(), "hi".to_string()],
+                &sandbox.root,
+                Path::new("."),
+                helper.clone(),
+            )
+            .unwrap();
+        assert_eq!(wrapped.isolation, "landlock");
+        assert!(
+            wrapped.command.contains("sandbox exec"),
+            "{}",
+            wrapped.command
+        );
+        assert!(
+            wrapped.command.contains("--require-isolation"),
+            "{}",
+            wrapped.command
+        );
+        assert!(wrapped.command.contains("--cwd ."), "{}", wrapped.command);
+        assert!(
+            wrapped.command.contains("-- echo hi"),
+            "{}",
+            wrapped.command
+        );
+
+        // Strict profile without any backend fails closed instead of degrading silently.
+        let mut degraded_caps = no_caps();
+        degraded_caps.landlock_abi = Some(4);
+        let strict = sandbox_with_caps(
+            dir.path(),
+            SandboxConfig {
+                profile: SandboxProfile::Strict,
+                ..SandboxConfig::default()
+            },
+            degraded_caps,
+        );
+        assert!(matches!(
+            strict.wrap_argv(
+                &["sh".to_string(), "-c".to_string(), "true".to_string()],
+                &strict.root,
+                Path::new("."),
+                None,
+            ),
+            Err(SandboxError::IsolationUnavailable(_))
+        ));
+    }
+
+    #[test]
+    fn allowlist_applies_to_shells_and_structured_programs() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = SandboxConfig::default();
+        config.allow_commands = vec!["git".to_string()];
+        let sandbox = sandbox_with_caps(dir.path(), config, no_caps());
+
+        assert!(matches!(
+            sandbox.wrap_shell("echo hi"),
+            Err(SandboxError::CommandDenied(_))
+        ));
+        assert!(matches!(
+            sandbox.wrap_program(
+                "sh",
+                &["-c".to_string(), "true".to_string()],
+                Path::new(".")
+            ),
+            Err(SandboxError::CommandDenied(_))
+        ));
+        assert!(matches!(
+            sandbox.wrap_program("/tmp/git", &[], Path::new(".")),
+            Err(SandboxError::CommandDenied(_))
+        ));
+        assert!(matches!(
+            sandbox.wrap_program("git", &[], Path::new("..")),
+            Err(SandboxError::PathEscape(_))
+        ));
+        let wrapped = sandbox
+            .wrap_program("git", &["status".to_string()], Path::new("."))
+            .unwrap();
+        assert_eq!(wrapped.isolation, "workspace-confined");
+        assert!(wrapped.command.contains("AFLYX_SANDBOX=workspace-confined"));
+        assert!(
+            wrapped.command.ends_with(" git status"),
+            "{}",
+            wrapped.command
+        );
+    }
+
+    #[test]
+    fn run_confined_rejects_bad_scratch_before_isolating() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = canonical_workspace(dir.path()).unwrap();
+        let scratch = root.join("not-in-scratch-base");
+        std::fs::create_dir(&scratch).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&scratch, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let request = ExecRequest {
+            workspace: root.clone(),
+            scratch,
+            cwd: None,
+            require_isolation: false,
+            program: "sh".to_string(),
+            args: vec!["-c".to_string(), "true".to_string()],
+        };
+        assert!(matches!(
+            run_confined(&request),
+            Err(SandboxError::Workspace(_))
+        ));
     }
 }

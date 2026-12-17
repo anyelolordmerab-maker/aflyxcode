@@ -84,6 +84,27 @@ impl SandboxConfig {
                 "allowCommands must contain at least one program or \"*\"".to_string(),
             ));
         }
+        for command in &self.allow_commands {
+            if command.is_empty() || command.contains('\0') {
+                return Err(SandboxError::InvalidPolicy(
+                    "allowCommands entries must be non-empty strings without NUL bytes".to_string(),
+                ));
+            }
+        }
+        for name in &self.env_allowlist {
+            if !valid_env_name(name) {
+                return Err(SandboxError::InvalidPolicy(format!(
+                    "envAllowlist entry {name:?} is not a valid environment variable name"
+                )));
+            }
+        }
+        if let Some(scratch_root) = &self.scratch_root {
+            if scratch_root.is_empty() || scratch_root.contains('\0') {
+                return Err(SandboxError::InvalidPolicy(
+                    "scratchRoot must be a non-empty relative path".to_string(),
+                ));
+            }
+        }
         Ok(())
     }
 
@@ -91,6 +112,13 @@ impl SandboxConfig {
     pub fn load(root: &Path) -> Result<(Self, Option<PathBuf>), SandboxError> {
         let root = crate::confinement::canonical_workspace(root)?;
         let policy_path = resolve_from_canonical(&root, Self::relative_path())?;
+        let expected = root.join(Self::relative_path());
+        if policy_path != expected {
+            return Err(SandboxError::InvalidPolicy(
+                "policy path must be the real workspace/.aflyx/policy.json file (symlinks and redirected parents are rejected)"
+                    .to_string(),
+            ));
+        }
         match std::fs::metadata(&policy_path) {
             Ok(metadata) if metadata.is_file() => {
                 let raw = std::fs::read(&policy_path)?;
@@ -117,24 +145,89 @@ impl SandboxConfig {
         }
     }
 
-    /// Whether a program is allowed to execute under this policy.
+    /// Whether a program is allowed to execute under this policy. A bare name (no `/`)
+    /// matches an identical bare entry; an absolute/relative path must be listed
+    /// explicitly or resolve to the same canonical executable found on PATH for a bare
+    /// entry. Basename-only matching is deliberately avoided so a workspace file named
+    /// `git` cannot impersonate an allowlisted `git`.
     pub fn allows_program(&self, program: &str) -> bool {
-        self.allow_commands.iter().any(|entry| {
-            entry == "*"
-                || entry == program
-                || Path::new(entry).file_name() == Path::new(program).file_name()
-        })
+        if program.is_empty() || program.contains('\0') {
+            return false;
+        }
+        if self.allow_commands.iter().any(|entry| entry == "*") {
+            return true;
+        }
+        let prog_path = Path::new(program);
+        let prog_has_sep = program.contains('/');
+        let prog_canonical = if prog_has_sep {
+            std::fs::canonicalize(prog_path).ok()
+        } else {
+            None
+        };
+        for entry in &self.allow_commands {
+            if entry.is_empty() || entry.contains('\0') {
+                continue;
+            }
+            if entry == program {
+                return true;
+            }
+            let entry_has_sep = entry.contains('/');
+            if entry_has_sep && prog_has_sep {
+                if let (Some(prog_canonical), Ok(entry_canonical)) =
+                    (&prog_canonical, std::fs::canonicalize(entry))
+                {
+                    if &entry_canonical == prog_canonical {
+                        return true;
+                    }
+                }
+            } else if !entry_has_sep && prog_has_sep {
+                // An absolute program matches a bare allowlist entry only when it is the
+                // same canonical executable that PATH resolves for that bare name.
+                let Some(name) = prog_path.file_name().and_then(|name| name.to_str()) else {
+                    continue;
+                };
+                if name != entry {
+                    continue;
+                }
+                let Some(prog_canonical) = &prog_canonical else {
+                    continue;
+                };
+                for dir in std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()) {
+                    let candidate = dir.join(entry);
+                    if candidate.is_file()
+                        && std::fs::canonicalize(&candidate)
+                            .map(|canonical| &canonical == prog_canonical)
+                            .unwrap_or(false)
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
     }
 
-    /// Whether shell execution is allowed for strict profiles.
+    /// Whether arbitrary shell execution is allowed by `allowCommands`.
     pub fn allows_shell(&self) -> bool {
         self.allow_commands.iter().any(|entry| {
-            matches!(
-                entry.as_str(),
-                "*" | "sh" | "bash" | "/bin/sh" | "/bin/bash"
-            )
+            entry == "*"
+                || matches!(entry.as_str(), "sh" | "bash")
+                || (entry.contains('/')
+                    && matches!(
+                        Path::new(entry).file_name().and_then(|name| name.to_str()),
+                        Some("sh" | "bash")
+                    ))
         })
     }
+}
+
+fn valid_env_name(name: &str) -> bool {
+    let mut bytes = name.bytes();
+    match bytes.next() {
+        Some(b) if b.is_ascii_alphabetic() || b == b'_' => {}
+        _ => return false,
+    }
+    bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
 #[cfg(test)]
@@ -175,5 +268,88 @@ mod tests {
         assert_eq!(config.max_runtime_seconds, 12);
         assert!(path.is_some());
         assert!(!config.allows_shell());
+    }
+
+    #[test]
+    fn allowlist_does_not_match_by_basename_only() {
+        let mut config = SandboxConfig::default();
+        config.allow_commands = vec!["sh".to_string()];
+        assert!(config.allows_program("sh"));
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let probe = std::env::split_paths(&path)
+            .map(|dir| dir.join("sh"))
+            .find(|candidate| candidate.is_file());
+        if let Some(probe) = probe {
+            assert!(
+                config.allows_program(&probe.to_string_lossy()),
+                "{}",
+                probe.display()
+            );
+        }
+        assert!(!config.allows_program("/tmp/definitely-not-sh"));
+        assert!(!config.allows_program("./sh"));
+        assert!(!config.allows_program("git"));
+        assert!(config.allows_shell());
+
+        config.allow_commands = vec!["git".to_string()];
+        assert!(config.allows_program("git"));
+        assert!(!config.allows_program("/tmp/git"));
+        assert!(!config.allows_program("./git"));
+        assert!(!config.allows_shell());
+
+        config.allow_commands = vec!["/usr/bin/bash".to_string()];
+        assert!(config.allows_shell());
+        assert_eq!(config.allows_program("bash"), false);
+    }
+
+    #[test]
+    fn invalid_policy_values_are_rejected() {
+        let mut config = SandboxConfig::default();
+        config.allow_commands = vec!["git".to_string(), "bad\0arg".to_string()];
+        assert!(matches!(
+            config.validate(),
+            Err(SandboxError::InvalidPolicy(_))
+        ));
+        let mut config = SandboxConfig::default();
+        config.env_allowlist = vec!["BAD-NAME".to_string()];
+        assert!(matches!(
+            config.validate(),
+            Err(SandboxError::InvalidPolicy(_))
+        ));
+        let mut config = SandboxConfig::default();
+        config.max_runtime_seconds = 0;
+        assert!(matches!(
+            config.validate(),
+            Err(SandboxError::InvalidPolicy(_))
+        ));
+        let mut config = SandboxConfig::default();
+        config.max_output_bytes = 0;
+        assert!(matches!(
+            config.validate(),
+            Err(SandboxError::InvalidPolicy(_))
+        ));
+        let mut config = SandboxConfig::default();
+        config.version = 2;
+        assert!(matches!(
+            config.validate(),
+            Err(SandboxError::InvalidPolicy(_))
+        ));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn symlinked_policy_is_rejected() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join(".aflyx")).unwrap();
+        std::fs::write(dir.path().join("elsewhere.json"), b"{}").unwrap();
+        std::os::unix::fs::symlink(
+            dir.path().join("elsewhere.json"),
+            dir.path().join(".aflyx/policy.json"),
+        )
+        .unwrap();
+        assert!(matches!(
+            SandboxConfig::load(dir.path()),
+            Err(SandboxError::InvalidPolicy(_))
+        ));
     }
 }

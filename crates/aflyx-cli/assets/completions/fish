@@ -30,6 +30,9 @@ complete -c aflyx -n '__fish_use_subcommand' -a 'workflow' -d 'Manage durable Af
 complete -c aflyx -n '__fish_use_subcommand' -a 'task' -d 'Manage durable AflyxCode tasks'
 complete -c aflyx -n '__fish_use_subcommand' -a 'memory' -d 'Manage durable AflyxCode memories'
 complete -c aflyx -n '__fish_use_subcommand' -a 'cron' -d 'Cron scheduling utilities'
+complete -c aflyx -n '__fish_use_subcommand' -a 'policy' -d 'Show sandbox policy, isolation capabilities and vendor permission statements'
+complete -c aflyx -n '__fish_use_subcommand' -a 'context' -d 'Inspect or create pre-run context plans'
+complete -c aflyx -n '__fish_use_subcommand' -a 'sandbox' -d 'Rootless fail-closed sandbox for Termux and desktop'
 complete -c aflyx -n '__fish_use_subcommand; and not __fish_contains_opt standalone no-standalone' -l standalone -d 'Run with a private server instead of the background service'
 complete -c aflyx -n '__fish_use_subcommand; and not __fish_contains_opt standalone no-standalone' -l no-standalone -d 'Disable standalone'
 complete -c aflyx -n '__fish_use_subcommand; and begin; not __fish_contains_opt server; or contains -- (commandline -poc)[-1] --server; end' -l server -d 'Connect to a server URL instead of the background service' -r -f
@@ -464,3 +467,33 @@ complete -c aflyx -n '__fish_seen_subcommand_from cron; and __fish_seen_subcomma
 complete -c aflyx -n '__fish_seen_subcommand_from cron; and __fish_seen_subcommand_from next; and begin; not __fish_contains_opt timezone; or contains -- (commandline -poc)[-1] --timezone; end' -l timezone -d 'IANA timezone name' -r -f
 complete -c aflyx -n '__fish_seen_subcommand_from cron; and __fish_seen_subcommand_from next; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt timezone' -f -a '--timezone' -d 'IANA timezone name'
 ###-end-aflyx-completions-###
+complete -c aflyx -n '__fish_seen_subcommand_from policy' -f
+complete -c aflyx -n '__fish_seen_subcommand_from policy; and not __fish_contains_opt json no-json'' -l json -d 'Print raw JSON'
+complete -c aflyx -n '__fish_seen_subcommand_from policy; and not __fish_contains_opt json no-json'' -l no-json -d 'Disable json'
+complete -c aflyx -n '__fish_seen_subcommand_from policy; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt json no-json' -f -a '--json' -d 'Print raw JSON'
+complete -c aflyx -n '__fish_seen_subcommand_from context; and not __fish_seen_subcommand_from plan' -a 'plan' -d 'Build a bounded context plan from .aflyx/context.md and project files'
+complete -c aflyx -n '__fish_seen_subcommand_from context; and __fish_seen_subcommand_from plan' -f
+complete -c aflyx -n '__fish_seen_subcommand_from context; and __fish_seen_subcommand_from plan; and begin; not __fish_contains_opt budget-bytes; or contains -- (commandline -poc)[-1] --budget-bytes; end' -l budget-bytes -d 'Maximum context bytes' -r -f
+complete -c aflyx -n '__fish_seen_subcommand_from context; and __fish_seen_subcommand_from plan; and begin; not __fish_contains_opt file; or contains -- (commandline -poc)[-1] --file -s; end' -l file -d 'Additional workspace-relative context file' -r -f
+complete -c aflyx -n '__fish_seen_subcommand_from context; and __fish_seen_subcommand_from plan; and not __fish_contains_opt create no-create'' -l create -d 'Create .aflyx/context.md if missing'
+complete -c aflyx -n '__fish_seen_subcommand_from context; and __fish_seen_subcommand_from plan; and not __fish_contains_opt create no-create'' -l no-create -d 'Disable create'
+complete -c aflyx -n '__fish_seen_subcommand_from context; and __fish_seen_subcommand_from plan; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt create no-create' -f -a '--create' -d 'Create .aflyx/context.md if missing'
+complete -c aflyx -n '__fish_seen_subcommand_from context; and __fish_seen_subcommand_from plan; and not __fish_contains_opt overwrite no-overwrite'' -l overwrite -d 'Overwrite an existing .aflyx/context.md'
+complete -c aflyx -n '__fish_seen_subcommand_from context; and __fish_seen_subcommand_from plan; and not __fish_contains_opt overwrite no-overwrite'' -l no-overwrite -d 'Disable overwrite'
+complete -c aflyx -n '__fish_seen_subcommand_from context; and __fish_seen_subcommand_from plan; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt overwrite no-overwrite' -f -a '--overwrite' -d 'Overwrite an existing .aflyx/context.md'
+complete -c aflyx -n '__fish_seen_subcommand_from context; and __fish_seen_subcommand_from plan; and not __fish_contains_opt json no-json'' -l json -d 'Print raw JSON'
+complete -c aflyx -n '__fish_seen_subcommand_from context; and __fish_seen_subcommand_from plan; and not __fish_contains_opt json no-json'' -l no-json -d 'Disable json'
+complete -c aflyx -n '__fish_seen_subcommand_from context; and __fish_seen_subcommand_from plan; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt json no-json' -f -a '--json' -d 'Print raw JSON'
+complete -c aflyx -n '__fish_seen_subcommand_from sandbox; and not __fish_seen_subcommand_from status exec' -a 'status' -d 'Show sandbox policy and isolation capabilities'
+complete -c aflyx -n '__fish_seen_subcommand_from sandbox; and not __fish_seen_subcommand_from status exec' -a 'exec' -d 'Execute a command inside the rootless sandbox'
+complete -c aflyx -n '__fish_seen_subcommand_from sandbox; and __fish_seen_subcommand_from status' -f
+complete -c aflyx -n '__fish_seen_subcommand_from sandbox; and __fish_seen_subcommand_from status; and not __fish_contains_opt json no-json'' -l json -d 'Print raw JSON'
+complete -c aflyx -n '__fish_seen_subcommand_from sandbox; and __fish_seen_subcommand_from status; and not __fish_contains_opt json no-json'' -l no-json -d 'Disable json'
+complete -c aflyx -n '__fish_seen_subcommand_from sandbox; and __fish_seen_subcommand_from status; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt json no-json' -f -a '--json' -d 'Print raw JSON'
+complete -c aflyx -n '__fish_seen_subcommand_from sandbox; and __fish_seen_subcommand_from exec' -f
+complete -c aflyx -n '__fish_seen_subcommand_from sandbox; and __fish_seen_subcommand_from exec; and begin; not __fish_contains_opt workspace; or contains -- (commandline -poc)[-1] --workspace; end' -l workspace -d 'Workspace directory (defaults to current directory)' -r -f
+complete -c aflyx -n '__fish_seen_subcommand_from sandbox; and __fish_seen_subcommand_from exec; and begin; not __fish_contains_opt scratch; or contains -- (commandline -poc)[-1] --scratch; end' -l scratch -d 'Existing per-run scratch directory (0700)' -r -f
+complete -c aflyx -n '__fish_seen_subcommand_from sandbox; and __fish_seen_subcommand_from exec; and begin; not __fish_contains_opt cwd; or contains -- (commandline -poc)[-1] --cwd; end' -l cwd -d 'Working directory relative to the workspace' -r -f
+complete -c aflyx -n '__fish_seen_subcommand_from sandbox; and __fish_seen_subcommand_from exec; and not __fish_contains_opt require-isolation no-require-isolation'' -l require-isolation -d 'Fail if Landlock isolation is unavailable'
+complete -c aflyx -n '__fish_seen_subcommand_from sandbox; and __fish_seen_subcommand_from exec; and not __fish_contains_opt require-isolation no-require-isolation'' -l no-require-isolation -d 'Disable require-isolation'
+complete -c aflyx -n '__fish_seen_subcommand_from sandbox; and __fish_seen_subcommand_from exec; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt require-isolation no-require-isolation' -f -a '--require-isolation' -d 'Fail if Landlock isolation is unavailable'

@@ -42,11 +42,11 @@ async fn policy(
         .unwrap_or_else(|| app.meta.cwd.clone());
     let root = match canonical_workspace(&PathBuf::from(&raw_directory)) {
         Ok(root) => root,
-        Err(error) => return error(StatusCode::BAD_REQUEST, &error.to_string()),
+        Err(err) => return error(StatusCode::BAD_REQUEST, &err.to_string()),
     };
     let (config, policy_path) = match SandboxConfig::load(&root) {
         Ok(config) => config,
-        Err(error) => return error(StatusCode::BAD_REQUEST, &error.to_string()),
+        Err(err) => return error(StatusCode::BAD_REQUEST, &err.to_string()),
     };
     let capabilities = detect_capabilities();
     let (statements, config_warning) = match aflyx_config::load::load_directory(&root) {

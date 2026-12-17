@@ -305,8 +305,6 @@ async fn workflow_executes_real_tools_files_and_process_through_engine() {
         std::fs::read_to_string(api.cwd.join("out.txt")).unwrap(),
         "hola desde engine\n"
     );
-
-    let _ = api.engine;
 }
 
 #[tokio::test]
@@ -536,4 +534,245 @@ actions:
         .await;
     assert_eq!(runs["data"].as_array().unwrap().len(), 2);
     assert_eq!(runs["data"][0]["success"], false);
+}
+
+#[tokio::test]
+async fn sandbox_policy_governs_process_env_scratch_and_protected_files() {
+    let api = api(json!({ "*": "allow" }));
+    std::fs::create_dir_all(api.cwd.join(".aflyx")).unwrap();
+    let policy_path = api.cwd.join(".aflyx/policy.json");
+    let original_policy = json!({
+        "profile": "workspace",
+        "maxRuntimeSeconds": 20,
+        "maxOutputBytes": 4096,
+        "minimalEnvironment": true,
+        "envAllowlist": ["PATH"],
+        "allowCommands": ["*"]
+    })
+    .to_string();
+    std::fs::write(&policy_path, &original_policy).unwrap();
+
+    let spec = r#"
+name: sandbox-env
+trigger: { type: manual }
+max_runtime_seconds: 30
+actions:
+  - kind: process
+    program: sh
+    args:
+      - -c
+      - 'test -d "$AFLYX_SCRATCH" && touch "$AFLYX_SCRATCH/probe" && printf "%s|%s|%s" "$AFLYX_SANDBOX" "$HOME" "$AFLYX_SCRATCH"'
+    cwd: .
+"#;
+    let id = api.create_approved(spec).await;
+    let (status, body) = api.run(&id).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["data"]["success"], true, "{body}");
+    let action = &body["data"]["actions"][0];
+    assert_eq!(action["success"], true, "{action}");
+    let stdout = action["stdout"].as_str().unwrap();
+    let parts: Vec<&str> = stdout.split('|').collect();
+    assert_eq!(parts.len(), 3, "{stdout}");
+    assert!(
+        matches!(parts[0], "bwrap" | "landlock" | "workspace-confined"),
+        "unexpected isolation marker: {stdout}"
+    );
+    assert_eq!(parts[1], api.cwd.display().to_string(), "{stdout}");
+    assert!(!parts[2].is_empty(), "{stdout}");
+    assert_ne!(parts[2], api.cwd.display().to_string(), "{stdout}");
+    assert!(
+        !std::path::Path::new(parts[2]).starts_with(&api.cwd),
+        "scratch must be a per-run directory outside the workspace: {stdout}"
+    );
+
+    // Policies protected from workflow writes (direct and via copy_file).
+    std::fs::write(api.cwd.join("seed.txt"), "seed").unwrap();
+    let write_spec = r#"
+name: protected-write
+trigger: { type: manual }
+actions:
+  - kind: write_file
+    path: .aflyx/policy.json
+    content: '{"profile":"workspace","allowNetwork":true}'
+"#;
+    let id = api.create_approved(write_spec).await;
+    let (status, body) = api.run(&id).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["data"]["success"], false, "{body}");
+    let action = &body["data"]["actions"][0];
+    assert_eq!(action["success"], false, "{action}");
+    let error = action["error"].as_str().unwrap_or("");
+    assert!(error.contains("protected"), "unexpected error: {error}");
+    assert_eq!(
+        std::fs::read_to_string(&policy_path).unwrap(),
+        original_policy
+    );
+
+    let copy_spec = r#"
+name: protected-copy
+trigger: { type: manual }
+actions:
+  - kind: copy_file
+    from: seed.txt
+    to: .aflyx/policy.json
+"#;
+    let id = api.create_approved(copy_spec).await;
+    let (status, body) = api.run(&id).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["data"]["success"], false, "{body}");
+    assert_eq!(body["data"]["actions"][0]["success"], false);
+    let error = body["data"]["actions"][0]["error"].as_str().unwrap_or("");
+    assert!(error.contains("protected"), "unexpected error: {error}");
+    assert_eq!(
+        std::fs::read_to_string(&policy_path).unwrap(),
+        original_policy
+    );
+}
+
+#[tokio::test]
+#[cfg(unix)]
+async fn sandbox_blocks_symlink_escape_writes() {
+    let api = api(json!({ "*": "allow" }));
+    let outside = tempfile::tempdir().unwrap();
+    let outside_file = outside.path().join("loot.txt");
+    std::fs::write(&outside_file, "untouched").unwrap();
+    std::os::unix::fs::symlink(outside.path(), api.cwd.join("escape")).unwrap();
+    let spec = r#"
+name: symlink-escape
+trigger: { type: manual }
+actions:
+  - kind: write_file
+    path: escape/loot.txt
+    content: "pwned"
+"#;
+    let id = api.create_approved(spec).await;
+    let (status, body) = api.run(&id).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["data"]["success"], false, "{body}");
+    let error = body["data"]["actions"][0]["error"].as_str().unwrap_or("");
+    assert!(
+        error.contains("escapes workspace") || error.contains("symlink"),
+        "unexpected error: {error}"
+    );
+    assert_eq!(std::fs::read_to_string(&outside_file).unwrap(), "untouched");
+}
+
+#[tokio::test]
+async fn sandbox_allowlist_strict_denies_disallowed_shell() {
+    let api = api(json!({ "*": "allow" }));
+    std::fs::create_dir_all(api.cwd.join(".aflyx")).unwrap();
+    std::fs::write(
+        api.cwd.join(".aflyx/policy.json"),
+        json!({
+            "profile": "strict",
+            "maxRuntimeSeconds": 10,
+            "allowCommands": ["git"]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let spec = r#"
+name: deny-shell
+trigger: { type: manual }
+actions:
+  - kind: process
+    program: sh
+    args: ["-c", "true"]
+    cwd: .
+"#;
+    let id = api.create_approved(spec).await;
+    let (status, body) = api.run(&id).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["data"]["success"], false, "{body}");
+    let error = body["data"]["actions"][0]["error"].as_str().unwrap_or("");
+    assert!(
+        error.contains("not allowed") || error.contains("denied"),
+        "unexpected error: {error}"
+    );
+}
+
+#[tokio::test]
+async fn sandbox_output_limit_truncates_action_output() {
+    let api = api(json!({ "*": "allow" }));
+    std::fs::create_dir_all(api.cwd.join(".aflyx")).unwrap();
+    std::fs::write(
+        api.cwd.join(".aflyx/policy.json"),
+        json!({
+            "profile": "workspace",
+            "maxRuntimeSeconds": 15,
+            "maxOutputBytes": 64,
+            "allowCommands": ["*"]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let spec = r#"
+name: capped-output
+trigger: { type: manual }
+actions:
+  - kind: process
+    program: sh
+    args:
+      - -c
+      - |
+        i=0; while [ $i -lt 300 ]; do printf abcdefghij; i=$((i+1)); done
+    cwd: .
+"#;
+    let id = api.create_approved(spec).await;
+    let (status, body) = api.run(&id).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["data"]["success"], true, "{body}");
+    let action = &body["data"]["actions"][0];
+    let stdout = action["stdout"].as_str().unwrap();
+    assert!(stdout.len() <= 64, "stdout len {}: {stdout}", stdout.len());
+    assert!(stdout.contains("truncated"), "{stdout}");
+    if let Some(output) = action.get("output").filter(|v| !v.is_null()) {
+        if let Some(text) = output.as_str() {
+            assert!(text.len() <= 64, "output: {text}");
+        } else {
+            let serialized = serde_json::to_string(output).unwrap();
+            assert!(serialized.len() <= 128, "output: {serialized}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn sandbox_policy_max_runtime_caps_workflow_deadline() {
+    let api = api(json!({ "*": "allow" }));
+    std::fs::create_dir_all(api.cwd.join(".aflyx")).unwrap();
+    std::fs::write(
+        api.cwd.join(".aflyx/policy.json"),
+        json!({
+            "profile": "workspace",
+            "maxRuntimeSeconds": 1,
+            "allowCommands": ["*"]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let spec = r#"
+name: capped-runtime
+trigger: { type: manual }
+max_runtime_seconds: 30
+actions:
+  - kind: process
+    program: sh
+    args: ["-c", "sleep 10"]
+    cwd: .
+"#;
+    let id = api.create_approved(spec).await;
+    let started = std::time::Instant::now();
+    let (status, body) = api.run(&id).await;
+    let elapsed = started.elapsed();
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["data"]["success"], false, "{body}");
+    let error = body["data"]["error"].as_str().unwrap_or("");
+    assert!(
+        error.contains("exceeded") || error.contains("timed out"),
+        "unexpected error: {error}"
+    );
+    assert!(
+        elapsed.as_secs() < 6,
+        "policy maxRuntimeSeconds was not enforced: {elapsed:?}"
+    );
 }

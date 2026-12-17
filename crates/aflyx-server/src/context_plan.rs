@@ -149,7 +149,7 @@ fn respond(request: &ContextPlanRequest) -> Response {
     match plan_context(request) {
         Ok(plan) => match serde_json::to_value(&plan) {
             Ok(value) => ok(value),
-            Err(error) => error(StatusCode::INTERNAL_SERVER_ERROR, &error.to_string()),
+            Err(err) => error(StatusCode::INTERNAL_SERVER_ERROR, &err.to_string()),
         },
         Err(message) => error(StatusCode::BAD_REQUEST, &message),
     }

@@ -623,3 +623,182 @@ async fn cron_auth_and_legacy_experimental_routes_http() {
         assert_eq!(r.status, StatusCode::NOT_FOUND, "{uri}");
     }
 }
+
+#[tokio::test]
+async fn security_policy_and_context_plan_routes() {
+    let h = harness(Some(PASSWORD));
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("README.md"), "# Demo\nhello context\n").unwrap();
+    let encoded = enc(dir.path().to_str().unwrap());
+
+    let r = h
+        .get(&format!("/api/security/policy?directory={encoded}"))
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let body = r.json();
+    let data = &body["data"];
+    assert_eq!(data["directory"], dir.path().to_string_lossy().as_ref());
+    assert!(data["policyFile"].is_null(), "{data}");
+    assert_eq!(data["sandbox"]["profile"], "workspace");
+    assert_eq!(data["sandbox"]["maxRuntimeSeconds"], 300);
+    assert_eq!(data["sandbox"]["protectPolicyFiles"], true);
+    assert_eq!(data["sandbox"]["allowNetwork"], false);
+    assert_eq!(data["sandbox"]["allowCommands"], json!(["*"]));
+    let effective = data["capabilities"]["effective"].as_str().unwrap();
+    assert!(
+        matches!(effective, "bwrap" | "landlock" | "workspace-confined"),
+        "{data}"
+    );
+    assert_eq!(
+        data["capabilities"]["degraded"],
+        effective == "workspace-confined"
+    );
+    assert!(data["capabilities"]["platform"].is_string());
+    assert!(data["capabilities"]["notes"].is_array());
+    assert!(data["vendorPolicy"]["statements"].is_array());
+
+    let r = h
+        .get(&format!(
+            "/api/security/policy?directory={}",
+            enc("/definitely/missing/dir")
+        ))
+        .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+
+    // A real .aflyx/policy.json overrides defaults and is reported back.
+    std::fs::create_dir_all(dir.path().join(".aflyx")).unwrap();
+    std::fs::write(
+        dir.path().join(".aflyx/policy.json"),
+        json!({
+            "profile": "strict",
+            "maxRuntimeSeconds": 45,
+            "allowCommands": ["git"],
+            "minimalEnvironment": true
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let r = h
+        .get(&format!("/api/security/policy?directory={encoded}"))
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let body = r.json();
+    let data = &body["data"];
+    assert_eq!(data["sandbox"]["profile"], "strict");
+    assert_eq!(data["sandbox"]["maxRuntimeSeconds"], 45);
+    assert_eq!(data["sandbox"]["allowCommands"], json!(["git"]));
+    assert_eq!(data["sandbox"]["minimalEnvironment"], true);
+    assert!(
+        data["policyFile"]
+            .as_str()
+            .unwrap()
+            .ends_with(".aflyx/policy.json"),
+        "{data}"
+    );
+
+    // Malformed policy fails closed.
+    std::fs::write(dir.path().join(".aflyx/policy.json"), "not-json").unwrap();
+    let r = h
+        .get(&format!("/api/security/policy?directory={encoded}"))
+        .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{:?}", r.body);
+    std::fs::remove_file(dir.path().join(".aflyx/policy.json")).unwrap();
+
+    // Context plan creation and inspection.
+    let r = h
+        .req(
+            "POST",
+            "/api/context/plan",
+            Some(json!({
+                "directory": dir.path().to_string_lossy(),
+                "files": ["README.md"],
+                "budgetBytes": 4096,
+                "create": true
+            })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let body = r.json();
+    let data = &body["data"];
+    assert_eq!(data["created"], true, "{data}");
+    assert_eq!(data["contextMdExists"], true, "{data}");
+    assert_eq!(data["budgetBytes"], 4096);
+    assert!(data["usedBytes"].as_u64().unwrap() > 0);
+    assert!(data["context"].as_str().unwrap().contains("hello context"));
+    let context_path = dir.path().join(".aflyx/context.md");
+    assert!(context_path.is_file());
+    let template = std::fs::read_to_string(&context_path).unwrap();
+    assert!(template.contains("# AflyxCode context"), "{template}");
+    assert!(template.contains("README.md"), "{template}");
+
+    let r = h
+        .get(&format!(
+            "/api/context/plan?directory={encoded}&budgetBytes=2048"
+        ))
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let body = r.json();
+    let data = &body["data"];
+    assert_eq!(data["created"], false);
+    assert_eq!(data["budgetBytes"], 2048);
+    assert!(data["usedBytes"].as_u64().unwrap() > 0);
+
+    // Creating again without overwrite warns instead of clobbering.
+    let r = h
+        .req(
+            "POST",
+            "/api/context/plan",
+            Some(json!({
+                "directory": dir.path().to_string_lossy(),
+                "create": true
+            })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let body = r.json();
+    assert_eq!(body["data"]["created"], false, "{body}");
+    assert!(
+        body["data"]["warnings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|warning| warning.as_str().unwrap().contains("already exists"))
+    );
+
+    // Requested context sources cannot escape the workspace.
+    let r = h
+        .req(
+            "POST",
+            "/api/context/plan",
+            Some(json!({
+                "directory": dir.path().to_string_lossy(),
+                "files": ["../outside.txt"]
+            })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{:?}", r.body);
+    assert!(
+        r.json()["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("invalid context source")
+    );
+
+    // Malformed payloads.
+    let r = h
+        .req(
+            "POST",
+            "/api/context/plan",
+            Some(json!({"directory": dir.path().to_string_lossy(), "budgetBytes": "x"})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+    let r = h
+        .req(
+            "POST",
+            "/api/context/plan",
+            Some(json!({"directory": dir.path().to_string_lossy(), "create": "yes"})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+}

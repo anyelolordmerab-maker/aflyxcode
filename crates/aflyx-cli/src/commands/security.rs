@@ -236,6 +236,7 @@ fn sandbox_exec(input: &Input) -> anyhow::Result<i32> {
     let code = run_confined(&ExecRequest {
         workspace: root,
         scratch,
+        cwd: input.str("cwd").map(PathBuf::from),
         require_isolation: input.flag("requireIsolation"),
         program: program.clone(),
         args: args.to_vec(),

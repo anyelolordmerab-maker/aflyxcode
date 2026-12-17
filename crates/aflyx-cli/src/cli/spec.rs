@@ -1200,7 +1200,10 @@ fn sandbox_cmd() -> Cmd {
                         .desc("Workspace directory (defaults to current directory)")
                         .p(),
                     string("scratch", "scratch")
-                        .desc("Existing scratch directory")
+                        .desc("Existing per-run scratch directory (0700)")
+                        .p(),
+                    string("cwd", "cwd")
+                        .desc("Working directory relative to the workspace")
                         .p(),
                     boolean("requireIsolation", "require-isolation")
                         .desc("Fail if Landlock isolation is unavailable")

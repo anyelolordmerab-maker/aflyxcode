@@ -237,6 +237,18 @@ _aflyx()
         _aflyx_cron "$i"
         return
         ;;
+      policy)
+        _aflyx_policy "$i"
+        return
+        ;;
+      context)
+        _aflyx_context "$i"
+        return
+        ;;
+      sandbox)
+        _aflyx_sandbox "$i"
+        return
+        ;;
     esac
   done
 
@@ -265,7 +277,7 @@ _aflyx()
     return
   fi
 
-  COMPREPLY=( $(compgen -W 'upgrade update uninstall acp api debug auth mcp plugin models stats mini run session service reload machine pair serve workflow task memory cron' -- "$cur") )
+  COMPREPLY=( $(compgen -W 'upgrade update uninstall acp api debug auth mcp plugin models stats mini run session service reload machine pair serve workflow task memory cron policy context sandbox' -- "$cur") )
 }
 
 _aflyx_upgrade()
@@ -2254,6 +2266,175 @@ _aflyx_cron_next()
   [[ -n "$_used_0" ]] || _filtered_flags+=" --timezone"
 
   # Complete flags (filtered) and subcommands
+  if [[ "$cur" == -* ]]; then
+    COMPREPLY=( $(compgen -W "$_filtered_flags" -- "$cur") )
+    return
+  fi
+
+}
+
+_aflyx_policy()
+{
+  local cur prev words cword i
+  local _command_index="$1"
+  _init_completion -n "$COMP_WORDBREAKS" || return
+
+  local _used_0=""
+  for ((i = 1; i < cword; i++)); do
+    case "${words[i]%%=*}" in
+      --json|--no-json) _used_0=1 ;;
+    esac
+  done
+  local _filtered_flags=""
+  [[ -n "$_used_0" ]] || _filtered_flags+=" --json --no-json"
+
+  if [[ "$cur" == -* ]]; then
+    COMPREPLY=( $(compgen -W "$_filtered_flags" -- "$cur") )
+    return
+  fi
+
+}
+
+_aflyx_context()
+{
+  local cur prev words cword i
+  local _command_index="$1"
+  _init_completion -n "$COMP_WORDBREAKS" || return
+
+  local _sub_index=0
+  for ((i = 1; i < cword; i++)); do
+    case "${words[i]}" in
+      plan)
+        _sub_index=$i
+        ;;
+    esac
+  done
+  if [[ $_sub_index -gt 0 ]]; then
+    case "${words[_sub_index]}" in
+      plan)
+        _aflyx_context_plan "$_sub_index"
+        return
+        ;;
+    esac
+  fi
+
+  if [[ "$cur" == -* ]]; then
+    return
+  fi
+
+  COMPREPLY=( $(compgen -W 'plan' -- "$cur") )
+}
+
+_aflyx_context_plan()
+{
+  local cur prev words cword i
+  local _command_index="$1"
+  _init_completion -n "$COMP_WORDBREAKS" || return
+
+  local _used_0="" _used_1="" _used_2=""
+  for ((i = 1; i < cword; i++)); do
+    case "${words[i]%%=*}" in
+      --budget-bytes) _used_0=1 ;;
+      --file) _used_1=1 ;;
+      --create|--no-create|--overwrite|--no-overwrite|--json|--no-json) _used_2=1 ;;
+    esac
+  done
+  local _filtered_flags=""
+  [[ -n "$_used_0" ]] || _filtered_flags+=" --budget-bytes"
+  [[ -n "$_used_1" ]] || _filtered_flags+=" --file"
+  [[ -n "$_used_2" ]] || _filtered_flags+=" --create --no-create --overwrite --no-overwrite --json --no-json"
+
+  if [[ "$cur" == -* ]]; then
+    COMPREPLY=( $(compgen -W "$_filtered_flags" -- "$cur") )
+    return
+  fi
+
+}
+
+_aflyx_sandbox()
+{
+  local cur prev words cword i
+  local _command_index="$1"
+  _init_completion -n "$COMP_WORDBREAKS" || return
+
+  local _sub_index=0
+  for ((i = 1; i < cword; i++)); do
+    case "${words[i]}" in
+      status|exec)
+        _sub_index=$i
+        ;;
+    esac
+  done
+  if [[ $_sub_index -gt 0 ]]; then
+    case "${words[_sub_index]}" in
+      status)
+        _aflyx_sandbox_status "$_sub_index"
+        return
+        ;;
+      exec)
+        _aflyx_sandbox_exec "$_sub_index"
+        return
+        ;;
+    esac
+  fi
+
+  if [[ "$cur" == -* ]]; then
+    return
+  fi
+
+  COMPREPLY=( $(compgen -W 'status exec' -- "$cur") )
+}
+
+_aflyx_sandbox_status()
+{
+  local cur prev words cword i
+  local _command_index="$1"
+  _init_completion -n "$COMP_WORDBREAKS" || return
+
+  local _used_0=""
+  for ((i = 1; i < cword; i++)); do
+    case "${words[i]%%=*}" in
+      --json|--no-json) _used_0=1 ;;
+    esac
+  done
+  local _filtered_flags=""
+  [[ -n "$_used_0" ]] || _filtered_flags+=" --json --no-json"
+
+  if [[ "$cur" == -* ]]; then
+    COMPREPLY=( $(compgen -W "$_filtered_flags" -- "$cur") )
+    return
+  fi
+
+}
+
+_aflyx_sandbox_exec()
+{
+  local cur prev words cword i
+  local _command_index="$1"
+  _init_completion -n "$COMP_WORDBREAKS" || return
+
+  local _used_0="" _used_1="" _used_2=""
+  for ((i = 1; i < cword; i++)); do
+    case "${words[i]%%=*}" in
+      --workspace) _used_0=1 ;;
+      --scratch) _used_1=1 ;;
+      --cwd) _used_2=1 ;;
+    esac
+  done
+  local _filtered_flags=""
+  [[ -n "$_used_0" ]] || _filtered_flags+=" --workspace"
+  [[ -n "$_used_1" ]] || _filtered_flags+=" --scratch"
+  [[ -n "$_used_2" ]] || _filtered_flags+=" --cwd"
+  _filtered_flags+=" --require-isolation --no-require-isolation"
+
+  # Flag value completions
+  case "$prev" in
+    --workspace|--cwd)
+      COMPREPLY=( $(compgen -d -- "$cur") )
+      return
+      ;;
+  esac
+
   if [[ "$cur" == -* ]]; then
     COMPREPLY=( $(compgen -W "$_filtered_flags" -- "$cur") )
     return

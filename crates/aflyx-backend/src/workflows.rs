@@ -10,7 +10,7 @@ use aflyx_core::session::CreateInput;
 use aflyx_core::step::ToolRun;
 use aflyx_orchestration::spec::{Action, ActionResult, WorkflowResult, WorkflowSpec};
 use aflyx_orchestration::workflows;
-use aflyx_sandbox::{Sandbox, shell_quote};
+use aflyx_sandbox::Sandbox;
 use aflyx_schema::types::{LocationRef, ToolContent};
 use serde_json::{Value, json};
 use tokio::time::timeout;
@@ -141,13 +141,30 @@ fn canonical_workspace(directory: &str) -> Result<PathBuf, String> {
     aflyx_sandbox::canonical_workspace(path).map_err(|e| e.to_string())
 }
 
-fn shell_command(program: &str, args: &[String]) -> String {
-    let mut command = format!("exec {}", shell_quote(program));
-    for arg in args {
-        command.push(' ');
-        command.push_str(&shell_quote(arg));
+fn truncate_text(text: &str, limit: usize) -> String {
+    if text.len() <= limit {
+        return text.to_string();
     }
-    command
+    const MARKER: &str = "\n[truncated by maxOutputBytes]";
+    let (mut end, marker) = if limit > MARKER.len() {
+        (limit - MARKER.len(), MARKER)
+    } else {
+        (limit, "")
+    };
+    while end > 0 && !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    let mut truncated = text[..end].to_string();
+    truncated.push_str(marker);
+    truncated
+}
+
+fn cap_output(value: &mut Value, limit: usize) {
+    if let Ok(serialized) = serde_json::to_string(value) {
+        if serialized.len() > limit {
+            *value = Value::String(truncate_text(&serialized, limit));
+        }
+    }
 }
 
 fn push_failure(
@@ -279,6 +296,14 @@ async fn run_actions(
                 Some(format!("engine error: {error}")),
             ),
         };
+        let limit = sandbox.config().max_output_bytes;
+        let stdout = truncate_text(&stdout, limit);
+        let stderr = truncate_text(&stderr, limit);
+        let error = error.map(|message| truncate_text(&message, limit));
+        let output = output.map(|mut value| {
+            cap_output(&mut value, limit);
+            value
+        });
         let action_result = ActionResult {
             index,
             kind: kind.clone(),
@@ -334,12 +359,14 @@ fn build_invocation(
         Action::CopyFile { from, to } => {
             let source = sandbox.resolve(from).map_err(|e| e.to_string())?;
             let destination = sandbox.resolve_write(to).map_err(|e| e.to_string())?;
-            let command = format!(
-                "exec cp -- {} {}",
-                shell_quote(&source.to_string_lossy()),
-                shell_quote(&destination.to_string_lossy())
-            );
-            let wrapped = sandbox.wrap_shell(&command).map_err(|e| e.to_string())?;
+            let args = vec![
+                "--".to_string(),
+                source.to_string_lossy().into_owned(),
+                destination.to_string_lossy().into_owned(),
+            ];
+            let wrapped = sandbox
+                .wrap_program("cp", &args, Path::new("."))
+                .map_err(|e| e.to_string())?;
             Ok((
                 "shell".to_string(),
                 json!({
@@ -356,16 +383,14 @@ fn build_invocation(
             cwd,
             timeout_seconds,
         } => {
-            let workdir = sandbox.resolve(cwd).map_err(|e| e.to_string())?;
-            if !workdir.is_dir() {
-                return Err(format!("process cwd is not a directory: {}", cwd.display()));
-            }
-            let command = format!(
-                "cd {} && {}",
-                shell_quote(&workdir.to_string_lossy()),
-                shell_command(program, args)
-            );
-            let wrapped = sandbox.wrap_shell(&command).map_err(|e| e.to_string())?;
+            let wrapped = sandbox
+                .wrap_program(program, args, cwd)
+                .map_err(|e| match e {
+                    aflyx_sandbox::SandboxError::Workspace(_) => {
+                        format!("process cwd is not a directory: {}", cwd.display())
+                    }
+                    other => other.to_string(),
+                })?;
             Ok((
                 "shell".to_string(),
                 json!({
@@ -378,7 +403,7 @@ fn build_invocation(
         }
         Action::TermuxApi { command, args } => {
             let wrapped = sandbox
-                .wrap_shell(&shell_command(command, args))
+                .wrap_program(command, args, Path::new("."))
                 .map_err(|e| e.to_string())?;
             Ok((
                 "shell".to_string(),

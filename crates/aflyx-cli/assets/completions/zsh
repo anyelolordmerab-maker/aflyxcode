@@ -37,6 +37,9 @@ _aflyx() {
     'task:Manage durable AflyxCode tasks'
     'memory:Manage durable AflyxCode memories'
     'cron:Cron scheduling utilities'
+    'policy:Show sandbox policy, isolation capabilities and vendor permission statements'
+    'context:Inspect or create pre-run context plans'
+    'sandbox:Rootless fail-closed sandbox for Termux and desktop'
   )
 
   local -a specs
@@ -138,6 +141,25 @@ _aflyx() {
           ;;
         cron)
           _aflyx_cron
+          ;;
+        policy)
+          _aflyx_policy
+          ;;
+        context)
+          if [[ "${words[2]}" == "plan" ]]; then
+            _aflyx_context_plan
+          else
+            _aflyx_context
+          fi
+          ;;
+        sandbox)
+          if [[ "${words[2]}" == "status" ]]; then
+            _aflyx_sandbox_status
+          elif [[ "${words[2]}" == "exec" ]]; then
+            _aflyx_sandbox_exec
+          else
+            _aflyx_sandbox
+          fi
           ;;
       esac
       ;;
@@ -1395,6 +1417,70 @@ _aflyx_cron_next() {
   specs=(
     '(--timezone)--timezone[IANA timezone name]:value:'
     ':Cron expression:'
+  )
+  _arguments "${specs[@]}"
+}
+_aflyx_policy() {
+  local -a specs
+  specs=(
+    '(--json --no-json)--json[Print raw JSON]'
+    '(--json --no-json)--no-json[Disable json]'
+    ':Workspace directory:'
+  )
+  _arguments "${specs[@]}"
+}
+
+_aflyx_context() {
+  local -a commands
+  commands=(
+    'plan:Build a bounded context plan from .aflyx/context.md and project files'
+  )
+  _describe 'command' commands
+}
+
+_aflyx_context_plan() {
+  local -a specs
+  specs=(
+    '--budget-bytes[Maximum bytes to include in the context plan]:budget:'
+    '*--file[Context source file inside the workspace]:file:_files'
+    '(--create --no-create)--create[Create .aflyx/context.md when missing]'
+    '(--create --no-create)--no-create[Disable create]'
+    '(--overwrite --no-overwrite)--overwrite[Overwrite an existing .aflyx/context.md]'
+    '(--overwrite --no-overwrite)--no-overwrite[Disable overwrite]'
+    '(--json --no-json)--json[Print raw JSON]'
+    '(--json --no-json)--no-json[Disable json]'
+    ':Workspace directory:'
+  )
+  _arguments "${specs[@]}"
+}
+_aflyx_sandbox() {
+  local -a commands
+  commands=(
+    'status:Show sandbox policy and isolation capabilities'
+    'exec:Execute a command inside the rootless sandbox'
+  )
+  _describe 'command' commands
+}
+
+_aflyx_sandbox_status() {
+  local -a specs
+  specs=(
+    '(--json --no-json)--json[Print raw JSON]'
+    '(--json --no-json)--no-json[Disable json]'
+    ':Workspace directory:'
+  )
+  _arguments "${specs[@]}"
+}
+
+_aflyx_sandbox_exec() {
+  local -a specs
+  specs=(
+    '--workspace[Workspace directory]:workspace:_files -/'
+    '--scratch[Existing per-run scratch directory (0700)]:scratch:_files -/'
+    '--cwd[Working directory relative to the workspace]:cwd:_files -/'
+    '(--require-isolation --no-require-isolation)--require-isolation[Fail closed when kernel isolation is unavailable]'
+    '(--require-isolation --no-require-isolation)--no-require-isolation[Disable require isolation]'
+    '*:command:'
   )
   _arguments "${specs[@]}"
 }

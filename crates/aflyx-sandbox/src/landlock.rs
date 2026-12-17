@@ -50,6 +50,10 @@ const FS_MAKE_SYM: u64 = 1 << 12;
 const FS_REFER: u64 = 1 << 13;
 #[cfg(any(target_os = "linux", target_os = "android"))]
 const FS_TRUNCATE: u64 = 1 << 14;
+#[cfg(any(target_os = "linux", target_os = "android"))]
+const NET_BIND_TCP: u64 = 1 << 0;
+#[cfg(any(target_os = "linux", target_os = "android"))]
+const NET_CONNECT_TCP: u64 = 1 << 1;
 
 /// Landlock ABI version supported by the running kernel, if any.
 #[cfg(any(target_os = "linux", target_os = "android"))]
@@ -77,6 +81,7 @@ pub fn abi() -> Option<u32> {
 #[repr(C)]
 struct RulesetAttr {
     handled_access_fs: u64,
+    handled_access_net: u64,
 }
 
 #[cfg(any(target_os = "linux", target_os = "android"))]
@@ -162,22 +167,39 @@ fn add_rule(ruleset_fd: i32, path: &Path, access: u64, is_dir: bool) -> Result<(
 }
 
 /// Apply a Landlock filesystem policy: read/execute under `read_roots`, read/write under
-/// `write_roots`, plus `/dev/null` writable. Requires the caller to spawn/exec afterwards.
+/// `write_roots`, plus `/dev/null` and `/dev/zero` writable. On ABI >= 4 and when
+/// `allow_network` is false, TCP bind/connect are denied (no network rules allowed).
+/// Requires the caller to spawn/exec afterwards.
 #[cfg(any(target_os = "linux", target_os = "android"))]
-pub fn apply(read_roots: &[PathBuf], write_roots: &[PathBuf]) -> Result<(), SandboxError> {
+pub fn apply(
+    read_roots: &[PathBuf],
+    write_roots: &[PathBuf],
+    allow_network: bool,
+) -> Result<(), SandboxError> {
     let abi = abi().ok_or_else(|| {
         SandboxError::IsolationUnavailable("Landlock is not supported by this kernel".to_string())
     })?;
     let handled = handled_access(abi);
+    let handled_net = if abi >= 4 && !allow_network {
+        NET_BIND_TCP | NET_CONNECT_TCP
+    } else {
+        0
+    };
     let attr = RulesetAttr {
         handled_access_fs: handled,
+        handled_access_net: handled_net,
+    };
+    let attr_size = if abi >= 4 {
+        std::mem::size_of::<RulesetAttr>()
+    } else {
+        std::mem::size_of::<u64>()
     };
     // SAFETY: attr points to a valid RulesetAttr; flags and size match the syscall ABI.
     let ruleset_fd = unsafe {
         libc::syscall(
             SYS_LANDLOCK_CREATE_RULESET,
             &attr as *const RulesetAttr,
-            std::mem::size_of::<RulesetAttr>(),
+            attr_size,
             0usize,
         )
     };
@@ -231,7 +253,11 @@ pub fn apply(read_roots: &[PathBuf], write_roots: &[PathBuf]) -> Result<(), Sand
 
 /// Apply Landlock on unsupported platforms (always fails closed).
 #[cfg(not(any(target_os = "linux", target_os = "android")))]
-pub fn apply(_read_roots: &[PathBuf], _write_roots: &[PathBuf]) -> Result<(), SandboxError> {
+pub fn apply(
+    _read_roots: &[PathBuf],
+    _write_roots: &[PathBuf],
+    _allow_network: bool,
+) -> Result<(), SandboxError> {
     Err(SandboxError::IsolationUnavailable(
         "Landlock is only available on Linux and Android".to_string(),
     ))
