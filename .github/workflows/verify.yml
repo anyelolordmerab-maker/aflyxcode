@@ -17,7 +17,10 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # CI no gana nada con incremental y sí pierde tiempo y caché con él.
+  # sccache cachea cada crate por hash de fuente/flags en la caché de Actions:
+  # los workspace crates no se recompilan en cada run solo por cambiar mtimes.
+  SCCACHE_GHA_ENABLED: "true"
+  RUSTC_WRAPPER: sccache
   CARGO_INCREMENTAL: "0"
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
@@ -33,39 +36,41 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Cinco grupos en vez de once jobs: cada grupo compila sus crates una
-          # vez y todos comparten la caché de dependencias (shared-key).
+          - name: orchestration
+            package: aflyx-orchestration
+            build: cargo test --locked -p aflyx-orchestration --lib --no-run
+            test: timeout -k 5s 180s cargo test --locked -p aflyx-orchestration --lib
+          - name: sandbox
+            package: aflyx-sandbox
+            build: cargo test --locked -p aflyx-sandbox --lib --no-run
+            test: timeout -k 5s 180s cargo test --locked -p aflyx-sandbox --lib
           - name: core
-            build: |
-              cargo test --locked -p aflyx-orchestration --lib --no-run
-              cargo test --locked -p aflyx-sandbox --lib --no-run
-              cargo test --locked -p aflyx-core --lib --no-run
-              cargo test --locked -p aflyx-lsp --lib --test lsp_flow --no-run
-              cargo test --locked -p aflyx-mcp --lib --test stdio --no-run
-            test: |
-              timeout -k 5s 180s cargo test --locked -p aflyx-orchestration --lib
-              timeout -k 5s 180s cargo test --locked -p aflyx-sandbox --lib
-              timeout -k 5s 180s cargo test --locked -p aflyx-core --lib project_context
-              timeout -k 5s 180s cargo test --locked -p aflyx-lsp --lib --test lsp_flow
-              timeout -k 5s 180s cargo test --locked -p aflyx-mcp --lib --test stdio
+            package: aflyx-core
+            build: cargo test --locked -p aflyx-core --lib --no-run
+            test: timeout -k 5s 180s cargo test --locked -p aflyx-core --lib project_context
+          - name: lsp
+            package: aflyx-lsp
+            build: cargo test --locked -p aflyx-lsp --lib --test lsp_flow --no-run
+            test: timeout -k 5s 180s cargo test --locked -p aflyx-lsp --lib --test lsp_flow
+          - name: mcp
+            package: aflyx-mcp
+            build: cargo test --locked -p aflyx-mcp --lib --test stdio --no-run
+            test: timeout -k 5s 180s cargo test --locked -p aflyx-mcp --lib --test stdio
           - name: server
-            build: |
-              cargo test --locked -p aflyx-server --test stream --test orchestration --test lsp --no-run
-            test: |
-              timeout -k 5s 180s cargo test --locked -p aflyx-server --test stream --test orchestration --test lsp
+            package: aflyx-server
+            build: cargo test --locked -p aflyx-server --test stream --test orchestration --test lsp --no-run
+            test: timeout -k 5s 180s cargo test --locked -p aflyx-server --test stream --test orchestration --test lsp
           - name: backend
-            build: |
-              cargo test --locked -p aflyx-backend --test client_mcp --test credential_events --test v2_2_5 --test workflows --no-run
-            test: |
-              timeout -k 5s 180s cargo test --locked -p aflyx-backend --test client_mcp --test credential_events --test v2_2_5 --test workflows
+            package: aflyx-backend
+            build: cargo test --locked -p aflyx-backend --test client_mcp --test credential_events --test v2_2_5 --test workflows --no-run
+            test: timeout -k 5s 180s cargo test --locked -p aflyx-backend --test client_mcp --test credential_events --test v2_2_5 --test workflows
           - name: cli
-            build: |
-              cargo test --locked -p aflyx-cli --test orchestration --test security --test lsp --test golden --no-run
-            test: |
-              timeout -k 5s 180s cargo test --locked -p aflyx-cli --test orchestration --test security --test lsp --test golden
+            package: aflyx-cli
+            build: cargo test --locked -p aflyx-cli --test orchestration --test security --test lsp --test golden --no-run
+            test: timeout -k 5s 180s cargo test --locked -p aflyx-cli --test orchestration --test security --test lsp --test golden
           - name: tui
-            build: |
-              cargo test --locked -p aflyx-tui --lib --no-run
+            package: aflyx-tui
+            build: cargo test --locked -p aflyx-tui --lib --no-run
             test: |
               timeout -k 5s 120s cargo test --locked -p aflyx-tui --lib orchestration_tests
               timeout -k 5s 120s cargo test --locked -p aflyx-tui --lib home_
@@ -76,10 +81,13 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
+      - name: Enable sccache
+        uses: mozilla-actions/sccache-action@v0.0.11
+
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: aflyx-rust
-          # Un solo job guarda la caché para evitar carreras; aunque los tests
+          # Un solo job guarda la caché de dependencias; aunque los tests
           # fallen, las dependencias compiladas ya sirven a la siguiente corrida.
           save-if: ${{ matrix.name == 'server' }}
           cache-on-failure: true
