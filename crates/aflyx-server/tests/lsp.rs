@@ -532,10 +532,13 @@ async fn save_call(
     label: &str,
     body: Option<serde_json::Value>,
 ) -> common::Res {
-    tokio::time::timeout(
+    eprintln!("SAVE-STAGE begin {label}");
+    let result = tokio::time::timeout(
         std::time::Duration::from_secs(8),
         h.req("POST", "/api/lsp/save", body),
     )
     .await
-    .unwrap_or_else(|_| panic!("save call timed out at stage: {label}"))
+    .unwrap_or_else(|_| panic!("save call timed out at stage: {label}"));
+    eprintln!("SAVE-STAGE end {label} status={}", result.status);
+    result
 }
