@@ -126,7 +126,7 @@ async fn integration_use_withholds_providers_and_web_search_by_account() {
     write_config(
         &h.cwd,
         json!({ "policies": [
-            { "action": "integration.use", "resource": "aflyx#org_1", "effect": "deny" },
+            { "action": "integration.use", "resource": "opencode#org_1", "effect": "deny" },
             { "action": "integration.use", "resource": "exa", "effect": "deny" },
         ]}),
     );
@@ -138,7 +138,7 @@ async fn integration_use_withholds_providers_and_web_search_by_account() {
             .map(|p| p["id"].as_str().unwrap().to_string())
             .collect::<Vec<_>>()
     };
-    assert!(providers().await.iter().any(|p| p == "aflyx"));
+    assert!(providers().await.iter().any(|p| p == "opencode"));
     let websearch: Vec<String> = h.get("/api/websearch/provider").await.json()["data"]
         .as_array()
         .unwrap()
@@ -146,15 +146,15 @@ async fn integration_use_withholds_providers_and_web_search_by_account() {
         .map(|p| p["id"].as_str().unwrap().to_string())
         .collect();
     assert_eq!(websearch, ["firecrawl", "parallel", "tavily", "tinyfish"]);
-    // A stored AflyxCode credential for org_1 makes `aflyx#org_1` the resource of everything it supplies.
+    // A stored OpenCode official provider credential for org_1 makes `opencode#org_1` the resource of everything it supplies.
     let r = h
         .post(
             "/api/credential",
-            json!({ "integrationID": "aflyx", "value": { "type": "key", "key": "sk", "metadata": { "orgID": "org_1" } } }),
+            json!({ "integrationID": "opencode", "value": { "type": "key", "key": "sk", "metadata": { "orgID": "org_1" } } }),
         )
         .await;
     assert_eq!(r.status, 200);
-    assert!(!providers().await.iter().any(|p| p == "aflyx"));
+    assert!(!providers().await.iter().any(|p| p == "opencode"));
 }
 
 #[tokio::test]

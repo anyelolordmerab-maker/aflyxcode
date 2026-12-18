@@ -33,6 +33,7 @@ pub(crate) fn routes() -> Vec<(&'static str, MethodRouter<Arc<App>>)> {
         ("/api/lsp/query", axum::routing::post(query)),
         ("/api/lsp/problems", axum::routing::post(problems)),
         ("/api/lsp/view", axum::routing::post(view)),
+        ("/api/lsp/save", axum::routing::post(save)),
     ]
 }
 
@@ -523,6 +524,220 @@ async fn view(State(app): State<Arc<App>>, body: Bytes) -> Response {
         Err(error) => error_response(
             StatusCode::INTERNAL_SERVER_ERROR,
             &format!("LSP view task failed: {error}"),
+        ),
+    }
+}
+
+fn hex_bytes(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        use std::fmt::Write;
+        let _ = write!(out, "{byte:02x}");
+    }
+    out
+}
+
+fn save_token(relative: &str, original: &str, content: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    hasher.update(relative.as_bytes());
+    hasher.update([0]);
+    hasher.update(original.as_bytes());
+    hasher.update([0]);
+    hasher.update(content.as_bytes());
+    hex_bytes(&hasher.finalize())
+}
+
+fn write_atomic(path: &std::path::Path, content: &str) -> Result<(), String> {
+    let directory = path.parent().ok_or("file has no parent directory")?;
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or("invalid file name")?;
+    let temp = directory.join(format!(".{name}.aflyx-save-{}", std::process::id()));
+    let _ = std::fs::remove_file(&temp);
+    let result = (|| -> Result<(), String> {
+        use std::io::Write;
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        let mut file = options
+            .open(&temp)
+            .map_err(|error| format!("cannot create temporary file: {error}"))?;
+        file.write_all(content.as_bytes())
+            .map_err(|error| format!("cannot write temporary file: {error}"))?;
+        file.sync_all()
+            .map_err(|error| format!("cannot sync temporary file: {error}"))?;
+        if let Ok(metadata) = std::fs::metadata(path) {
+            let _ = std::fs::set_permissions(&temp, metadata.permissions());
+        }
+        drop(file);
+        std::fs::rename(&temp, path).map_err(|error| format!("cannot replace file: {error}"))
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    result
+}
+
+fn build_diff(path: &str, original: &str, content: &str) -> String {
+    use similar::TextDiff;
+    let diff = TextDiff::from_lines(original, content);
+    let full = diff
+        .unified_diff()
+        .context_radius(3)
+        .header(&format!("a/{path}"), &format!("b/{path}"))
+        .to_string();
+    let mut lines = full.lines();
+    let mut out: Vec<&str> = lines.by_ref().take(240).collect();
+    if lines.next().is_some() {
+        out.push("... diff truncated for approval preview ...");
+    }
+    let mut rendered = out.join("\n");
+    if !rendered.is_empty() {
+        rendered.push('\n');
+    }
+    rendered
+}
+
+async fn save(State(app): State<Arc<App>>, body: Bytes) -> Response {
+    let value: Value = match serde_json::from_slice(&body) {
+        Ok(value) => value,
+        Err(_) => return error_response(StatusCode::BAD_REQUEST, "invalid JSON body"),
+    };
+    let Some(object) = value.as_object() else {
+        return error_response(StatusCode::BAD_REQUEST, "JSON body must be an object");
+    };
+    let path = match object.get("path") {
+        Some(Value::String(value)) if !value.trim().is_empty() && !value.contains('\0') => {
+            value.clone()
+        }
+        _ => return error_response(StatusCode::BAD_REQUEST, "path must be a non-empty string"),
+    };
+    let content = match object.get("content") {
+        Some(Value::String(value)) => value.clone(),
+        _ => return error_response(StatusCode::BAD_REQUEST, "content must be a string"),
+    };
+    if content.len() > 2 * 1024 * 1024 {
+        return error_response(StatusCode::BAD_REQUEST, "content is larger than 2 MiB");
+    }
+    let directory = match object.get("directory") {
+        None | Some(Value::Null) => app.meta.cwd.clone(),
+        Some(Value::String(value)) if !value.trim().is_empty() && !value.contains('\0') => {
+            value.clone()
+        }
+        _ => return error_response(StatusCode::BAD_REQUEST, "directory must be a string"),
+    };
+    let apply = match object.get("apply") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(value)) => *value,
+        _ => return error_response(StatusCode::BAD_REQUEST, "apply must be a boolean"),
+    };
+    let requested_token = match object.get("token") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(value)) => Some(value.clone()),
+        _ => return error_response(StatusCode::BAD_REQUEST, "token must be a string"),
+    };
+    let workspace = PathBuf::from(directory);
+    let outcome = tokio::task::spawn_blocking(move || -> Result<Value, (StatusCode, String)> {
+        let root = std::fs::canonicalize(&workspace).map_err(|error| {
+            (
+                StatusCode::BAD_REQUEST,
+                format!("cannot resolve workspace: {error}"),
+            )
+        })?;
+        let requested = Path::new(&path);
+        let joined = if requested.is_absolute() {
+            requested.to_path_buf()
+        } else {
+            root.join(requested)
+        };
+        let canonical = std::fs::canonicalize(&joined)
+            .map_err(|error| (StatusCode::NOT_FOUND, format!("file not found: {error}")))?;
+        if !canonical.starts_with(&root) {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                "path escapes the workspace".to_string(),
+            ));
+        }
+        let metadata = std::fs::metadata(&canonical).map_err(|error| {
+            (
+                StatusCode::BAD_REQUEST,
+                format!("cannot stat file: {error}"),
+            )
+        })?;
+        if !metadata.is_file() {
+            return Err((StatusCode::BAD_REQUEST, "path is not a file".to_string()));
+        }
+        let original = std::fs::read_to_string(&canonical).map_err(|error| {
+            (
+                StatusCode::BAD_REQUEST,
+                format!("cannot read UTF-8 file: {error}"),
+            )
+        })?;
+        let relative = canonical
+            .strip_prefix(&root)
+            .map_err(|_| {
+                (
+                    StatusCode::BAD_REQUEST,
+                    "path escapes the workspace".to_string(),
+                )
+            })?
+            .to_string_lossy()
+            .replace('\\', "/");
+        let changed = original != content;
+        let token = save_token(&relative, &original, &content);
+        let diff = if changed {
+            build_diff(&relative, &original, &content)
+        } else {
+            String::new()
+        };
+        let original_lines = original.lines().count();
+        let new_lines = content.lines().count();
+        let added = if changed {
+            new_lines.saturating_sub(original_lines)
+        } else {
+            0
+        };
+        let removed = if changed {
+            original_lines.saturating_sub(new_lines)
+        } else {
+            0
+        };
+        let mut applied = false;
+        if apply && changed {
+            let provided = requested_token.as_deref().ok_or((
+                StatusCode::BAD_REQUEST,
+                "token is required to apply a save".to_string(),
+            ))?;
+            if provided != token {
+                return Err((
+                    StatusCode::CONFLICT,
+                    "file changed since the preview or token is invalid; preview again".to_string(),
+                ));
+            }
+            write_atomic(&canonical, &content)
+                .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error))?;
+            applied = true;
+        }
+        Ok(json!({
+            "path": relative,
+            "changed": changed,
+            "diff": diff,
+            "token": token,
+            "applied": applied,
+            "bytes": content.len(),
+            "lines": new_lines,
+            "delta": { "added": added, "removed": removed },
+        }))
+    })
+    .await;
+    match outcome {
+        Ok(Ok(value)) => ok(value),
+        Ok(Err((status, message))) => error_response(status, &message),
+        Ok(Err(error)) => error_response(StatusCode::INTERNAL_SERVER_ERROR, &error),
+        Err(error) => error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("LSP save task failed: {error}"),
         ),
     }
 }

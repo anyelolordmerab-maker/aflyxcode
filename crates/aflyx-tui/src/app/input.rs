@@ -1943,6 +1943,9 @@ impl App {
                     );
                 }
             }
+            Outcome::Confirm(yes) if purpose == "editor-discard" => {
+                self.editor_discard_confirm(yes)
+            }
             Outcome::Confirm(_) => self.close_dialog(),
             Outcome::Action(id, v) => self.dialog_action(&purpose, &id, v),
             Outcome::Key(k) => self.dialog_key(&purpose, &k, &d),
@@ -1953,6 +1956,10 @@ impl App {
     /// Purpose-specific keys of text dialogs (`Outcome::Key`).
     fn dialog_key(&mut self, purpose: &str, key: &str, d: &dialog::Dialog) {
         match (purpose, key) {
+            ("editor", _) => self.editor_key(key, d),
+            ("editor-diff", _) => self.editor_diff_key(key, d),
+            ("editor-results", _) => self.editor_results_key(key, d),
+            ("editor-note", "q") | ("editor-problems", "q") => self.close_dialog(),
             ("export-result", "return") => self.close_dialog(),
             ("export-result", "c") if self.new_designs() => {
                 let path = d

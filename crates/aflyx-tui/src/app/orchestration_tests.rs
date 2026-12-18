@@ -91,6 +91,19 @@ fn route() -> Handler {
                 "diagnostics_error": null
             }}),
         ),
+        ("POST", "/api/lsp/save") => (
+            200,
+            json!({"data": {
+                "path": "doc.txt",
+                "changed": true,
+                "diff": "--- a/doc.txt\n+++ b/doc.txt\n@@ -1,2 +1,2 @@\n hello world\n-BROKEN here\n+BROKEN here fixed\n",
+                "token": "confirm-token",
+                "applied": true,
+                "bytes": 29,
+                "lines": 2,
+                "delta": {"added": 1, "removed": 1}
+            }}),
+        ),
         ("GET", "/api/workflow") => (
             200,
             json!({"data": [{
@@ -293,8 +306,299 @@ async fn view_command_shows_gutter_and_diagnostics_for_file() {
     drive_until(&mut app, &mut rx, 1000, |app| !app.dialogs.is_empty()).await;
     assert_eq!(log.calls(), vec!["POST /api/lsp/view"]);
     let lines = render(&mut app, 110, 32);
-    assert_contains(&lines, "View doc.txt");
+    assert_contains(&lines, "Edit doc.txt [NORMAL] 1:1");
     assert_contains(&lines, "1   hello world");
     assert_contains(&lines, "2 ! BROKEN here");
-    assert_contains(&lines, "doc.txt:2:1 mock broken token");
+    assert_contains(&lines, "w:save");
+
+    // Mínimo visual Termux 40x12: el editor cabe y conserva el gutter.
+    let small = render(&mut app, 40, 12);
+    assert_contains(&small, "Edit doc.txt");
+    assert_contains(&small, "hello world");
+
+    // Salir sin cambios cierra directamente.
+    app.on_key(crate::keymap::Stroke::key("q"));
+    assert!(app.dialogs.is_empty());
+}
+
+#[tokio::test]
+async fn editor_edits_undo_redo_and_requires_diff_approval_before_saving() {
+    use crate::keymap::Stroke;
+    let (mut app, mut rx, log) = flow(route()).await;
+    app.run_command("aflyx.view", Some("doc.txt".to_string()));
+    drive_until(&mut app, &mut rx, 1000, |app| !app.dialogs.is_empty()).await;
+
+    // Insertar al final de la línea 2 y comprobar el marcador de cambios.
+    app.on_key(Stroke::key("i"));
+    app.on_key(Stroke::key("down"));
+    app.on_key(Stroke::key("end"));
+    for ch in " fixed".chars() {
+        app.on_key(Stroke::key(&ch.to_string()));
+    }
+    let lines = render(&mut app, 110, 32);
+    assert_contains(&lines, "Edit doc.txt [INSERT*] 2:12");
+    assert_contains(&lines, "BROKEN here fixed");
+    // Undo/redo nativos con teclas sin Ctrl.
+    app.on_key(Stroke::key("escape"));
+    app.on_key(Stroke::key("u"));
+    let lines = render(&mut app, 110, 32);
+    assert_contains(&lines, "BROKEN here");
+    assert!(!lines.iter().any(|line| line.contains("BROKEN here fixed")));
+    app.on_key(Stroke::key("U"));
+    let lines = render(&mut app, 110, 32);
+    assert_contains(&lines, "BROKEN here fixed");
+
+    // w abre la vista de diff; el fichero aún no se ha escrito.
+    app.on_key(Stroke::key("w"));
+    drive_until(&mut app, &mut rx, 1000, |app| {
+        app.dialogs
+            .last()
+            .is_some_and(|dialog| dialog.purpose == "editor-diff")
+    })
+    .await;
+    assert_eq!(
+        log.calls(),
+        vec!["POST /api/lsp/view", "POST /api/lsp/save"]
+    );
+    let lines = render(&mut app, 110, 32);
+    assert_contains(&lines, "Review changes: doc.txt");
+    assert_contains(&lines, "Approve saving doc.txt (+1 -1)");
+    assert_contains(&lines, "-BROKEN here");
+    assert_contains(&lines, "+BROKEN here fixed");
+
+    // q cancela la aprobación y vuelve al editor con los cambios intactos.
+    app.on_key(Stroke::key("q"));
+    assert_eq!(
+        app.dialogs.last().map(|dialog| dialog.purpose.as_str()),
+        Some("editor")
+    );
+    app.on_key(Stroke::key("w"));
+    drive_until(&mut app, &mut rx, 1000, |app| {
+        app.dialogs
+            .last()
+            .is_some_and(|dialog| dialog.purpose == "editor-diff")
+    })
+    .await;
+    // w en el diff aplica el guardado con el token de confirmación.
+    app.on_key(Stroke::key("w"));
+    drive_until(&mut app, &mut rx, 1000, |app| {
+        log.calls().len() >= 3
+            && app
+                .dialogs
+                .last()
+                .is_some_and(|dialog| dialog.purpose == "editor")
+    })
+    .await;
+    assert_eq!(
+        log.calls(),
+        vec![
+            "POST /api/lsp/view",
+            "POST /api/lsp/save",
+            "POST /api/lsp/save",
+            "POST /api/lsp/save",
+            "POST /api/lsp/view"
+        ]
+    );
+    let lines = render(&mut app, 110, 32);
+    assert_contains(&lines, "Edit doc.txt [NORMAL] 2:12");
+    assert!(!lines.iter().any(|line| line.contains("[NORMAL*]")));
+    assert_contains(&lines, "BROKEN here fixed");
+}
+
+#[tokio::test]
+async fn editor_discard_requires_confirmation_and_can_cancel() {
+    use crate::keymap::Stroke;
+    let (mut app, mut rx, _log) = flow(route()).await;
+    app.run_command("aflyx.view", Some("doc.txt".to_string()));
+    drive_until(&mut app, &mut rx, 1000, |app| !app.dialogs.is_empty()).await;
+    app.on_key(Stroke::key("i"));
+    app.on_key(Stroke::key("x"));
+    app.on_key(Stroke::key("escape"));
+    app.on_key(Stroke::key("q"));
+    let lines = render(&mut app, 110, 32);
+    assert_contains(&lines, "Discard unsaved changes?");
+    assert_eq!(
+        app.dialogs.last().map(|dialog| dialog.purpose.as_str()),
+        Some("editor-discard")
+    );
+    // Confirmar con el botón por defecto (No) vuelve al editor.
+    app.on_key(Stroke::key("return"));
+    assert_eq!(
+        app.dialogs.last().map(|dialog| dialog.purpose.as_str()),
+        Some("editor")
+    );
+    // Toggle con Tab y confirmar descarta y cierra el editor.
+    app.on_key(Stroke::key("q"));
+    app.on_key(Stroke::key("tab"));
+    app.on_key(Stroke::key("return"));
+    assert!(app.dialogs.is_empty());
+}
+
+#[tokio::test]
+async fn editor_lsp_navigation_hover_symbols_references_and_problems() {
+    use crate::keymap::Stroke;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let queries = Arc::new(AtomicUsize::new(0));
+    let views = Arc::new(AtomicUsize::new(0));
+    let q = queries.clone();
+    let v = views.clone();
+    let handler: Handler = Arc::new(move |method: &str, path: &str| match (method, path) {
+        ("POST", "/api/lsp/view") => {
+            if v.fetch_add(1, Ordering::SeqCst) == 0 {
+                (
+                    200,
+                    json!({"data": {
+                        "path": "doc.txt",
+                        "content": "hello world\nBROKEN here\n",
+                        "diagnostics": [{
+                            "path": "doc.txt", "line": 2, "character": 1, "severity": 1,
+                            "message": "mock broken token", "source": "mock-lsp", "server": "mock"
+                        }],
+                        "diagnostics_error": null
+                    }}),
+                )
+            } else {
+                (
+                    200,
+                    json!({"data": {
+                        "path": "other.txt",
+                        "content": "line one\nline two\nline three\nline four\nline five\nother target\n",
+                        "diagnostics": [],
+                        "diagnostics_error": null
+                    }}),
+                )
+            }
+        }
+        ("POST", "/api/lsp/query") => {
+            let n = q.fetch_add(1, Ordering::SeqCst);
+            match n {
+                0 => (
+                    200,
+                    json!({"data": {"operation": "hover", "result": {"contents": "Mock hover for editor"}}}),
+                ),
+                1 => (
+                    200,
+                    json!({"data": {"operation": "definition", "result": [{
+                        "uri": "file:///workspace/other.txt",
+                        "range": {"start": {"line": 5, "character": 2}}
+                    }]}}),
+                ),
+                2 => (
+                    200,
+                    json!({"data": {"operation": "references", "result": [
+                        {"uri": "file:///workspace/other.txt", "range": {"start": {"line": 1, "character": 0}}},
+                        {"uri": "/workspace/other.txt", "range": {"start": {"line": 4, "character": 1}}}
+                    ]}}),
+                ),
+                _ => (
+                    200,
+                    json!({"data": {"operation": "symbols", "result": [{
+                        "name": "main", "kind": 12,
+                        "location": {"uri": "file:///workspace/other.txt", "range": {"start": {"line": 0, "character": 0}}}
+                    }]}}),
+                ),
+            }
+        }
+        ("POST", "/api/lsp/problems") => (
+            200,
+            json!({"data": {
+                "workspace": "/workspace", "files": 1, "truncated": false, "errors": [],
+                "entries": [{
+                    "path": "doc.txt", "line": 2, "character": 1, "severity": 1,
+                    "message": "mock broken token", "source": "mock-lsp", "server": "mock"
+                }]
+            }}),
+        ),
+        _ => (404, Value::Null),
+    });
+    let (mut app, mut rx, log) = flow(handler).await;
+    app.run_command("aflyx.view", Some("doc.txt".to_string()));
+    drive_until(&mut app, &mut rx, 1000, |app| !app.dialogs.is_empty()).await;
+
+    // h: hover como nota temporal sobre el editor.
+    app.on_key(Stroke::key("h"));
+    drive_until(&mut app, &mut rx, 1000, |app| {
+        app.dialogs
+            .last()
+            .is_some_and(|dialog| dialog.purpose == "editor-note")
+    })
+    .await;
+    let lines = render(&mut app, 110, 32);
+    assert_contains(&lines, "hover doc.txt");
+    assert_contains(&lines, "Mock hover for editor");
+    app.on_key(Stroke::key("q"));
+    assert_eq!(
+        app.dialogs.last().map(|dialog| dialog.purpose.as_str()),
+        Some("editor")
+    );
+
+    // d: definición única -> navega al fichero destino en línea:columna reales.
+    app.on_key(Stroke::key("d"));
+    drive_until(&mut app, &mut rx, 1000, |app| {
+        app.dialogs.len() >= 2
+            && matches!(&app.dialogs.last().unwrap().body, super::super::ui::dialog::Body::Editor(e) if e.path == "other.txt")
+    })
+    .await;
+    let lines = render(&mut app, 110, 32);
+    assert_contains(&lines, "Edit other.txt [NORMAL] 6:3");
+    assert_contains(&lines, "other target");
+    // q cierra el destino y devuelve el editor original saneado.
+    app.on_key(Stroke::key("q"));
+    assert_eq!(
+        app.dialogs.last().map(|dialog| dialog.purpose.as_str()),
+        Some("editor")
+    );
+    let lines = render(&mut app, 110, 32);
+    assert_contains(&lines, "Edit doc.txt [NORMAL] 1:1");
+
+    // r: múltiples referencias -> lista numerada; la tecla 2 salta a la segunda.
+    app.on_key(Stroke::key("r"));
+    drive_until(&mut app, &mut rx, 1000, |app| {
+        app.dialogs
+            .last()
+            .is_some_and(|dialog| dialog.purpose == "editor-results")
+    })
+    .await;
+    let lines = render(&mut app, 110, 32);
+    assert_contains(&lines, "references (2 locations): doc.txt");
+    assert_contains(&lines, "Press 1-9 to open a location");
+    assert_contains(&lines, "2. /workspace/other.txt:5:2");
+    app.on_key(Stroke::key("2"));
+    drive_until(&mut app, &mut rx, 1000, |app| {
+        app.dialogs.last().is_some_and(|dialog| dialog.purpose == "editor")
+            && matches!(&dialog.body, super::super::ui::dialog::Body::Editor(e) if e.path == "other.txt")
+    })
+    .await;
+    let lines = render(&mut app, 110, 32);
+    assert_contains(&lines, "Edit other.txt [NORMAL] 5:2");
+
+    // s: árbol de símbolos como JSON real del servidor.
+    app.on_key(Stroke::key("s"));
+    drive_until(&mut app, &mut rx, 1000, |app| {
+        app.dialogs
+            .last()
+            .is_some_and(|dialog| dialog.purpose == "editor-note")
+    })
+    .await;
+    let lines = render(&mut app, 110, 32);
+    assert_contains(&lines, "symbols other.txt");
+    assert_contains(&lines, "\"name\": \"main\"");
+    app.on_key(Stroke::key("q"));
+
+    // p: panel Problems sobre el editor actual.
+    app.on_key(Stroke::key("p"));
+    drive_until(&mut app, &mut rx, 1000, |app| {
+        app.dialogs
+            .last()
+            .is_some_and(|dialog| dialog.purpose == "editor-problems")
+    })
+    .await;
+    let lines = render(&mut app, 110, 32);
+    assert_contains(&lines, "Problems");
+    assert_contains(&lines, "[error] doc.txt:2:1 mock broken token (mock-lsp)");
+    assert!(
+        log.calls()
+            .iter()
+            .any(|call| call == "POST /api/lsp/problems")
+    );
 }

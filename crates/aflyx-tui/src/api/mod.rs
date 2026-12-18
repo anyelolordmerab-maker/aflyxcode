@@ -1293,6 +1293,21 @@ impl Client {
         .await
     }
 
+    pub async fn lsp_save(
+        &self,
+        path: &str,
+        content: &str,
+        apply: bool,
+        token: Option<&str>,
+    ) -> anyhow::Result<Value> {
+        let mut body = json!({ "path": path, "content": content, "apply": apply });
+        if let Some(token) = token {
+            body["token"] = Value::String(token.to_string());
+        }
+        self.own_operation(Method::POST, "/api/lsp/save", &[], Some(body))
+            .await
+    }
+
     pub async fn lsp_problems(&self, path: Option<&str>) -> anyhow::Result<Value> {
         let mut body = serde_json::Map::new();
         if let Some(path) = path {

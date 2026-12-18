@@ -3123,79 +3123,500 @@ impl App {
             return;
         };
         let path = path.to_string();
+        self.dialogs.clear();
+        self.load_editor(path.clone(), path, None);
+    }
+
+    /// Load a workspace file into a native editor dialog. `display_path` is what the server reports
+    /// (workspace-relative); `request_path` is what the API should use (absolute for LSP navigation).
+    fn load_editor(
+        &mut self,
+        display_path: String,
+        request_path: String,
+        cursor: Option<(u32, u32)>,
+    ) {
         let c = self.client.clone();
-        let requested = path.clone();
-        self.call(
-            async move { c.lsp_view(&requested).await },
-            move |app, value| {
-                let content = value.get("content").and_then(Value::as_str).unwrap_or("");
+        let query_path = request_path.clone();
+        self.spawn(
+            async move { c.lsp_view(&query_path).await },
+            move |app, result| match result {
+                Ok(value) => {
+                    let mut editor = editor_from_view(&display_path, &request_path, &value);
+                    if let Some((line, character)) = cursor {
+                        editor.move_to_1based(line, character);
+                    }
+                    app.dialogs
+                        .push(Dialog::new("editor", Body::Editor(Box::new(editor))));
+                    app.dirty = true;
+                }
+                Err(error) => app.toast_error(&error),
+            },
+        );
+    }
+
+    fn push_editor_text(&mut self, purpose: &str, title: String, lines: Vec<String>, data: Value) {
+        use crate::ui::text::{SLine, fg, seg};
+        let t = self.theme().clone();
+        let rendered: Vec<SLine> = lines
+            .into_iter()
+            .map(|line| SLine::new(vec![seg(line, fg(t.text.base))]))
+            .collect();
+        let mut dialog = Dialog::text(purpose, TextDialog::new(title, rendered));
+        dialog.data = data;
+        self.dialogs.push(dialog);
+        self.dirty = true;
+    }
+
+    pub(super) fn editor_key(&mut self, key: &str, d: &Dialog) {
+        let Body::Editor(editor) = &d.body else {
+            return;
+        };
+        let path = editor.path.clone();
+        let request_path = editor.request_path.clone();
+        let content = editor.content();
+        let dirty = editor.dirty();
+        let (line, character) = editor.cursor_1based();
+        match key {
+            "close" => {
+                if !dirty {
+                    self.close_dialog();
+                    return;
+                }
+                let mut confirm = Dialog::new(
+                    "editor-discard",
+                    Body::Confirm {
+                        title: "Discard unsaved changes?".to_string(),
+                        message: format!(
+                            "{path} has unsaved changes. Save before closing to keep them."
+                        ),
+                        confirm: false,
+                        label: Some("Discard".to_string()),
+                    },
+                );
+                confirm.data = json!({ "displayPath": path, "requestPath": request_path });
+                self.dialogs.push(confirm);
+                self.dirty = true;
+            }
+            "save" => {
+                if !dirty {
+                    self.toast(Toast::new("info", "No changes to save"));
+                    return;
+                }
+                let c = self.client.clone();
+                let query_path = request_path.clone();
+                let query_content = content.clone();
+                self.spawn(
+                    async move { c.lsp_save(&query_path, &query_content, false, None).await },
+                    move |app, result| match result {
+                        Err(error) => app.toast_error(&error),
+                        Ok(value) => {
+                            if !value.get("changed").and_then(Value::as_bool).unwrap_or(false) {
+                                app.toast(Toast::new("info", "No changes to save"));
+                                return;
+                            }
+                            let still_editor = app.dialogs.last().is_some_and(|dialog| {
+                                matches!(&dialog.body, Body::Editor(editor) if editor.request_path == request_path)
+                            });
+                            if !still_editor {
+                                return;
+                            }
+                            let token = value
+                                .get("token")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_string();
+                            if token.is_empty() {
+                                app.toast(Toast::new(
+                                    "error",
+                                    "Save preview returned no confirmation token",
+                                ));
+                                return;
+                            }
+                            let diff = value
+                                .get("diff")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_string();
+                            let added = value
+                                .pointer("/delta/added")
+                                .and_then(Value::as_u64)
+                                .unwrap_or(0);
+                            let removed = value
+                                .pointer("/delta/removed")
+                                .and_then(Value::as_u64)
+                                .unwrap_or(0);
+                            let mut lines = vec![
+                                format!(
+                                    "Approve saving {path} (+{added} -{removed})   w/return: save   q/esc: cancel"
+                                ),
+                                String::new(),
+                            ];
+                            lines.extend(diff.lines().map(str::to_string));
+                            if diff.is_empty() {
+                                lines.push("(empty diff)".to_string());
+                            }
+                            app.push_editor_text(
+                                "editor-diff",
+                                format!("Review changes: {path}"),
+                                lines,
+                                json!({
+                                    "requestPath": request_path,
+                                    "displayPath": path,
+                                    "content": content,
+                                    "token": token,
+                                }),
+                            );
+                        }
+                    },
+                );
+            }
+            "definition" | "references" | "hover" | "symbols" => {
+                let operation = key.to_string();
+                let query = json!({
+                    "operation": operation,
+                    "path": request_path,
+                    "line": line,
+                    "character": character,
+                });
+                let c = self.client.clone();
+                let cb_path = path.clone();
+                let cb_request = request_path.clone();
+                let cb_operation = operation.clone();
+                self.spawn(
+                    async move { c.lsp_query(query).await },
+                    move |app, result| match result {
+                        Err(error) => app.toast_error(&error),
+                        Ok(value) => {
+                            let still_editor = app.dialogs.last().is_some_and(|dialog| {
+                                matches!(&dialog.body, Body::Editor(editor) if editor.request_path == cb_request)
+                            });
+                            if !still_editor {
+                                return;
+                            }
+                            if cb_operation == "hover" || cb_operation == "symbols" {
+                                let lines = editor_result_lines(&value, &cb_operation);
+                                app.push_editor_text(
+                                    "editor-note",
+                                    format!("{} {}", cb_operation, cb_path),
+                                    lines,
+                                    Value::Null,
+                                );
+                                return;
+                            }
+                            let result = value.get("result").unwrap_or(&value);
+                            let locations = editor_locations(result);
+                            if locations.is_empty() {
+                                app.push_editor_text(
+                                    "editor-note",
+                                    format!("{} {}", cb_operation, cb_path),
+                                    vec![format!(
+                                        "No {} locations found at {}:{}:{}",
+                                        cb_operation, cb_path, line, character
+                                    )],
+                                    Value::Null,
+                                );
+                                return;
+                            }
+                            if cb_operation == "definition" && locations.len() == 1 {
+                                let location = &locations[0];
+                                let target = location
+                                    .get("path")
+                                    .and_then(Value::as_str)
+                                    .unwrap_or("")
+                                    .to_string();
+                                let target_line = location
+                                    .get("line")
+                                    .and_then(Value::as_u64)
+                                    .unwrap_or(1) as u32;
+                                let target_character = location
+                                    .get("character")
+                                    .and_then(Value::as_u64)
+                                    .unwrap_or(1) as u32;
+                                if !target.is_empty() {
+                                    app.load_editor(
+                                        target.clone(),
+                                        target,
+                                        Some((target_line, target_character)),
+                                    );
+                                }
+                                return;
+                            }
+                            let mut lines = vec![
+                                "Press 1-9 to open a location, q/esc to return to the editor"
+                                    .to_string(),
+                            ];
+                            for (index, location) in locations.iter().take(9).enumerate() {
+                                let label = location
+                                    .get("label")
+                                    .and_then(Value::as_str)
+                                    .unwrap_or("?");
+                                let line = location
+                                    .get("line")
+                                    .and_then(Value::as_u64)
+                                    .unwrap_or(1);
+                                let character = location
+                                    .get("character")
+                                    .and_then(Value::as_u64)
+                                    .unwrap_or(1);
+                                lines.push(format!(
+                                    "{}. {}:{}:{}",
+                                    index + 1,
+                                    label,
+                                    line,
+                                    character
+                                ));
+                            }
+                            app.push_editor_text(
+                                "editor-results",
+                                format!(
+                                    "{} ({} locations): {}",
+                                    cb_operation,
+                                    locations.len(),
+                                    cb_path
+                                ),
+                                lines,
+                                json!({ "locations": locations }),
+                            );
+                        }
+                    },
+                );
+            }
+            "problems" => self.editor_problems(),
+            _ => {}
+        }
+    }
+
+    pub(super) fn editor_diff_key(&mut self, key: &str, d: &Dialog) {
+        match key {
+            "q" | "n" => self.close_dialog(),
+            "w" | "y" | "return" => {
+                let request_path = d
+                    .data
+                    .get("requestPath")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                let display = d
+                    .data
+                    .get("displayPath")
+                    .and_then(Value::as_str)
+                    .unwrap_or(&request_path)
+                    .to_string();
+                let content = d
+                    .data
+                    .get("content")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                let token = d
+                    .data
+                    .get("token")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                if request_path.is_empty() || token.is_empty() {
+                    self.toast(Toast::new("error", "Save preview is incomplete"));
+                    return;
+                }
+                let c = self.client.clone();
+                let query_path = request_path.clone();
+                let query_content = content.clone();
+                self.spawn(
+                    async move {
+                        c.lsp_save(&query_path, &query_content, true, Some(&token))
+                            .await
+                    },
+                    move |app, result| match result {
+                        Ok(_) => {
+                            if app
+                                .dialogs
+                                .last()
+                                .is_some_and(|dialog| dialog.purpose == "editor-diff")
+                            {
+                                app.close_dialog();
+                            }
+                            let mut updated = false;
+                            if let Some(editor) = app.dialogs.iter_mut().rev().find(|dialog| {
+                                matches!(&dialog.body, Body::Editor(editor) if editor.request_path == request_path)
+                            }) {
+                                if let Body::Editor(editor) = &mut editor.body {
+                                    editor.mark_saved(&content);
+                                    updated = true;
+                                }
+                            }
+                            if updated {
+                                app.refresh_editor_diagnostics(request_path.clone());
+                            }
+                            app.toast(Toast::new("success", format!("Saved {display}")));
+                        }
+                        Err(error) => {
+                            if app
+                                .dialogs
+                                .last()
+                                .is_some_and(|dialog| dialog.purpose == "editor-diff")
+                            {
+                                app.close_dialog();
+                            }
+                            app.toast(
+                                Toast::new("error", crate::api::error_message(&error))
+                                    .title("Save failed"),
+                            );
+                        }
+                    },
+                );
+            }
+            _ => {}
+        }
+    }
+
+    pub(super) fn editor_results_key(&mut self, key: &str, d: &Dialog) {
+        if key == "q" {
+            self.close_dialog();
+            return;
+        }
+        let Some(index) = key
+            .chars()
+            .next()
+            .filter(|ch| ('1'..='9').contains(ch))
+            .map(|ch| (ch as u8 - b'1') as usize)
+        else {
+            return;
+        };
+        let Some(location) = d
+            .data
+            .get("locations")
+            .and_then(Value::as_array)
+            .and_then(|locations| locations.get(index))
+            .cloned()
+        else {
+            return;
+        };
+        let target = location
+            .get("path")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        if target.is_empty() {
+            return;
+        }
+        let line = location.get("line").and_then(Value::as_u64).unwrap_or(1) as u32;
+        let character = location
+            .get("character")
+            .and_then(Value::as_u64)
+            .unwrap_or(1) as u32;
+        self.close_dialog();
+        self.load_editor(target.clone(), target, Some((line, character)));
+    }
+
+    pub(super) fn editor_discard_confirm(&mut self, yes: bool) {
+        if !yes {
+            self.close_dialog();
+            return;
+        }
+        if self
+            .dialogs
+            .last()
+            .is_some_and(|dialog| dialog.purpose == "editor-discard")
+        {
+            self.close_dialog();
+        }
+        if self
+            .dialogs
+            .last()
+            .is_some_and(|dialog| dialog.purpose == "editor")
+        {
+            self.close_dialog();
+        }
+    }
+
+    fn refresh_editor_diagnostics(&mut self, request_path: String) {
+        let c = self.client.clone();
+        let query_path = request_path.clone();
+        self.spawn(
+            async move { c.lsp_view(&query_path).await },
+            move |app, result| {
+                let Ok(value) = result else {
+                    return;
+                };
                 let diagnostics = value
                     .get("diagnostics")
                     .and_then(Value::as_array)
                     .cloned()
                     .unwrap_or_default();
-                let mut markers: std::collections::HashMap<u64, char> =
-                    std::collections::HashMap::new();
-                for item in &diagnostics {
-                    let line = item.get("line").and_then(Value::as_u64).unwrap_or(1);
-                    let severity = item.get("severity").and_then(Value::as_u64).unwrap_or(1);
-                    let marker = match severity {
-                        1 => '!',
-                        2 => '~',
-                        3 => 'i',
-                        _ => '.',
-                    };
-                    let replace = match markers.get(&line) {
-                        Some(existing) => match (existing, marker) {
-                            ('!', _) => false,
-                            (_, '!') => true,
-                            ('~', _) => false,
-                            (_, '~') => true,
-                            ('i', _) => false,
-                            _ => true,
-                        },
-                        None => true,
-                    };
-                    if replace {
-                        markers.insert(line, marker);
-                    }
-                }
-                let code_lines: Vec<&str> = if content.is_empty() {
-                    Vec::new()
-                } else {
-                    content.split('\n').collect()
-                };
-                let width = code_lines.len().max(1).to_string().len().max(4);
-                let mut lines = Vec::new();
-                if let Some(error) = value
+                let error = value
                     .get("diagnostics_error")
                     .and_then(Value::as_str)
                     .filter(|error| !error.is_empty())
-                {
-                    lines.push(format!("diagnostics unavailable: {error}"));
-                }
-                for (index, text) in code_lines.iter().enumerate() {
-                    let number = (index + 1) as u64;
-                    let marker = markers.get(&number).copied().unwrap_or(' ');
-                    let text = text.strip_suffix('\r').unwrap_or(text);
-                    lines.push(format!("{number:>width$} {marker} {text}"));
-                }
-                if lines.is_empty() {
-                    lines.push("(empty file)".to_string());
-                }
-                if !diagnostics.is_empty() {
-                    lines.push(String::new());
-                    for item in diagnostics.iter().take(50) {
-                        let line = item.get("line").and_then(Value::as_u64).unwrap_or(1);
-                        let character = item.get("character").and_then(Value::as_u64).unwrap_or(1);
-                        let message = item.get("message").and_then(Value::as_str).unwrap_or("");
-                        let source = item.get("source").and_then(Value::as_str).unwrap_or("");
-                        lines.push(format!("{path}:{line}:{character} {message} ({source})"));
+                    .map(str::to_string);
+                if let Some(dialog) = app.dialogs.iter_mut().rev().find(|dialog| {
+                    matches!(&dialog.body, Body::Editor(editor) if editor.request_path == request_path)
+                }) {
+                    if let Body::Editor(editor) = &mut dialog.body {
+                        let path = editor.path.clone();
+                        let parsed = crate::ui::editor::Diagnostic::from_values(&path, &diagnostics);
+                        editor.set_diagnostics(parsed, error);
                     }
                 }
-                app.orchestration_text(&format!("View {path}"), lines);
+                app.dirty = true;
             },
         );
+    }
+
+    fn editor_problems(&mut self) {
+        let c = self.client.clone();
+        self.spawn(async move { c.lsp_problems(None).await }, |app, value| {
+            let mut lines = Vec::new();
+            let files = value.get("files").and_then(Value::as_u64).unwrap_or(0);
+            let truncated = value
+                .get("truncated")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            lines.push(format!(
+                "Scanned {files} file(s){}   q/esc: back to editor",
+                if truncated { " (truncated)" } else { "" }
+            ));
+            let entries = value
+                .get("entries")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            if entries.is_empty() {
+                lines.push("No problems reported".to_string());
+            }
+            for entry in entries.iter().take(200) {
+                let path = entry.get("path").and_then(Value::as_str).unwrap_or("?");
+                let line = entry.get("line").and_then(Value::as_u64).unwrap_or(1);
+                let character = entry.get("character").and_then(Value::as_u64).unwrap_or(1);
+                let severity = match entry.get("severity").and_then(Value::as_u64) {
+                    Some(1) => "error",
+                    Some(2) => "warning",
+                    Some(3) => "info",
+                    Some(4) => "hint",
+                    _ => "diagnostic",
+                };
+                let message = entry.get("message").and_then(Value::as_str).unwrap_or("");
+                let source = entry.get("source").and_then(Value::as_str).unwrap_or("");
+                lines.push(format!(
+                    "[{severity}] {path}:{line}:{character} {message} ({source})"
+                ));
+            }
+            let errors = value
+                .get("errors")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            for error in errors.iter().take(20) {
+                let path = error.get("path").and_then(Value::as_str).unwrap_or("?");
+                let message = error.get("error").and_then(Value::as_str).unwrap_or("?");
+                lines.push(format!("error querying {path}: {message}"));
+            }
+            app.push_editor_text(
+                "editor-problems",
+                "Problems".to_string(),
+                lines,
+                Value::Null,
+            );
+        });
     }
 
     fn open_problems(&mut self, args: Option<&str>) {
@@ -3715,4 +4136,176 @@ pub fn open_url(url: &str) {
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn();
+}
+
+fn editor_from_view(
+    display_path: &str,
+    request_path: &str,
+    value: &Value,
+) -> crate::ui::editor::EditorDialog {
+    let path = value
+        .get("path")
+        .and_then(Value::as_str)
+        .filter(|path| !path.is_empty())
+        .unwrap_or(display_path);
+    let content = value.get("content").and_then(Value::as_str).unwrap_or("");
+    let diagnostics = value
+        .get("diagnostics")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let diagnostics = crate::ui::editor::Diagnostic::from_values(path, &diagnostics);
+    let diagnostics_error = value
+        .get("diagnostics_error")
+        .and_then(Value::as_str)
+        .filter(|error| !error.is_empty())
+        .map(str::to_string);
+    crate::ui::editor::EditorDialog::new(
+        path,
+        request_path,
+        content,
+        diagnostics,
+        diagnostics_error,
+    )
+}
+
+fn editor_percent_decode(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let (Some(high), Some(low)) = (
+                (bytes[i + 1] as char).to_digit(16),
+                (bytes[i + 2] as char).to_digit(16),
+            ) {
+                out.push((high * 16 + low) as u8);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn editor_uri_path(uri: &str) -> Option<String> {
+    if let Some(rest) = uri.strip_prefix("file://") {
+        let rest = rest.strip_prefix("localhost").unwrap_or(rest);
+        let decoded = editor_percent_decode(rest);
+        if decoded.starts_with('/') {
+            return Some(decoded);
+        }
+        return None;
+    }
+    if uri.starts_with('/') {
+        return Some(uri.to_string());
+    }
+    if !uri.contains(':') && !uri.is_empty() {
+        return Some(uri.to_string());
+    }
+    None
+}
+
+fn editor_location(item: &Value) -> Option<Value> {
+    let location = item.get("location").unwrap_or(item);
+    let uri = item
+        .get("uri")
+        .or_else(|| item.get("targetUri"))
+        .or_else(|| location.get("uri"))
+        .or_else(|| location.get("targetUri"))
+        .and_then(Value::as_str)?;
+    let path = editor_uri_path(uri)?;
+    let range = item
+        .get("targetSelectionRange")
+        .or_else(|| item.get("selectionRange"))
+        .or_else(|| item.get("range"))
+        .or_else(|| item.get("targetRange"))
+        .or_else(|| location.get("range"))
+        .or_else(|| location.get("targetSelectionRange"));
+    let line = range
+        .and_then(|range| range.pointer("/start/line"))
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let character = range
+        .and_then(|range| range.pointer("/start/character"))
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    Some(json!({
+        "path": path,
+        "label": uri,
+        "line": line + 1,
+        "character": character + 1,
+    }))
+}
+
+fn editor_collect_locations(item: &Value, out: &mut Vec<Value>) {
+    match item {
+        Value::Array(items) => {
+            for item in items {
+                editor_collect_locations(item, out);
+            }
+        }
+        Value::Object(map) => {
+            if let Some(location) = editor_location(item) {
+                let duplicate = out.iter().any(|existing| {
+                    existing.get("path") == location.get("path")
+                        && existing.get("line") == location.get("line")
+                        && existing.get("character") == location.get("character")
+                });
+                if !duplicate {
+                    out.push(location);
+                }
+                return;
+            }
+            for key in ["locations", "location", "result"] {
+                if let Some(nested) = map.get(key) {
+                    editor_collect_locations(nested, out);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn editor_locations(result: &Value) -> Vec<Value> {
+    let mut out = Vec::new();
+    editor_collect_locations(result, &mut out);
+    out
+}
+
+fn editor_hover_text(value: &Value) -> Option<String> {
+    match value {
+        Value::String(text) if !text.is_empty() => Some(text.clone()),
+        Value::Array(items) => {
+            let parts: Vec<String> = items.iter().filter_map(editor_hover_text).collect();
+            if parts.is_empty() {
+                None
+            } else {
+                Some(parts.join("\n"))
+            }
+        }
+        Value::Object(map) => {
+            if let Some(contents) = map.get("contents") {
+                return editor_hover_text(contents);
+            }
+            if let Some(value) = map.get("value") {
+                return editor_hover_text(value);
+            }
+            None
+        }
+        _ => None,
+    }
+}
+
+fn editor_result_lines(value: &Value, operation: &str) -> Vec<String> {
+    let result = value.get("result").unwrap_or(value);
+    if operation == "hover" {
+        if let Some(text) = editor_hover_text(result) {
+            return text.lines().map(str::to_string).collect();
+        }
+    }
+    let rendered = serde_json::to_string_pretty(result).unwrap_or_else(|_| "null".to_string());
+    rendered.lines().map(str::to_string).collect()
 }

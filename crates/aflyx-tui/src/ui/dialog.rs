@@ -940,6 +940,8 @@ pub enum Body {
     Choice(Box<super::choice::ChoiceField>),
     /// `DialogImagePreview`: the app draws the image over the blank rows.
     Image(Box<super::images::ImagePreview>),
+    /// Native multiline editor with diagnostics gutter and approval-gated saving.
+    Editor(Box<super::editor::EditorDialog>),
 }
 
 /// One dialog on the host stack.
@@ -1241,6 +1243,17 @@ pub fn handle_key(d: &mut Dialog, s: &Stroke, kb: &Keybinds) -> Outcome {
             "c" if s.ctrl => Outcome::Close,
             _ => Outcome::Handled,
         },
+        Body::Editor(e) => match e.handle_key(s) {
+            super::editor::EditorOutcome::Handled => Outcome::Handled,
+            super::editor::EditorOutcome::Ignore => Outcome::None,
+            super::editor::EditorOutcome::Close => Outcome::Key("close".into()),
+            super::editor::EditorOutcome::Save => Outcome::Key("save".into()),
+            super::editor::EditorOutcome::Definition => Outcome::Key("definition".into()),
+            super::editor::EditorOutcome::Hover => Outcome::Key("hover".into()),
+            super::editor::EditorOutcome::References => Outcome::Key("references".into()),
+            super::editor::EditorOutcome::Symbols => Outcome::Key("symbols".into()),
+            super::editor::EditorOutcome::Problems => Outcome::Key("problems".into()),
+        },
         Body::GoUpsell(g) => match super::go_upsell::handle_key(g, s) {
             super::go_upsell::Key::Close => Outcome::Close,
             super::go_upsell::Key::Run(action) => Outcome::Action(action.to_string(), None),
@@ -1315,6 +1328,10 @@ pub fn handle_key(d: &mut Dialog, s: &Stroke, kb: &Keybinds) -> Outcome {
 
 /// Insert pasted text into a dialog's input.
 pub fn paste(d: &mut Dialog, text: &str) {
+    if let Body::Editor(e) = &mut d.body {
+        e.paste(text);
+        return;
+    }
     let text = text.replace(['\n', '\r'], " ");
     match &mut d.body {
         Body::Select(s) => {
@@ -1679,6 +1696,27 @@ pub fn render(
                 pad(1),
                 export,
             ]));
+            v.push(SLine::blank());
+            v
+        }
+        Body::Editor(e) => {
+            let height = area.height as usize;
+            let mut v = vec![header(&e.header(), "esc", t, wu), SLine::blank()];
+            v.extend(super::editor::render_rows(
+                e,
+                inner,
+                height,
+                DIALOG_INSET,
+                t,
+                &mut cursor,
+            ));
+            let hint = format!(
+                "i:edit a:append o:line x:del u:undo U:redo d:def h:hover r:refs s:syms w:save p:problems q:close  {}:{}",
+                e.row + 1,
+                e.col + 1
+            );
+            let hint = locale::take_width(&hint, inner);
+            v.push(ins(SLine::new(vec![seg(hint, fg(t.text.muted))])));
             v.push(SLine::blank());
             v
         }

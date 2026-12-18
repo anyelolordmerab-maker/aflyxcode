@@ -353,3 +353,176 @@ async fn lsp_view_reads_confined_files_with_diagnostics_gutter_data() {
     let r = h.req("POST", "/api/lsp/view", None).await;
     assert_eq!(r.status, StatusCode::BAD_REQUEST);
 }
+
+#[tokio::test]
+async fn lsp_save_previews_diff_requires_confirmation_and_writes_atomically() {
+    let h = harness(Some(PASSWORD));
+    let dir = workspace_with_config();
+    let doc = dir.path().join("doc.txt");
+    let original = std::fs::read_to_string(&doc).unwrap();
+    let new_content = "hello world\nFIXED here\n";
+
+    // Preview: diff and token only, original file untouched.
+    let r = h
+        .req(
+            "POST",
+            "/api/lsp/save",
+            Some(json!({
+                "directory": dir.path().to_string_lossy(),
+                "path": "doc.txt",
+                "content": new_content
+            })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let body = r.json();
+    let data = &body["data"];
+    assert_eq!(data["path"], "doc.txt");
+    assert_eq!(data["changed"], true);
+    assert_eq!(data["applied"], false);
+    let diff = data["diff"].as_str().unwrap();
+    assert!(diff.contains("--- a/doc.txt"), "{diff}");
+    assert!(diff.contains("+++ b/doc.txt"), "{diff}");
+    assert!(diff.contains("-BROKEN here"), "{diff}");
+    assert!(diff.contains("+FIXED here"), "{diff}");
+    let token = data["token"].as_str().unwrap().to_string();
+    assert_eq!(token.len(), 64);
+    assert_eq!(std::fs::read_to_string(&doc).unwrap(), original);
+
+    // Wrong or missing token is rejected and leaves the file intact.
+    for bad in [json!({}), json!({ "token": "not-the-token" })] {
+        let mut request = json!({
+            "directory": dir.path().to_string_lossy(),
+            "path": "doc.txt",
+            "content": new_content,
+            "apply": true
+        });
+        if let Some(token) = bad.get("token") {
+            request["token"] = token.clone();
+        }
+        let r = h.req("POST", "/api/lsp/save", Some(request)).await;
+        assert_eq!(r.status, StatusCode::CONFLICT, "{:?}", r.body);
+        assert_eq!(std::fs::read_to_string(&doc).unwrap(), original);
+    }
+
+    // Approved apply writes the exact content and reports applied=true.
+    let r = h
+        .req(
+            "POST",
+            "/api/lsp/save",
+            Some(json!({
+                "directory": dir.path().to_string_lossy(),
+                "path": "doc.txt",
+                "content": new_content,
+                "apply": true,
+                "token": token
+            })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let body = r.json();
+    assert_eq!(body["data"]["applied"], true, "{body}");
+    assert_eq!(std::fs::read_to_string(&doc).unwrap(), new_content);
+
+    // Reusing the old token after the file changed is a conflict.
+    let r = h
+        .req(
+            "POST",
+            "/api/lsp/save",
+            Some(json!({
+                "directory": dir.path().to_string_lossy(),
+                "path": "doc.txt",
+                "content": "third version\n",
+                "apply": true,
+                "token": token
+            })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{:?}", r.body);
+    assert_eq!(std::fs::read_to_string(&doc).unwrap(), new_content);
+
+    // No-op saves preview changed=false and apply writes nothing.
+    let r = h
+        .req(
+            "POST",
+            "/api/lsp/save",
+            Some(json!({
+                "directory": dir.path().to_string_lossy(),
+                "path": "doc.txt",
+                "content": new_content
+            })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(r.json()["data"]["changed"], false);
+    let noop_token = r.json()["data"]["token"].as_str().unwrap().to_string();
+    let r = h
+        .req(
+            "POST",
+            "/api/lsp/save",
+            Some(json!({
+                "directory": dir.path().to_string_lossy(),
+                "path": "doc.txt",
+                "content": new_content,
+                "apply": true,
+                "token": noop_token
+            })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(r.json()["data"]["applied"], false);
+
+    // Atomic write leaves no temporary save files behind.
+    let leftovers: Vec<_> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_name().to_string_lossy().contains(".aflyx-save-"))
+        .collect();
+    assert!(leftovers.is_empty(), "{leftovers:?}");
+
+    // Confinement and validation.
+    let outside = dir.path().parent().unwrap().join("outside-save.txt");
+    std::fs::write(&outside, "outside\n").unwrap();
+    for (body, expected) in [
+        (
+            json!({ "path": "missing.txt", "content": "x", "directory": dir.path().to_string_lossy() }),
+            StatusCode::NOT_FOUND,
+        ),
+        (
+            json!({ "path": "../outside-save.txt", "content": "x", "directory": dir.path().to_string_lossy() }),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            json!({ "path": outside.to_string_lossy(), "content": "x", "directory": dir.path().to_string_lossy() }),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            json!({ "path": "doc.txt", "content": 5, "directory": dir.path().to_string_lossy() }),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            json!({ "path": "doc.txt", "content": "x", "apply": "yes", "directory": dir.path().to_string_lossy() }),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            json!({ "path": "doc.txt", "content": "x", "token": 7, "directory": dir.path().to_string_lossy() }),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            json!({ "path": "doc.txt", "content": "x", "directory": 3 }),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            json!({ "path": "doc.txt", "content": "x".repeat(2 * 1024 * 1024 + 1) }),
+            StatusCode::BAD_REQUEST,
+        ),
+        (json!("bad"), StatusCode::BAD_REQUEST),
+    ] {
+        let r = h.req("POST", "/api/lsp/save", Some(body.clone())).await;
+        assert_eq!(r.status, expected, "body {body}: {:?}", r.body);
+    }
+    let r = h.req("POST", "/api/lsp/save", None).await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+    assert_eq!(std::fs::read_to_string(&outside).unwrap(), "outside\n");
+    let _ = std::fs::remove_file(outside);
+}
