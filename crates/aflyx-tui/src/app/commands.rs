@@ -3564,7 +3564,14 @@ impl App {
 
     fn editor_problems(&mut self) {
         let c = self.client.clone();
-        self.spawn(async move { c.lsp_problems(None).await }, |app, value| {
+        self.spawn(async move { c.lsp_problems(None).await }, |app, result| {
+            let value = match result {
+                Ok(value) => value,
+                Err(error) => {
+                    app.toast_error(&error);
+                    return;
+                }
+            };
             let mut lines = Vec::new();
             let files = value.get("files").and_then(Value::as_u64).unwrap_or(0);
             let truncated = value

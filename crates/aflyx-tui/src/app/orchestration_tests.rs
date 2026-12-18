@@ -565,8 +565,10 @@ async fn editor_lsp_navigation_hover_symbols_references_and_problems() {
     assert_contains(&lines, "2. /workspace/other.txt:5:2");
     app.on_key(Stroke::key("2"));
     drive_until(&mut app, &mut rx, 1000, |app| {
-        app.dialogs.last().is_some_and(|dialog| dialog.purpose == "editor")
-            && matches!(&dialog.body, super::super::ui::dialog::Body::Editor(e) if e.path == "other.txt")
+        app.dialogs.last().is_some_and(|dialog| {
+            dialog.purpose == "editor"
+                && matches!(&dialog.body, super::super::ui::dialog::Body::Editor(e) if e.path == "other.txt")
+        })
     })
     .await;
     let lines = render(&mut app, 110, 32);

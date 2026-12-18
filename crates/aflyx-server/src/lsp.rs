@@ -734,7 +734,6 @@ async fn save(State(app): State<Arc<App>>, body: Bytes) -> Response {
     match outcome {
         Ok(Ok(value)) => ok(value),
         Ok(Err((status, message))) => error_response(status, &message),
-        Ok(Err(error)) => error_response(StatusCode::INTERNAL_SERVER_ERROR, &error),
         Err(error) => error_response(
             StatusCode::INTERNAL_SERVER_ERROR,
             &format!("LSP save task failed: {error}"),
