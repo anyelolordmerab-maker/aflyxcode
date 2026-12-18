@@ -465,6 +465,9 @@ pub fn setting_keywords(path: &str) -> &'static str {
     }
 }
 
+/// Native visual LSP diagnostics event published on the core bus and consumed over SSE.
+pub(super) const LSP_DIAGNOSTICS_EVENT: &str = "rpc.aflyx.lsp.diagnostics";
+
 impl App {
     /// Reachable commands in palette order (session route, prompt, frame, app).
     pub fn commands(&self) -> Vec<Cmd> {
@@ -3115,6 +3118,65 @@ impl App {
             }
             app.orchestration_text(&title, lines);
         });
+    }
+
+    pub(super) fn lsp_diagnostics_event(&mut self, data: &Value) {
+        let path = data.get("path").and_then(Value::as_str).unwrap_or("");
+        let workspace = data.get("workspace").and_then(Value::as_str).unwrap_or("");
+        let diagnostics = data
+            .get("diagnostics")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let count = data
+            .get("count")
+            .and_then(Value::as_u64)
+            .unwrap_or(diagnostics.len() as u64);
+        let mut matched_editor = false;
+        for dialog in self.dialogs.iter_mut().rev() {
+            if let Body::Editor(editor) = &mut dialog.body {
+                let editor_path = editor.path.clone();
+                let request_path = editor.request_path.clone();
+                let matches = !path.is_empty()
+                    && (editor_path == path
+                        || request_path == path
+                        || request_path.ends_with(&format!("/{path}"))
+                        || path.ends_with(&format!("/{editor_path}")));
+                if matches {
+                    let parsed =
+                        crate::ui::editor::Diagnostic::from_values(&editor_path, &diagnostics);
+                    editor.set_diagnostics(parsed, None);
+                    matched_editor = true;
+                    break;
+                }
+            }
+        }
+        if matched_editor {
+            self.dirty = true;
+        }
+        let first = diagnostics.first();
+        let severity = first
+            .and_then(|item| item.get("severity"))
+            .and_then(Value::as_u64)
+            .unwrap_or(1);
+        let toast_kind = if severity == 1 { "error" } else { "info" };
+        let message = if let Some(first) = first {
+            format!(
+                "{}:{}:{} {}",
+                if path.is_empty() { workspace } else { path },
+                first.get("line").and_then(Value::as_u64).unwrap_or(1),
+                first.get("character").and_then(Value::as_u64).unwrap_or(1),
+                first
+                    .get("message")
+                    .and_then(Value::as_str)
+                    .unwrap_or("diagnostic")
+            )
+        } else if !path.is_empty() {
+            format!("{path}: no diagnostics")
+        } else {
+            "no diagnostics".to_string()
+        };
+        self.toast(Toast::new(toast_kind, message).title(format!("LSP diagnostics ({count})")));
     }
 
     fn open_view(&mut self, args: Option<&str>) {

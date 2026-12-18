@@ -8,6 +8,7 @@ use common::*;
 use serde_json::{Value, json};
 
 struct Api {
+    app: Arc<aflyx_core::app::App>,
     engine: Arc<aflyx_backend::Engine>,
     router: axum::Router,
     cwd: std::path::PathBuf,
@@ -42,6 +43,7 @@ fn api(permission: Value) -> Api {
     let (router, _) =
         aflyx_server::router(engine.clone() as Arc<dyn aflyx_server::Backend>, &opts).unwrap();
     Api {
+        app,
         engine,
         router,
         cwd,
@@ -1360,10 +1362,26 @@ actions:
       oldString: "ok"
       newString: "BROKEN"
 "#;
+    let mut events = api.app.bus.subscribe();
     let id = api.create_approved(spec).await;
     let (status, body) = api.run(&id).await;
     assert_eq!(status, 200, "{body}");
     assert_eq!(body["data"]["success"], true, "{body}");
+    let mut published = Vec::new();
+    while let Ok(event) = events.try_recv() {
+        if event.kind == "rpc.aflyx.lsp.diagnostics" {
+            published.push(event.data.clone());
+        }
+    }
+    let last = published.last().expect("LSP diagnostics bus event");
+    assert_eq!(last["path"], "doc.txt");
+    assert_eq!(last["count"], 1, "{last}");
+    assert_eq!(last["diagnostics"][0]["line"], 1);
+    assert_eq!(last["diagnostics"][0]["message"], "mock broken token");
+    assert!(
+        published.iter().any(|event| event["count"] == 0),
+        "write should publish empty diagnostics too: {published:?}"
+    );
     let action = &body["data"]["actions"][1];
     let rendered = action.to_string();
     assert!(

@@ -604,3 +604,49 @@ async fn editor_lsp_navigation_hover_symbols_references_and_problems() {
             .any(|call| call == "POST /api/lsp/problems")
     );
 }
+
+#[tokio::test]
+async fn editor_consumes_native_lsp_diagnostics_sse_event() {
+    let (mut app, mut rx, _log) = flow(route()).await;
+    app.run_command("aflyx.view", Some("doc.txt".to_string()));
+    drive_until(&mut app, &mut rx, 1000, |app| !app.dialogs.is_empty()).await;
+    let lines = render(&mut app, 110, 32);
+    assert_contains(&lines, "2 ! BROKEN here");
+
+    let event = crate::api::types::Event {
+        id: "evt_sse_lsp".into(),
+        created: 1,
+        kind: "rpc.aflyx.lsp.diagnostics".into(),
+        location: Some(crate::api::types::LocationRef {
+            directory: "/workspace".into(),
+            workspace_id: Some("wrk".into()),
+        }),
+        metadata: None,
+        data: json!({
+            "path": "doc.txt",
+            "workspace": "/workspace",
+            "sessionID": "ses_test",
+            "count": 1,
+            "diagnostics": [{
+                "line": 1,
+                "character": 1,
+                "severity": 2,
+                "message": "sse warning",
+                "source": "mock-lsp"
+            }]
+        }),
+    };
+    app.on_event(event);
+
+    let dialog = app.dialogs.last().expect("editor still open");
+    let super::super::ui::dialog::Body::Editor(editor) = &dialog.body else {
+        panic!("editor dialog expected");
+    };
+    assert_eq!(editor.diagnostics.len(), 1);
+    assert_eq!(editor.diagnostics[0].line, 1);
+    assert_eq!(editor.diagnostics[0].message, "sse warning");
+    let lines = render(&mut app, 110, 32);
+    assert_contains(&lines, "1 ~ hello world");
+    assert_contains(&lines, "hello world");
+    assert!(!lines.iter().any(|line| line.contains("2 ! BROKEN here")));
+}

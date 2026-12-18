@@ -1706,6 +1706,7 @@ impl App {
             }
             "session.step.failed" => self.free_limit_hit(&ev),
             goal::CHANGED => self.goal_event(&ev.data),
+            commands::LSP_DIAGNOSTICS_EVENT => self.lsp_diagnostics_event(&ev.data),
             "credential.switched" => {
                 // The active credential moved to the front: an open account manager follows.
                 let dirs: Vec<String> = self.store.locations.keys().cloned().collect();

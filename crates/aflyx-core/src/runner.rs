@@ -2914,6 +2914,7 @@ impl Engine {
         };
         let core_hooks = Arc::new(CoreHooks {
             lsp: self.lsp_for(&env.location),
+            bus: Some(self.app.bus.clone()),
             snapshot: snapshot.clone(),
             repair: self
                 .app
@@ -3025,6 +3026,7 @@ impl LocalTools {
         };
         let core_hooks = Arc::new(CoreHooks {
             lsp: self.lsp.clone(),
+            bus: Some(self.engine.app.bus.clone()),
             snapshot: self.snapshot.clone(),
             repair: self
                 .engine
@@ -3167,6 +3169,7 @@ impl ToolRunner for LocalTools {
         );
         let core_hooks = Arc::new(CoreHooks {
             lsp: self.lsp.clone(),
+            bus: Some(self.engine.app.bus.clone()),
             snapshot: self.snapshot.clone(),
             repair: self
                 .engine
@@ -3466,9 +3469,13 @@ impl step::Snapshotter for GitSnapshots {
 
 /// `tool.execute.before/after`: the native internal hooks in their upstream order (input repair and
 /// the tools' own rewrites before, the plan agent after), then the plugin callbacks.
+const LSP_DIAGNOSTICS_EVENT: &str = "rpc.aflyx.lsp.diagnostics";
+
 struct CoreHooks {
     /// Configured LSP manager for post-edit diagnostics.
     lsp: Option<Arc<aflyx_lsp::Manager>>,
+    /// Bus for native visual diagnostics events (SSE `rpc.*`).
+    bus: Option<Arc<crate::bus::Bus>>,
     /// The request's tools: the repair schemas and the tool-owned `execute.before` rewrites
     /// ([`aflyx_tools::Tool::prepare_input`], e.g. subagent's).
     snapshot: Snapshot,
@@ -3774,9 +3781,12 @@ impl aflyx_tools::registry::ExecuteHooks for CoreHooks {
             && let Ok(r) = result
         {
             let manager = lsp.clone();
+            let workspace_text = ctx.worktree.display().to_string();
             let workspace = ctx.worktree.clone();
             let path_text = path.to_string();
             let query_path = path_text.clone();
+            let session_id = ctx.session_id.clone();
+            let bus = self.bus.clone();
             let outcome =
                 tokio::task::spawn_blocking(move || manager.diagnostics(&workspace, &query_path))
                     .await;
@@ -3787,6 +3797,49 @@ impl aflyx_tools::registry::ExecuteHooks for CoreHooks {
                         .and_then(Value::as_array)
                         .cloned()
                         .unwrap_or_default();
+                    let diagnostics: Vec<Value> = items
+                        .iter()
+                        .map(|item| {
+                            let line = item
+                                .pointer("/range/start/line")
+                                .and_then(Value::as_u64)
+                                .map(|value| value + 1)
+                                .unwrap_or(1);
+                            let character = item
+                                .pointer("/range/start/character")
+                                .and_then(Value::as_u64)
+                                .map(|value| value + 1)
+                                .unwrap_or(1);
+                            let severity =
+                                item.get("severity").and_then(Value::as_u64).unwrap_or(1);
+                            let message = item
+                                .get("message")
+                                .and_then(Value::as_str)
+                                .unwrap_or("diagnostic");
+                            let source = item.get("source").and_then(Value::as_str).unwrap_or("");
+                            serde_json::json!({
+                                "line": line,
+                                "character": character,
+                                "severity": severity,
+                                "message": message,
+                                "source": source,
+                            })
+                        })
+                        .collect();
+                    if let Some(bus) = &bus {
+                        let count = diagnostics.len();
+                        bus.publish(
+                            LSP_DIAGNOSTICS_EVENT,
+                            serde_json::json!({
+                                "path": path_text,
+                                "workspace": workspace_text,
+                                "sessionID": session_id,
+                                "diagnostics": diagnostics,
+                                "count": count,
+                            }),
+                            None,
+                        );
+                    }
                     if items.is_empty() {
                         None
                     } else {
