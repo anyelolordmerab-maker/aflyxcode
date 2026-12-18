@@ -784,6 +784,15 @@ impl Eval {
                 Ok(current)
             }
             Expr::Call { name, args } => {
+                // `coalesce` tolera operandos ausentes evaluándolos como null hasta encontrar
+                // un valor utilizable (p. ej. `coalesce($json.missing, null, 'x')`).
+                if name == "coalesce" {
+                    let mut values = Vec::with_capacity(args.len());
+                    for arg in args {
+                        values.push(self.eval(arg, ctx).unwrap_or(Value::Null));
+                    }
+                    return apply_function(name, &values);
+                }
                 let mut values = Vec::with_capacity(args.len());
                 for arg in args {
                     values.push(self.eval(arg, ctx)?);
