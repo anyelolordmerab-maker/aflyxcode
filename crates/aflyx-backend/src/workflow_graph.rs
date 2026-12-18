@@ -1170,9 +1170,8 @@ impl GraphRuntime<'_> {
                 let rendered =
                     expr::render_template(content, expr_ctx).map_err(|e| gerr(e.to_string()))?;
                 let scope = scope.as_deref().unwrap_or("workflow");
-                let scope_id = scope_id
-                    .as_deref()
-                    .unwrap_or(self.root.to_string_lossy().as_ref());
+                let default_scope_id = self.root.to_string_lossy().into_owned();
+                let scope_id = scope_id.as_deref().unwrap_or(default_scope_id.as_str());
                 let memory = memory::remember(
                     &self.engine.app.db,
                     scope,
@@ -1212,9 +1211,8 @@ impl GraphRuntime<'_> {
                 let rendered =
                     expr::render_template(query, expr_ctx).map_err(|e| gerr(e.to_string()))?;
                 let scope = scope.as_deref().unwrap_or("workflow");
-                let scope_id = scope_id
-                    .as_deref()
-                    .unwrap_or(self.root.to_string_lossy().as_ref());
+                let default_scope_id = self.root.to_string_lossy().into_owned();
+                let scope_id = scope_id.as_deref().unwrap_or(default_scope_id.as_str());
                 let limit = limit.unwrap_or(10);
                 let weights = vector::HybridWeights::default();
                 let mut hits = None;
