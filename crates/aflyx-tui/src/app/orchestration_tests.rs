@@ -205,7 +205,7 @@ fn route() -> Handler {
                 "weights": {"semantic": 0.65, "lexical": 0.35},
                 "hits": [{
                     "id": "mem_1",
-                    "content": "AflyxCode ejecuta Rust nativo",
+                    "content": "Rust nativo",
                     "score": 0.91,
                     "lexicalScore": 0.8,
                     "semanticScore": 0.95,
@@ -837,7 +837,7 @@ async fn hybrid_memory_search_renders_score_breakdown_and_fallback() {
     let lines = render(&mut app, 180, 32);
     assert_contains(&lines, "providerFallback=true");
     assert_contains(&lines, "lex=0.80 sem=0.95 hash-v1 fallback=true");
-    assert_contains(&lines, "AflyxCode ejecuta Rust nativo");
+    assert_contains(&lines, "Rust nativo");
     assert_eq!(log.calls(), vec!["POST /api/memory/hybrid"]);
     let (small, _buf) = render_exact(&mut app, 40, 12);
     assert!(!small.is_empty());

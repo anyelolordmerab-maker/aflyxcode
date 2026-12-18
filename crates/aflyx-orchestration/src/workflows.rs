@@ -415,7 +415,10 @@ fn file_fingerprint(
         hasher.update(&buffer[..read]);
         total = total.saturating_add(read as u64);
     }
-    Ok(format!("sha256:{}:{total}", hex::encode(hasher.finalize())))
+    Ok(format!(
+        "file:sha256:{}:{total}",
+        hex::encode(hasher.finalize())
+    ))
 }
 
 fn file_state_json(

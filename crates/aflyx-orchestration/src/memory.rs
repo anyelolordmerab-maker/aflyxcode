@@ -152,6 +152,10 @@ fn content_hash(content: &str) -> String {
 fn validate_model(model: &str) -> Result<()> {
     if model.is_empty()
         || model.len() > 128
+        || model.starts_with('/')
+        || model.contains("..")
+        || model.contains('\\')
+        || model.chars().any(|c| c.is_control() || c.is_whitespace())
         || !model
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b':' | b'/'))
