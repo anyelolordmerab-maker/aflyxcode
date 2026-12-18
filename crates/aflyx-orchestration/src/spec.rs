@@ -207,7 +207,7 @@ pub enum Action {
     MemoryRemember {
         content: String,
         #[serde(default = "default_memory_kind")]
-        kind: String,
+        memory_kind: String,
         #[serde(default)]
         scope: Option<String>,
         #[serde(default)]
@@ -674,7 +674,7 @@ impl Action {
             }
             Action::MemoryRemember {
                 content,
-                kind,
+                memory_kind,
                 scope,
                 scope_id,
                 tags,
@@ -682,7 +682,7 @@ impl Action {
                 if content.trim().is_empty() || content.len() > 100_000 || content.contains('\0') {
                     return Err("memory_remember content must be 1..=100000 bytes".into());
                 }
-                validate_slug(kind, "memory kind", 64)?;
+                validate_slug(memory_kind, "memory kind", 64)?;
                 if let Some(scope) = scope {
                     validate_slug(scope, "memory scope", 64)?;
                 }

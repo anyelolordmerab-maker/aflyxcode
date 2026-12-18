@@ -279,12 +279,12 @@ pub fn restore_workflow_version(
             &graph_json,
             ts,
         )?;
-        c.query_row(
+        Ok(c.query_row(
             &format!("SELECT {WORKFLOW_COLS} FROM aflyx_local_workflow WHERE id = ?1"),
             params![workflow_id],
             workflow_from_row,
         )
-        .optional()
+        .optional()?)
     })
     .map_err(Into::into)
 }

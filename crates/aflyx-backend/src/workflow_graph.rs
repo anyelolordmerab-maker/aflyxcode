@@ -1142,7 +1142,7 @@ impl GraphRuntime<'_> {
             }
             Action::MemoryRemember {
                 content,
-                kind,
+                memory_kind,
                 scope,
                 scope_id,
                 tags,
@@ -1156,7 +1156,7 @@ impl GraphRuntime<'_> {
                     &self.engine.app.db,
                     scope,
                     scope_id,
-                    kind,
+                    memory_kind,
                     &rendered,
                     "workflow",
                     1.0,

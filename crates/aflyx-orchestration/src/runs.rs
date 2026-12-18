@@ -371,13 +371,13 @@ pub fn request_approval(
                 ts
             ],
         )?;
-        c.query_row(
+        Ok(c.query_row(
             &format!(
                 "SELECT {APPROVAL_COLS} FROM aflyx_approval WHERE run_id = ?1 AND node_path = ?2"
             ),
             params![run_id, node_path],
             approval_from_row,
-        )
+        )?)
     })
     .map_err(Into::into)
 }
