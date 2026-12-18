@@ -259,7 +259,7 @@ impl GraphRuntime<'_> {
         secret_values: &BTreeMap<String, Value>,
         resume: Option<(String, BTreeMap<String, Vec<Value>>)>,
     ) -> GResult<Finished> {
-        let order = graph.topological_order().map_err(gerr)?;
+        let order = graph.topological_order().map_err(|e| gerr(e.to_string()))?;
         let mut delivered: BTreeMap<String, Vec<Value>> = BTreeMap::new();
         let mut start_index = 0usize;
         let resumed = resume.is_some();
@@ -572,7 +572,7 @@ impl GraphRuntime<'_> {
                     .get("when")
                     .and_then(Value::as_str)
                     .ok_or_else(|| gerr("condition node lacks config.when"))?;
-                let value = expr::evaluate(when, &expr_ctx).map_err(gerr)?;
+                let value = expr::evaluate(when, &expr_ctx).map_err(|e| gerr(e.to_string()))?;
                 let result = truthy(&value);
                 Ok(NodeOutput {
                     output: json!(result),
@@ -590,7 +590,7 @@ impl GraphRuntime<'_> {
                 for case in cases {
                     let when = case.get("when").and_then(Value::as_str).unwrap_or("");
                     let port = case.get("port").and_then(Value::as_str).unwrap_or("");
-                    let value = expr::evaluate(when, &expr_ctx).map_err(gerr)?;
+                    let value = expr::evaluate(when, &expr_ctx).map_err(|e| gerr(e.to_string()))?;
                     if truthy(&value) {
                         chosen = Some(port.to_string());
                         break;
@@ -627,7 +627,8 @@ impl GraphRuntime<'_> {
                     .get("maxIterations")
                     .and_then(Value::as_u64)
                     .unwrap_or(50);
-                let items = expr::evaluate(items_expr, &expr_ctx).map_err(gerr)?;
+                let items =
+                    expr::evaluate(items_expr, &expr_ctx).map_err(|e| gerr(e.to_string()))?;
                 let items = items
                     .as_array()
                     .cloned()
@@ -708,7 +709,8 @@ impl GraphRuntime<'_> {
                 let mut current = input;
                 loop {
                     let loop_ctx = self.expr_ctx(&current, &loop_nodes, vars, secret_values);
-                    let condition = expr::evaluate(when, &loop_ctx).map_err(gerr)?;
+                    let condition =
+                        expr::evaluate(when, &loop_ctx).map_err(|e| gerr(e.to_string()))?;
                     if !truthy(&condition) {
                         break;
                     }
@@ -765,12 +767,13 @@ impl GraphRuntime<'_> {
                         "sub_workflow {target_id} must be approved and enabled"
                     )));
                 }
-                let spec = WorkflowSpec::parse(&target.spec).map_err(gerr)?;
-                let child_secrets =
-                    secrets::resolve_secrets(&spec.secrets, self.root).map_err(gerr)?;
+                let spec = WorkflowSpec::parse(&target.spec).map_err(|e| gerr(e.to_string()))?;
+                let child_secrets = secrets::resolve_secrets(&spec.secrets, self.root)
+                    .map_err(|e| gerr(e.to_string()))?;
                 let child_graph = match &spec.graph {
                     Some(graph) => graph.clone(),
-                    None => WorkflowGraph::from_actions(&spec.actions).map_err(gerr)?,
+                    None => WorkflowGraph::from_actions(&spec.actions)
+                        .map_err(|e| gerr(e.to_string()))?,
                 };
                 let child_input = node
                     .config
@@ -778,7 +781,7 @@ impl GraphRuntime<'_> {
                     .and_then(Value::as_str)
                     .map(|source| expr::evaluate(source, &expr_ctx))
                     .transpose()
-                    .map_err(gerr)?
+                    .map_err(|e| gerr(e.to_string()))?
                     .unwrap_or(input);
                 let mut child_stack = stack.clone();
                 child_stack.insert(target_id.to_string());
@@ -810,7 +813,8 @@ impl GraphRuntime<'_> {
                     .get("message")
                     .and_then(Value::as_str)
                     .ok_or_else(|| gerr("approval lacks message"))?;
-                let rendered = expr::render_template(message, &expr_ctx).map_err(gerr)?;
+                let rendered =
+                    expr::render_template(message, &expr_ctx).map_err(|e| gerr(e.to_string()))?;
                 let risk = node
                     .config
                     .get("risk")
@@ -904,9 +908,15 @@ impl GraphRuntime<'_> {
                 to,
                 overwrite,
             } => {
-                let source = self.sandbox.resolve(from).map_err(gerr)?;
-                let destination = self.sandbox.resolve_write(to).map_err(gerr)?;
-                let meta = std::fs::symlink_metadata(&source).map_err(gerr)?;
+                let source = self
+                    .sandbox
+                    .resolve(from)
+                    .map_err(|e| gerr(e.to_string()))?;
+                let destination = self
+                    .sandbox
+                    .resolve_write(to)
+                    .map_err(|e| gerr(e.to_string()))?;
+                let meta = std::fs::symlink_metadata(&source).map_err(|e| gerr(e.to_string()))?;
                 if meta.file_type().is_symlink() || !meta.is_file() {
                     return Err(gerr("move_file source must be a real file"));
                 }
@@ -914,24 +924,27 @@ impl GraphRuntime<'_> {
                     return Err(gerr("move_file destination already exists"));
                 }
                 if let Some(parent) = destination.parent() {
-                    std::fs::create_dir_all(parent).map_err(gerr)?;
+                    std::fs::create_dir_all(parent).map_err(|e| gerr(e.to_string()))?;
                 }
-                std::fs::rename(&source, &destination).map_err(gerr)?;
+                std::fs::rename(&source, &destination).map_err(|e| gerr(e.to_string()))?;
                 Ok(json!({ "from": from.to_string_lossy(), "to": to.to_string_lossy() }))
             }
             Action::DeleteFile { path, recursive } => {
-                let target = self.sandbox.resolve(path).map_err(gerr)?;
+                let target = self
+                    .sandbox
+                    .resolve(path)
+                    .map_err(|e| gerr(e.to_string()))?;
                 if aflyx_sandbox::is_protected_policy_path(&target) {
                     return Err(gerr("delete_file cannot remove protected policy paths"));
                 }
-                let meta = std::fs::symlink_metadata(&target).map_err(gerr)?;
+                let meta = std::fs::symlink_metadata(&target).map_err(|e| gerr(e.to_string()))?;
                 if meta.file_type().is_symlink() || meta.is_file() {
-                    std::fs::remove_file(&target).map_err(gerr)?;
+                    std::fs::remove_file(&target).map_err(|e| gerr(e.to_string()))?;
                 } else if meta.is_dir() {
                     if *recursive {
-                        std::fs::remove_dir_all(&target).map_err(gerr)?;
+                        std::fs::remove_dir_all(&target).map_err(|e| gerr(e.to_string()))?;
                     } else {
-                        std::fs::remove_dir(&target).map_err(gerr)?;
+                        std::fs::remove_dir(&target).map_err(|e| gerr(e.to_string()))?;
                     }
                 } else {
                     return Err(gerr("delete_file target type is unsupported"));
@@ -948,15 +961,19 @@ impl GraphRuntime<'_> {
                 ))
             }
             Action::Template { path, content } => {
-                let rendered = expr::render_template(content, expr_ctx).map_err(gerr)?;
+                let rendered =
+                    expr::render_template(content, expr_ctx).map_err(|e| gerr(e.to_string()))?;
                 if rendered.len() > aflyx_orchestration::spec::MAX_WRITE_BYTES {
                     return Err(gerr("rendered template exceeds write limit"));
                 }
-                let target = self.sandbox.resolve_write(path).map_err(gerr)?;
+                let target = self
+                    .sandbox
+                    .resolve_write(path)
+                    .map_err(|e| gerr(e.to_string()))?;
                 if let Some(parent) = target.parent() {
-                    std::fs::create_dir_all(parent).map_err(gerr)?;
+                    std::fs::create_dir_all(parent).map_err(|e| gerr(e.to_string()))?;
                 }
-                std::fs::write(&target, &rendered).map_err(gerr)?;
+                std::fs::write(&target, &rendered).map_err(|e| gerr(e.to_string()))?;
                 Ok(json!({ "path": path.to_string_lossy(), "bytes": rendered.len() }))
             }
             Action::Git { operation } => {
@@ -991,7 +1008,7 @@ impl GraphRuntime<'_> {
                                     ],
                                     Path::new("."),
                                 )
-                                .map_err(gerr)?;
+                                .map_err(|e| gerr(e.to_string()))?;
                             let (_, _, out, err) = self
                                 .invoke_tool(
                                     "shell",
@@ -1031,7 +1048,7 @@ impl GraphRuntime<'_> {
                 let wrapped = self
                     .sandbox
                     .wrap_program("git", &args, Path::new("."))
-                    .map_err(gerr)?;
+                    .map_err(|e| gerr(e.to_string()))?;
                 let (output, _, _, _) = self
                     .invoke_tool(
                         "shell",
@@ -1055,15 +1072,16 @@ impl GraphRuntime<'_> {
                     &json!({ "url": url, "headers": headers, "body": body }),
                     expr_ctx,
                 )
-                .map_err(gerr)?;
+                .map_err(|e| gerr(e.to_string()))?;
                 let url = rendered["url"].as_str().unwrap_or("").to_string();
-                let method = reqwest::Method::from_bytes(method.as_bytes()).map_err(gerr)?;
+                let method = reqwest::Method::from_bytes(method.as_bytes())
+                    .map_err(|e| gerr(e.to_string()))?;
                 let client_timeout = Duration::from_secs(timeout_seconds.unwrap_or(20));
                 let remaining_secs = self.remaining()?.as_secs().max(1);
                 let client = reqwest::Client::builder()
                     .timeout(client_timeout.min(Duration::from_secs(remaining_secs)))
                     .build()
-                    .map_err(gerr)?;
+                    .map_err(|e| gerr(e.to_string()))?;
                 let mut request = client.request(method, &url);
                 if let Some(map) = rendered["headers"].as_object() {
                     for (name, value) in map {
@@ -1085,12 +1103,12 @@ impl GraphRuntime<'_> {
                 if let Some(body) = rendered.get("body").filter(|value| !value.is_null()) {
                     request = request.json(body);
                 }
-                let response = request.send().await.map_err(gerr)?;
+                let response = request.send().await.map_err(|e| gerr(e.to_string()))?;
                 let status = response.status().as_u16();
                 if response.content_length().unwrap_or(0) > 2 * 1024 * 1024 {
                     return Err(gerr("http_request response exceeds 2 MiB"));
                 }
-                let text = response.text().await.map_err(gerr)?;
+                let text = response.text().await.map_err(|e| gerr(e.to_string()))?;
                 let text = truncate_text(&redact(&text, secret_values), 1024 * 1024);
                 let parsed =
                     serde_json::from_str::<Value>(&text).unwrap_or(Value::String(text.clone()));
@@ -1104,7 +1122,8 @@ impl GraphRuntime<'_> {
                 session_id,
                 mode,
             } => {
-                let rendered = expr::render_template(prompt, expr_ctx).map_err(gerr)?;
+                let rendered =
+                    expr::render_template(prompt, expr_ctx).map_err(|e| gerr(e.to_string()))?;
                 let target = session_id.as_deref().unwrap_or(self.session_id);
                 let delivery = if mode == "queue" {
                     aflyx_server::generated::SessionInboxDelivery::Queue
@@ -1128,7 +1147,8 @@ impl GraphRuntime<'_> {
                 Ok(json!({ "sessionId": target, "messageId": result.id, "delivery": mode }))
             }
             Action::Lsp { input } => {
-                let rendered = render_value_templates(input, expr_ctx).map_err(gerr)?;
+                let rendered =
+                    render_value_templates(input, expr_ctx).map_err(|e| gerr(e.to_string()))?;
                 let (output, _, _, _) = self
                     .invoke_tool(
                         "lsp",
@@ -1147,7 +1167,8 @@ impl GraphRuntime<'_> {
                 scope_id,
                 tags,
             } => {
-                let rendered = expr::render_template(content, expr_ctx).map_err(gerr)?;
+                let rendered =
+                    expr::render_template(content, expr_ctx).map_err(|e| gerr(e.to_string()))?;
                 let scope = scope.as_deref().unwrap_or("workflow");
                 let scope_id = scope_id
                     .as_deref()
@@ -1188,7 +1209,8 @@ impl GraphRuntime<'_> {
                 scope,
                 scope_id,
             } => {
-                let rendered = expr::render_template(query, expr_ctx).map_err(gerr)?;
+                let rendered =
+                    expr::render_template(query, expr_ctx).map_err(|e| gerr(e.to_string()))?;
                 let scope = scope.as_deref().unwrap_or("workflow");
                 let scope_id = scope_id
                     .as_deref()
@@ -1245,8 +1267,10 @@ impl GraphRuntime<'_> {
                 priority,
                 max_attempts,
             } => {
-                let title = expr::render_template(title, expr_ctx).map_err(gerr)?;
-                let description = expr::render_template(description, expr_ctx).map_err(gerr)?;
+                let title =
+                    expr::render_template(title, expr_ctx).map_err(|e| gerr(e.to_string()))?;
+                let description = expr::render_template(description, expr_ctx)
+                    .map_err(|e| gerr(e.to_string()))?;
                 let project = self.root.to_string_lossy();
                 let project_id = if project.len() <= 200 {
                     project.as_ref()
@@ -1265,12 +1289,13 @@ impl GraphRuntime<'_> {
                 Ok(json!({ "task": task }))
             }
             Action::TaskComplete { id, output } => {
-                let rendered_id = expr::render_template(id, expr_ctx).map_err(gerr)?;
+                let rendered_id =
+                    expr::render_template(id, expr_ctx).map_err(|e| gerr(e.to_string()))?;
                 let rendered_output = output
                     .as_deref()
                     .map(|text| expr::render_template(text, expr_ctx))
                     .transpose()
-                    .map_err(gerr)?;
+                    .map_err(|e| gerr(e.to_string()))?;
                 let changed = tasks::complete_task(
                     &self.engine.app.db,
                     &rendered_id,
@@ -1300,12 +1325,11 @@ impl GraphRuntime<'_> {
                     "template" => {
                         let rendered =
                             expr::render_template(template.as_deref().unwrap_or(""), &ctx)
-                                .map_err(gerr)?;
+                                .map_err(|e| gerr(e.to_string()))?;
                         Ok(Value::String(rendered))
                     }
-                    "json" => {
-                        expr::evaluate(path.as_deref().unwrap_or("$json"), &ctx).map_err(gerr)
-                    }
+                    "json" => expr::evaluate(path.as_deref().unwrap_or("$json"), &ctx)
+                        .map_err(|e| gerr(e.to_string())),
                     "text" => Ok(Value::String(match &source {
                         Value::String(text) => text.clone(),
                         other => serde_json::to_string(other).unwrap_or_default(),
@@ -1314,7 +1338,8 @@ impl GraphRuntime<'_> {
                 }
             }
             Action::Notify { message, level } => {
-                let rendered = expr::render_template(message, expr_ctx).map_err(gerr)?;
+                let rendered =
+                    expr::render_template(message, expr_ctx).map_err(|e| gerr(e.to_string()))?;
                 self.engine.app.bus.publish(
                     "workflow.notify",
                     json!({
@@ -1328,7 +1353,8 @@ impl GraphRuntime<'_> {
                 Ok(json!({ "notified": true }))
             }
             Action::SubWorkflow { workflow_id, input } => {
-                let rendered = render_value_templates(input, expr_ctx).map_err(gerr)?;
+                let rendered =
+                    render_value_templates(input, expr_ctx).map_err(|e| gerr(e.to_string()))?;
                 let child_input =
                     if rendered.is_null() || rendered.as_object().is_some_and(Map::is_empty) {
                         expr_ctx["json"].clone()
@@ -1343,12 +1369,13 @@ impl GraphRuntime<'_> {
                         "sub_workflow target must be approved, enabled and not self",
                     ));
                 }
-                let spec = WorkflowSpec::parse(&target.spec).map_err(gerr)?;
-                let child_secrets =
-                    secrets::resolve_secrets(&spec.secrets, self.root).map_err(gerr)?;
+                let spec = WorkflowSpec::parse(&target.spec).map_err(|e| gerr(e.to_string()))?;
+                let child_secrets = secrets::resolve_secrets(&spec.secrets, self.root)
+                    .map_err(|e| gerr(e.to_string()))?;
                 let child_graph = match &spec.graph {
                     Some(graph) => graph.clone(),
-                    None => WorkflowGraph::from_actions(&spec.actions).map_err(gerr)?,
+                    None => WorkflowGraph::from_actions(&spec.actions)
+                        .map_err(|e| gerr(e.to_string()))?,
                 };
                 let mut child_stack = BTreeSet::new();
                 child_stack.insert(self.workflow_id.to_string());
@@ -1370,7 +1397,8 @@ impl GraphRuntime<'_> {
                 Ok(finished.output)
             }
             Action::Codemode { code } => {
-                let rendered = expr::render_template(code, expr_ctx).map_err(gerr)?;
+                let rendered =
+                    expr::render_template(code, expr_ctx).map_err(|e| gerr(e.to_string()))?;
                 let (output, _, _, _) = self
                     .invoke_tool(
                         "execute",
@@ -1383,9 +1411,11 @@ impl GraphRuntime<'_> {
                 Ok(output)
             }
             legacy => {
-                let rendered = render_action_templates(legacy, expr_ctx).map_err(gerr)?;
+                let rendered =
+                    render_action_templates(legacy, expr_ctx).map_err(|e| gerr(e.to_string()))?;
                 let (tool, input, action_timeout, _check_exit) =
-                    build_invocation(&rendered, self.root, self.sandbox).map_err(gerr)?;
+                    build_invocation(&rendered, self.root, self.sandbox)
+                        .map_err(|e| gerr(e.to_string()))?;
                 let (output, _, _, _) = self
                     .invoke_tool(
                         &tool,
