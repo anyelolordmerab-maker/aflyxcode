@@ -1713,9 +1713,8 @@ pub fn render(
             let hint = if inner < 46 {
                 "i:edit w:save d:def q:close".to_string()
             } else {
-                format!(
-                    "w:save q:close i:edit d:def h:hover r:refs s:syms p:problems u:undo U:redo x:del '
-                )
+                "w:save q:close i:edit d:def h:hover r:refs s:syms p:problems u:undo U:redo x:del"
+                    .to_string()
             };
             let hint = locale::take_width(&hint, inner);
             v.push(ins(SLine::new(vec![seg(hint, fg(t.text.muted))])));
