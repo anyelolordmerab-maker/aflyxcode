@@ -139,11 +139,25 @@ async fn service(
     std::path::PathBuf,
     tempfile::TempDir,
 ) {
+    service_with_config(permission, None, |_| {}).await
+}
+
+async fn service_with_config(
+    permission: Value,
+    password: Option<String>,
+    configure: impl FnOnce(&mut Value),
+) -> (
+    aflyx_server::RunningServer,
+    std::path::PathBuf,
+    tempfile::TempDir,
+) {
     unsafe { std::env::set_var("AFLYX_DISABLE_MODELS_FETCH", "1") };
     let tmp = tempfile::tempdir().unwrap();
     let root = aflyx_util::fs::canonicalize(tmp.path()).unwrap();
     let cwd = root.join("work");
-    write_config(&cwd, json!({ "permission": permission }));
+    let mut config = json!({ "permission": permission });
+    configure(&mut config);
+    write_config(&cwd, config);
     let app = aflyx_core::app::App::new(
         global(&root.join("g")),
         aflyx_storage::Database::memory().unwrap(),
@@ -157,6 +171,7 @@ async fn service(
         cwd: Some(cwd.display().to_string()),
         version: "1.2.3".into(),
         ready: true,
+        password,
         ..Default::default()
     };
     let server = aflyx_server::serve(engine as Arc<dyn aflyx_server::Backend>, opts)
@@ -1390,4 +1405,180 @@ actions:
             && rendered.contains("doc.txt:1:1"),
         "edit result missing diagnostics: {rendered}"
     );
+}
+
+/// Frames SSE separados por línea en blanco, con timeout corto por lectura.
+struct SseFrames {
+    res: reqwest::Response,
+    buf: String,
+}
+
+impl SseFrames {
+    async fn next(&mut self) -> Option<String> {
+        loop {
+            if let Some(i) = self.buf.find("\n\n") {
+                let frame = self.buf[..i].to_string();
+                self.buf.drain(..i + 2);
+                return Some(frame);
+            }
+            let chunk = tokio::time::timeout(std::time::Duration::from_secs(5), self.res.chunk())
+                .await
+                .ok()?
+                .ok()??;
+            self.buf.push_str(&String::from_utf8_lossy(&chunk));
+        }
+    }
+}
+
+#[tokio::test]
+async fn lsp_diagnostics_reach_authenticated_sse_stream_after_write_and_edit() {
+    const PASSWORD: &str = "secret";
+    let mock = std::fs::canonicalize(
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../aflyx-lsp/tests/fixtures/mock_lsp.py"),
+    )
+    .unwrap();
+    let (server, cwd, _tmp) = service_with_config(
+        json!({ "*": "allow" }),
+        Some(PASSWORD.to_string()),
+        |config| {
+            config["lsp"] = json!({
+                "mock": {
+                    "command": ["python3", mock.to_string_lossy()],
+                    "extensions": [".txt"]
+                }
+            });
+        },
+    )
+    .await;
+    let base = server.url().to_string();
+    let client = reqwest::Client::new();
+
+    // El stream SSE real exige autenticación Basic.
+    let denied = client
+        .get(format!("{base}/api/event"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(denied.status(), reqwest::StatusCode::UNAUTHORIZED);
+
+    let res = client
+        .get(format!("{base}/api/event"))
+        .basic_auth("aflyx", Some(PASSWORD))
+        .header("accept-encoding", "br")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res.status(), reqwest::StatusCode::OK);
+    assert_eq!(
+        res.headers()["content-type"],
+        "text/event-stream",
+        "no es un stream SSE"
+    );
+    let mut frames = SseFrames {
+        res,
+        buf: String::new(),
+    };
+    let hello = tokio::time::timeout(std::time::Duration::from_secs(5), frames.next())
+        .await
+        .expect("primer frame SSE a tiempo")
+        .expect("frame server.connected");
+    let hello: Value = serde_json::from_str(hello.strip_prefix("data: ").unwrap()).unwrap();
+    assert_eq!(hello["type"], "server.connected", "{hello}");
+
+    // Flujo real post-edit/write vía engine: write vacío y edit que introduce un error.
+    let spec = r#"
+name: lsp-sse-diagnostics
+trigger: { type: manual }
+actions:
+  - kind: tool
+    tool: write
+    input:
+      path: doc.txt
+      content: "ok\n"
+  - kind: tool
+    tool: edit
+    input:
+      path: doc.txt
+      oldString: "ok"
+      newString: "BROKEN"
+"#;
+    let created = client
+        .post(format!("{base}/api/workflow"))
+        .basic_auth("aflyx", Some(PASSWORD))
+        .json(&json!({ "spec": spec, "enabled": true }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(created.status(), reqwest::StatusCode::OK);
+    let created: Value = created.json().await.unwrap();
+    let id = created["data"]["id"].as_str().unwrap().to_string();
+
+    let approved = client
+        .patch(format!("{base}/api/workflow/{id}"))
+        .basic_auth("aflyx", Some(PASSWORD))
+        .json(&json!({ "approved": true }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(approved.status(), reqwest::StatusCode::OK);
+
+    let run = client
+        .post(format!("{base}/api/workflow/{id}/run"))
+        .basic_auth("aflyx", Some(PASSWORD))
+        .json(&json!({ "directory": cwd.display().to_string() }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(run.status(), reqwest::StatusCode::OK);
+    let run: Value = run.json().await.unwrap();
+    assert_eq!(run["data"]["success"], true, "{run}");
+
+    let expected_dir = aflyx_util::fs::canonicalize(&cwd).unwrap();
+    let mut diagnostics_events = Vec::new();
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        while diagnostics_events.len() < 2 {
+            let Some(frame) = frames.next().await else {
+                break;
+            };
+            let Some(data) = frame.strip_prefix("data: ") else {
+                continue;
+            };
+            let event: Value = serde_json::from_str(data).unwrap();
+            if event["type"] == "rpc.aflyx.lsp.diagnostics" {
+                diagnostics_events.push(event);
+            }
+        }
+    })
+    .await
+    .expect("eventos rpc.aflyx.lsp.diagnostics en SSE dentro del timeout");
+
+    assert!(
+        diagnostics_events.iter().any(|e| e["data"]["count"] == 0),
+        "write debe publicar diagnósticos vacíos: {diagnostics_events:?}"
+    );
+    let last = diagnostics_events
+        .iter()
+        .rev()
+        .find(|e| e["data"]["count"] == 1)
+        .expect("evento SSE de diagnósticos tras edit");
+    assert_eq!(last["data"]["path"], "doc.txt");
+    let session = last["data"]["sessionID"]
+        .as_str()
+        .expect("sessionID en el evento");
+    assert!(
+        session.starts_with("ses_"),
+        "sessionID inesperado: {session}"
+    );
+    assert_eq!(
+        std::path::Path::new(last["data"]["workspace"].as_str().unwrap()),
+        expected_dir
+    );
+    assert_eq!(last["data"]["diagnostics"][0]["line"], 1);
+    assert_eq!(last["data"]["diagnostics"][0]["character"], 1);
+    assert_eq!(
+        last["data"]["diagnostics"][0]["message"],
+        "mock broken token"
+    );
+    server.shutdown().await;
 }

@@ -1,7 +1,7 @@
 //! Render y flujos reales de los comandos TUI de orquestación contra un servidor HTTP mock.
 
 use super::catchup225_tests::{Handler, drive_until, flow};
-use super::tests::render;
+use super::tests::{render, render_buf};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
@@ -159,6 +159,21 @@ fn assert_contains(lines: &[String], needle: &str) {
         "no se encontró {needle:?} en:\n{}",
         lines.join("\n")
     );
+}
+
+/// Renderiza `app` en un buffer exacto `w`×`h` y devuelve las filas visibles junto al buffer.
+fn render_exact(app: &mut super::App, w: u16, h: u16) -> (Vec<String>, ratatui::buffer::Buffer) {
+    let buf = render_buf(app, w, h);
+    let lines = (0..h)
+        .map(|y| {
+            let mut line = String::new();
+            for x in 0..w {
+                line.push_str(buf[(x, y)].symbol());
+            }
+            line.trim_end().to_string()
+        })
+        .collect();
+    (lines, buf)
 }
 
 #[tokio::test]
@@ -319,6 +334,62 @@ async fn view_command_shows_gutter_and_diagnostics_for_file() {
     // Salir sin cambios cierra directamente.
     app.on_key(crate::keymap::Stroke::key("q"));
     assert!(app.dialogs.is_empty());
+}
+
+#[tokio::test]
+async fn editor_render_matrix_fits_sizes_40x12_60x20_80x24_120x40() {
+    let (mut app, mut rx, log) = flow(route()).await;
+    app.run_command("aflyx.view", Some("doc.txt".to_string()));
+    drive_until(&mut app, &mut rx, 1000, |app| !app.dialogs.is_empty()).await;
+    assert_eq!(log.calls(), vec!["POST /api/lsp/view"]);
+
+    // El editor usa Dialog con Size::Medium (60) y el ancho se limita a area-2
+    // (DIALOG_INSET=3). La pista larga mide 79 columnas: a 40x12 el diálogo mide 38
+    // (inner=32 < 46) y debe usar la corta; en 60x20/80x24/120x40 inner>=46.
+    let cases: [(u16, u16, bool); 4] = [
+        (40, 12, true),
+        (60, 20, false),
+        (80, 24, false),
+        (120, 40, false),
+    ];
+    for (w, h, short_hint) in cases {
+        let (lines, buf) = render_exact(&mut app, w, h);
+        assert_eq!(
+            (buf.area.width, buf.area.height),
+            (w, h),
+            "el buffer debe medir exactamente {w}x{h}"
+        );
+        assert_eq!(lines.len(), h as usize, "filas renderizadas en {w}x{h}");
+        for (row, line) in lines.iter().enumerate() {
+            assert!(
+                line.chars().count() <= w as usize,
+                "{w}x{h}: la fila {row} excede el ancho: {line:?}"
+            );
+        }
+
+        // Encabezado/estado del editor, contenido y marcador de diagnóstico en el gutter.
+        assert_contains(&lines, "Edit doc.txt [NORMAL] 1:1");
+        assert_contains(&lines, "hello world");
+        assert_contains(&lines, "2 ! BROKEN here");
+
+        if short_hint {
+            assert_contains(&lines, "i:edit w:save d:def q:close");
+            assert!(
+                !lines.iter().any(|line| line.contains("h:hover")),
+                "{w}x{h}: inner<46 no debe mostrar la pista larga:\n{}",
+                lines.join("\n")
+            );
+        } else {
+            // La pista larga se recorta al ancho interior, pero su prefijo sigue visible
+            // y nunca se degrada a la forma corta.
+            assert_contains(&lines, "w:save q:close i:edit d:def h:hover r:refs s:syms");
+            assert!(
+                !lines.iter().any(|line| line.contains("i:edit w:save")),
+                "{w}x{h}: inner>=46 no debe usar la pista corta:\n{}",
+                lines.join("\n")
+            );
+        }
+    }
 }
 
 #[tokio::test]
