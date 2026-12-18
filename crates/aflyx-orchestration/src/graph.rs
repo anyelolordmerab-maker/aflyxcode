@@ -522,6 +522,39 @@ impl WorkflowGraph {
                 .push(edge.from.as_str());
         }
 
+        // Detección temprana de ciclos: un ciclo debe reportarse como tal aunque el grafo
+        // tampoco tenga una entrada única válida.
+        let mut indegree: BTreeMap<&str, usize> = by_id.keys().map(|id| (*id, 0usize)).collect();
+        for edge in &self.edges {
+            if let Some(count) = indegree.get_mut(edge.to.as_str()) {
+                *count += 1;
+            }
+        }
+        let mut queue: BTreeSet<&str> = indegree
+            .iter()
+            .filter(|(_, count)| **count == 0)
+            .map(|(id, _)| *id)
+            .collect();
+        let mut processed = 0usize;
+        while let Some(current) = queue.pop_first() {
+            processed += 1;
+            for edge in &self.edges {
+                if edge.from == current && edge.from != edge.to {
+                    if let Some(count) = indegree.get_mut(edge.to.as_str()) {
+                        if *count > 0 {
+                            *count -= 1;
+                            if *count == 0 {
+                                queue.insert(edge.to.as_str());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if processed != self.nodes.len() {
+            return Err("workflow graph contains a cycle".to_string());
+        }
+
         for node in &self.nodes {
             let default_edges = outgoing
                 .get(&(node.id.as_str(), None))

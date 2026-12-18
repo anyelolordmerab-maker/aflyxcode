@@ -577,7 +577,7 @@ impl Parser {
             .next()
             .ok_or_else(|| "unexpected end of expression".to_string())?;
         match token {
-            Token::Number(number) => Ok(Expr::Literal(json!(number))),
+            Token::Number(number) => Ok(Expr::Literal(number_to_value(number)?)),
             Token::Str(value) => Ok(Expr::Literal(Value::String(value))),
             Token::LParen => {
                 self.enter()?;
@@ -820,7 +820,9 @@ impl Eval {
             }
             Expr::Binary { op, left, right } => match op {
                 BinaryOp::Or => {
-                    let left = self.eval(left, ctx)?;
+                    // Un operando ausente a la izquierda se trata como falso (null) para que
+                    // `$json.missing || $json.fallback` no aborte antes de evaluar el fallback.
+                    let left = self.eval(left, ctx).unwrap_or(Value::Null);
                     if truthy(&left) {
                         return Ok(Value::Bool(true));
                     }
@@ -828,7 +830,7 @@ impl Eval {
                     Ok(Value::Bool(truthy(&right)))
                 }
                 BinaryOp::And => {
-                    let left = self.eval(left, ctx)?;
+                    let left = self.eval(left, ctx).unwrap_or(Value::Null);
                     if !truthy(&left) {
                         return Ok(Value::Bool(false));
                     }

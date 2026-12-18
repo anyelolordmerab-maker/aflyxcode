@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS `aflyx_workflow_version` (
   `workflow_id` text NOT NULL,
   `revision` integer NOT NULL,
   `spec` text NOT NULL,
+  `secret_refs` text DEFAULT '' NOT NULL,
   `graph_json` text DEFAULT '' NOT NULL,
   `spec_hash` text NOT NULL,
   `created_at` integer NOT NULL,

@@ -64,17 +64,17 @@ pub(crate) fn insert_version_tx(
     graph_json: &str,
     created_at: i64,
 ) -> rusqlite::Result<()> {
-    let _ = secret_refs;
     let id = aflyx_schema::id::ascending("wfv");
     c.execute(
         "INSERT INTO aflyx_workflow_version \
-         (id, workflow_id, revision, spec, graph_json, spec_hash, created_at) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+         (id, workflow_id, revision, spec, secret_refs, graph_json, spec_hash, created_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         params![
             id,
             workflow_id,
             revision,
             spec,
+            secret_refs,
             graph_json,
             crate::workflows::spec_hash(spec),
             created_at
@@ -1120,6 +1120,8 @@ actions:
             "normal",
         )
         .unwrap();
+        // La expiración se mide en milisegundos: asegurar que la aprobación tiene edad real.
+        std::thread::sleep(std::time::Duration::from_millis(3));
         assert_eq!(expire_approvals(&db, 1).unwrap(), 1);
         let expired = get_approval(&db, &pending2.id).unwrap().unwrap();
         assert_eq!(expired.status, "expired");
