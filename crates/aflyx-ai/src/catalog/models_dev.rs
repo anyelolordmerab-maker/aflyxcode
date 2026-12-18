@@ -1699,9 +1699,18 @@ pub fn bundled() -> Arc<Vec<Snapshot>> {
         serde_json::from_str::<CompiledSnapshot>(COMPILED)
             .map_err(|e| e.to_string())
             .and_then(|compiled| decode_compiled_snapshot(&compiled, &day))
-            .unwrap_or_else(|e| {
-                tracing::warn!(cause = %e, "Failed to decode the bundled models.dev catalog");
-                vec![]
+            .unwrap_or_else(|compiled_error| {
+                tracing::warn!(
+                    cause = %compiled_error,
+                    "Failed to decode the compiled models.dev catalog; using the raw snapshot"
+                );
+                decode_snapshot(SNAPSHOT).unwrap_or_else(|raw_error| {
+                    tracing::warn!(
+                        cause = %raw_error,
+                        "Failed to decode the raw bundled models.dev snapshot"
+                    );
+                    vec![]
+                })
             }),
     );
     *BUNDLED.lock().unwrap_or_else(|e| e.into_inner()) = Some((day, decoded.clone()));

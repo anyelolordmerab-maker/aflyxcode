@@ -1274,7 +1274,7 @@ mod tests {
             .to_string(),
         )
         .unwrap();
-        let request = LspQuery::new("hover", "main.rs");
+        let request = LspQuery::new("hover", "main.rs").with_server(Some("missing".into()));
         let error = manager.query(dir.path(), &request).unwrap_err().to_string();
         assert!(error.contains("not installed"), "{error}");
 

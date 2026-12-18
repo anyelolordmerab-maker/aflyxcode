@@ -153,7 +153,9 @@ async fn lsp_routes_validate_inputs_and_fail_closed() {
     assert_eq!(r.status, StatusCode::BAD_REQUEST, "{:?}", r.body);
 
     let r = h.get("/api/lsp/query").await;
-    assert_eq!(r.status, StatusCode::METHOD_NOT_ALLOWED, "{:?}", r.body);
+    // Unknown method/path combinations use the router's empty 404 fallback.
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{:?}", r.body);
+    assert!(r.body.is_empty());
 
     for body in [
         json!({"directory": dir.path().to_string_lossy()}),
@@ -231,7 +233,11 @@ async fn lsp_problems_scans_workspace_and_validates_input() {
     let h = harness(Some(PASSWORD));
     let dir = workspace_with_config();
     std::fs::write(dir.path().join("clean.txt"), "all good\n").unwrap();
-    std::fs::write(dir.path().join("ignored.rs"), "BROKEN ignored extension\n").unwrap();
+    std::fs::write(
+        dir.path().join("ignored.unknown"),
+        "BROKEN ignored extension\n",
+    )
+    .unwrap();
 
     let r = h
         .req(
