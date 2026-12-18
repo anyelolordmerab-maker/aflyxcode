@@ -379,6 +379,8 @@ async fn lsp_save_previews_diff_requires_confirmation_and_writes_atomically() {
     let data = &body["data"];
     assert_eq!(data["path"], "doc.txt");
     assert_eq!(data["changed"], true);
+    assert_eq!(data["delta"]["added"], 1);
+    assert_eq!(data["delta"]["removed"], 1);
     assert_eq!(data["applied"], false);
     let diff = data["diff"].as_str().unwrap();
     assert!(diff.contains("--- a/doc.txt"), "{diff}");

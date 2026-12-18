@@ -336,7 +336,7 @@ async fn editor_edits_undo_redo_and_requires_diff_approval_before_saving() {
         app.on_key(Stroke::key(&ch.to_string()));
     }
     let lines = render(&mut app, 110, 32);
-    assert_contains(&lines, "Edit doc.txt [INSERT*] 2:12");
+    assert_contains(&lines, "Edit doc.txt [INSERT*] 2:18");
     assert_contains(&lines, "BROKEN here fixed");
     // Undo/redo nativos con teclas sin Ctrl.
     app.on_key(Stroke::key("escape"));
@@ -382,7 +382,7 @@ async fn editor_edits_undo_redo_and_requires_diff_approval_before_saving() {
     // w en el diff aplica el guardado con el token de confirmación.
     app.on_key(Stroke::key("w"));
     drive_until(&mut app, &mut rx, 1000, |app| {
-        log.calls().len() >= 3
+        log.calls().len() >= 5
             && app
                 .dialogs
                 .last()
@@ -400,7 +400,7 @@ async fn editor_edits_undo_redo_and_requires_diff_approval_before_saving() {
         ]
     );
     let lines = render(&mut app, 110, 32);
-    assert_contains(&lines, "Edit doc.txt [NORMAL] 2:12");
+    assert_contains(&lines, "Edit doc.txt [NORMAL] 2:18");
     assert!(!lines.iter().any(|line| line.contains("[NORMAL*]")));
     assert_contains(&lines, "BROKEN here fixed");
 }

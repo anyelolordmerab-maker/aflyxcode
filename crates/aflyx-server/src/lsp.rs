@@ -579,9 +579,18 @@ fn write_atomic(path: &std::path::Path, content: &str) -> Result<(), String> {
     result
 }
 
-fn build_diff(path: &str, original: &str, content: &str) -> String {
-    use similar::TextDiff;
+fn build_diff(path: &str, original: &str, content: &str) -> (String, u64, u64) {
+    use similar::{ChangeTag, TextDiff};
     let diff = TextDiff::from_lines(original, content);
+    let mut added = 0u64;
+    let mut removed = 0u64;
+    for change in diff.iter_all_changes() {
+        match change.tag() {
+            ChangeTag::Insert => added += 1,
+            ChangeTag::Delete => removed += 1,
+            ChangeTag::Equal => {}
+        }
+    }
     let full = diff
         .unified_diff()
         .context_radius(3)
@@ -596,7 +605,7 @@ fn build_diff(path: &str, original: &str, content: &str) -> String {
     if !rendered.is_empty() {
         rendered.push('\n');
     }
-    rendered
+    (rendered, added, removed)
 }
 
 async fn save(State(app): State<Arc<App>>, body: Bytes) -> Response {
@@ -686,23 +695,12 @@ async fn save(State(app): State<Arc<App>>, body: Bytes) -> Response {
             .replace('\\', "/");
         let changed = original != content;
         let token = save_token(&relative, &original, &content);
-        let diff = if changed {
+        let (diff, added, removed) = if changed {
             build_diff(&relative, &original, &content)
         } else {
-            String::new()
+            (String::new(), 0, 0)
         };
-        let original_lines = original.lines().count();
         let new_lines = content.lines().count();
-        let added = if changed {
-            new_lines.saturating_sub(original_lines)
-        } else {
-            0
-        };
-        let removed = if changed {
-            original_lines.saturating_sub(new_lines)
-        } else {
-            0
-        };
         let mut applied = false;
         if apply && changed {
             let provided = requested_token.as_deref().ok_or((
