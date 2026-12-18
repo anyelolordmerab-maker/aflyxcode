@@ -70,6 +70,7 @@ async fn boot(root: &Path, global_config: Value) -> (Arc<App>, Arc<Engine>) {
             http.clone(),
         )),
         http,
+        lsp: std::sync::Arc::new(aflyx_lsp::Manager::new()),
     };
     let engine = Engine::new(app.clone(), &services);
     (app, engine)

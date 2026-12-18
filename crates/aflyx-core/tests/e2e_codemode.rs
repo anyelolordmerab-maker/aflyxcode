@@ -120,6 +120,7 @@ async fn prompt_runs_codemode_execute() {
             reqwest::Client::new(),
         )),
         http: reqwest::Client::new(),
+        lsp: std::sync::Arc::new(aflyx_lsp::Manager::new()),
     };
     let engine = Engine::new(app.clone(), &services);
     engine.install();

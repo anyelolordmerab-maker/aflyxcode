@@ -98,6 +98,7 @@ async fn generates_and_records_only_its_usage() {
             reqwest::Client::new(),
         )),
         http: reqwest::Client::new(),
+        lsp: std::sync::Arc::new(aflyx_lsp::Manager::new()),
     };
     let engine = Engine::new(app.clone(), &services);
     engine.install();

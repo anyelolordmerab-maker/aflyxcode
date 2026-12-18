@@ -188,6 +188,7 @@ async fn runs_do_not_stop_early() {
             reqwest::Client::new(),
         )),
         http: reqwest::Client::new(),
+        lsp: std::sync::Arc::new(aflyx_lsp::Manager::new()),
     };
     let engine = Engine::new(app.clone(), &services);
     engine.install();

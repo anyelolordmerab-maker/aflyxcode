@@ -240,6 +240,7 @@ async fn recovers_sessions_from_media_count_and_payload_too_large_errors() {
             reqwest::Client::new(),
         )),
         http: reqwest::Client::new(),
+        lsp: std::sync::Arc::new(aflyx_lsp::Manager::new()),
     };
     let engine = Engine::new(app.clone(), &services);
     engine.install();

@@ -159,6 +159,7 @@ fn services(app: &Arc<App>) -> aflyx_tools::tools::Services {
             reqwest::Client::new(),
         )),
         http: reqwest::Client::new(),
+        lsp: std::sync::Arc::new(aflyx_lsp::Manager::new()),
     }
 }
 

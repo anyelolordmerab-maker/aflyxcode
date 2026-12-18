@@ -169,6 +169,7 @@ async fn each_drain_is_a_trace_root() {
             reqwest::Client::new(),
         )),
         http: reqwest::Client::new(),
+        lsp: std::sync::Arc::new(aflyx_lsp::Manager::new()),
     };
     let engine = Engine::new(app.clone(), &services);
     engine.install();

@@ -147,6 +147,7 @@ async fn requires_thinking_signatures_on_a_route_that_rejected_an_empty_one() {
             reqwest::Client::new(),
         )),
         http: reqwest::Client::new(),
+        lsp: std::sync::Arc::new(aflyx_lsp::Manager::new()),
     };
     let engine = Engine::new(app.clone(), &services);
     engine.install();

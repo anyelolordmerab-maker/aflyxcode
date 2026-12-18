@@ -38,6 +38,7 @@ async fn todowrite_is_absent_unless_experimental_todo_is_enabled() {
             http.clone(),
         )),
         http,
+        lsp: std::sync::Arc::new(aflyx_lsp::Manager::new()),
     };
     let engine = Engine::new(app.clone(), &services);
 

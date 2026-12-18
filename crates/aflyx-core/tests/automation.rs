@@ -310,6 +310,7 @@ fn harness_with(
             reqwest::Client::new(),
         )),
         http: reqwest::Client::new(),
+        lsp: std::sync::Arc::new(aflyx_lsp::Manager::new()),
     };
     let engine = Engine::new(app.clone(), &services);
     let slack = Arc::new(Slack::default());
