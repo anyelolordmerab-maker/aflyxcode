@@ -899,7 +899,12 @@ fn orchestration_workflow_cmd() -> Cmd {
                 "Restore a previous workflow revision (requires approval again)",
                 vec![
                     arg("id", "id", "Workflow ID", ArgMode::Required),
-                    required_flag("revision", "revision", Prim::Int(IntCheck::Any), "Revision"),
+                    required_flag(
+                        "revision",
+                        "revision",
+                        Prim::Int(IntCheck::Min(1)),
+                        "Revision",
+                    ),
                 ],
             ),
             cmd(
@@ -907,8 +912,8 @@ fn orchestration_workflow_cmd() -> Cmd {
                 "Diff two workflow revisions",
                 vec![
                     arg("id", "id", "Workflow ID", ArgMode::Required),
-                    required_flag("from", "from", Prim::Int(IntCheck::Any), "From revision"),
-                    required_flag("to", "to", Prim::Int(IntCheck::Any), "To revision"),
+                    required_flag("from", "from", Prim::Int(IntCheck::Min(1)), "From revision"),
+                    required_flag("to", "to", Prim::Int(IntCheck::Min(1)), "To revision"),
                 ],
             ),
             cmd(
