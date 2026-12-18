@@ -1,7 +1,7 @@
 //! Native LSP status/query routes backed by `aflyx-lsp` (pure-Rust JSON-RPC client).
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use aflyx_lsp::LspQuery;
