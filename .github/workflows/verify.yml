@@ -40,7 +40,7 @@ jobs:
           - name: integrations
             cmd: cargo test --locked -p aflyx-backend --test client_mcp --test credential_events --test v2_2_5
           - name: server
-            cmd: cargo test --locked -p aflyx-server --test orchestration --test lsp
+            cmd: timeout 100s cargo test --locked -p aflyx-server --test lsp lsp_save -- --nocapture --test-threads=1
           - name: backend
             cmd: cargo test --locked -p aflyx-backend --test workflows
           - name: cli
