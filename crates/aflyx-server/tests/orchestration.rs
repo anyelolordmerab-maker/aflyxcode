@@ -618,7 +618,13 @@ async fn cron_auth_and_legacy_experimental_routes_http() {
     assert!(res.status == StatusCode::UNAUTHORIZED || res.status == StatusCode::FORBIDDEN);
 
     // Las rutas legacy experimentales no existen.
-    for uri in ["/api/experimental/aflyx/workflow", "/api/ext/workflow"] {
+    for uri in [
+        "/api/experimental/aflyx/workflow",
+        "/api/ext/workflow",
+        "/api/ext",
+        "/v1/session",
+        "/v1/workflow",
+    ] {
         let r = h.get(uri).await;
         assert_eq!(r.status, StatusCode::NOT_FOUND, "{uri}");
     }
