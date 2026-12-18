@@ -18,7 +18,7 @@ pub const INTEGRATION_ID: &str = "opencode";
 pub const METHOD_ID: &str = "device";
 pub const DEVICE_GRANT: &str = "urn:ietf:params:oauth:grant-type:device_code";
 /// `SignedOutError.message`.
-pub const SIGNED_OUT_MESSAGE: &str = "Reconnect OpenCode Console to continue.";
+pub const SIGNED_OUT_MESSAGE: &str = "Reconnect Console to continue.";
 
 pub struct ConsoleDevice {
     pub ctx: FlowContext,

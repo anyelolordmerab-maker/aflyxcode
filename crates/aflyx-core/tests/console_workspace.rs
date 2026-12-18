@@ -108,7 +108,7 @@ async fn location(credential: Option<CredentialValue>) -> Arc<Integrations> {
         map_env(std::iter::empty::<(String, String)>()),
         Arc::new(|| 1_000),
     );
-    integrations.update("aflyx", |r| r.name = "OpenCode Console".into());
+    integrations.update("aflyx", |r| r.name = "Console".into());
     integrations
 }
 
@@ -241,7 +241,7 @@ async fn reports_a_console_that_cant_answer_as_unavailable() {
         .unwrap_err();
     assert_eq!(
         error.message,
-        "OpenCode Console budgets are unavailable: StatusCode: non 2xx status code (502 GET https://dev.opencode.ai/console/api/policies/current-budgets)"
+        "Console budgets are unavailable: StatusCode: non 2xx status code (502 GET https://dev.opencode.ai/console/api/policies/current-budgets)"
     );
 }
 
@@ -361,7 +361,7 @@ async fn marks_the_connection_for_sign_in_when_console_reports_it_and_keeps_the_
         status(&integrations).await,
         Some(
             serde_json::to_value(ConnectionStatus::needs_auth(
-                "Reconnect OpenCode Console to continue",
+                "Reconnect Console to continue",
                 None
             ))
             .unwrap()
@@ -383,7 +383,7 @@ async fn marks_the_connection_for_sign_in_when_console_reports_it_and_keeps_the_
 fn load_errors_read_like_upstream() {
     assert_eq!(
         LoadError::SignedOut.to_string(),
-        "Reconnect OpenCode Console to continue."
+        "Reconnect Console to continue."
     );
     assert_eq!(
         LoadError::SsoRequired {
@@ -391,7 +391,7 @@ fn load_errors_read_like_upstream() {
             url: "x".into()
         }
         .to_string(),
-        "Sign in with SSO again to use your OpenCode Console organization."
+        "Sign in with SSO again to use your Console organization."
     );
 }
 
@@ -499,7 +499,7 @@ async fn workspace_lists_keep_their_last_copy_and_never_hold_back_policies() {
     assert_eq!(
         files,
         [(
-            "OpenCode Console instruction style".to_string(),
+            "Console instruction style".to_string(),
             "Use tabs.".to_string()
         )]
     );

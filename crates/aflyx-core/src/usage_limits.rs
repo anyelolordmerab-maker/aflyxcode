@@ -133,7 +133,7 @@ pub async fn get(
     };
     let (budgets, go) = tokio::time::timeout(TIMEOUT, both)
         .await
-        .map_err(|_| UnavailableError::new("OpenCode Console usage limits timed out"))??;
+        .map_err(|_| UnavailableError::new("Console usage limits timed out"))??;
     let mut workspace = Map::new();
     workspace.insert("id".into(), json!(workspace_id));
     if let Some(name) = metadata
@@ -293,9 +293,8 @@ async fn read_budgets(
             .collect()
     }
     .await;
-    result.map_err(|e: String| {
-        UnavailableError::new(format!("OpenCode Console budgets are unavailable: {e}"))
-    })
+    result
+        .map_err(|e: String| UnavailableError::new(format!("Console budgets are unavailable: {e}")))
 }
 
 fn meter(value: Option<&Value>) -> Result<Value, String> {

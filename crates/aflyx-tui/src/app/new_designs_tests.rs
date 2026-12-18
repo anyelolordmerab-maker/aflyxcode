@@ -339,7 +339,7 @@ fn models_app(connected: bool) -> App {
         json!([])
     };
     loc.integrations = Some(vec![json!({
-        "id": "aflyx", "name": "OpenCode Console",
+        "id": "aflyx", "name": "Console",
         "methods": [{ "id": "device", "type": "oauth", "label": "Sign in with AflyxCode" }],
         "connections": connections,
     })]);

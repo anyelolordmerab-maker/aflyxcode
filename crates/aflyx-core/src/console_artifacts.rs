@@ -31,7 +31,7 @@ pub const HEADER: &str = "x-opencode-artifacts";
 /// The provider's ID.
 pub const PROVIDER_ID: &str = "console";
 /// The provider's name.
-pub const NAME: &str = "OpenCode Console";
+pub const NAME: &str = "Console";
 
 /// What a location offers the provider through: the Console connection that may share, and whether event watches
 /// run (`wakes`).
@@ -71,7 +71,7 @@ fn current(location: &str) -> Option<Current> {
 /// The provider's prompt.
 pub fn prompt(wakes: bool) -> String {
     format!(
-        "Artifacts are private pages the workspace's members open and comment on inside OpenCode Console. Each needs an index.html or index.md at its root.{}",
+        "Artifacts are private pages the workspace's members open and comment on inside Console. Each needs an index.html or index.md at its root.{}",
         if wakes {
             " Comments wake this session."
         } else {
@@ -160,7 +160,7 @@ impl Sender {
             .map_err(|e| e.to_string())?;
         let credential = match credential {
             Some(c) if !matches!(c, CredentialValue::External { .. }) => c,
-            _ => return Err("OpenCode Console is not connected".into()),
+            _ => return Err("Console is not connected".into()),
         };
         Ok(Sender {
             http: aflyx_util::http::client(),
@@ -229,18 +229,14 @@ impl Sender {
         };
         Err(match field("owner") {
             Some(owner) => format!(
-                "{owner} already shared an OpenCode Console artifact named {}; give this one another title",
+                "{owner} already shared an Console artifact named {}; give this one another title",
                 self.slug
             ),
             None if status == 404 && method == reqwest::Method::GET => {
-                format!("OpenCode Console has no artifact named {}", self.slug)
+                format!("Console has no artifact named {}", self.slug)
             }
-            None if status == 404 => {
-                "Artifacts are off for this OpenCode Console workspace".to_string()
-            }
-            None => {
-                field("message").unwrap_or_else(|| format!("OpenCode Console answered {status}"))
-            }
+            None if status == 404 => "Artifacts are off for this Console workspace".to_string(),
+            None => field("message").unwrap_or_else(|| format!("Console answered {status}")),
         })
     }
 }
@@ -283,7 +279,7 @@ async fn publish(
     // Console opens an artifact at its root index.html or index.md, so refuse any other entry before uploading.
     if input.entry != "index.html" && input.entry != "index.md" {
         return Err(format!(
-            "OpenCode Console opens artifacts at index.html or index.md, not {}",
+            "Console opens artifacts at index.html or index.md, not {}",
             input.entry
         ));
     }
@@ -388,13 +384,13 @@ async fn publish(
 }
 
 fn connected(location: &str) -> Result<Current, String> {
-    current(location).ok_or_else(|| "OpenCode Console is not connected".to_string())
+    current(location).ok_or_else(|| "Console is not connected".to_string())
 }
 
 fn slug_of(db: &aflyx_storage::Database, id: &str) -> Result<String, String> {
     match db.kv_get(&storage_key(&slug_key(id))).ok().flatten() {
         Some(Value::String(slug)) => Ok(slug),
-        _ => Err(format!("No OpenCode Console artifact for {id}")),
+        _ => Err(format!("No Console artifact for {id}")),
     }
 }
 
@@ -440,7 +436,7 @@ pub async fn destination(location: &str) -> Result<String, String> {
 pub fn workspace_of(credential: Option<&CredentialValue>) -> Result<String, String> {
     let credential = match credential {
         Some(c) if !matches!(c, CredentialValue::External { .. }) => c,
-        _ => return Err("OpenCode Console is not connected".into()),
+        _ => return Err("Console is not connected".into()),
     };
     let metadata = |key: &str| {
         credential
@@ -456,7 +452,7 @@ pub fn workspace_of(credential: Option<&CredentialValue>) -> Result<String, Stri
         }
         (None, _) => match metadata("accountID") {
             Some(account) => format!("account-{account}"),
-            None => return Err("OpenCode Console's sign-in names no workspace".into()),
+            None => return Err("Console's sign-in names no workspace".into()),
         },
     };
     let server = server_url(credential);

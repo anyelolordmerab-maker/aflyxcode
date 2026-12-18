@@ -534,7 +534,7 @@ impl Engine {
                     Some(c) if !matches!(c, CredentialValue::External { .. }) => {
                         Ok(credential_headers(&c))
                     }
-                    _ => Err("OpenCode Console is not connected".to_string()),
+                    _ => Err("Console is not connected".to_string()),
                 }
             })
         });

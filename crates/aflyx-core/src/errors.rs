@@ -176,7 +176,7 @@ pub fn from_ai(e: &AIError) -> SessionError {
         return SessionError {
             kind: "provider.go-limit".into(),
             message: format!(
-                "OpenCode Go {name}usage limit reached. Switch to a free model, or turn on Extra Usage on the Go page in OpenCode Console to keep going."
+                "OpenCode Go {name}usage limit reached. Switch to a free model, or turn on Extra Usage on the Go page in Console to keep going."
             ),
             ..error
         };
@@ -341,7 +341,7 @@ mod tests {
             serde_json::to_value(from_ai(&go)).unwrap(),
             json!({
                 "type": "provider.go-limit",
-                "message": "OpenCode Go 5 hour usage limit reached. Switch to a free model, or turn on Extra Usage on the Go page in OpenCode Console to keep going.",
+                "message": "OpenCode Go 5 hour usage limit reached. Switch to a free model, or turn on Extra Usage on the Go page in Console to keep going.",
                 "status": 429,
                 "response": {"body": go_body.to_string()},
                 "retryAfterMs": 120_000,
@@ -354,7 +354,7 @@ mod tests {
         );
         assert_eq!(
             from_ai(&unnamed).message,
-            "OpenCode Go usage limit reached. Switch to a free model, or turn on Extra Usage on the Go page in OpenCode Console to keep going."
+            "OpenCode Go usage limit reached. Switch to a free model, or turn on Extra Usage on the Go page in Console to keep going."
         );
         let credit = aflyx_ai::error::http_failure(
             "Credit limit exceeded.".into(),

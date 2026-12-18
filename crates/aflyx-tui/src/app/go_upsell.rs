@@ -544,7 +544,7 @@ impl App {
                                         .and_then(|n| n.as_str())
                                         .map(|s| s.to_string())
                                 })
-                                .unwrap_or_else(|| "OpenCode Console".into());
+                                .unwrap_or_else(|| "Console".into());
                             app.toast(Toast::new("success", format!("Connected {name}")));
                         }
                         app.go_finish();

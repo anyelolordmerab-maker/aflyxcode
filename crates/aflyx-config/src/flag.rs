@@ -34,7 +34,7 @@ pub const REGISTRY: &[(&str, &str)] = &[
     ),
     (
         "console_watches",
-        "Watch Slack threads, GitHub pull requests, issues, commits and Actions runs, and the workspace's MCP servers' events through OpenCode Console, and wake sessions when they change.",
+        "Watch Slack threads, GitHub pull requests, issues, commits and Actions runs, and the workspace's MCP servers' events through Console, and wake sessions when they change.",
     ),
     (
         "full_codemode",

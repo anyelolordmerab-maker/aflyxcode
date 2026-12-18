@@ -1501,7 +1501,7 @@ mod tests {
             integration("openai", "OpenAI", json!({})),
             integration("linear", "Linear", json!({"metadata": {"source": "mcp"}})),
             integration("github", "GitHub", json!({"metadata": {"source": "mcp"}})),
-            integration("opencode", "OpenCode Console", json!({})),
+            integration("opencode", "Console", json!({})),
             integration(
                 "opencode-go",
                 "OpenCode Go",
@@ -1530,7 +1530,7 @@ mod tests {
                 ("github", "GitHub", "MCP", false),
                 ("linear", "Linear", "MCP", false),
                 ("opencode-go", "OpenCode Go", "Popular", true),
-                ("opencode", "OpenCode Console", "Popular", false),
+                ("opencode", "Console", "Popular", false),
                 ("openai", "OpenAI", "Popular", false),
                 ("mistral", "Mistral", "Services", false),
             ]
@@ -1540,7 +1540,7 @@ mod tests {
     #[test]
     fn hides_aflyx_go_until_a_go_key_is_saved() {
         let choices = login_choices(&[
-            integration("opencode", "OpenCode Console", json!({})),
+            integration("opencode", "Console", json!({})),
             integration(
                 "opencode-go",
                 "OpenCode Go",

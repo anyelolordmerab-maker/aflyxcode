@@ -1079,7 +1079,7 @@ async fn console_device_flow_and_refresh() {
     };
     assert_eq!(
         flow.refresh(revoked).await.unwrap_err().message,
-        "Reconnect OpenCode Console to continue."
+        "Reconnect Console to continue."
     );
 
     let mut answer = FormAnswer::new();

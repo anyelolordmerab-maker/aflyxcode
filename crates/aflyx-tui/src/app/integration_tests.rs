@@ -275,7 +275,7 @@ fn catalog() -> Vec<Value> {
         json!({ "id": "anthropic", "name": "Anthropic", "methods": [{ "type": "key" }, { "type": "env", "names": ["ANTHROPIC_API_KEY"] }], "connections": [] }),
         json!({ "id": "302ai", "name": "302.AI", "methods": [{ "type": "key" }], "connections": [] }),
         json!({ "id": "envonly", "name": "Env Only", "methods": [{ "type": "env", "names": ["ENV_ONLY_KEY"] }], "connections": [] }),
-        json!({ "id": "aflyx", "name": "OpenCode Console", "methods": [{ "type": "key", "label": "API key (service account)" }, { "type": "oauth", "id": "device", "label": "OpenCode Console account" }], "connections": [] }),
+        json!({ "id": "aflyx", "name": "Console", "methods": [{ "type": "key", "label": "API key (service account)" }, { "type": "oauth", "id": "device", "label": "Console account" }], "connections": [] }),
         json!({ "id": "xai", "name": "xAI", "methods": [{ "type": "key" }], "connections": [{ "type": "env", "name": "XAI_API_KEY" }] }),
         json!({ "id": "google", "name": "Google", "methods": [{ "type": "key" }], "connections": [{ "type": "credential", "method": "key", "id": "cred_g", "label": "Google", "status": { "message": "expired" } }] }),
     ]
@@ -322,7 +322,7 @@ fn the_list_groups_popular_and_services_with_connection_markers() {
     let trimmed: Vec<String> = lines[y..y + 7].iter().map(|l| inner(l)).collect();
     assert_eq!(
         trimmed[..3],
-        ["Popular", "OpenCode Console", "Anthropic"],
+        ["Popular", "Console", "Anthropic"],
         "{joined}"
     );
     assert!(
@@ -479,12 +479,12 @@ fn methods_list_api_keys_last_and_a_single_method_opens_directly() {
     a.on_key(Stroke::key("return"));
     let lines = render(&mut a, 100, 30);
     assert_eq!(
-        inner(row(&lines, "Connect OpenCode Console")),
-        format!("Connect OpenCode Console{}esc", " ".repeat(25))
+        inner(row(&lines, "Connect Console")),
+        format!("Connect Console{}esc", " ".repeat(25))
     );
     let y = lines
         .iter()
-        .position(|l| l.contains("OpenCode Console account"))
+        .position(|l| l.contains("Console account"))
         .unwrap();
     assert_eq!(inner(&lines[y + 1]), "API key (service account)");
     a.on_key(Stroke::key("escape"));

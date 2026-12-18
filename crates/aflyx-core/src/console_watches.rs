@@ -69,7 +69,7 @@ pub const NAMESPACE: &str = "console_watch";
 /// The most of an event type's description `events` shows.
 const MAX_DESCRIPTION: usize = 300;
 
-const NAMESPACE_DESCRIPTION: &str = "Watch Slack threads, GitHub pull requests, issues, commits and Actions runs, and the workspace's MCP servers' events through OpenCode Console. The session wakes on its own when they change. A pull request it opened wakes it when a check fails and once when all have finished, so don't wait on CI with `gh pr checks --watch`, `gh run watch` or `sleep`.";
+const NAMESPACE_DESCRIPTION: &str = "Watch Slack threads, GitHub pull requests, issues, commits and Actions runs, and the workspace's MCP servers' events through Console. The session wakes on its own when they change. A pull request it opened wakes it when a check fails and once when all have finished, so don't wait on CI with `gh pr checks --watch`, `gh run watch` or `sleep`.";
 
 // ---- the Console and the host -------------------------------------------------------------------
 
@@ -359,7 +359,7 @@ pub fn shell_completed(location: &str, session_id: &str, input: &Value, output: 
                     session_id: session_id.clone(),
                     id,
                     text: format!(
-                        "OpenCode Console didn't watch a pull request or push from this session, so its updates won't wake the session: {message}"
+                        "Console didn't watch a pull request or push from this session, so its updates won't wake the session: {message}"
                     ),
                     description: None,
                     metadata,
@@ -547,7 +547,7 @@ async fn poll(key: &str) -> Option<Polled> {
                     )
                     .await?;
                     if !(200..300).contains(&acked.status) {
-                        return Err(format!("OpenCode Console answered {}", acked.status));
+                        return Err(format!("Console answered {}", acked.status));
                     }
                 }
                 Ok(())
@@ -1105,7 +1105,7 @@ impl Failure {
                 ToolError::new(message).with_metadata(metadata)
             }
             Failure::Unanswered(cause) => {
-                ToolError::with_cause("OpenCode Console didn't answer", ErrorCause::Error(cause))
+                ToolError::with_cause("Console didn't answer", ErrorCause::Error(cause))
             }
         }
     }
@@ -1133,14 +1133,14 @@ fn expect_ok(response: Response) -> Result<Response, Failure> {
             crate::v1_import::js_stringify(&js_number(limit))
         ),
         None if response.status == 404 => {
-            "Event watches are off for this OpenCode Console workspace.".to_string()
+            "Event watches are off for this Console workspace.".to_string()
         }
         None => problem
             .as_ref()
             .and_then(|p| p.get("message"))
             .and_then(Value::as_str)
             .map(str::to_string)
-            .unwrap_or_else(|| format!("OpenCode Console answered {}", response.status)),
+            .unwrap_or_else(|| format!("Console answered {}", response.status)),
     };
     Err(Failure::Refused {
         message,
@@ -1408,10 +1408,10 @@ fn line(text: &str) -> String {
 
 fn wake_text(events: &[WatchEvent]) -> String {
     let mut parts = vec![if events.len() == 1 {
-        "Something this session watches through OpenCode Console changed.".to_string()
+        "Something this session watches through Console changed.".to_string()
     } else {
         format!(
-            "{} updates arrived on something this session watches through OpenCode Console.",
+            "{} updates arrived on something this session watches through Console.",
             events.len()
         )
     }];
@@ -1556,7 +1556,7 @@ impl Kind {
     fn description(self) -> &'static str {
         match self {
             Kind::Watch => {
-                "Wake this session when a Slack thread or a GitHub pull request, issue, commit or Actions run gets a reply or changes status, or one of the workspace's MCP servers sends an event `events` lists. Slack and GitHub writes through OpenCode Console, `gh pr create` and `git push` are already watched, a pull request's checks included, so don't watch what you just made (the session is told if Console refuses). Use it for anything else, such as a deploy's Actions run, `gh workflow run` or a link the user shared. People often answer a Slack post in the channel rather than its thread, so after each top-level post the channel's new top-level messages are watched for 15 minutes too. The session wakes with the update, so don't poll."
+                "Wake this session when a Slack thread or a GitHub pull request, issue, commit or Actions run gets a reply or changes status, or one of the workspace's MCP servers sends an event `events` lists. Slack and GitHub writes through Console, `gh pr create` and `git push` are already watched, a pull request's checks included, so don't watch what you just made (the session is told if Console refuses). Use it for anything else, such as a deploy's Actions run, `gh workflow run` or a link the user shared. People often answer a Slack post in the channel rather than its thread, so after each top-level post the channel's new top-level messages are watched for 15 minutes too. The session wakes with the update, so don't poll."
             }
             Kind::Unwatch => {
                 "Stop a watch this session keeps, by the ID `watches` lists, when the user asks. Watches end on their own and finished pull requests wind down by themselves, so don't unwatch to tidy up or quiet updates."

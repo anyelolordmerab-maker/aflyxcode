@@ -2445,8 +2445,7 @@ pub fn limit_notice(ctx: &RCtx, m: &Message, error: &SessionError) -> Option<Lim
                         .and_then(|u| u.workspace.name.clone())
                         .unwrap_or_else(|| "Your workspace".into())
                 ),
-                body: "Paid models are paused until an admin adds credits in OpenCode Console."
-                    .into(),
+                body: "Paid models are paused until an admin adds credits in Console.".into(),
                 key: None,
                 link: None,
             })

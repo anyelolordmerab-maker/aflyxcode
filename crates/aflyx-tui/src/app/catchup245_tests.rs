@@ -602,7 +602,7 @@ fn the_prompt_metadata_drops_the_provider_entirely_when_it_does_not_fit() {
     session(&mut a);
     a.store.location_mut("/work/proj").providers = Some(vec![ProviderInfo {
         id: "anthropic".into(),
-        name: "OpenCode Console / acme".into(),
+        name: "Console / acme".into(),
         ..Default::default()
     }]);
     let mut shown = false;
@@ -611,7 +611,7 @@ fn the_prompt_metadata_drops_the_provider_entirely_when_it_does_not_fit() {
             if line.contains("acme") {
                 shown = true;
                 // The full provider fits or none does; never its last ` / ` segment alone.
-                assert!(line.contains("OpenCode Console / acme"), "{width}: {line}");
+                assert!(line.contains("Console / acme"), "{width}: {line}");
             }
         }
     }

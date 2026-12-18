@@ -350,7 +350,7 @@ impl App {
             }
             other => {
                 let text = if other == Some(false) {
-                    "Sign in to OpenCode Console with /connect to see your workspace's usage limits."
+                    "Sign in to Console with /connect to see your workspace's usage limits."
                 } else {
                     "Loading…"
                 };

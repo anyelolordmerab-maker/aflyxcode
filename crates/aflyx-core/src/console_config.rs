@@ -49,12 +49,12 @@ pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 /// The limit on one skill download.
 pub const SKILL_TIMEOUT: Duration = Duration::from_secs(30);
 
-const SIGNED_OUT: &str = "Reconnect OpenCode Console to continue";
+const SIGNED_OUT: &str = "Reconnect Console to continue";
 
 fn sso_message(organization: Option<&str>) -> String {
     format!(
         "Sign in with SSO again to use {}",
-        organization.unwrap_or("your OpenCode Console organization")
+        organization.unwrap_or("your Console organization")
     )
 }
 
@@ -119,7 +119,7 @@ impl Snapshot {
         self.instructions
             .iter()
             .map(|i| crate::instructions::File {
-                path: format!("OpenCode Console instruction {}", i.id),
+                path: format!("Console instruction {}", i.id),
                 content: i.content.clone(),
             })
             .collect()
@@ -961,7 +961,7 @@ pub fn websearch_provider_for(
         Box::pin(async move {
             let active = integrations.active(INTEGRATION_ID).await.ok().flatten();
             if active.as_ref().map(ConnectionInfo::key) != Some(connection.key()) {
-                return Err("OpenCode Console connection changed".to_string());
+                return Err("Console connection changed".to_string());
             }
             let credential = integrations
                 .resolve(active.as_ref().unwrap())
@@ -969,7 +969,7 @@ pub fn websearch_provider_for(
                 .map_err(|e| e.to_string())?;
             let credential = match credential {
                 Some(c) if !matches!(c, CredentialValue::External { .. }) => c,
-                _ => return Err("OpenCode Console is not connected".to_string()),
+                _ => return Err("Console is not connected".to_string()),
             };
             let token = match &credential {
                 CredentialValue::Oauth { access, .. } => access.clone(),

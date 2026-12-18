@@ -315,7 +315,7 @@ async fn makes_console_the_default_provider_while_advertised_and_removes_it_when
     assert_eq!(
         providers,
         [
-            json!({"id": "console", "name": "OpenCode Console", "capabilities": ["static"], "audiences": ["private"], "defaultAudience": "private", "default": true}),
+            json!({"id": "console", "name": "Console", "capabilities": ["static"], "audiences": ["private"], "defaultAudience": "private", "default": true}),
             json!({"id": "local", "name": "Local", "capabilities": ["static"], "audiences": ["local"], "defaultAudience": "local", "default": false}),
         ]
     );
@@ -323,12 +323,12 @@ async fn makes_console_the_default_provider_while_advertised_and_removes_it_when
     let (default, _) = registry.prompts();
     assert!(default.prompt.contains("Comments wake this session."));
     assert!(artifact::create_description(&registry).contains(
-        "Default provider (console [static; private]): Artifacts are private pages the workspace's members open and comment on inside OpenCode Console. Each needs an index.html or index.md at its root. Comments wake this session.\nOther active providers (pass provider to override): local [static; local]."
+        "Default provider (console [static; private]): Artifacts are private pages the workspace's members open and comment on inside Console. Each needs an index.html or index.md at its root. Comments wake this session.\nOther active providers (pass provider to override): local [static; local]."
     ));
     // `artifact.updated` compares the providers with their selection.
     assert_eq!(
         registry.snapshot()[0],
-        json!({"id": "console", "name": "OpenCode Console", "capabilities": ["static"], "audiences": ["private"], "selection": "console"})
+        json!({"id": "console", "name": "Console", "capabilities": ["static"], "audiences": ["private"], "selection": "console"})
     );
 
     assert!(console_artifacts::sync(&h.location.key, None));
@@ -537,7 +537,7 @@ async fn says_console_has_no_such_artifact_when_it_was_deleted_there() {
     let error = h.service().get(&created.id).await.unwrap_err();
     assert_eq!(
         error.message(),
-        format!("Artifact provider console failed: OpenCode Console has no artifact named {slug}")
+        format!("Artifact provider console failed: Console has no artifact named {slug}")
     );
 }
 
@@ -613,7 +613,12 @@ async fn names_whoever_shared_an_artifact_of_the_same_name_and_keeps_local_publi
         .await
         .unwrap_err();
     let message = error.message();
-    assert!(message.starts_with("Artifact provider console failed: Ada already shared an OpenCode Console artifact named report-"), "{message}");
+    assert!(
+        message.starts_with(
+            "Artifact provider console failed: Ada already shared an Console artifact named report-"
+        ),
+        "{message}"
+    );
     assert!(
         message.ends_with("; give this one another title"),
         "{message}"
@@ -630,7 +635,7 @@ async fn names_whoever_shared_an_artifact_of_the_same_name_and_keeps_local_publi
         .unwrap_err();
     assert_eq!(
         error.message(),
-        "Artifact provider console failed: Artifacts are off for this OpenCode Console workspace"
+        "Artifact provider console failed: Artifacts are off for this Console workspace"
     );
     h.console.state.lock().refuse = Some((500, json!({"message": "Console is down"})));
     let error = h
@@ -819,7 +824,7 @@ async fn refuses_an_entry_console_cant_open_before_sending_anything() {
         .unwrap_err();
     assert_eq!(
         error.message(),
-        "Artifact provider console failed: OpenCode Console opens artifacts at index.html or index.md, not docs/guide.html"
+        "Artifact provider console failed: Console opens artifacts at index.html or index.md, not docs/guide.html"
     );
     assert!(h.console.state.lock().prepared.is_empty());
 }

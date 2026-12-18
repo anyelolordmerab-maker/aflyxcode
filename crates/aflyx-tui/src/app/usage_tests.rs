@@ -204,10 +204,8 @@ fn usage_dialog_loading_signed_out_and_empty() {
     a.store.location_mut("/work/proj").usage_limits = Some(None);
     let lines = render(&mut a, 110, 36);
     assert!(
-        contains(
-            &lines,
-            "Sign in to OpenCode Console with /connect to see your"
-        ) && contains(&lines, "workspace's usage limits."),
+        contains(&lines, "Sign in to Console with /connect to see your")
+            && contains(&lines, "workspace's usage limits."),
         "{}",
         lines.join("\n")
     );
@@ -290,7 +288,7 @@ fn go_limit_and_credit_notices() {
     assert!(
         contains(
             &lines,
-            "  ┃ Paid models are paused until an admin adds credits in OpenCode Console."
+            "  ┃ Paid models are paused until an admin adds credits in Console."
         ),
         "{joined}"
     );
