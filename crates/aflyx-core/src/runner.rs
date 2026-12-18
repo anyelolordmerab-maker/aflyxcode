@@ -44,6 +44,8 @@ pub struct Engine {
     pub client: Client,
     pub registry: Registry,
     pub shell: Arc<aflyx_tools::shell::service::ShellService>,
+    /// Persistent language-server clients shared with the optional `lsp` tool.
+    pub lsp: Arc<aflyx_lsp::Manager>,
     locations: Mutex<HashMap<String, Arc<Location>>>,
     snapshots: Mutex<HashMap<String, Arc<aflyx_git::Snapshots>>>,
     mcps: tokio::sync::Mutex<HashMap<String, Arc<aflyx_mcp::manager::McpManager>>>,
@@ -172,6 +174,7 @@ impl Engine {
             client: Client::new(),
             registry,
             shell: services.shell.clone(),
+            lsp: services.lsp.clone(),
             locations: Mutex::new(HashMap::new()),
             snapshots: Mutex::new(HashMap::new()),
             mcps: tokio::sync::Mutex::new(HashMap::new()),
@@ -1072,6 +1075,15 @@ impl Engine {
     ) -> Registry {
         let key = location.key.as_str();
         let mut registry = self.registry.clone();
+        // `aflyx.tool.lsp` adds `lsp` only when the project configures LSP and a server is usable,
+        // so default vendor tool catalogs stay unchanged on hosts without LSP configuration.
+        if let Some(lsp) = self.lsp_for(&location) {
+            crate::plugins::insert_tools(
+                &mut registry,
+                aflyx_tools::tools::lsp::PLUGIN_ID,
+                vec![Arc::new(aflyx_tools::tools::lsp::LspTool::new(lsp))],
+            );
+        }
         // `aflyx.tool.todo` adds `todowrite` only while the `todo` flag is on (`Flag.enabled("todo")`).
         if !aflyx_config::flag::enabled(&location.entries, "todo") {
             registry.remove(aflyx_tools::tools::todo::NAME);
@@ -1950,6 +1962,7 @@ impl Engine {
         };
         LocalTools {
             key: sel.location.key.clone(),
+            lsp: self.lsp_for(&sel.location),
             engine: self.clone(),
             advertised,
             snapshot: sel.snapshot.clone(),
@@ -2742,6 +2755,16 @@ impl CheckEnv {
 }
 
 impl Engine {
+    /// Persistent LSP manager only when this project explicitly configures LSP and a server is usable.
+    fn lsp_for(&self, location: &Location) -> Option<Arc<aflyx_lsp::Manager>> {
+        let configured = location
+            .entries
+            .iter()
+            .filter_map(aflyx_config::schema::Entry::info)
+            .any(|info| info.lsp.is_some());
+        (configured && self.lsp.available(&location.directory)).then(|| self.lsp.clone())
+    }
+
     /// The location services an automation's work for `session` runs with in `directory`: plugins activated, the
     /// session's agent and the registered tools.
     pub async fn check_env(
@@ -2888,6 +2911,7 @@ impl Engine {
             host,
         };
         let core_hooks = Arc::new(CoreHooks {
+            lsp: self.lsp_for(&env.location),
             snapshot: snapshot.clone(),
             repair: self
                 .app
@@ -2916,6 +2940,7 @@ impl Engine {
 
 struct LocalTools {
     engine: Arc<Engine>,
+    lsp: Option<Arc<aflyx_lsp::Manager>>,
     /// Plugin location key.
     key: String,
     /// Advertised tool name → registered name (session hooks may rename or remove tools).
@@ -2997,6 +3022,7 @@ impl LocalTools {
             host: self.host(Some(run_id.to_string())),
         };
         let core_hooks = Arc::new(CoreHooks {
+            lsp: self.lsp.clone(),
             snapshot: self.snapshot.clone(),
             repair: self
                 .engine
@@ -3138,6 +3164,7 @@ impl ToolRunner for LocalTools {
             self.config.tool_output_max_bytes.unwrap_or(51200),
         );
         let core_hooks = Arc::new(CoreHooks {
+            lsp: self.lsp.clone(),
             snapshot: self.snapshot.clone(),
             repair: self
                 .engine
@@ -3438,6 +3465,8 @@ impl step::Snapshotter for GitSnapshots {
 /// `tool.execute.before/after`: the native internal hooks in their upstream order (input repair and
 /// the tools' own rewrites before, the plan agent after), then the plugin callbacks.
 struct CoreHooks {
+    /// Configured LSP manager for post-edit diagnostics.
+    lsp: Option<Arc<aflyx_lsp::Manager>>,
     /// The request's tools: the repair schemas and the tool-owned `execute.before` rewrites
     /// ([`aflyx_tools::Tool::prepare_input`], e.g. subagent's).
     snapshot: Snapshot,
@@ -3735,6 +3764,79 @@ impl aflyx_tools::registry::ExecuteHooks for CoreHooks {
                     e.message = format!("{note}\n\n{}", e.message)
                 }
                 Err(_) => {}
+            }
+        }
+        if matches!(tool, "edit" | "write")
+            && let Some(lsp) = &self.lsp
+            && let Some(path) = input.get("path").and_then(Value::as_str)
+            && let Ok(r) = result
+        {
+            let manager = lsp.clone();
+            let workspace = ctx.worktree.clone();
+            let path_text = path.to_string();
+            let query_path = path_text.clone();
+            let outcome =
+                tokio::task::spawn_blocking(move || manager.diagnostics(&workspace, &query_path))
+                    .await;
+            let note = match outcome {
+                Ok(Ok(value)) => {
+                    let items = value
+                        .get("result")
+                        .and_then(Value::as_array)
+                        .cloned()
+                        .unwrap_or_default();
+                    if items.is_empty() {
+                        None
+                    } else {
+                        let mut lines = vec![format!("LSP diagnostics for {path_text}:")];
+                        for item in items.iter().take(20) {
+                            let line = item
+                                .pointer("/range/start/line")
+                                .and_then(Value::as_u64)
+                                .map(|value| value + 1)
+                                .unwrap_or(1);
+                            let character = item
+                                .pointer("/range/start/character")
+                                .and_then(Value::as_u64)
+                                .map(|value| value + 1)
+                                .unwrap_or(1);
+                            let severity = match item.get("severity").and_then(Value::as_u64) {
+                                Some(1) => "error",
+                                Some(2) => "warning",
+                                Some(3) => "info",
+                                Some(4) => "hint",
+                                _ => "diagnostic",
+                            };
+                            let message = item
+                                .get("message")
+                                .and_then(Value::as_str)
+                                .unwrap_or("diagnostic");
+                            let source = item
+                                .get("source")
+                                .and_then(Value::as_str)
+                                .filter(|source| !source.is_empty())
+                                .map(|source| format!(" ({source})"))
+                                .unwrap_or_default();
+                            lines.push(format!(
+                                "  [{severity}] {path_text}:{line}:{character}: {message}{source}"
+                            ));
+                        }
+                        if items.len() > 20 {
+                            lines.push(format!("  ... {} more diagnostics", items.len() - 20));
+                        }
+                        Some(lines.join("\n"))
+                    }
+                }
+                Ok(Err(error)) => Some(format!(
+                    "LSP diagnostics unavailable for {path_text}: {error}"
+                )),
+                Err(error) => Some(format!(
+                    "LSP diagnostics unavailable for {path_text}: task failed: {error}"
+                )),
+            };
+            if let Some(note) = note {
+                r.content
+                    .push(aflyx_schema::ToolContent::Text { text: note });
             }
         }
         if let Some(plan) = &self.plan {

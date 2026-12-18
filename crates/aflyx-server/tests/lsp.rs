@@ -225,3 +225,60 @@ async fn lsp_routes_validate_inputs_and_fail_closed() {
         .await;
     assert_eq!(r.status, StatusCode::BAD_REQUEST, "{:?}", r.body);
 }
+
+#[tokio::test]
+async fn lsp_problems_scans_workspace_and_validates_input() {
+    let h = harness(Some(PASSWORD));
+    let dir = workspace_with_config();
+    std::fs::write(dir.path().join("clean.txt"), "all good\n").unwrap();
+    std::fs::write(dir.path().join("ignored.rs"), "BROKEN ignored extension\n").unwrap();
+
+    let r = h
+        .req(
+            "POST",
+            "/api/lsp/problems",
+            Some(json!({ "directory": dir.path().to_string_lossy() })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let body = r.json();
+    let data = &body["data"];
+    assert_eq!(data["files"], 2, "{body}");
+    assert_eq!(data["truncated"], false);
+    let entries = data["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 1, "{body}");
+    assert_eq!(entries[0]["path"], "doc.txt");
+    assert_eq!(entries[0]["line"], 2);
+    assert_eq!(entries[0]["character"], 1);
+    assert_eq!(entries[0]["message"], "mock broken token");
+    assert_eq!(entries[0]["server"], "mock");
+
+    // Explicit path queries only that file.
+    let r = h
+        .req(
+            "POST",
+            "/api/lsp/problems",
+            Some(json!({ "directory": dir.path().to_string_lossy(), "path": "clean.txt" })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(r.json()["data"]["entries"].as_array().unwrap().len(), 0);
+
+    for body in [
+        json!("not-an-object"),
+        json!({"directory": 3}),
+        json!({"path": 4}),
+        json!({"maxFiles": 0}),
+        json!({"maxFiles": 101}),
+        json!({"path": "../outside.txt"}),
+        json!({"directory": "/definitely/missing/workspace"}),
+    ] {
+        let r = h.req("POST", "/api/lsp/problems", Some(body.clone())).await;
+        assert_eq!(
+            r.status,
+            StatusCode::BAD_REQUEST,
+            "body {body}: {:?}",
+            r.body
+        );
+    }
+}

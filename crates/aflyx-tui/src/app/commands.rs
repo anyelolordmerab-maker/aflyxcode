@@ -565,7 +565,20 @@ impl App {
         );
         v.push(cmd("aflyx.status", "View status", "System").slash("status"));
         v.push(cmd("aflyx.policy", "View sandbox security policy", "System").slash("policy"));
-        v.push(cmd("aflyx.lsp", "View LSP servers", "System").slash("lsp"));
+        v.push(
+            cmd(
+                "aflyx.lsp",
+                "View LSP servers or query an operation",
+                "System",
+            )
+            .slash("lsp")
+            .args(),
+        );
+        v.push(
+            cmd("aflyx.problems", "View workspace LSP problems", "System")
+                .slash("problems")
+                .args(),
+        );
         v.push(cmd("aflyx.workflows", "View workflows", "System").slash("workflows"));
         v.push(
             cmd("aflyx.workflow_run", "Run workflow by ID", "System")
@@ -1051,7 +1064,8 @@ impl App {
             "aflyx.settings" => self.open_settings(None),
             "aflyx.status" => self.open_status(),
             "aflyx.policy" => self.open_policy(),
-            "aflyx.lsp" => self.open_lsp(),
+            "aflyx.lsp" => self.open_lsp_command(args.as_deref()),
+            "aflyx.problems" => self.open_problems(args.as_deref()),
             "aflyx.workflows" => self.open_workflows(),
             "aflyx.workflow_run" => self.run_workflow_command(args.as_deref()),
             "aflyx.tasks" => self.open_tasks(),
@@ -2934,6 +2948,221 @@ impl App {
             }
             app.orchestration_text("LSP servers", lines);
         });
+    }
+
+    fn open_lsp_command(&mut self, args: Option<&str>) {
+        let Some(args) = args.map(str::trim).filter(|value| !value.is_empty()) else {
+            return self.open_lsp();
+        };
+        let parts: Vec<&str> = args.split_whitespace().collect();
+        if parts.len() < 2 {
+            self.info("Usage: /lsp <operation> <path> [line] [character] [query]");
+            return;
+        }
+        let operation = parts[0].to_string();
+        let path = parts[1].to_string();
+        let number = |index: usize| -> u32 {
+            parts
+                .get(index)
+                .and_then(|value| value.parse::<u32>().ok())
+                .unwrap_or(1)
+                .max(1)
+        };
+        let (line, character, query) = if operation == "workspace_symbol" {
+            let query = parts.get(2..).map(|rest| rest.join(" "));
+            (1, 1, query)
+        } else if operation == "rename" {
+            let query = parts.get(4..).map(|rest| rest.join(" "));
+            (number(2), number(3), query)
+        } else {
+            let query = parts.get(4..).map(|rest| rest.join(" "));
+            (number(2), number(3), query)
+        };
+        let mut body = json!({
+            "operation": operation,
+            "path": path,
+            "line": line,
+            "character": character
+        });
+        if let Some(query) = query.filter(|query| !query.trim().is_empty()) {
+            body["query"] = Value::String(query);
+        }
+        let c = self.client.clone();
+        let title = format!("LSP {operation}");
+        self.call(async move { c.lsp_query(body).await }, move |app, value| {
+            let mut lines = Vec::new();
+            let server = value.get("server").and_then(Value::as_str).unwrap_or("?");
+            let source = value.get("source").and_then(Value::as_str).unwrap_or("?");
+            let path = value.get("path").and_then(Value::as_str).unwrap_or("?");
+            lines.push(format!("server: {server} ({source})  path: {path}"));
+            let result = value.get("result").cloned().unwrap_or(Value::Null);
+            if operation == "diagnostics" {
+                let items = result.as_array().cloned().unwrap_or_default();
+                if items.is_empty() {
+                    lines.push("No diagnostics".to_string());
+                }
+                for item in items.iter().take(100) {
+                    let line = item
+                        .pointer("/range/start/line")
+                        .and_then(Value::as_u64)
+                        .map(|value| value + 1)
+                        .unwrap_or(1);
+                    let character = item
+                        .pointer("/range/start/character")
+                        .and_then(Value::as_u64)
+                        .map(|value| value + 1)
+                        .unwrap_or(1);
+                    let severity = match item.get("severity").and_then(Value::as_u64) {
+                        Some(1) => "error",
+                        Some(2) => "warning",
+                        Some(3) => "info",
+                        Some(4) => "hint",
+                        _ => "diagnostic",
+                    };
+                    let message = item.get("message").and_then(Value::as_str).unwrap_or("");
+                    let source = item.get("source").and_then(Value::as_str).unwrap_or("");
+                    lines.push(format!(
+                        "  [{severity}] {path}:{line}:{character} {message} {source}"
+                    ));
+                }
+            } else if operation == "hover" {
+                let text = result
+                    .pointer("/contents/value")
+                    .and_then(Value::as_str)
+                    .or_else(|| result.get("contents").and_then(Value::as_str))
+                    .unwrap_or("");
+                if text.is_empty() {
+                    lines.push("No hover information".to_string());
+                } else {
+                    lines.extend(text.lines().map(str::to_string));
+                }
+            } else if matches!(operation.as_str(), "symbols" | "workspace_symbol") {
+                fn flatten_symbols(
+                    items: &[Value],
+                    path: &str,
+                    depth: usize,
+                    lines: &mut Vec<String>,
+                ) {
+                    for item in items.iter().take(200) {
+                        let name = item.get("name").and_then(Value::as_str).unwrap_or("?");
+                        let kind = item.get("kind").and_then(Value::as_u64).unwrap_or(0);
+                        let line = item
+                            .pointer("/range/start/line")
+                            .or_else(|| item.pointer("/location/range/start/line"))
+                            .and_then(Value::as_u64)
+                            .map(|value| value + 1)
+                            .unwrap_or(1);
+                        let symbol_path = item
+                            .pointer("/location/uri")
+                            .and_then(Value::as_str)
+                            .or_else(|| item.get("uri").and_then(Value::as_str))
+                            .unwrap_or(path);
+                        lines.push(format!(
+                            "{}{name}  kind={kind}  {symbol_path}:{line}",
+                            "  ".repeat(depth)
+                        ));
+                        if let Some(children) = item.get("children").and_then(Value::as_array) {
+                            flatten_symbols(children, path, depth + 1, lines);
+                        }
+                    }
+                }
+                let items = result.as_array().cloned().unwrap_or_default();
+                if items.is_empty() {
+                    lines.push("No symbols".to_string());
+                } else {
+                    flatten_symbols(&items, path, 0, &mut lines);
+                }
+            } else if let Some(items) = result.as_array() {
+                if items.is_empty() {
+                    lines.push("No results".to_string());
+                }
+                for item in items.iter().take(100) {
+                    let target = item
+                        .get("uri")
+                        .or_else(|| item.pointer("/location/uri"))
+                        .or_else(|| item.get("targetUri"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("?");
+                    let line = item
+                        .pointer("/range/start/line")
+                        .or_else(|| item.pointer("/location/range/start/line"))
+                        .or_else(|| item.pointer("/targetSelectionRange/start/line"))
+                        .and_then(Value::as_u64)
+                        .map(|value| value + 1)
+                        .unwrap_or(1);
+                    let character = item
+                        .pointer("/range/start/character")
+                        .or_else(|| item.pointer("/location/range/start/character"))
+                        .or_else(|| item.pointer("/targetSelectionRange/start/character"))
+                        .and_then(Value::as_u64)
+                        .map(|value| value + 1)
+                        .unwrap_or(1);
+                    lines.push(format!("  {target}:{line}:{character}"));
+                }
+            } else {
+                let rendered = serde_json::to_string_pretty(&result).unwrap_or_default();
+                lines.extend(rendered.lines().map(str::to_string));
+            }
+            app.orchestration_text(&title, lines);
+        });
+    }
+
+    fn open_problems(&mut self, args: Option<&str>) {
+        let path = args.map(str::trim).filter(|value| !value.is_empty());
+        let path = path.map(str::to_string);
+        let c = self.client.clone();
+        self.call(
+            async move { c.lsp_problems(path.as_deref()).await },
+            |app, value| {
+                let mut lines = Vec::new();
+                let files = value.get("files").and_then(Value::as_u64).unwrap_or(0);
+                let truncated = value
+                    .get("truncated")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                lines.push(format!(
+                    "Scanned {files} file(s){}",
+                    if truncated { " (truncated)" } else { "" }
+                ));
+                let entries = value
+                    .get("entries")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default();
+                if entries.is_empty() {
+                    lines.push("No problems reported".to_string());
+                }
+                for entry in entries.iter().take(200) {
+                    let path = entry.get("path").and_then(Value::as_str).unwrap_or("?");
+                    let line = entry.get("line").and_then(Value::as_u64).unwrap_or(1);
+                    let character = entry.get("character").and_then(Value::as_u64).unwrap_or(1);
+                    let severity = match entry.get("severity").and_then(Value::as_u64) {
+                        Some(1) => "error",
+                        Some(2) => "warning",
+                        Some(3) => "info",
+                        Some(4) => "hint",
+                        _ => "diagnostic",
+                    };
+                    let message = entry.get("message").and_then(Value::as_str).unwrap_or("");
+                    let source = entry.get("source").and_then(Value::as_str).unwrap_or("");
+                    let server = entry.get("server").and_then(Value::as_str).unwrap_or("");
+                    lines.push(format!(
+                        "[{severity}] {path}:{line}:{character} {message} ({source}/{server})"
+                    ));
+                }
+                let errors = value
+                    .get("errors")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default();
+                for error in errors.iter().take(20) {
+                    let path = error.get("path").and_then(Value::as_str).unwrap_or("?");
+                    let message = error.get("error").and_then(Value::as_str).unwrap_or("?");
+                    lines.push(format!("error querying {path}: {message}"));
+                }
+                app.orchestration_text("Problems", lines);
+            },
+        );
     }
 
     fn open_workflows(&mut self) {

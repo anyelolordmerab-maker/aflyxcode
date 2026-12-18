@@ -1017,6 +1017,26 @@ impl Manager {
         false
     }
 
+    /// Whether the workspace has LSP enabled and at least one usable server.
+    pub fn available(&self, workspace: &Path) -> bool {
+        let Ok(root) = canonical_workspace(workspace) else {
+            return false;
+        };
+        let Ok(config) = resolve_config(&root) else {
+            return false;
+        };
+        config.enabled
+            && config
+                .servers
+                .iter()
+                .any(|server| server.available && !server.disabled)
+    }
+
+    /// Best-effort diagnostics used to annotate edits when the project configures LSP.
+    pub fn diagnostics(&self, workspace: &Path, path: &str) -> Result<Value> {
+        self.query(workspace, &LspQuery::new("diagnostics", path))
+    }
+
     /// Return configuration, availability and running state for LSP servers.
     pub fn status(&self, workspace: &Path) -> Result<Value> {
         let root = canonical_workspace(workspace)?;

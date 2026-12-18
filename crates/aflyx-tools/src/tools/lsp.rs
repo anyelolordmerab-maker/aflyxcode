@@ -9,6 +9,8 @@ use crate::tool::{
     decode, meta,
 };
 
+pub const PLUGIN_ID: &str = "aflyx.tool.lsp";
+
 pub const DESCRIPTION: &str = "Query configured language servers (LSP) for real code intelligence instead of guessing with text search. Supported operations: hover, definition, declaration, type_definition, implementation, references, symbols, workspace_symbol, diagnostics, code_action, rename, prepare_rename, formatting, completion. line and character are 1-based.";
 
 #[derive(Deserialize)]

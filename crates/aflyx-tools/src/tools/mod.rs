@@ -115,7 +115,6 @@ pub fn builtin(
         // Core keeps it only while a decision model is available (2.4.6).
         Arc::new(classify::ClassifyTool),
     ];
-    tools.push(Arc::new(lsp::LspTool::new(services.lsp.clone())));
     tools.extend(aflyx::tools());
     tools.extend(mcp_resource::tools());
     tools.push(Arc::new(question::QuestionTool));

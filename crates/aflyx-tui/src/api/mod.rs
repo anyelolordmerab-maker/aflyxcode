@@ -1278,6 +1278,25 @@ impl Client {
         self.own_operation(Method::GET, "/api/lsp", &[], None).await
     }
 
+    pub async fn lsp_query(&self, body: Value) -> anyhow::Result<Value> {
+        self.own_operation(Method::POST, "/api/lsp/query", &[], Some(body))
+            .await
+    }
+
+    pub async fn lsp_problems(&self, path: Option<&str>) -> anyhow::Result<Value> {
+        let mut body = serde_json::Map::new();
+        if let Some(path) = path {
+            body.insert("path".to_string(), Value::String(path.to_string()));
+        }
+        self.own_operation(
+            Method::POST,
+            "/api/lsp/problems",
+            &[],
+            Some(Value::Object(body)),
+        )
+        .await
+    }
+
     pub async fn workflows_list(&self) -> anyhow::Result<Value> {
         self.own_operation(Method::GET, "/api/workflow", &[], None)
             .await

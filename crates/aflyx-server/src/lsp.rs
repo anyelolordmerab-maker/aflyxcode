@@ -31,6 +31,7 @@ pub(crate) fn routes() -> Vec<(&'static str, MethodRouter<Arc<App>>)> {
     vec![
         ("/api/lsp", get(status)),
         ("/api/lsp/query", axum::routing::post(query)),
+        ("/api/lsp/problems", axum::routing::post(problems)),
     ]
 }
 
@@ -156,6 +157,260 @@ async fn query(State(app): State<Arc<App>>, body: Bytes) -> Response {
         Err(error) => error_response(
             StatusCode::INTERNAL_SERVER_ERROR,
             &format!("LSP query task failed: {error}"),
+        ),
+    }
+}
+
+fn collect_diagnostics(path: &str, server: &str, result: &Value, entries: &mut Vec<Value>) {
+    let Some(items) = result.get("result").and_then(Value::as_array) else {
+        return;
+    };
+    for item in items.iter().take(50) {
+        let line = item
+            .pointer("/range/start/line")
+            .and_then(Value::as_u64)
+            .map(|value| value + 1)
+            .unwrap_or(1);
+        let character = item
+            .pointer("/range/start/character")
+            .and_then(Value::as_u64)
+            .map(|value| value + 1)
+            .unwrap_or(1);
+        entries.push(json!({
+            "path": path,
+            "line": line,
+            "character": character,
+            "severity": item.get("severity").and_then(Value::as_u64).unwrap_or(1),
+            "message": item.get("message").and_then(Value::as_str).unwrap_or("diagnostic"),
+            "source": item.get("source").and_then(Value::as_str).unwrap_or(""),
+            "server": server,
+        }));
+    }
+}
+
+fn scan_workspace_files(
+    root: &std::path::Path,
+    extensions: &[String],
+    max_files: usize,
+) -> (Vec<String>, bool) {
+    let mut files = Vec::new();
+    let mut truncated = false;
+    let mut stack = vec![(root.to_path_buf(), 0usize)];
+    while let Some((directory, depth)) = stack.pop() {
+        if depth > 8 {
+            truncated = true;
+            continue;
+        }
+        let Ok(read) = std::fs::read_dir(&directory) else {
+            continue;
+        };
+        let mut items: Vec<_> = read.filter_map(Result::ok).collect();
+        items.sort_by_key(|entry| entry.file_name());
+        for entry in items.into_iter().rev() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.starts_with('.')
+                || matches!(
+                    name.as_str(),
+                    "target" | "node_modules" | "vendor" | "dist" | "build"
+                )
+            {
+                continue;
+            }
+            let Ok(file_type) = entry.file_type() else {
+                continue;
+            };
+            if file_type.is_symlink() {
+                continue;
+            }
+            let path = entry.path();
+            if file_type.is_dir() {
+                stack.push((path, depth + 1));
+                continue;
+            }
+            if !file_type.is_file() {
+                continue;
+            }
+            let matches_extension = path
+                .extension()
+                .and_then(|extension| extension.to_str())
+                .is_some_and(|extension| {
+                    extensions
+                        .iter()
+                        .any(|wanted| wanted.trim_start_matches('.') == extension)
+                });
+            if !matches_extension {
+                continue;
+            }
+            if path
+                .metadata()
+                .map(|meta| meta.len() > 1_048_576)
+                .unwrap_or(true)
+            {
+                continue;
+            }
+            let Ok(relative) = path.strip_prefix(root) else {
+                continue;
+            };
+            if files.len() >= max_files {
+                truncated = true;
+                return (files, truncated);
+            }
+            files.push(relative.to_string_lossy().replace('\\', "/"));
+        }
+    }
+    files.sort();
+    (files, truncated)
+}
+
+async fn problems(State(app): State<Arc<App>>, body: Bytes) -> Response {
+    let value: Value = if body.is_empty() {
+        json!({})
+    } else {
+        match serde_json::from_slice(&body) {
+            Ok(value) => value,
+            Err(_) => return error_response(StatusCode::BAD_REQUEST, "invalid JSON body"),
+        }
+    };
+    let Some(object) = value.as_object() else {
+        return error_response(StatusCode::BAD_REQUEST, "JSON body must be an object");
+    };
+    let directory = match object.get("directory") {
+        None | Some(Value::Null) => app.meta.cwd.clone(),
+        Some(Value::String(value)) if !value.trim().is_empty() => value.clone(),
+        Some(Value::String(_)) => app.meta.cwd.clone(),
+        Some(_) => return error_response(StatusCode::BAD_REQUEST, "directory must be a string"),
+    };
+    if directory.contains('\0') {
+        return error_response(
+            StatusCode::BAD_REQUEST,
+            "directory contains an invalid character",
+        );
+    }
+    let path = match object.get("path") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(value)) if !value.trim().is_empty() => Some(value.clone()),
+        Some(Value::String(_)) => None,
+        Some(_) => return error_response(StatusCode::BAD_REQUEST, "path must be a string"),
+    };
+    let max_files = match object.get("maxFiles") {
+        None | Some(Value::Null) => 20usize,
+        Some(Value::Number(number)) => match number.as_u64() {
+            Some(value) if (1..=100).contains(&value) => value as usize,
+            _ => {
+                return error_response(
+                    StatusCode::BAD_REQUEST,
+                    "maxFiles must be an integer between 1 and 100",
+                );
+            }
+        },
+        Some(_) => return error_response(StatusCode::BAD_REQUEST, "maxFiles must be an integer"),
+    };
+    let manager = app.lsp.clone();
+    let workspace = PathBuf::from(directory);
+    let outcome = tokio::task::spawn_blocking(move || -> Result<Value, String> {
+        let root = std::fs::canonicalize(&workspace)
+            .map_err(|error| format!("cannot resolve workspace: {error}"))?;
+        let mut entries = Vec::new();
+        let mut errors = Vec::new();
+        let mut scanned = 0usize;
+        let mut truncated = false;
+        if let Some(path) = path {
+            let result = manager
+                .diagnostics(&root, &path)
+                .map_err(|error| error.to_string())?;
+            let server = result.get("server").and_then(Value::as_str).unwrap_or("");
+            collect_diagnostics(&path, server, &result, &mut entries);
+            scanned = 1;
+        } else {
+            let status = manager.status(&root).map_err(|error| error.to_string())?;
+            if !status
+                .get("enabled")
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
+            {
+                return Ok(json!({
+                    "workspace": root.to_string_lossy(),
+                    "entries": [],
+                    "files": 0,
+                    "truncated": false,
+                    "errors": [],
+                }));
+            }
+            let mut extensions: Vec<String> = Vec::new();
+            for server in status
+                .get("servers")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+            {
+                if server
+                    .get("available")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false)
+                    && !server
+                        .get("disabled")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false)
+                {
+                    for extension in server
+                        .get("extensions")
+                        .and_then(Value::as_array)
+                        .into_iter()
+                        .flatten()
+                    {
+                        if let Some(extension) = extension.as_str() {
+                            let extension = extension.to_string();
+                            if !extensions.contains(&extension) {
+                                extensions.push(extension);
+                            }
+                        }
+                    }
+                }
+            }
+            let (files, scan_truncated) = scan_workspace_files(&root, &extensions, max_files);
+            truncated = scan_truncated;
+            for relative in files {
+                scanned += 1;
+                match manager.diagnostics(&root, &relative) {
+                    Ok(result) => {
+                        let server = result.get("server").and_then(Value::as_str).unwrap_or("");
+                        collect_diagnostics(&relative, server, &result, &mut entries);
+                    }
+                    Err(error) => {
+                        errors.push(json!({ "path": relative, "error": error.to_string() }))
+                    }
+                }
+            }
+        }
+        entries.sort_by(|left, right| {
+            let key = |value: &Value| {
+                (
+                    value
+                        .get("path")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string(),
+                    value.get("line").and_then(Value::as_u64).unwrap_or(0),
+                    value.get("character").and_then(Value::as_u64).unwrap_or(0),
+                )
+            };
+            key(left).cmp(&key(right))
+        });
+        Ok(json!({
+            "workspace": root.to_string_lossy(),
+            "entries": entries,
+            "files": scanned,
+            "truncated": truncated,
+            "errors": errors,
+        }))
+    })
+    .await;
+    match outcome {
+        Ok(Ok(value)) => ok(value),
+        Ok(Err(error)) => error_response(StatusCode::BAD_REQUEST, &error),
+        Err(error) => error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("LSP problems task failed: {error}"),
         ),
     }
 }

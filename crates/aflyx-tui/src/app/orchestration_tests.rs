@@ -44,6 +44,36 @@ fn route() -> Handler {
                 ]
             }}),
         ),
+        ("POST", "/api/lsp/query") => (
+            200,
+            json!({"data": {
+                "server": "mock",
+                "source": "config",
+                "operation": "hover",
+                "path": "doc.txt",
+                "line": 1,
+                "character": 1,
+                "result": {"contents": {"kind": "markdown", "value": "Mock hover SERVER-REQUEST-OK at 0:0"}}
+            }}),
+        ),
+        ("POST", "/api/lsp/problems") => (
+            200,
+            json!({"data": {
+                "workspace": "/workspace",
+                "entries": [{
+                    "path": "doc.txt",
+                    "line": 2,
+                    "character": 1,
+                    "severity": 1,
+                    "message": "mock broken token",
+                    "source": "mock-lsp",
+                    "server": "mock"
+                }],
+                "files": 1,
+                "truncated": false,
+                "errors": []
+            }}),
+        ),
         ("GET", "/api/workflow") => (
             200,
             json!({"data": [{
@@ -215,4 +245,26 @@ async fn command_palette_lists_orchestration_commands() {
             "falta {expected} en {ids:?}"
         );
     }
+}
+
+#[tokio::test]
+async fn lsp_query_and_problems_commands_render_real_sections() {
+    let (mut app, mut rx, log) = flow(route()).await;
+    app.run_command("aflyx.lsp", Some("hover doc.txt 1 1".to_string()));
+    drive_until(&mut app, &mut rx, 1000, |app| !app.dialogs.is_empty()).await;
+    assert_eq!(log.calls(), vec!["POST /api/lsp/query"]);
+    let lines = render(&mut app, 110, 32);
+    assert_contains(&lines, "LSP hover");
+    assert_contains(&lines, "Mock hover SERVER-REQUEST-OK");
+    app.dialogs.clear();
+
+    let (mut app, mut rx, log) = flow(route()).await;
+    app.run_command("aflyx.problems", None);
+    drive_until(&mut app, &mut rx, 1000, |app| !app.dialogs.is_empty()).await;
+    assert_eq!(log.calls(), vec!["POST /api/lsp/problems"]);
+    let lines = render(&mut app, 110, 32);
+    assert_contains(&lines, "Problems");
+    assert_contains(&lines, "Scanned 1 file");
+    assert_contains(&lines, "doc.txt:2:1");
+    assert_contains(&lines, "mock broken token");
 }

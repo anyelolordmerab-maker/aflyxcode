@@ -1321,3 +1321,55 @@ actions:
     let output = body["data"]["actions"][0].to_string();
     assert!(output.contains("mock broken token"), "{output}");
 }
+
+#[tokio::test]
+async fn edit_and_write_inject_real_lsp_diagnostics_when_configured() {
+    let api = api(json!({ "*": "allow" }));
+    let config_path = api.cwd.join("aflyx.json");
+    let mut config: Value = serde_json::from_str(&std::fs::read_to_string(&config_path).unwrap())
+        .unwrap_or_else(|_| json!({}));
+    if !config.is_object() {
+        config = json!({});
+    }
+    let mock = std::fs::canonicalize(
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../aflyx-lsp/tests/fixtures/mock_lsp.py"),
+    )
+    .unwrap();
+    config["lsp"] = json!({
+        "mock": {
+            "command": ["python3", mock.to_string_lossy()],
+            "extensions": [".txt"]
+        }
+    });
+    std::fs::write(&config_path, config.to_string()).unwrap();
+
+    let spec = r#"
+name: lsp-edit-diagnostics
+trigger: { type: manual }
+actions:
+  - kind: tool
+    tool: write
+    input:
+      path: doc.txt
+      content: "ok\n"
+  - kind: tool
+    tool: edit
+    input:
+      path: doc.txt
+      old_string: "ok"
+      new_string: "BROKEN"
+"#;
+    let id = api.create_approved(spec).await;
+    let (status, body) = api.run(&id).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["data"]["success"], true, "{body}");
+    let action = &body["data"]["actions"][1];
+    let rendered = action.to_string();
+    assert!(
+        rendered.contains("LSP diagnostics for doc.txt")
+            && rendered.contains("mock broken token")
+            && rendered.contains("doc.txt:1:1"),
+        "edit result missing diagnostics: {rendered}"
+    );
+}
