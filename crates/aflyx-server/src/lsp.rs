@@ -7,7 +7,7 @@ use std::sync::Arc;
 use aflyx_lsp::LspQuery;
 use axum::Json;
 use axum::body::Bytes;
-use axum::extract::{Query, State};
+use axum::extract::{DefaultBodyLimit, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{MethodRouter, get};
@@ -33,7 +33,10 @@ pub(crate) fn routes() -> Vec<(&'static str, MethodRouter<Arc<App>>)> {
         ("/api/lsp/query", axum::routing::post(query)),
         ("/api/lsp/problems", axum::routing::post(problems)),
         ("/api/lsp/view", axum::routing::post(view)),
-        ("/api/lsp/save", axum::routing::post(save)),
+        (
+            "/api/lsp/save",
+            axum::routing::post(save).layer(DefaultBodyLimit::max(3 * 1024 * 1024)),
+        ),
     ]
 }
 

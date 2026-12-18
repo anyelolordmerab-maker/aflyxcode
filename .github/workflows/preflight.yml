@@ -21,10 +21,17 @@ concurrency:
   group: preflight-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  CARGO_PROFILE_DEV_CODEGEN_UNITS: "256"
+  CARGO_PROFILE_TEST_CODEGEN_UNITS: "256"
+
 jobs:
   preflight:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v7
         with:
@@ -35,6 +42,12 @@ jobs:
           components: rustfmt
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          # Reutiliza la caché de dependencias de verify, pero no la guarda:
+          # preflight solo genera metadata (check) y no debe envenenar la caché
+          # que usan los jobs de tests para enlazar.
+          shared-key: aflyx-rust
+          save-if: "false"
 
       - name: Formato
         run: cargo fmt --all --check
