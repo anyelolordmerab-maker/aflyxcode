@@ -834,7 +834,7 @@ async fn hybrid_memory_search_renders_score_breakdown_and_fallback() {
     let (mut app, mut rx, log) = flow(route()).await;
     app.run_command("aflyx.memory_search", Some("rust nativo".into()));
     drive_until(&mut app, &mut rx, 1000, |app| !app.dialogs.is_empty()).await;
-    let lines = render(&mut app, 110, 32);
+    let lines = render(&mut app, 180, 32);
     assert_contains(&lines, "providerFallback=true");
     assert_contains(&lines, "lex=0.80 sem=0.95 hash-v1 fallback=true");
     assert_contains(&lines, "AflyxCode ejecuta Rust nativo");
