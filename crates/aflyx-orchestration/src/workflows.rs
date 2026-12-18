@@ -20,6 +20,14 @@ pub struct Workflow {
     pub time_created: i64,
     pub time_updated: i64,
     pub directory: String,
+    #[serde(default)]
+    pub revision: i64,
+    #[serde(default)]
+    pub graph_json: String,
+    #[serde(default)]
+    pub approved_revision: i64,
+    #[serde(default)]
+    pub secret_refs: String,
 }
 
 /// Workflow due for execution whose schedule has already been advanced atomically.
@@ -41,7 +49,7 @@ pub struct WorkflowRun {
 }
 
 const WORKFLOW_COLS: &str = "id, spec, approved, enabled, next_run_at, trigger_state, \
-    time_created, time_updated, directory";
+    time_created, time_updated, directory, revision, graph_json, approved_revision, secret_refs";
 const RUN_COLS: &str = "id, workflow_id, started_at, finished_at, success, result_json, error";
 
 fn now() -> i64 {
@@ -59,6 +67,10 @@ fn workflow_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Workflow> {
         time_created: row.get(6)?,
         time_updated: row.get(7)?,
         directory: row.get(8)?,
+        revision: row.get(9)?,
+        graph_json: row.get(10)?,
+        approved_revision: row.get(11)?,
+        secret_refs: row.get(12)?,
     })
 }
 
@@ -110,17 +122,35 @@ pub fn get_workflow(db: &Database, id: &str) -> Result<Option<Workflow>> {
     .map_err(Into::into)
 }
 
+pub fn spec_hash(spec: &str) -> String {
+    use sha2::{Digest, Sha256};
+    hex::encode(Sha256::digest(spec.as_bytes()))
+}
+
+fn graph_json_for(spec: &WorkflowSpec) -> String {
+    spec.graph
+        .as_ref()
+        .and_then(|graph| serde_json::to_string(graph).ok())
+        .unwrap_or_default()
+}
+
+fn secret_refs_for(spec: &WorkflowSpec) -> String {
+    serde_json::to_string(&spec.secrets).unwrap_or_else(|_| "[]".to_string())
+}
+
 pub fn create_workflow(
     db: &Database,
     spec: &str,
     enabled: bool,
     directory: &str,
 ) -> Result<Workflow> {
-    invalid_spec(spec)?;
+    let parsed = invalid_spec(spec)?;
     let id = aflyx_schema::id::ascending("wf");
     let ts = now();
+    let graph_json = graph_json_for(&parsed);
+    let secret_refs = secret_refs_for(&parsed);
     let workflow = Workflow {
-        id,
+        id: id.clone(),
         spec: spec.to_string(),
         approved: false,
         enabled,
@@ -129,53 +159,157 @@ pub fn create_workflow(
         time_created: ts,
         time_updated: ts,
         directory: directory.to_string(),
+        revision: 1,
+        graph_json: graph_json.clone(),
+        approved_revision: 0,
+        secret_refs: secret_refs.clone(),
     };
-    db.with(|c| {
+    db.immediate(|c| {
         c.execute(
             "INSERT INTO aflyx_local_workflow \
-             (id, spec, approved, enabled, next_run_at, trigger_state, time_created, time_updated, directory) \
-             VALUES (?1, ?2, 0, ?3, 0, NULL, ?4, ?4, ?5)",
-            params![workflow.id, workflow.spec, enabled as i64, ts, directory],
-        )
+             (id, spec, approved, enabled, next_run_at, trigger_state, time_created, time_updated, directory, revision, graph_json, approved_revision, secret_refs) \
+             VALUES (?1, ?2, 0, ?3, 0, NULL, ?4, ?4, ?5, 1, ?6, 0, ?7)",
+            params![
+                workflow.id,
+                workflow.spec,
+                enabled as i64,
+                ts,
+                directory,
+                graph_json,
+                secret_refs
+            ],
+        )?;
+        crate::runs::insert_version_tx(c, &id, 1, spec, &secret_refs, &graph_json, ts)?;
+        Ok(())
     })?;
     Ok(workflow)
 }
 
 pub fn update_workflow_spec(db: &Database, id: &str, spec: &str) -> Result<bool> {
-    invalid_spec(spec)?;
+    let parsed = invalid_spec(spec)?;
     let ts = now();
-    let changed = db.with(|c| {
+    let graph_json = graph_json_for(&parsed);
+    let secret_refs = secret_refs_for(&parsed);
+    db.immediate(|c| {
+        let current: Option<i64> = c
+            .query_row(
+                "SELECT revision FROM aflyx_local_workflow WHERE id = ?1",
+                params![id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(revision) = current else {
+            return Ok(false);
+        };
+        let next_revision = revision.saturating_add(1).max(1);
         // Cambiar la especificación invalida la aprobación anterior y la programación.
+        let changed = c.execute(
+            "UPDATE aflyx_local_workflow \
+             SET spec = ?2, approved = 0, approved_revision = 0, next_run_at = 0, trigger_state = NULL, \
+                 revision = ?3, graph_json = ?4, secret_refs = ?5, time_updated = ?6 \
+             WHERE id = ?1",
+            params![id, spec, next_revision, graph_json, secret_refs, ts],
+        )?;
+        if changed > 0 {
+            crate::runs::insert_version_tx(
+                c,
+                id,
+                next_revision,
+                spec,
+                &secret_refs,
+                &graph_json,
+                ts,
+            )?;
+        }
+        Ok(changed > 0)
+    })
+}
+
+/// Restaura una versión histórica creando una revisión nueva (nunca reescribe historia).
+pub fn restore_workflow_version(
+    db: &Database,
+    workflow_id: &str,
+    revision: i64,
+) -> Result<Option<Workflow>> {
+    let ts = now();
+    db.immediate(|c| {
+        let target: Option<(String, String, String)> = c
+            .query_row(
+                "SELECT spec, graph_json, secret_refs FROM aflyx_workflow_version \
+                 WHERE workflow_id = ?1 AND revision = ?2",
+                params![workflow_id, revision],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?;
+        let Some((spec, graph_json, secret_refs)) = target else {
+            return Ok(None);
+        };
+        invalid_spec(&spec)?;
+        let current: Option<i64> = c
+            .query_row(
+                "SELECT revision FROM aflyx_local_workflow WHERE id = ?1",
+                params![workflow_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(current) = current else {
+            return Ok(None);
+        };
+        let next_revision = current.saturating_add(1).max(1);
         c.execute(
             "UPDATE aflyx_local_workflow \
-             SET spec = ?2, approved = 0, next_run_at = 0, trigger_state = NULL, time_updated = ?3 \
+             SET spec = ?2, approved = 0, approved_revision = 0, next_run_at = 0, trigger_state = NULL, \
+                 revision = ?3, graph_json = ?4, secret_refs = ?5, time_updated = ?6 \
              WHERE id = ?1",
-            params![id, spec, ts],
+            params![
+                workflow_id,
+                spec,
+                next_revision,
+                graph_json,
+                secret_refs,
+                ts
+            ],
+        )?;
+        crate::runs::insert_version_tx(
+            c,
+            workflow_id,
+            next_revision,
+            &spec,
+            &secret_refs,
+            &graph_json,
+            ts,
+        )?;
+        c.query_row(
+            &format!("SELECT {WORKFLOW_COLS} FROM aflyx_local_workflow WHERE id = ?1"),
+            params![workflow_id],
+            workflow_from_row,
         )
-    })?;
-    Ok(changed > 0)
+        .optional()
+    })
+    .map_err(Into::into)
 }
 
 pub fn approve_workflow(db: &Database, id: &str, approved: bool) -> Result<bool> {
     let ts = now();
     db.immediate(|c| {
-        let row: Option<(String, i64)> = c
+        let row: Option<(String, i64, i64)> = c
             .query_row(
-                "SELECT spec, enabled FROM aflyx_local_workflow WHERE id = ?1",
+                "SELECT spec, enabled, revision FROM aflyx_local_workflow WHERE id = ?1",
                 params![id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .optional()?;
-        let Some((source, enabled)) = row else {
+        let Some((source, enabled, revision)) = row else {
             return Ok(false);
         };
         let spec = invalid_spec(&source)?;
         let next_run_at = scheduled_at(&spec, enabled != 0, approved, ts)?;
+        let approved_revision = if approved { revision } else { 0 };
         let changed = c.execute(
             "UPDATE aflyx_local_workflow \
-             SET approved = ?2, next_run_at = ?3, trigger_state = NULL, time_updated = ?4 \
+             SET approved = ?2, approved_revision = ?5, next_run_at = ?3, trigger_state = NULL, time_updated = ?4 \
              WHERE id = ?1",
-            params![id, approved as i64, next_run_at, ts],
+            params![id, approved as i64, next_run_at, ts, approved_revision],
         )?;
         Ok(changed > 0)
     })
@@ -216,11 +350,15 @@ pub fn delete_workflow(db: &Database, id: &str) -> Result<bool> {
     Ok(changed > 0)
 }
 
-/// Fingerprint of a workspace file used by `file_changed` triggers.
+/// Fingerprint SHA-256 en streaming (sin tope de tamaño) con caché por metadatos.
+/// `previous` es el `trigger_state` JSON guardado: si tamaño/mtime/ruta no cambiaron,
+/// se reutiliza el hash sin releer el fichero (caché path+mtime+size).
 fn file_fingerprint(
     workspace: &str,
     relative: &std::path::Path,
+    previous: Option<&str>,
 ) -> std::result::Result<String, String> {
+    use sha2::{Digest, Sha256};
     use std::io::Read;
     if workspace.trim().is_empty() {
         return Err("workflow has no workspace directory".to_string());
@@ -229,33 +367,211 @@ fn file_fingerprint(
         .map_err(|error| error.to_string())?;
     let path = aflyx_sandbox::confinement::resolve_from_canonical(&root, relative)
         .map_err(|error| error.to_string())?;
-    match std::fs::metadata(&path) {
-        Ok(metadata) if metadata.is_file() => {
-            let mut file = std::fs::File::open(&path).map_err(|error| error.to_string())?;
-            let mut hasher = 0xcbf2_9ce4_8422_2325u64;
-            let mut buffer = [0u8; 8192];
-            let mut total = 0usize;
-            loop {
-                let read = file.read(&mut buffer).map_err(|error| error.to_string())?;
-                if read == 0 {
-                    break;
-                }
-                total = total.saturating_add(read);
-                for byte in &buffer[..read] {
-                    hasher ^= u64::from(*byte);
-                    hasher = hasher.wrapping_mul(0x100_0000_01b3);
-                }
-                if total >= 4 * 1024 * 1024 {
-                    let meta = format!("{}:{}", total, metadata.len());
-                    return Ok(format!("file:{:x}:{meta}", hasher));
+    let metadata = match std::fs::metadata(&path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok("missing".to_string());
+        }
+        Err(error) => return Ok(format!("error:{:?}", error.kind())),
+    };
+    if !metadata.is_file() {
+        return Ok("other".to_string());
+    }
+    let size = metadata.len();
+    let mtime_ms = metadata
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|duration| duration.as_millis() as u64)
+        .unwrap_or(0);
+    let cached = previous
+        .and_then(|state| serde_json::from_str::<serde_json::Value>(state).ok())
+        .and_then(|state| {
+            let same_path = state.get("path").and_then(serde_json::Value::as_str)
+                == Some(relative.to_string_lossy().as_ref());
+            let same_meta = state.get("size").and_then(serde_json::Value::as_u64) == Some(size)
+                && state.get("mtime_ms").and_then(serde_json::Value::as_u64) == Some(mtime_ms);
+            if same_path && same_meta {
+                state
+                    .get("fingerprint")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_string)
+            } else {
+                None
+            }
+        });
+    if let Some(fingerprint) = cached {
+        return Ok(fingerprint);
+    }
+    let mut file = std::fs::File::open(&path).map_err(|error| error.to_string())?;
+    let mut hasher = Sha256::new();
+    let mut buffer = [0u8; 32 * 1024];
+    let mut total: u64 = 0;
+    loop {
+        let read = file.read(&mut buffer).map_err(|error| error.to_string())?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+        total = total.saturating_add(read as u64);
+    }
+    Ok(format!("sha256:{}:{total}", hex::encode(hasher.finalize())))
+}
+
+fn file_state_json(
+    relative: &std::path::Path,
+    path: &std::path::Path,
+    fingerprint: &str,
+) -> String {
+    let metadata = std::fs::metadata(path).ok();
+    let size = metadata.as_ref().map(|m| m.len()).unwrap_or(0);
+    let mtime_ms = metadata
+        .as_ref()
+        .and_then(|m| m.modified().ok())
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    serde_json::json!({
+        "fingerprint": fingerprint,
+        "path": relative.to_string_lossy(),
+        "size": size,
+        "mtime_ms": mtime_ms,
+    })
+    .to_string()
+}
+
+/// Fingerprint de un trigger con estado persistido (Git o drop_folder).
+fn trigger_fingerprint(
+    workflow: &Workflow,
+    trigger: &Trigger,
+    previous: Option<&str>,
+) -> std::result::Result<String, String> {
+    match trigger {
+        Trigger::FileChanged { path, .. } => file_fingerprint(&workflow.directory, path, previous),
+        Trigger::Git { branch, paths, .. } => {
+            git_fingerprint(&workflow.directory, branch.as_deref(), paths)
+        }
+        Trigger::DropFolder { path, .. } => drop_folder_fingerprint(&workflow.directory, path),
+        _ => Err("trigger has no fingerprint".into()),
+    }
+}
+
+fn git_fingerprint(
+    workspace: &str,
+    branch: Option<&str>,
+    paths: &[std::path::PathBuf],
+) -> std::result::Result<String, String> {
+    use sha2::{Digest, Sha256};
+    if workspace.trim().is_empty() {
+        return Err("workflow has no workspace directory".into());
+    }
+    let root = aflyx_sandbox::confinement::canonical_workspace(std::path::Path::new(workspace))
+        .map_err(|error| error.to_string())?;
+    let git =
+        aflyx_sandbox::confinement::resolve_from_canonical(&root, std::path::Path::new(".git"))
+            .map_err(|error| error.to_string())?;
+    let head = match std::fs::read_to_string(git.join("HEAD")) {
+        Ok(head) => head.trim().to_string(),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok("no-git".to_string());
+        }
+        Err(error) => return Err(format!("git HEAD: {error}")),
+    };
+    let current_branch = head.strip_prefix("ref: refs/heads/").map(str::to_string);
+    if let Some(expected) = branch {
+        if current_branch.as_deref() != Some(expected) {
+            return Ok("branch-mismatch".to_string());
+        }
+    }
+    let mut hasher = Sha256::new();
+    hasher.update(head.as_bytes());
+    if let Some(reference) = head.strip_prefix("ref: ") {
+        let ref_path = git.join(reference.trim());
+        match std::fs::read_to_string(&ref_path) {
+            Ok(value) => hasher.update(value.trim().as_bytes()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                if let Ok(packed) = std::fs::read_to_string(git.join("packed-refs")) {
+                    for line in packed.lines() {
+                        if line.ends_with(reference.trim()) {
+                            hasher.update(line.as_bytes());
+                            break;
+                        }
+                    }
                 }
             }
-            Ok(format!("file:{:x}:{total}", hasher))
+            Err(error) => return Err(format!("git ref: {error}")),
         }
-        Ok(_) => Ok("other".to_string()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok("missing".to_string()),
-        Err(error) => Ok(format!("error:{:?}", error.kind())),
     }
+    for relative in paths {
+        let path = aflyx_sandbox::confinement::resolve_from_canonical(&root, relative)
+            .map_err(|error| error.to_string())?;
+        let mut file = match std::fs::File::open(&path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                hasher.update(b"missing:");
+                continue;
+            }
+            Err(error) => return Err(format!("git trigger path: {error}")),
+        };
+        use std::io::Read;
+        let mut buffer = [0u8; 16 * 1024];
+        loop {
+            let read = file.read(&mut buffer).map_err(|error| error.to_string())?;
+            if read == 0 {
+                break;
+            }
+            hasher.update(&buffer[..read]);
+        }
+    }
+    Ok(format!("git:{}", hex::encode(hasher.finalize())))
+}
+
+fn drop_folder_fingerprint(
+    workspace: &str,
+    relative: &std::path::Path,
+) -> std::result::Result<String, String> {
+    use sha2::{Digest, Sha256};
+    if workspace.trim().is_empty() {
+        return Err("workflow has no workspace directory".into());
+    }
+    let root = aflyx_sandbox::confinement::canonical_workspace(std::path::Path::new(workspace))
+        .map_err(|error| error.to_string())?;
+    let path = aflyx_sandbox::confinement::resolve_from_canonical(&root, relative)
+        .map_err(|error| error.to_string())?;
+    let mut entries = Vec::new();
+    match std::fs::read_dir(&path) {
+        Ok(read_dir) => {
+            for entry in read_dir.flatten() {
+                let metadata = match entry.metadata() {
+                    Ok(metadata) if metadata.is_file() => metadata,
+                    _ => continue,
+                };
+                let modified = metadata
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| d.as_millis() as u64)
+                    .unwrap_or(0);
+                entries.push(format!(
+                    "{}:{}:{}",
+                    entry.file_name().to_string_lossy(),
+                    metadata.len(),
+                    modified
+                ));
+            }
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok("missing".to_string());
+        }
+        Err(error) => return Err(format!("drop_folder: {error}")),
+    }
+    entries.sort();
+    let mut hasher = Sha256::new();
+    for entry in &entries {
+        hasher.update(entry.as_bytes());
+        hasher.update(b"\n");
+    }
+    Ok(format!("drop:{}", hex::encode(hasher.finalize())))
 }
 
 fn stored_fingerprint(state: Option<&str>) -> Option<String> {
@@ -364,19 +680,34 @@ pub fn claim_due_workflows(db: &Database, now_ms: i64) -> Result<Vec<ClaimedWork
                         claimed.push(ClaimedWorkflow { workflow, spec });
                     }
                 }
-                Trigger::FileChanged { path, poll_seconds } => {
-                    let poll_ms = i64::try_from(*poll_seconds)
+                Trigger::FileChanged { .. } | Trigger::Git { .. } | Trigger::DropFolder { .. } => {
+                    let poll_seconds = match &spec.trigger {
+                        Trigger::FileChanged { poll_seconds, .. }
+                        | Trigger::Git { poll_seconds, .. }
+                        | Trigger::DropFolder { poll_seconds, .. } => *poll_seconds,
+                        _ => 60,
+                    };
+                    let poll_ms = i64::try_from(poll_seconds)
                         .unwrap_or(60)
                         .saturating_mul(1000)
                         .max(1000);
-                    match file_fingerprint(&workflow.directory, path) {
+                    match trigger_fingerprint(
+                        &workflow,
+                        &spec.trigger,
+                        workflow.trigger_state.as_deref(),
+                    ) {
                         Ok(fingerprint) => {
                             let previous = stored_fingerprint(workflow.trigger_state.as_deref());
-                            let should_run = previous
-                                .as_deref()
-                                .is_some_and(|previous| previous != fingerprint);
-                            let state =
-                                serde_json::json!({ "fingerprint": fingerprint }).to_string();
+                            let should_run = previous.as_deref().is_some_and(|previous| {
+                                previous != fingerprint
+                                    && !(previous == "missing" && fingerprint == "other")
+                            });
+                            let state = match &spec.trigger {
+                                Trigger::FileChanged { path, .. } => {
+                                    state_json_for_file(&workflow.directory, path, &fingerprint)
+                                }
+                                _ => serde_json::json!({ "fingerprint": fingerprint }).to_string(),
+                            };
                             let next = now_ms.saturating_add(poll_ms);
                             let changed = c.execute(
                                 "UPDATE aflyx_local_workflow \
@@ -385,6 +716,18 @@ pub fn claim_due_workflows(db: &Database, now_ms: i64) -> Result<Vec<ClaimedWork
                                 params![workflow.id, old_next, next, state, now_ms],
                             )?;
                             if changed > 0 && should_run {
+                                crate::runs::record_trigger_event_tx(
+                                    c,
+                                    &workflow.id,
+                                    match &spec.trigger {
+                                        Trigger::Git { .. } => "git",
+                                        Trigger::DropFolder { .. } => "drop_folder",
+                                        _ => "file_changed",
+                                    },
+                                    &fingerprint,
+                                    None,
+                                    now_ms,
+                                )?;
                                 claimed.push(ClaimedWorkflow { workflow, spec });
                             }
                         }
@@ -400,10 +743,28 @@ pub fn claim_due_workflows(db: &Database, now_ms: i64) -> Result<Vec<ClaimedWork
                         }
                     }
                 }
+                Trigger::Webhook { .. } | Trigger::Event { .. } => {
+                    c.execute(
+                        "UPDATE aflyx_local_workflow SET next_run_at = 0, time_updated = ?3 \
+                         WHERE id = ?1 AND next_run_at = ?2",
+                        params![workflow.id, old_next, now_ms],
+                    )?;
+                }
             }
         }
         Ok(claimed)
     })
+}
+
+fn state_json_for_file(workspace: &str, relative: &std::path::Path, fingerprint: &str) -> String {
+    if let Ok(root) =
+        aflyx_sandbox::confinement::canonical_workspace(std::path::Path::new(workspace))
+    {
+        if let Ok(path) = aflyx_sandbox::confinement::resolve_from_canonical(&root, relative) {
+            return file_state_json(relative, &path, fingerprint);
+        }
+    }
+    serde_json::json!({ "fingerprint": fingerprint }).to_string()
 }
 
 pub fn start_run(db: &Database, workflow_id: &str) -> Result<String> {

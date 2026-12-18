@@ -26,6 +26,27 @@ async fn execute_claimed(engine: &Arc<Engine>, claimed: ClaimedWorkflow) {
             return;
         }
     };
+    let drop_trigger = claimed.spec.trigger.clone();
+    let drop_files: Vec<String> = if let aflyx_orchestration::spec::Trigger::DropFolder {
+        path,
+        ..
+    } = &drop_trigger
+    {
+        let root =
+            aflyx_sandbox::confinement::canonical_workspace(std::path::Path::new(&directory)).ok();
+        root.and_then(|root| aflyx_sandbox::confinement::resolve_from_canonical(&root, path).ok())
+            .and_then(|dir| std::fs::read_dir(dir).ok())
+            .map(|entries| {
+                entries
+                    .flatten()
+                    .filter(|entry| entry.file_type().map(|t| t.is_file()).unwrap_or(false))
+                    .filter_map(|entry| entry.file_name().into_string().ok())
+                    .collect()
+            })
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
     let executed = engine
         .execute_workflow_native(&workflow_id, &run_id, None, &directory)
         .await;
@@ -39,6 +60,28 @@ async fn execute_claimed(engine: &Arc<Engine>, claimed: ClaimedWorkflow) {
             {
                 tracing::error!(workflow_run = %run_id, %error, "failed to persist scheduled workflow run");
             } else {
+                if success {
+                    if let aflyx_orchestration::spec::Trigger::DropFolder { path, .. } =
+                        &drop_trigger
+                    {
+                        match aflyx_orchestration::runs::archive_drop_files(
+                            &directory,
+                            &workflow_id,
+                            path,
+                            &drop_files,
+                        ) {
+                            Ok(archived) if !archived.is_empty() => tracing::info!(
+                                workflow = %workflow_id,
+                                count = archived.len(),
+                                "drop_folder files archived"
+                            ),
+                            Ok(_) => {}
+                            Err(error) => {
+                                tracing::warn!(workflow = %workflow_id, %error, "drop_folder archive failed")
+                            }
+                        }
+                    }
+                }
                 tracing::info!(
                     workflow = %workflow_id,
                     workflow_run = %run_id,

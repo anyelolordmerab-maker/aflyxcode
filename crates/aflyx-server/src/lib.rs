@@ -57,6 +57,27 @@ pub trait NativeBackend: Send + Sync + 'static {
     ) -> Result<aflyx_orchestration::spec::WorkflowResult, String> {
         Err("workflow execution is not available in this backend".to_string())
     }
+
+    /// Reanuda un run previamente suspendido en una aprobación humana.
+    async fn resume_workflow(
+        &self,
+        _checkpoint_json: String,
+    ) -> Result<aflyx_orchestration::spec::WorkflowResult, String> {
+        Err("workflow resume is not available in this backend".to_string())
+    }
+
+    /// Búsqueda híbrida de memoria (proveedor de embeddings + fallback explícito).
+    async fn search_memory_hybrid(
+        &self,
+        _query: String,
+        _scope: Option<String>,
+        _scope_id: Option<String>,
+        _limit: u32,
+        _semantic_weight: f32,
+        _lexical_weight: f32,
+    ) -> Result<serde_json::Value, String> {
+        Err("hybrid memory search is not available in this backend".to_string())
+    }
 }
 
 /// The OpenAPI document served at `/openapi.json`.

@@ -462,10 +462,12 @@ dependencies = [
  "aflyx-storage",
  "anyhow",
  "chrono",
+ "hex",
  "rusqlite",
  "serde",
  "serde_json",
  "serde_yaml",
+ "sha2",
  "tempfile",
 ]
 

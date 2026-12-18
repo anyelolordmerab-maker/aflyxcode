@@ -5,6 +5,7 @@
 //! es estática y sin efectos secundarios; la contención de rutas dentro del workspace
 //! se verifica otra vez en tiempo de ejecución sobre el sistema de archivos real.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 
 use chrono::{DateTime, Utc};
@@ -12,6 +13,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::cron::CronTrigger;
+use crate::graph::WorkflowGraph;
+use crate::secrets::SecretRef;
 
 pub const MAX_SPEC_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_ACTIONS: usize = 32;
@@ -48,6 +51,74 @@ pub enum Trigger {
         #[serde(default = "default_timezone")]
         timezone: String,
     },
+    /// Cambios en un repositorio Git (post-commit y merges que mueven HEAD/branch).
+    Git {
+        #[serde(default)]
+        branch: Option<String>,
+        #[serde(default)]
+        paths: Vec<PathBuf>,
+        #[serde(default = "default_poll_seconds")]
+        poll_seconds: u64,
+    },
+    /// Carpeta de entrada: detecta ficheros nuevos/modificados dentro del workspace.
+    DropFolder {
+        path: PathBuf,
+        #[serde(default = "default_poll_seconds")]
+        poll_seconds: u64,
+    },
+    /// Webhook HTTP local autenticado por token (se guarda solo su SHA-256).
+    Webhook {
+        #[serde(default = "default_webhook_path")]
+        path: String,
+    },
+    /// Evento interno del bus (notificación del servidor o de otro workflow).
+    Event {
+        topic: String,
+    },
+}
+
+fn default_poll_seconds() -> u64 {
+    60
+}
+
+fn default_webhook_path() -> String {
+    "default".to_string()
+}
+
+/// Operaciones Git acotadas que se ejecutan sin shell (argumentos separados).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum GitOperation {
+    Status,
+    Diff {
+        #[serde(default)]
+        path: Option<PathBuf>,
+        #[serde(default)]
+        staged: bool,
+    },
+    Commit {
+        message: String,
+        #[serde(default)]
+        add_paths: Vec<PathBuf>,
+        #[serde(default)]
+        allow_empty: bool,
+    },
+    Branch {
+        name: String,
+    },
+    Checkout {
+        branch: String,
+        #[serde(default)]
+        create: bool,
+    },
+    Log {
+        #[serde(default = "default_git_log_limit")]
+        limit: u32,
+    },
+}
+
+fn default_git_log_limit() -> u32 {
+    20
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -86,6 +157,136 @@ pub enum Action {
         #[serde(default)]
         input: Value,
     },
+    MoveFile {
+        from: PathBuf,
+        to: PathBuf,
+        #[serde(default)]
+        overwrite: bool,
+    },
+    DeleteFile {
+        path: PathBuf,
+        #[serde(default)]
+        recursive: bool,
+    },
+    Glob {
+        pattern: String,
+        #[serde(default)]
+        limit: Option<u32>,
+    },
+    /// Escribe una plantilla renderizada con `{{ expresión }}` en un fichero del workspace.
+    Template {
+        path: PathBuf,
+        content: String,
+    },
+    Git {
+        operation: GitOperation,
+    },
+    HttpRequest {
+        #[serde(default = "default_http_method")]
+        method: String,
+        url: String,
+        #[serde(default)]
+        headers: BTreeMap<String, String>,
+        #[serde(default)]
+        body: Option<Value>,
+        #[serde(default)]
+        credential: Option<String>,
+        #[serde(default)]
+        timeout_seconds: Option<u64>,
+    },
+    AgentPrompt {
+        prompt: String,
+        #[serde(default)]
+        session_id: Option<String>,
+        #[serde(default = "default_prompt_mode")]
+        mode: String,
+    },
+    Lsp {
+        input: Value,
+    },
+    MemoryRemember {
+        content: String,
+        #[serde(default = "default_memory_kind")]
+        kind: String,
+        #[serde(default)]
+        scope: Option<String>,
+        #[serde(default)]
+        scope_id: Option<String>,
+        #[serde(default)]
+        tags: Vec<String>,
+    },
+    MemorySearch {
+        query: String,
+        #[serde(default)]
+        limit: Option<u32>,
+        #[serde(default)]
+        scope: Option<String>,
+        #[serde(default)]
+        scope_id: Option<String>,
+    },
+    TaskCreate {
+        title: String,
+        #[serde(default)]
+        description: String,
+        #[serde(default)]
+        priority: i64,
+        #[serde(default = "default_task_attempts")]
+        max_attempts: i64,
+    },
+    TaskComplete {
+        id: String,
+        #[serde(default)]
+        output: Option<String>,
+    },
+    /// Transforma datos: `template` ({{ expr }}), `json` (expresión de ruta) o `text`.
+    Transform {
+        #[serde(default = "default_transform_mode")]
+        mode: String,
+        #[serde(default)]
+        template: Option<String>,
+        #[serde(default)]
+        path: Option<String>,
+        #[serde(default)]
+        value: Value,
+    },
+    Notify {
+        message: String,
+        #[serde(default = "default_notify_level")]
+        level: String,
+    },
+    SubWorkflow {
+        workflow_id: String,
+        #[serde(default)]
+        input: Value,
+    },
+    /// Ejecuta un programa Code Mode real del Engine (herramienta `execute`).
+    Codemode {
+        code: String,
+    },
+}
+
+fn default_http_method() -> String {
+    "GET".to_string()
+}
+
+fn default_prompt_mode() -> String {
+    "queue".to_string()
+}
+
+fn default_memory_kind() -> String {
+    "note".to_string()
+}
+
+fn default_task_attempts() -> i64 {
+    1
+}
+
+fn default_transform_mode() -> String {
+    "template".to_string()
+}
+
+fn default_notify_level() -> String {
+    "info".to_string()
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -98,6 +299,15 @@ pub struct WorkflowSpec {
     /// Campo histórico de la especificación; el estado efectivo vive en la tabla.
     #[serde(default)]
     pub enabled: bool,
+    /// Grafo DAG 2.0 opcional. Si está presente, `actions` puede quedar vacío.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub graph: Option<WorkflowGraph>,
+    /// Variables inmutables de la ejecución (`$vars.nombre`).
+    #[serde(default)]
+    pub vars: BTreeMap<String, Value>,
+    /// Referencias a secretos; nunca se persiste el valor, solo el nombre y la fuente.
+    #[serde(default)]
+    pub secrets: Vec<SecretRef>,
 }
 
 impl WorkflowSpec {
@@ -121,8 +331,45 @@ impl WorkflowSpec {
         {
             return Err("workflow name must contain 1..=120 printable bytes".into());
         }
-        if self.actions.is_empty() || self.actions.len() > MAX_ACTIONS {
-            return Err(format!("workflow action count must be 1..={MAX_ACTIONS}"));
+        let has_graph = self.graph.is_some();
+        if (!has_graph && self.actions.is_empty()) || self.actions.len() > MAX_ACTIONS {
+            return Err(format!(
+                "workflow action count must be 1..={MAX_ACTIONS} (or provide a graph)"
+            ));
+        }
+        if let Some(graph) = &self.graph {
+            graph
+                .validate()
+                .map_err(|error| format!("workflow graph: {error}"))?;
+        }
+        let mut var_keys = BTreeSet::new();
+        for (key, value) in &self.vars {
+            if key.is_empty()
+                || key.len() > 64
+                || !key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                || !var_keys.insert(key.as_str())
+            {
+                return Err(format!("invalid workflow variable name {key:?}"));
+            }
+            if value.is_null() {
+                return Err(format!("workflow variable {key:?} cannot be null"));
+            }
+        }
+        let vars_bytes = serde_json::to_vec(&self.vars)
+            .map_err(|e| format!("invalid workflow vars: {e}"))?
+            .len();
+        if vars_bytes > 64 * 1024 {
+            return Err("workflow vars exceed 64 KiB".into());
+        }
+        let mut secret_names = BTreeSet::new();
+        if self.secrets.len() > 32 {
+            return Err("workflow declares more than 32 secrets".into());
+        }
+        for secret in &self.secrets {
+            secret.validate()?;
+            if !secret_names.insert(secret.name.as_str()) {
+                return Err(format!("duplicate secret reference {:?}", secret.name));
+            }
         }
         if self.max_runtime_seconds == 0 || self.max_runtime_seconds > MAX_RUNTIME_SECONDS {
             return Err(format!(
@@ -148,6 +395,52 @@ impl WorkflowSpec {
                     return Err("file_changed poll_seconds must be between 10 and 3600".into());
                 }
                 validate_relative_file(path, "file_changed path")?;
+            }
+            Trigger::Git {
+                branch,
+                paths,
+                poll_seconds,
+            } => {
+                if !(10..=3600).contains(poll_seconds) {
+                    return Err("git poll_seconds must be between 10 and 3600".into());
+                }
+                if let Some(branch) = branch {
+                    validate_git_branch(branch, "git trigger branch")?;
+                }
+                if paths.len() > 64 {
+                    return Err("git trigger allows at most 64 paths".into());
+                }
+                for path in paths {
+                    validate_relative_path(path, "git trigger path")?;
+                }
+            }
+            Trigger::DropFolder { path, poll_seconds } => {
+                if !(10..=3600).contains(poll_seconds) {
+                    return Err("drop_folder poll_seconds must be between 10 and 3600".into());
+                }
+                validate_relative_file(path, "drop_folder path")
+                    .or_else(|_| validate_relative_dir(path, "drop_folder path"))?;
+            }
+            Trigger::Webhook { path } => {
+                if path.is_empty()
+                    || path.len() > 64
+                    || !path
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+                    || path.starts_with('.')
+                {
+                    return Err("webhook path must be a safe slug (1..=64 chars)".into());
+                }
+            }
+            Trigger::Event { topic } => {
+                if topic.is_empty()
+                    || topic.len() > 128
+                    || !topic.bytes().all(|b| {
+                        b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b':')
+                    })
+                {
+                    return Err("event trigger topic is invalid".into());
+                }
             }
             Trigger::Manual | Trigger::Startup => {}
             Trigger::Interval { .. } => {}
@@ -183,14 +476,16 @@ impl WorkflowSpec {
                 })?))
             }
             Trigger::Startup => Ok(Some(now_ms)),
-            Trigger::FileChanged { poll_seconds, .. } => {
+            Trigger::FileChanged { poll_seconds, .. }
+            | Trigger::Git { poll_seconds, .. }
+            | Trigger::DropFolder { poll_seconds, .. } => {
                 let millis = i64::try_from(*poll_seconds)
                     .ok()
                     .and_then(|s| s.checked_mul(1000))
-                    .ok_or_else(|| "file_changed poll interval overflows".to_string())?;
+                    .ok_or_else(|| "poll interval overflows".to_string())?;
                 Ok(Some(now_ms.saturating_add(millis)))
             }
-            Trigger::Manual => Ok(None),
+            Trigger::Manual | Trigger::Webhook { .. } | Trigger::Event { .. } => Ok(None),
         }
     }
 }
@@ -204,10 +499,26 @@ impl Action {
             Action::TermuxApi { .. } => "termux_api",
             Action::Delay { .. } => "delay",
             Action::Tool { .. } => "tool",
+            Action::MoveFile { .. } => "move_file",
+            Action::DeleteFile { .. } => "delete_file",
+            Action::Glob { .. } => "glob",
+            Action::Template { .. } => "template",
+            Action::Git { .. } => "git",
+            Action::HttpRequest { .. } => "http_request",
+            Action::AgentPrompt { .. } => "agent_prompt",
+            Action::Lsp { .. } => "lsp",
+            Action::MemoryRemember { .. } => "memory_remember",
+            Action::MemorySearch { .. } => "memory_search",
+            Action::TaskCreate { .. } => "task_create",
+            Action::TaskComplete { .. } => "task_complete",
+            Action::Transform { .. } => "transform",
+            Action::Notify { .. } => "notify",
+            Action::SubWorkflow { .. } => "sub_workflow",
+            Action::Codemode { .. } => "codemode",
         }
     }
 
-    fn validate(&self, max_runtime_seconds: u64) -> Result<(), String> {
+    pub(crate) fn validate(&self, max_runtime_seconds: u64) -> Result<(), String> {
         match self {
             Action::Process {
                 program,
@@ -269,21 +580,403 @@ impl Action {
                 }
             }
             Action::Tool { tool, input } => {
-                if tool.is_empty()
-                    || tool.len() > 128
-                    || !tool.bytes().all(|b| {
-                        b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b':')
-                    })
-                {
-                    return Err("tool action has an invalid tool name".into());
-                }
+                validate_tool_name(tool)?;
                 if !(input.is_object() || input.is_null()) {
                     return Err("tool action input must be an object".into());
+                }
+            }
+            Action::MoveFile { from, to, .. } => {
+                validate_relative_file(from, "move_file from")?;
+                validate_relative_file(to, "move_file to")?;
+            }
+            Action::DeleteFile { path, recursive } => {
+                if *recursive {
+                    validate_relative_path(path, "delete_file path")?;
+                } else {
+                    validate_relative_file(path, "delete_file path")?;
+                }
+            }
+            Action::Glob { pattern, limit } => {
+                if pattern.is_empty() || pattern.len() > 512 || pattern.contains('\0') {
+                    return Err("glob pattern length is invalid".into());
+                }
+                validate_relative_pattern(pattern, "glob pattern")?;
+                if let Some(limit) = limit {
+                    if *limit == 0 || *limit > 1_000 {
+                        return Err("glob limit must be between 1 and 1000".into());
+                    }
+                }
+            }
+            Action::Template { path, content } => {
+                validate_relative_file(path, "template path")?;
+                if content.len() > MAX_WRITE_BYTES || content.contains('\0') {
+                    return Err(format!(
+                        "template content exceeds {MAX_WRITE_BYTES} bytes or contains NUL"
+                    ));
+                }
+                crate::expr::validate_template_syntax(content)?;
+            }
+            Action::Git { operation } => validate_git_operation(operation)?,
+            Action::HttpRequest {
+                method,
+                url,
+                headers,
+                body,
+                credential,
+                timeout_seconds,
+            } => {
+                validate_http_request(
+                    method,
+                    url,
+                    headers,
+                    body,
+                    credential.as_deref(),
+                    *timeout_seconds,
+                    max_runtime_seconds,
+                )?;
+            }
+            Action::AgentPrompt {
+                prompt,
+                session_id,
+                mode,
+            } => {
+                if prompt.trim().is_empty()
+                    || prompt.len() > 32 * 1024
+                    || prompt.contains('\0')
+                    || prompt
+                        .chars()
+                        .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+                {
+                    return Err("agent_prompt must be 1..=32768 printable bytes".into());
+                }
+                if let Some(id) = session_id {
+                    if id.is_empty()
+                        || id.len() > 200
+                        || !id
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+                    {
+                        return Err("agent_prompt session_id is invalid".into());
+                    }
+                }
+                if !matches!(mode.as_str(), "queue" | "steer") {
+                    return Err("agent_prompt mode must be queue or steer".into());
+                }
+            }
+            Action::Lsp { input } => {
+                if !input.is_object() {
+                    return Err("lsp action input must be an object".into());
+                }
+                let bytes = serde_json::to_vec(input).map_err(|e| e.to_string())?.len();
+                if bytes > 64 * 1024 {
+                    return Err("lsp action input exceeds 64 KiB".into());
+                }
+            }
+            Action::MemoryRemember {
+                content,
+                kind,
+                scope,
+                scope_id,
+                tags,
+            } => {
+                if content.trim().is_empty() || content.len() > 100_000 || content.contains('\0') {
+                    return Err("memory_remember content must be 1..=100000 bytes".into());
+                }
+                validate_slug(kind, "memory kind", 64)?;
+                if let Some(scope) = scope {
+                    validate_slug(scope, "memory scope", 64)?;
+                }
+                if let Some(scope_id) = scope_id {
+                    validate_text_label(scope_id, "memory scope_id", 200)?;
+                }
+                if tags.len() > 32
+                    || tags.iter().any(|tag| {
+                        tag.is_empty() || tag.len() > 64 || tag.chars().any(char::is_control)
+                    })
+                {
+                    return Err("memory tags are invalid or exceed 32".into());
+                }
+            }
+            Action::MemorySearch {
+                query,
+                limit,
+                scope,
+                scope_id,
+            } => {
+                if query.trim().is_empty() || query.len() > 2048 || query.contains('\0') {
+                    return Err("memory_search query must be 1..=2048 bytes".into());
+                }
+                if let Some(limit) = limit {
+                    if *limit == 0 || *limit > 100 {
+                        return Err("memory_search limit must be between 1 and 100".into());
+                    }
+                }
+                if let Some(scope) = scope {
+                    validate_slug(scope, "memory scope", 64)?;
+                }
+                if let Some(scope_id) = scope_id {
+                    validate_text_label(scope_id, "memory scope_id", 200)?;
+                }
+            }
+            Action::TaskCreate {
+                title,
+                description,
+                max_attempts,
+                ..
+            } => {
+                validate_text_label(title, "task title", 200)?;
+                if description.len() > 20_000 || description.contains('\0') {
+                    return Err("task description exceeds 20000 bytes".into());
+                }
+                if !(1..=100).contains(max_attempts) {
+                    return Err("task max_attempts must be between 1 and 100".into());
+                }
+            }
+            Action::TaskComplete { id, output } => {
+                validate_text_label(id, "task id", 200)?;
+                if output
+                    .as_ref()
+                    .is_some_and(|o| o.len() > 1024 * 1024 || o.contains('\0'))
+                {
+                    return Err("task output is too large or contains NUL".into());
+                }
+            }
+            Action::Transform {
+                mode,
+                template,
+                path,
+                value,
+            } => {
+                if !matches!(mode.as_str(), "template" | "json" | "text") {
+                    return Err("transform mode must be template, json or text".into());
+                }
+                if mode == "template" {
+                    let template = template
+                        .as_deref()
+                        .ok_or_else(|| "transform template mode requires template".to_string())?;
+                    if template.len() > 256 * 1024 {
+                        return Err("transform template exceeds 256 KiB".into());
+                    }
+                    crate::expr::validate_template_syntax(template)?;
+                }
+                if mode == "json" {
+                    let path = path
+                        .as_deref()
+                        .ok_or_else(|| "transform json mode requires path".to_string())?;
+                    crate::expr::validate(path)?;
+                }
+                let size = serde_json::to_vec(value).map_err(|e| e.to_string())?.len();
+                if size > 1024 * 1024 {
+                    return Err("transform value exceeds 1 MiB".into());
+                }
+            }
+            Action::Notify { message, level } => {
+                if message.trim().is_empty()
+                    || message.len() > 2000
+                    || message.contains('\0')
+                    || message.chars().any(char::is_control)
+                {
+                    return Err("notify message must be 1..=2000 printable bytes".into());
+                }
+                if !matches!(level.as_str(), "info" | "success" | "warning" | "error") {
+                    return Err("notify level must be info, success, warning or error".into());
+                }
+            }
+            Action::SubWorkflow { workflow_id, input } => {
+                validate_text_label(workflow_id, "sub_workflow workflow_id", 200)?;
+                if !input.is_object() && !input.is_null() {
+                    return Err("sub_workflow input must be an object".into());
+                }
+            }
+            Action::Codemode { code } => {
+                if code.is_empty() || code.len() > 64 * 1024 || code.contains('\0') {
+                    return Err("codemode code must be 1..=65536 bytes".into());
                 }
             }
         }
         Ok(())
     }
+}
+
+fn validate_tool_name(tool: &str) -> Result<(), String> {
+    if tool.is_empty()
+        || tool.len() > 128
+        || !tool
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b':'))
+    {
+        return Err("tool action has an invalid tool name".into());
+    }
+    Ok(())
+}
+
+fn validate_slug(value: &str, label: &str, max: usize) -> Result<(), String> {
+    if value.is_empty()
+        || value.len() > max
+        || !value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+    {
+        return Err(format!("{label} is invalid"));
+    }
+    Ok(())
+}
+
+fn validate_text_label(value: &str, label: &str, max: usize) -> Result<(), String> {
+    if value.trim().is_empty() || value.len() > max || value.chars().any(char::is_control) {
+        return Err(format!("{label} must contain 1..={max} printable bytes"));
+    }
+    Ok(())
+}
+
+fn validate_relative_path(path: &Path, label: &str) -> Result<(), String> {
+    validate_relative_components(path, label).map(|_| ())
+}
+
+fn validate_relative_pattern(pattern: &str, label: &str) -> Result<(), String> {
+    if pattern.starts_with('/')
+        || pattern.contains('\\')
+        || pattern.split('/').any(|part| part == "..")
+    {
+        return Err(format!("{label} must be a relative workspace glob"));
+    }
+    for part in pattern.split('/') {
+        if part.len() > 255 || part.contains('\0') {
+            return Err(format!("{label} has an invalid segment"));
+        }
+    }
+    Ok(())
+}
+
+fn validate_git_branch(branch: &str, label: &str) -> Result<(), String> {
+    if branch.is_empty() || branch.len() > 128 {
+        return Err(format!("{label} length is invalid"));
+    }
+    if branch.starts_with('-')
+        || branch.starts_with('.')
+        || branch.ends_with('.')
+        || branch.ends_with('/')
+        || branch.ends_with(".lock")
+        || branch.contains("..")
+        || branch.contains("@{")
+        || branch.contains("//")
+        || branch.chars().any(|c| {
+            c.is_control()
+                || c.is_whitespace()
+                || matches!(c, '~' | '^' | ':' | '?' | '*' | '[' | '\\')
+        })
+    {
+        return Err(format!("{label} is not a safe git branch name"));
+    }
+    Ok(())
+}
+
+fn validate_git_operation(operation: &GitOperation) -> Result<(), String> {
+    match operation {
+        GitOperation::Status | GitOperation::Branch { .. } => {
+            if let GitOperation::Branch { name } = operation {
+                validate_git_branch(name, "git branch name")?;
+            }
+        }
+        GitOperation::Diff { path, .. } => {
+            if let Some(path) = path {
+                validate_relative_file(path, "git diff path")?;
+            }
+        }
+        GitOperation::Commit {
+            message, add_paths, ..
+        } => {
+            if message.trim().is_empty()
+                || message.len() > 2000
+                || message.contains('\0')
+                || message.chars().any(|c| c.is_control() && c != '\n')
+            {
+                return Err("git commit message must be 1..=2000 printable bytes".into());
+            }
+            if add_paths.len() > 128 {
+                return Err("git commit add_paths exceeds 128 entries".into());
+            }
+            for path in add_paths {
+                validate_relative_path(path, "git commit add_paths entry")?;
+            }
+        }
+        GitOperation::Checkout { branch, .. } => {
+            validate_git_branch(branch, "git checkout branch")?;
+        }
+        GitOperation::Log { limit } => {
+            if *limit == 0 || *limit > 200 {
+                return Err("git log limit must be between 1 and 200".into());
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_http_request(
+    method: &str,
+    url: &str,
+    headers: &BTreeMap<String, String>,
+    body: &Option<Value>,
+    credential: Option<&str>,
+    timeout_seconds: Option<u64>,
+    max_runtime_seconds: u64,
+) -> Result<(), String> {
+    let method = method.to_ascii_uppercase();
+    if !matches!(
+        method.as_str(),
+        "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD"
+    ) {
+        return Err("http_request method is not allowed".into());
+    }
+    if url.len() > 2048 || url.chars().any(char::is_control) || url.contains(char::is_whitespace) {
+        return Err("http_request url is invalid".into());
+    }
+    let rest = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))
+        .ok_or_else(|| "http_request url must use http:// or https://".to_string())?;
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.is_empty() || authority.contains('@') {
+        return Err("http_request url must have a host and no embedded credentials".into());
+    }
+    if headers.len() > 32 {
+        return Err("http_request allows at most 32 headers".into());
+    }
+    for (name, value) in headers {
+        if name.is_empty()
+            || name.len() > 128
+            || !name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+        {
+            return Err(format!("http_request header name {name:?} is invalid"));
+        }
+        if value.len() > 4096 || value.contains(['\r', '\n', '\0']) {
+            return Err(format!("http_request header {name:?} has an invalid value"));
+        }
+    }
+    if let Some(credential) = credential {
+        if credential.is_empty()
+            || credential.len() > 64
+            || !credential
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+        {
+            return Err("http_request credential reference is invalid".into());
+        }
+    }
+    if let Some(body) = body {
+        let size = serde_json::to_vec(body).map_err(|e| e.to_string())?.len();
+        if size > 1024 * 1024 {
+            return Err("http_request body exceeds 1 MiB".into());
+        }
+    }
+    if let Some(timeout) = timeout_seconds {
+        if timeout == 0 || timeout > max_runtime_seconds || timeout > 300 {
+            return Err("http_request timeout exceeds the workflow deadline".into());
+        }
+    }
+    Ok(())
 }
 
 fn is_shell_interpreter(program: &str) -> bool {

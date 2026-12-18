@@ -3,12 +3,15 @@
 //! Las consultas de usuario se convierten en términos FTS5 entrecomillados para que
 //! operadores o comillas hostiles se traten como texto y nunca rompan la búsqueda.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use aflyx_storage::Database;
 use anyhow::Result;
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{self};
+use crate::vector::{self, FALLBACK_MODEL, HybridWeights};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Memory {
@@ -87,6 +90,9 @@ pub fn remember(
     }
     let id = aflyx_schema::id::ascending("mem");
     let ts = now();
+    let content_hash = content_hash(content);
+    let fallback = vector::fallback_embedding(content);
+    let embedding = vector::encode_vector(&fallback).map_err(error::invalid)?;
     let mem = Memory {
         id,
         scope: scope.to_string(),
@@ -100,12 +106,12 @@ pub fn remember(
         superseded_by: None,
         forgotten_at: None,
     };
-    db.with(|c| {
+    db.immediate(|c| {
         c.execute(
             "INSERT INTO aflyx_memory \
              (id, scope, scope_id, kind, content, source, confidence, time_created, expires_at, \
-              superseded_by, forgotten_at) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, NULL, NULL)",
+              superseded_by, forgotten_at, content_hash, embedding, embedding_model) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, NULL, NULL, ?10, ?11, ?12)",
             params![
                 mem.id,
                 mem.scope,
@@ -115,11 +121,280 @@ pub fn remember(
                 mem.source,
                 mem.confidence,
                 mem.time_created,
-                mem.expires_at
+                mem.expires_at,
+                content_hash,
+                embedding,
+                FALLBACK_MODEL
             ],
-        )
+        )?;
+        c.execute(
+            "INSERT INTO aflyx_memory_hash (memory_id, model, content_hash, dim, embedding, updated_at) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                mem.id,
+                FALLBACK_MODEL,
+                content_hash,
+                fallback.len() as i64,
+                embedding,
+                ts
+            ],
+        )?;
+        Ok(())
     })?;
     Ok(mem)
+}
+
+fn content_hash(content: &str) -> String {
+    use sha2::{Digest, Sha256};
+    hex::encode(Sha256::digest(content.as_bytes()))
+}
+
+fn validate_model(model: &str) -> Result<()> {
+    if model.is_empty()
+        || model.len() > 128
+        || !model
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b':' | b'/'))
+    {
+        return Err(error::invalid("embedding model name is invalid"));
+    }
+    Ok(())
+}
+
+/// Guarda un embedding (externo o local) para una memoria y actualiza la caché
+/// por hash de contenido. Devuelve el modelo y la dimensión normalizada.
+pub fn store_embedding(
+    db: &Database,
+    memory_id: &str,
+    model: &str,
+    values: &[f32],
+) -> Result<(String, usize)> {
+    validate_label(memory_id, "memory id", 200)?;
+    validate_model(model)?;
+    let vector = vector::validate_vector(values).map_err(error::invalid)?;
+    let bytes = vector::encode_vector(&vector).map_err(error::invalid)?;
+    let ts = now();
+    db.immediate(|c| {
+        let content: Option<String> = c
+            .query_row(
+                "SELECT content FROM aflyx_memory WHERE id = ?1 AND forgotten_at IS NULL",
+                params![memory_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(content) = content else {
+            return Err(error::not_found("memory not found"));
+        };
+        let hash = content_hash(&content);
+        c.execute(
+            "UPDATE aflyx_memory SET content_hash = ?2, embedding = ?3, embedding_model = ?4 \
+             WHERE id = ?1",
+            params![memory_id, hash, bytes, model],
+        )?;
+        c.execute(
+            "INSERT INTO aflyx_memory_hash (memory_id, model, content_hash, dim, embedding, updated_at) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6) \
+             ON CONFLICT(memory_id, model) DO UPDATE SET \
+               content_hash = excluded.content_hash, dim = excluded.dim, \
+               embedding = excluded.embedding, updated_at = excluded.updated_at",
+            params![memory_id, model, hash, vector.len() as i64, bytes, ts],
+        )?;
+        Ok(())
+    })?;
+    Ok((model.to_string(), vector.len()))
+}
+
+pub fn get_embedding(db: &Database, memory_id: &str, model: &str) -> Result<Option<Vec<f32>>> {
+    validate_label(memory_id, "memory id", 200)?;
+    validate_model(model)?;
+    let row: Option<(String, Vec<u8>)> = db.with(|c| {
+        c.query_row(
+            "SELECT content_hash, embedding FROM aflyx_memory_hash \
+             WHERE memory_id = ?1 AND model = ?2",
+            params![memory_id, model],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()
+    })?;
+    let Some((stored_hash, bytes)) = row else {
+        return Ok(None);
+    };
+    let Some(memory) = get_memory(db, memory_id)? else {
+        return Ok(None);
+    };
+    if stored_hash != content_hash(&memory.content) {
+        return Ok(None);
+    }
+    vector::decode_vector(&bytes)
+        .map(Some)
+        .map_err(error::invalid)
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HybridHit {
+    pub memory: Memory,
+    pub score: f32,
+    pub lexical_score: f32,
+    pub semantic_score: f32,
+    pub model: String,
+    pub fallback: bool,
+}
+
+#[derive(Clone, Debug)]
+struct VectorCacheEntry {
+    content_hash: String,
+    embedding: Vec<u8>,
+}
+
+fn load_active_for_search(
+    c: &Connection,
+    scope: Option<&str>,
+    scope_id: Option<&str>,
+    limit: usize,
+) -> rusqlite::Result<Vec<Memory>> {
+    let ts = now();
+    let mut stmt = c.prepare(&format!(
+        "SELECT {MEMORY_COLS} FROM aflyx_memory \
+         WHERE forgotten_at IS NULL AND superseded_by IS NULL \
+           AND (expires_at IS NULL OR expires_at > ?1) \
+           AND (?2 IS NULL OR scope = ?2) \
+           AND (?3 IS NULL OR scope_id = ?3) \
+         ORDER BY time_created DESC, id DESC LIMIT ?4"
+    ))?;
+    let rows = stmt.query_map(params![ts, scope, scope_id, limit as i64], memory_from_row)?;
+    rows.collect()
+}
+
+fn load_vector_cache(
+    c: &Connection,
+    model: &str,
+) -> rusqlite::Result<BTreeMap<String, VectorCacheEntry>> {
+    let mut stmt = c.prepare(
+        "SELECT memory_id, content_hash, embedding FROM aflyx_memory_hash WHERE model = ?1",
+    )?;
+    let rows = stmt.query_map(params![model], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            VectorCacheEntry {
+                content_hash: r.get(1)?,
+                embedding: r.get(2)?,
+            },
+        ))
+    })?;
+    let mut map = BTreeMap::new();
+    for row in rows {
+        let (id, entry) = row?;
+        map.insert(id, entry);
+    }
+    Ok(map)
+}
+
+/// Búsqueda híbrida: candidatos léxicos reales de FTS5 + similitud semántica
+/// (embedding suministrado o fallback determinista `hash-v1`), con fusión
+/// ponderada configurable y desglose de scores para UI/API.
+pub fn search_memories_hybrid(
+    db: &Database,
+    query: &str,
+    scope: Option<&str>,
+    scope_id: Option<&str>,
+    limit: u32,
+    query_embedding: Option<(&str, &[f32])>,
+    weights: HybridWeights,
+) -> Result<Vec<HybridHit>> {
+    if query.len() > MAX_QUERY || query.contains('\0') {
+        return Err(error::invalid(format!(
+            "search query exceeds {MAX_QUERY} bytes"
+        )));
+    }
+    if let Some(scope) = scope {
+        validate_label(scope, "scope", 64)?;
+    }
+    if let Some(scope_id) = scope_id {
+        validate_label(scope_id, "scope_id", 200)?;
+    }
+    let (semantic_weight, lexical_weight) = weights.normalized().map_err(error::invalid)?;
+    let (model, fallback, query_vector) = match query_embedding {
+        Some((model, values)) => {
+            validate_model(model)?;
+            (
+                model.to_string(),
+                model == FALLBACK_MODEL,
+                vector::validate_vector(values).map_err(error::invalid)?,
+            )
+        }
+        None => (
+            FALLBACK_MODEL.to_string(),
+            true,
+            vector::fallback_embedding(query),
+        ),
+    };
+    let limit = limit.clamp(1, 200) as usize;
+    let lexical_hits = if query.trim().is_empty() {
+        Vec::new()
+    } else {
+        search_memories(db, query, scope, scope_id, (limit * 4).min(500) as u32)?
+    };
+    let lexical_scores: BTreeMap<String, f32> = {
+        let total = lexical_hits.len().max(1) as f32;
+        lexical_hits
+            .iter()
+            .enumerate()
+            .map(|(rank, memory)| (memory.id.clone(), 1.0 - (rank as f32 / total) * 0.5))
+            .collect()
+    };
+    let (mut candidates, cache) = db.with(|c| {
+        let candidates = load_active_for_search(c, scope, scope_id, 2_000)?;
+        let cache = load_vector_cache(c, &model)?;
+        Ok((candidates, cache))
+    })?;
+    let mut known: BTreeSet<String> = candidates.iter().map(|m| m.id.clone()).collect();
+    for memory in lexical_hits {
+        if known.insert(memory.id.clone()) {
+            candidates.push(memory);
+        }
+    }
+    let mut hits = Vec::new();
+    for memory in candidates {
+        let current_hash = content_hash(&memory.content);
+        let embedding = cache
+            .get(&memory.id)
+            .filter(|entry| entry.content_hash == current_hash)
+            .map(|entry| vector::decode_vector(&entry.embedding))
+            .transpose()
+            .map_err(error::invalid)?;
+        let embedding = match embedding {
+            Some(vector) => Some(vector),
+            None if model == FALLBACK_MODEL => Some(vector::fallback_embedding(&memory.content)),
+            None => None,
+        };
+        let semantic_score = embedding
+            .as_deref()
+            .map(|embedding| vector::cosine(&query_vector, embedding).max(0.0))
+            .unwrap_or(0.0);
+        let lexical_score = lexical_scores.get(&memory.id).copied().unwrap_or(0.0);
+        let score = semantic_score * semantic_weight + lexical_score * lexical_weight;
+        if score <= 0.0 {
+            continue;
+        }
+        hits.push(HybridHit {
+            memory,
+            score,
+            lexical_score,
+            semantic_score,
+            model: model.clone(),
+            fallback,
+        });
+    }
+    hits.sort_by(|left, right| {
+        right
+            .score
+            .partial_cmp(&left.score)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| right.memory.time_created.cmp(&left.memory.time_created))
+            .then_with(|| left.memory.id.cmp(&right.memory.id))
+    });
+    hits.truncate(limit);
+    Ok(hits)
 }
 
 pub fn get_memory(db: &Database, id: &str) -> Result<Option<Memory>> {
@@ -424,5 +699,135 @@ mod tests {
         assert!(remember(&db, "", "p", "fact", "x", "user", 1.0, None).is_err());
         assert!(remember(&db, "p", "p", "fact", "x", "user", f64::NAN, None).is_err());
         assert!(remember(&db, "p", "p", "fact", "x", "user", 1.5, None).is_err());
+    }
+
+    #[test]
+    fn hybrid_combines_fts5_and_weighted_vectors_with_breakdown() {
+        let db = Database::memory().unwrap();
+        let lexical = remember(
+            &db,
+            "project",
+            "p1",
+            "fact",
+            "rust compiler notes",
+            "user",
+            1.0,
+            None,
+        )
+        .unwrap();
+        let semantic = remember(
+            &db,
+            "project",
+            "p1",
+            "fact",
+            "notas de despliegue",
+            "user",
+            1.0,
+            None,
+        )
+        .unwrap();
+        let model = "test-embed";
+        store_embedding(&db, &lexical.id, model, &[1.0, 0.0]).unwrap();
+        store_embedding(&db, &semantic.id, model, &[0.0, 1.0]).unwrap();
+        assert_eq!(
+            get_embedding(&db, &lexical.id, model)
+                .unwrap()
+                .unwrap()
+                .len(),
+            2
+        );
+        assert!(
+            get_embedding(&db, &lexical.id, "other-model")
+                .unwrap()
+                .is_none()
+        );
+
+        let query_vector = [0.0f32, 1.0];
+        let semantic_first = search_memories_hybrid(
+            &db,
+            "rust",
+            Some("project"),
+            Some("p1"),
+            10,
+            Some((model, &query_vector)),
+            HybridWeights {
+                semantic: 0.8,
+                lexical: 0.2,
+            },
+        )
+        .unwrap();
+        assert_eq!(semantic_first[0].memory.id, semantic.id);
+        assert_eq!(semantic_first[0].semantic_score, 1.0);
+        assert_eq!(semantic_first[0].lexical_score, 0.0);
+        let lexical_hit = semantic_first
+            .iter()
+            .find(|hit| hit.memory.id == lexical.id)
+            .unwrap();
+        assert_eq!(lexical_hit.lexical_score, 1.0);
+        assert_eq!(lexical_hit.semantic_score, 0.0);
+        assert!(!semantic_first[0].fallback);
+
+        let lexical_first = search_memories_hybrid(
+            &db,
+            "rust",
+            Some("project"),
+            Some("p1"),
+            10,
+            Some((model, &query_vector)),
+            HybridWeights {
+                semantic: 0.2,
+                lexical: 0.8,
+            },
+        )
+        .unwrap();
+        assert_eq!(lexical_first[0].memory.id, lexical.id);
+        assert!(lexical_first[0].score > lexical_first[1].score);
+
+        // Sin embedding externo: fallback determinista explícito y real.
+        let fallback = search_memories_hybrid(
+            &db,
+            "rust compiler",
+            Some("project"),
+            Some("p1"),
+            10,
+            None,
+            HybridWeights::default(),
+        )
+        .unwrap();
+        assert!(!fallback.is_empty());
+        assert!(
+            fallback
+                .iter()
+                .all(|hit| hit.fallback && hit.model == FALLBACK_MODEL)
+        );
+        assert_eq!(fallback[0].memory.id, lexical.id);
+        assert!(fallback[0].lexical_score > 0.0);
+
+        // Caché obsoleta (hash no coincide) no se usa como vector válido.
+        db.with(|c| {
+            c.execute(
+                "UPDATE aflyx_memory_hash SET content_hash = 'stale' WHERE memory_id = ?1 AND model = ?2",
+                params![semantic.id, model],
+            )
+        })
+        .unwrap();
+        assert!(get_embedding(&db, &semantic.id, model).unwrap().is_none());
+        let stale = search_memories_hybrid(
+            &db,
+            "rust",
+            Some("project"),
+            Some("p1"),
+            10,
+            Some((model, &query_vector)),
+            HybridWeights {
+                semantic: 1.0,
+                lexical: 0.0,
+            },
+        )
+        .unwrap();
+        assert!(stale.iter().all(|hit| hit.memory.id != semantic.id));
+        assert!(store_embedding(&db, &lexical.id, "../bad", &[1.0]).is_err());
+        assert!(store_embedding(&db, "missing", model, &[1.0]).is_err());
+        assert!(store_embedding(&db, &lexical.id, model, &[0.0, 0.0]).is_err());
     }
 }

@@ -91,6 +91,39 @@ impl aflyx_server::NativeBackend for Engine {
         self.execute_workflow_native(&workflow_id, &run_id, session_id.as_deref(), &directory)
             .await
     }
+
+    async fn resume_workflow(
+        &self,
+        checkpoint_json: String,
+    ) -> Result<aflyx_orchestration::spec::WorkflowResult, String> {
+        let checkpoint: aflyx_orchestration::runs::Checkpoint =
+            serde_json::from_str(&checkpoint_json)
+                .map_err(|e| format!("invalid checkpoint: {e}"))?;
+        self.resume_workflow_checkpoint(&checkpoint).await
+    }
+
+    async fn search_memory_hybrid(
+        &self,
+        query: String,
+        scope: Option<String>,
+        scope_id: Option<String>,
+        limit: u32,
+        semantic_weight: f32,
+        lexical_weight: f32,
+    ) -> Result<serde_json::Value, String> {
+        let weights = aflyx_orchestration::vector::HybridWeights {
+            semantic: semantic_weight,
+            lexical: lexical_weight,
+        };
+        self.search_memory_hybrid_native(
+            &query,
+            scope.as_deref(),
+            scope_id.as_deref(),
+            limit,
+            weights,
+        )
+        .await
+    }
 }
 
 #[async_trait]

@@ -7,6 +7,7 @@ pub mod blobs;
 mod browser_tunnel;
 pub mod catalog;
 mod client_mcp;
+pub mod embeddings;
 pub mod engine;
 pub mod file_watch;
 pub mod fs;
@@ -24,6 +25,7 @@ pub mod stats;
 pub mod store;
 pub mod util;
 pub mod vcs_watch;
+pub mod workflow_graph;
 pub mod workflow_scheduler;
 
 use std::sync::Arc;

@@ -50,6 +50,29 @@ impl Engine {
         let effective_runtime = spec
             .max_runtime_seconds
             .min(sandbox.config().max_runtime_seconds);
+        let needs_graph = spec.graph.is_some()
+            || spec.actions.iter().any(|action| {
+                !matches!(
+                    action,
+                    Action::Process { .. }
+                        | Action::WriteFile { .. }
+                        | Action::CopyFile { .. }
+                        | Action::TermuxApi { .. }
+                        | Action::Delay { .. }
+                        | Action::Tool { .. }
+                )
+            });
+        if needs_graph {
+            return self
+                .execute_workflow_graph_native(
+                    workflow_id,
+                    run_id,
+                    Some(&session_id),
+                    directory,
+                    None,
+                )
+                .await;
+        }
 
         let mut result = WorkflowResult {
             run_id: run_id.to_string(),
@@ -87,7 +110,7 @@ impl Engine {
         Ok(result)
     }
 
-    async fn resolve_workflow_session(
+    pub(crate) async fn resolve_workflow_session(
         &self,
         session_id: Option<&str>,
         directory: &str,
@@ -141,7 +164,7 @@ fn canonical_workspace(directory: &str) -> Result<PathBuf, String> {
     aflyx_sandbox::canonical_workspace(path).map_err(|e| e.to_string())
 }
 
-fn truncate_text(text: &str, limit: usize) -> String {
+pub(crate) fn truncate_text(text: &str, limit: usize) -> String {
     if text.len() <= limit {
         return text.to_string();
     }
@@ -325,7 +348,7 @@ async fn run_actions(
     Ok(())
 }
 
-fn build_invocation(
+pub(crate) fn build_invocation(
     action: &Action,
     root: &Path,
     sandbox: &Sandbox,
@@ -455,10 +478,32 @@ fn build_invocation(
             Ok((tool.clone(), tool_input, None, tool == "shell"))
         }
         Action::Delay { .. } => Err("delay is handled by the executor".to_string()),
+        _ => Err(format!(
+            "action kind {:?} is handled by the workflow graph engine",
+            action.kind()
+        )),
     }
 }
 
-fn classify_tool_run(
+impl Engine {
+    /// Reanuda un run suspendido en una aprobación ya decidida, usando el checkpoint
+    /// guardado y la misma revisión (la API valida la decisión antes de llamar aquí).
+    pub(crate) async fn resume_workflow_checkpoint(
+        &self,
+        checkpoint: &aflyx_orchestration::runs::Checkpoint,
+    ) -> Result<WorkflowResult, String> {
+        self.execute_workflow_graph_native(
+            &checkpoint.workflow_id,
+            &checkpoint.run_id,
+            checkpoint.session_id.as_deref(),
+            &checkpoint.directory,
+            Some(checkpoint),
+        )
+        .await
+    }
+}
+
+pub(crate) fn classify_tool_run(
     run: ToolRun,
     check_exit: bool,
 ) -> (

@@ -142,6 +142,10 @@ fn flag(key: &'static str, name: &'static str, prim: Prim, arity: Arity) -> Flag
     }
 }
 
+fn required_flag(key: &'static str, name: &'static str, prim: Prim, desc: &'static str) -> Param {
+    flag(key, name, prim, Arity::Optional).desc(desc).p()
+}
+
 impl FlagDef {
     fn alias(mut self, a: &'static str) -> Self {
         self.alias = Some(a);
@@ -863,6 +867,99 @@ fn orchestration_workflow_cmd() -> Cmd {
                     string("session", "session")
                         .desc("Existing session ID (same workspace)")
                         .p(),
+                    boolean("watch", "watch")
+                        .desc("Wait and report node/approval progress")
+                        .p(),
+                    boolean("interactive", "interactive")
+                        .desc("Ask before approving/denying suspended nodes")
+                        .p(),
+                ],
+            ),
+            cmd(
+                "graph",
+                "Show the workflow DAG (nodes and edges)",
+                vec![arg("id", "id", "Workflow ID", ArgMode::Required)],
+            ),
+            cmd(
+                "versions",
+                "List workflow revisions",
+                vec![
+                    arg("id", "id", "Workflow ID", ArgMode::Required),
+                    flag(
+                        "limit",
+                        "limit",
+                        Prim::Int(IntCheck::Between(1, 200)),
+                        Arity::Optional,
+                    )
+                    .p(),
+                ],
+            ),
+            cmd(
+                "restore",
+                "Restore a previous workflow revision (requires approval again)",
+                vec![
+                    arg("id", "id", "Workflow ID", ArgMode::Required),
+                    required_flag("revision", "revision", Prim::Int(IntCheck::Any), "Revision"),
+                ],
+            ),
+            cmd(
+                "diff",
+                "Diff two workflow revisions",
+                vec![
+                    arg("id", "id", "Workflow ID", ArgMode::Required),
+                    required_flag("from", "from", Prim::Int(IntCheck::Any), "From revision"),
+                    required_flag("to", "to", Prim::Int(IntCheck::Any), "To revision"),
+                ],
+            ),
+            cmd(
+                "nodes",
+                "List node runs and logs for a workflow run",
+                vec![arg("runId", "run-id", "Run ID", ArgMode::Required)],
+            ),
+            cmd(
+                "approvals",
+                "List human approvals",
+                vec![
+                    string("status", "status").p(),
+                    string("runId", "run-id").p(),
+                    string("workflowId", "workflow-id").p(),
+                    flag(
+                        "limit",
+                        "limit",
+                        Prim::Int(IntCheck::Between(1, 500)),
+                        Arity::Optional,
+                    )
+                    .p(),
+                ],
+            ),
+            cmd(
+                "approve",
+                "Approve a pending approval and resume its run",
+                vec![
+                    arg("id", "id", "Approval ID", ArgMode::Required),
+                    string("reason", "reason").p(),
+                ],
+            ),
+            cmd(
+                "deny",
+                "Deny a pending approval",
+                vec![
+                    arg("id", "id", "Approval ID", ArgMode::Required),
+                    string("reason", "reason").p(),
+                ],
+            ),
+            cmd(
+                "webhook",
+                "Issue/rotate a workflow webhook token (shown once)",
+                vec![arg("id", "id", "Workflow ID", ArgMode::Required)],
+            ),
+            cmd(
+                "emit",
+                "Emit a workflow event topic (deduplicated by event-id)",
+                vec![
+                    required_flag("topic", "topic", Prim::Str, "Event topic"),
+                    string("eventId", "event-id").p(),
+                    string("payload", "payload").desc("JSON payload").p(),
                 ],
             ),
             cmd(
@@ -1040,6 +1137,22 @@ fn orchestration_memory_cmd() -> Cmd {
                         "limit",
                         "limit",
                         Prim::Int(IntCheck::Between(1, 500)),
+                        Arity::Optional,
+                    )
+                    .p(),
+                ],
+            ),
+            cmd(
+                "hybrid",
+                "Hybrid FTS5 + embeddings memory search",
+                vec![
+                    arg("query", "query", "Search text", ArgMode::Required),
+                    string("scope", "scope").p(),
+                    string("scopeId", "scope-id").p(),
+                    flag(
+                        "limit",
+                        "limit",
+                        Prim::Int(IntCheck::Between(1, 100)),
                         Arity::Optional,
                     )
                     .p(),

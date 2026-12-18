@@ -236,6 +236,10 @@ pub(crate) async fn gate(State(app): State<Arc<App>>, req: Request, next: Next) 
         && !ticket
         && !app.auth.authorized_request(&query, req.headers())
         && app.backend.machines_enabled().await;
+    let webhook_path = path.starts_with("/api/webhook/");
+    if webhook_path && ready {
+        return next.run(req).await;
+    }
     if !is_pairing_connect(&path)
         && (!ready
             || (!ticket

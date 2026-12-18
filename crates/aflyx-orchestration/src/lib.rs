@@ -6,7 +6,12 @@
 pub mod context;
 pub mod cron;
 pub mod error;
+pub mod expr;
+pub mod graph;
 pub mod memory;
+pub mod runs;
+pub mod secrets;
 pub mod spec;
 pub mod tasks;
+pub mod vector;
 pub mod workflows;

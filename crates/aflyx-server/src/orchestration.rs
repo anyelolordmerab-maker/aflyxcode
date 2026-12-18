@@ -130,7 +130,11 @@ pub(crate) fn routes() -> Vec<(&'static str, MethodRouter<Arc<App>>)> {
         ),
         ("/api/workflow/{id}/runs", get(list_workflow_runs)),
         ("/api/workflow/{id}/run", post(start_workflow_run)),
-        ("/api/workflow-runs/{id}", patch(finish_workflow_run)),
+        (
+            "/api/workflow-runs/{id}",
+            get(get_workflow_run).patch(finish_workflow_run),
+        ),
+        ("/api/workflow-run/{id}", get(get_workflow_run)),
         ("/api/task", get(list_tasks).post(create_task)),
         ("/api/task/claim", post(claim_task)),
         ("/api/task/{id}", get(get_task)),
@@ -149,6 +153,34 @@ pub(crate) fn routes() -> Vec<(&'static str, MethodRouter<Arc<App>>)> {
         ("/api/memory/{id}", get(get_memory).delete(forget_memory)),
         ("/api/memory/{id}/supersede", patch(supersede_memory)),
         ("/api/cron/next", get(cron_next)),
+        ("/api/workflow/{id}/versions", get(list_workflow_versions)),
+        (
+            "/api/workflow/{id}/versions/{revision}",
+            get(get_workflow_version),
+        ),
+        (
+            "/api/workflow/{id}/versions/{revision}/restore",
+            post(restore_workflow_version),
+        ),
+        (
+            "/api/workflow/{id}/version-diff",
+            get(workflow_version_diff),
+        ),
+        (
+            "/api/workflow/{id}/webhook/issue",
+            post(issue_workflow_webhook),
+        ),
+        ("/api/workflow/{id}/webhook", get(get_workflow_webhook)),
+        ("/api/workflow/{id}/events", get(list_workflow_events)),
+        ("/api/workflow-run/{id}/nodes", get(list_run_nodes)),
+        ("/api/workflow-run/{id}/checkpoint", get(get_run_checkpoint)),
+        ("/api/workflow/events", post(emit_workflow_event)),
+        ("/api/approval", get(list_approvals)),
+        ("/api/approval/{id}", get(get_approval)),
+        ("/api/approval/{id}/approve", post(approve_approval)),
+        ("/api/approval/{id}/deny", post(deny_approval)),
+        ("/api/webhook/{path}/{token}", post(receive_webhook)),
+        ("/api/memory/hybrid", post(search_memory_hybrid)),
     ]
 }
 
@@ -442,6 +474,16 @@ async fn start_workflow_run(
         .await;
     match executed {
         Ok(result) => {
+            if let Ok(Some(approval)) = pending_approval(db, &run_id) {
+                let result_json = serde_json::to_value(&result).ok();
+                let mut data = result_json.unwrap_or_else(|| json!({}));
+                if let Some(object) = data.as_object_mut() {
+                    object.insert("id".to_string(), json!(run_id));
+                    object.insert("status".to_string(), json!("waiting_approval"));
+                    object.insert("approval".to_string(), json!(approval));
+                }
+                return ok(data);
+            }
             let success = result.success;
             let error_text = result.error.clone();
             let result_json = serde_json::to_value(&result).ok();
@@ -778,5 +820,454 @@ async fn cron_next(Query(query): Query<HashMap<String, String>>) -> Response {
             "timezone": timezone,
         })),
         Err(e) => bad(&format!("invalid cron expression: {e}")),
+    }
+}
+
+fn pending_approval(
+    db: &aflyx_storage::Database,
+    run_id: &str,
+) -> anyhow::Result<Option<aflyx_orchestration::runs::Approval>> {
+    let mut pending =
+        aflyx_orchestration::runs::list_approvals(db, Some("pending"), Some(run_id), None, 5)?;
+    Ok((!pending.is_empty()).then(|| pending.remove(0)))
+}
+
+async fn list_workflow_versions(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
+    let limit = query
+        .get("limit")
+        .and_then(|value| value.parse::<u32>().ok())
+        .unwrap_or(50);
+    match aflyx_orchestration::runs::list_workflow_versions(&app.db, &id, limit) {
+        Ok(rows) => ok(json!(rows)),
+        Err(e) => domain_or_internal(e),
+    }
+}
+
+async fn get_workflow_version(
+    State(app): State<Arc<App>>,
+    Path((id, revision)): Path<(String, i64)>,
+) -> Response {
+    match aflyx_orchestration::runs::get_workflow_version(&app.db, &id, revision) {
+        Ok(Some(version)) => ok(json!(version)),
+        Ok(None) => error(StatusCode::NOT_FOUND, "workflow version not found"),
+        Err(e) => domain_or_internal(e),
+    }
+}
+
+async fn restore_workflow_version(
+    State(app): State<Arc<App>>,
+    Path((id, revision)): Path<(String, i64)>,
+) -> Response {
+    match aflyx_orchestration::workflows::restore_workflow_version(&app.db, &id, revision) {
+        Ok(Some(workflow)) => {
+            let _ = aflyx_orchestration::runs::cancel_pending_approvals_for_workflow(&app.db, &id);
+            ok(json!(workflow))
+        }
+        Ok(None) => error(StatusCode::NOT_FOUND, "workflow or version not found"),
+        Err(e) => domain_or_internal(e),
+    }
+}
+
+async fn workflow_version_diff(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
+    let (Some(from), Some(to)) = (
+        query
+            .get("from")
+            .and_then(|value| value.parse::<i64>().ok()),
+        query.get("to").and_then(|value| value.parse::<i64>().ok()),
+    ) else {
+        return bad("from and to revisions are required");
+    };
+    match aflyx_orchestration::runs::version_diff(&app.db, &id, from, to) {
+        Ok(Some(diff)) => ok(diff),
+        Ok(None) => error(StatusCode::NOT_FOUND, "workflow or version not found"),
+        Err(e) => domain_or_internal(e),
+    }
+}
+
+async fn issue_workflow_webhook(State(app): State<Arc<App>>, Path(id): Path<String>) -> Response {
+    match aflyx_orchestration::runs::issue_webhook(&app.db, &id) {
+        Ok(Some((token, path))) => ok(json!({
+            "token": token,
+            "path": path,
+            "url": format!("/api/webhook/{path}/{token}"),
+            "notice": "El token se muestra una sola vez; en la base solo queda su SHA-256."
+        })),
+        Ok(None) => error(StatusCode::NOT_FOUND, "workflow not found"),
+        Err(e) => domain_or_internal(e),
+    }
+}
+
+async fn get_workflow_webhook(State(app): State<Arc<App>>, Path(id): Path<String>) -> Response {
+    match aflyx_orchestration::runs::webhook_info(&app.db, &id) {
+        Ok(Some(info)) => ok(info),
+        Ok(None) => error(
+            StatusCode::NOT_FOUND,
+            "webhook is not configured for this workflow",
+        ),
+        Err(e) => domain_or_internal(e),
+    }
+}
+
+async fn list_workflow_events(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
+    let limit = query
+        .get("limit")
+        .and_then(|value| value.parse::<u32>().ok())
+        .unwrap_or(50);
+    match aflyx_orchestration::runs::list_trigger_events(&app.db, &id, limit) {
+        Ok(events) => ok(json!(events)),
+        Err(e) => domain_or_internal(e),
+    }
+}
+
+async fn list_run_nodes(State(app): State<Arc<App>>, Path(id): Path<String>) -> Response {
+    match aflyx_orchestration::runs::list_node_runs(&app.db, &id) {
+        Ok(nodes) => ok(json!({ "runId": id, "nodes": nodes })),
+        Err(e) => domain_or_internal(e),
+    }
+}
+
+async fn get_run_checkpoint(State(app): State<Arc<App>>, Path(id): Path<String>) -> Response {
+    match aflyx_orchestration::runs::get_checkpoint(&app.db, &id) {
+        Ok(Some(checkpoint)) => ok(json!(checkpoint)),
+        Ok(None) => error(StatusCode::NOT_FOUND, "run has no suspended checkpoint"),
+        Err(e) => domain_or_internal(e),
+    }
+}
+
+async fn list_approvals(
+    State(app): State<Arc<App>>,
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
+    let limit = query
+        .get("limit")
+        .and_then(|value| value.parse::<u32>().ok())
+        .unwrap_or(100);
+    match aflyx_orchestration::runs::list_approvals(
+        &app.db,
+        query.get("status").map(String::as_str),
+        query.get("run_id").map(String::as_str),
+        query.get("workflow_id").map(String::as_str),
+        limit,
+    ) {
+        Ok(rows) => ok(json!(rows)),
+        Err(e) => domain_or_internal(e),
+    }
+}
+
+async fn get_approval(State(app): State<Arc<App>>, Path(id): Path<String>) -> Response {
+    match aflyx_orchestration::runs::get_approval(&app.db, &id) {
+        Ok(Some(approval)) => ok(json!(approval)),
+        Ok(None) => error(StatusCode::NOT_FOUND, "approval not found"),
+        Err(e) => domain_or_internal(e),
+    }
+}
+
+async fn decide_approval_route(app: Arc<App>, id: String, approve: bool, body: &Bytes) -> Response {
+    let body = match parse_body(body) {
+        Ok(body) => body,
+        Err(response) => return response,
+    };
+    let reason = match optional_str(&body, "reason") {
+        Ok(value) => value.map(str::to_string),
+        Err(response) => return response,
+    };
+    let decided_by = match optional_str(&body, "decided_by") {
+        Ok(value) => value.map(str::to_string),
+        Err(response) => return response,
+    };
+    if reason.as_ref().is_some_and(|r| r.len() > 1000) {
+        return bad("reason exceeds 1000 bytes");
+    }
+    let db = &app.db;
+    match aflyx_orchestration::runs::decide_approval(
+        db,
+        &id,
+        approve,
+        reason.as_deref(),
+        decided_by.as_deref().or(Some("user")),
+    ) {
+        Ok(aflyx_orchestration::runs::ApprovalDecision::NotFound) => {
+            error(StatusCode::NOT_FOUND, "approval not found")
+        }
+        Ok(aflyx_orchestration::runs::ApprovalDecision::AlreadyDecided(approval)) => {
+            let (status, message) = if approval.status == "cancelled" && approve {
+                (
+                    StatusCode::CONFLICT,
+                    "approval invalidated: the workflow revision changed",
+                )
+            } else {
+                (StatusCode::CONFLICT, "approval was already decided")
+            };
+            (status, Json(json!({ "error": { "code": status.as_u16(), "message": message, "approval": approval } }))).into_response()
+        }
+        Ok(aflyx_orchestration::runs::ApprovalDecision::Decided(approval)) => {
+            if !approve {
+                let _ = aflyx_orchestration::runs::clear_checkpoint(db, &approval.run_id);
+                let _ = aflyx_orchestration::workflows::finish_run(
+                    db,
+                    &approval.run_id,
+                    false,
+                    None,
+                    Some("approval denied by user"),
+                );
+                return ok(json!({ "approval": approval, "status": "denied" }));
+            }
+            let checkpoint = match aflyx_orchestration::runs::get_checkpoint(db, &approval.run_id) {
+                Ok(Some(checkpoint)) => checkpoint,
+                Ok(None) => {
+                    let _ = aflyx_orchestration::workflows::finish_run(
+                        db,
+                        &approval.run_id,
+                        false,
+                        None,
+                        Some("approval checkpoint is missing"),
+                    );
+                    return error(
+                        StatusCode::CONFLICT,
+                        "approval checkpoint is missing or already resumed",
+                    );
+                }
+                Err(e) => return domain_or_internal(e),
+            };
+            let checkpoint_json = match serde_json::to_string(&checkpoint) {
+                Ok(json) => json,
+                Err(e) => return internal(e),
+            };
+            match app.backend.resume_workflow(checkpoint_json).await {
+                Ok(result) => {
+                    if let Ok(Some(next)) = pending_approval(db, &approval.run_id) {
+                        let result_json = serde_json::to_value(&result).ok();
+                        return ok(json!({
+                            "approval": approval,
+                            "status": "waiting_approval",
+                            "nextApproval": next,
+                            "result": result_json,
+                        }));
+                    }
+                    let _ = aflyx_orchestration::runs::clear_checkpoint(db, &approval.run_id);
+                    let result_json = serde_json::to_value(&result).ok();
+                    if let Err(e) = aflyx_orchestration::workflows::finish_run(
+                        db,
+                        &approval.run_id,
+                        result.success,
+                        result_json.clone(),
+                        result.error.as_deref(),
+                    ) {
+                        tracing::error!(run = %approval.run_id, %e, "failed to finish resumed run");
+                    }
+                    ok(json!({
+                        "approval": approval,
+                        "status": if result.success { "approved" } else { "failed" },
+                        "result": result_json,
+                    }))
+                }
+                Err(message) => {
+                    let _ = aflyx_orchestration::workflows::finish_run(
+                        db,
+                        &approval.run_id,
+                        false,
+                        None,
+                        Some(&message),
+                    );
+                    error(StatusCode::INTERNAL_SERVER_ERROR, &message)
+                }
+            }
+        }
+        Err(e) => domain_or_internal(e),
+    }
+}
+
+async fn approve_approval(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+    body: Bytes,
+) -> Response {
+    decide_approval_route(app, id, true, &body).await
+}
+
+async fn deny_approval(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+    body: Bytes,
+) -> Response {
+    decide_approval_route(app, id, false, &body).await
+}
+
+/// Ejecuta un workflow disparado por evento/webhook y respeta la suspensión por aprobación.
+async fn execute_triggered(
+    app: &Arc<App>,
+    workflow_id: &str,
+    directory: &str,
+    session_id: Option<String>,
+) -> Result<Value, (StatusCode, String)> {
+    let db = &app.db;
+    let run_id = aflyx_orchestration::workflows::start_run(db, workflow_id)
+        .map_err(|e| (StatusCode::CONFLICT, e.to_string()))?;
+    match app
+        .backend
+        .execute_workflow(
+            workflow_id.to_string(),
+            run_id.clone(),
+            session_id,
+            directory.to_string(),
+        )
+        .await
+    {
+        Ok(result) => {
+            if let Ok(Some(approval)) = pending_approval(db, &run_id) {
+                return Ok(json!({
+                    "runId": run_id,
+                    "status": "waiting_approval",
+                    "approval": approval,
+                    "workflowId": workflow_id,
+                }));
+            }
+            let result_json = serde_json::to_value(&result).ok();
+            let _ = aflyx_orchestration::workflows::finish_run(
+                db,
+                &run_id,
+                result.success,
+                result_json.clone(),
+                result.error.as_deref(),
+            );
+            Ok(json!({
+                "runId": run_id,
+                "success": result.success,
+                "result": result_json,
+                "workflowId": workflow_id,
+            }))
+        }
+        Err(message) => {
+            let _ = aflyx_orchestration::workflows::finish_run(
+                db,
+                &run_id,
+                false,
+                None,
+                Some(&message),
+            );
+            Err((StatusCode::INTERNAL_SERVER_ERROR, message))
+        }
+    }
+}
+
+async fn receive_webhook(
+    State(app): State<Arc<App>>,
+    Path((path, token)): Path<(String, String)>,
+    _body: Bytes,
+) -> Response {
+    let workflow_id = match aflyx_orchestration::runs::resolve_webhook(&app.db, &path, &token) {
+        Ok(Some(workflow_id)) => workflow_id,
+        Ok(None) => return error(StatusCode::NOT_FOUND, "webhook not found"),
+        Err(e) => return domain_or_internal(e),
+    };
+    let workflow = match aflyx_orchestration::workflows::get_workflow(&app.db, &workflow_id) {
+        Ok(Some(workflow)) => workflow,
+        Ok(None) => return error(StatusCode::NOT_FOUND, "workflow not found"),
+        Err(e) => return domain_or_internal(e),
+    };
+    if !workflow.approved || !workflow.enabled {
+        return error(StatusCode::CONFLICT, "workflow is not approved/enabled");
+    }
+    let directory = if workflow.directory.trim().is_empty() {
+        app.meta.cwd.clone()
+    } else {
+        workflow.directory.clone()
+    };
+    match execute_triggered(&app, &workflow_id, &directory, None).await {
+        Ok(data) => ok(data),
+        Err((status, message)) => error(status, &message),
+    }
+}
+
+async fn emit_workflow_event(State(app): State<Arc<App>>, Json(body): Json<Value>) -> Response {
+    let Some(topic) = body.get("topic").and_then(Value::as_str) else {
+        return bad("topic is required");
+    };
+    let event_id = match optional_str(&body, "event_id") {
+        Ok(value) => value,
+        Err(response) => return response,
+    };
+    let payload = body.get("payload").cloned().unwrap_or_else(|| json!({}));
+    let claimed = match aflyx_orchestration::runs::claim_event_workflows(
+        &app.db,
+        topic,
+        event_id,
+        &payload,
+        Utc::now().timestamp_millis(),
+    ) {
+        Ok(rows) => rows,
+        Err(e) => return domain_or_internal(e),
+    };
+    let mut runs = Vec::new();
+    for workflow in claimed {
+        let directory = if workflow.directory.trim().is_empty() {
+            app.meta.cwd.clone()
+        } else {
+            workflow.directory.clone()
+        };
+        match execute_triggered(&app, &workflow.id, &directory, None).await {
+            Ok(data) => runs.push(data),
+            Err((_, message)) => runs.push(json!({
+                "workflowId": workflow.id,
+                "success": false,
+                "error": message,
+            })),
+        }
+    }
+    ok(json!({ "topic": topic, "matched": runs.len(), "runs": runs }))
+}
+async fn search_memory_hybrid(State(app): State<Arc<App>>, Json(body): Json<Value>) -> Response {
+    let Some(query) = body.get("query").and_then(Value::as_str) else {
+        return bad("query is required");
+    };
+    let scope = match optional_str(&body, "scope") {
+        Ok(value) => value.map(str::to_string),
+        Err(response) => return response,
+    };
+    let scope_id = match optional_str(&body, "scope_id") {
+        Ok(value) => value.map(str::to_string),
+        Err(response) => return response,
+    };
+    let limit = body
+        .get("limit")
+        .and_then(Value::as_u64)
+        .unwrap_or(10)
+        .clamp(1, 100) as u32;
+    let semantic = body
+        .get("semantic_weight")
+        .or_else(|| body.get("semanticWeight"))
+        .and_then(Value::as_f64)
+        .unwrap_or(0.65) as f32;
+    let lexical = body
+        .get("lexical_weight")
+        .or_else(|| body.get("lexicalWeight"))
+        .and_then(Value::as_f64)
+        .unwrap_or(0.35) as f32;
+    match app
+        .backend
+        .search_memory_hybrid(query.to_string(), scope, scope_id, limit, semantic, lexical)
+        .await
+    {
+        Ok(data) => ok(data),
+        Err(message) => internal(message),
+    }
+}
+async fn get_workflow_run(State(app): State<Arc<App>>, Path(id): Path<String>) -> Response {
+    match aflyx_orchestration::workflows::get_run(&app.db, &id) {
+        Ok(Some(run)) => ok(json!(run)),
+        Ok(None) => error(StatusCode::NOT_FOUND, "workflow run not found"),
+        Err(e) => domain_or_internal(e),
     }
 }

@@ -597,6 +597,54 @@ impl App {
                 .slash("workflow-run")
                 .args(),
         );
+        v.push(
+            cmd(
+                "aflyx.workflow_graph",
+                "Show workflow DAG nodes and edges",
+                "System",
+            )
+            .slash("workflow-graph")
+            .args(),
+        );
+        v.push(
+            cmd(
+                "aflyx.workflow_nodes",
+                "Show node runs/logs for a workflow run",
+                "System",
+            )
+            .slash("workflow-nodes")
+            .args(),
+        );
+        v.push(
+            cmd("aflyx.approvals", "Review pending approvals", "System")
+                .slash("approvals")
+                .aliases(&["aprobaciones"]),
+        );
+        v.push(
+            cmd(
+                "aflyx.approve",
+                "Approve a pending approval (resumes its run)",
+                "System",
+            )
+            .slash("approve")
+            .aliases(&["aprobar"])
+            .args(),
+        );
+        v.push(
+            cmd("aflyx.deny", "Deny a pending approval", "System")
+                .slash("deny")
+                .aliases(&["denegar"])
+                .args(),
+        );
+        v.push(
+            cmd(
+                "aflyx.memory_search",
+                "Hybrid FTS5 + embeddings memory search",
+                "System",
+            )
+            .slash("memory-search")
+            .args(),
+        );
         v.push(cmd("aflyx.tasks", "View task queue", "System").slash("tasks"));
         v.push(cmd("aflyx.memories", "View project memories", "System").slash("memories"));
         v.push(
@@ -1081,6 +1129,12 @@ impl App {
             "aflyx.view" => self.open_view(args.as_deref()),
             "aflyx.workflows" => self.open_workflows(),
             "aflyx.workflow_run" => self.run_workflow_command(args.as_deref()),
+            "aflyx.workflow_graph" => self.open_workflow_graph(args.as_deref()),
+            "aflyx.workflow_nodes" => self.open_workflow_nodes(args.as_deref()),
+            "aflyx.approvals" => self.open_approvals(),
+            "aflyx.approve" => self.decide_approval_command(args.as_deref(), true),
+            "aflyx.deny" => self.decide_approval_command(args.as_deref(), false),
+            "aflyx.memory_search" => self.search_memory_hybrid(args.as_deref()),
             "aflyx.tasks" => self.open_tasks(),
             "aflyx.memories" => self.open_memories(),
             "aflyx.cron_next" => self.run_cron_next(args.as_deref()),
@@ -3809,8 +3863,22 @@ impl App {
                     .and_then(Value::as_bool)
                     .unwrap_or(false);
                 let mut lines = vec![format!("success: {success}")];
+                if let Some(status) = value.get("status").and_then(Value::as_str) {
+                    lines.push(format!("status: {status}"));
+                }
                 if let Some(run_id) = value.get("id").and_then(Value::as_str) {
                     lines.push(format!("run: {run_id}"));
+                }
+                if let Some(approval) = value.get("approval") {
+                    lines.push(format!(
+                        "approval pending: {} {}",
+                        approval.get("id").and_then(Value::as_str).unwrap_or("?"),
+                        approval
+                            .get("message")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                    ));
+                    lines.push("use /approvals, /approve <id> or /deny <id>".to_string());
                 }
                 if let Some(actions) = value.get("actions").and_then(Value::as_array) {
                     for action in actions {
@@ -3872,6 +3940,218 @@ impl App {
                     }
                 }
                 app.orchestration_text("Memories", lines);
+            },
+        );
+    }
+
+    fn first_arg(args: Option<&str>) -> Option<String> {
+        args.and_then(|raw| raw.split_whitespace().next())
+            .filter(|value| !value.is_empty())
+            .map(str::to_string)
+    }
+
+    fn open_workflow_graph(&mut self, args: Option<&str>) {
+        let Some(id) = Self::first_arg(args) else {
+            self.toast(Toast::new(
+                "warning",
+                "Usage: /workflow-graph <workflow-id>",
+            ));
+            return;
+        };
+        let c = self.client.clone();
+        self.call(async move { c.workflow_get(&id).await }, |app, value| {
+            let mut lines = Vec::new();
+            let raw = value
+                .get("graph_json")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            if raw.is_empty() {
+                lines.push("DAG: linear fallback (actions wrapped as sequential nodes)".into());
+                lines.push("No explicit graph_json stored in this workflow revision".into());
+            } else {
+                match serde_json::from_str::<Value>(raw) {
+                    Ok(graph) => {
+                        let nodes = graph
+                            .get("nodes")
+                            .and_then(Value::as_array)
+                            .cloned()
+                            .unwrap_or_default();
+                        let edges = graph
+                            .get("edges")
+                            .and_then(Value::as_array)
+                            .cloned()
+                            .unwrap_or_default();
+                        lines.push(format!(
+                            "DAG v{}: {} nodes, {} edges",
+                            graph.get("version").and_then(Value::as_u64).unwrap_or(2),
+                            nodes.len(),
+                            edges.len()
+                        ));
+                        for node in &nodes {
+                            let id = node.get("id").and_then(Value::as_str).unwrap_or("?");
+                            let kind = node.get("kind").and_then(Value::as_str).unwrap_or("?");
+                            let retry = node
+                                .get("retry")
+                                .and_then(|r| r.get("maxAttempts"))
+                                .and_then(Value::as_u64)
+                                .unwrap_or(1);
+                            lines.push(format!("node {id} [{kind}] retries={retry}"));
+                        }
+                        for edge in &edges {
+                            let from = edge.get("from").and_then(Value::as_str).unwrap_or("?");
+                            let to = edge.get("to").and_then(Value::as_str).unwrap_or("?");
+                            let port = edge
+                                .get("fromPort")
+                                .or_else(|| edge.get("from_port"))
+                                .and_then(Value::as_str)
+                                .unwrap_or("default");
+                            lines.push(format!("edge {from} -> {to} [{port}]"));
+                        }
+                    }
+                    Err(error) => lines.push(format!("invalid graph_json: {error}")),
+                }
+            }
+            app.orchestration_text("Workflow DAG", lines);
+        });
+    }
+
+    fn open_workflow_nodes(&mut self, args: Option<&str>) {
+        let Some(run_id) = Self::first_arg(args) else {
+            self.toast(Toast::new("warning", "Usage: /workflow-nodes <run-id>"));
+            return;
+        };
+        let c = self.client.clone();
+        self.call(
+            async move { c.workflow_run_nodes(&run_id).await },
+            |app, value| {
+                let mut lines = Vec::new();
+                if let Some(nodes) = value.get("nodes").and_then(Value::as_array) {
+                    for node in nodes {
+                        let path = node.get("node_path").and_then(Value::as_str).unwrap_or("?");
+                        let status = node.get("status").and_then(Value::as_str).unwrap_or("?");
+                        let attempt = node.get("attempt").and_then(Value::as_u64).unwrap_or(0);
+                        let duration = node.get("duration_ms").and_then(Value::as_i64).unwrap_or(0);
+                        let error = node.get("error").and_then(Value::as_str).unwrap_or("");
+                        lines.push(format!(
+                            "{path} [{status}] attempt={attempt} {duration}ms {error}"
+                        ));
+                    }
+                }
+                app.orchestration_text("Workflow node runs", lines);
+            },
+        );
+    }
+
+    fn open_approvals(&mut self) {
+        let c = self.client.clone();
+        self.call(async move { c.approvals_pending().await }, |app, value| {
+            let mut lines =
+                vec!["/approve <id> aprueba y reanuda | /deny <id> rechaza".to_string()];
+            if let Some(items) = value.as_array() {
+                for approval in items {
+                    let id = approval.get("id").and_then(Value::as_str).unwrap_or("?");
+                    let revision = approval
+                        .get("revision")
+                        .and_then(Value::as_i64)
+                        .unwrap_or(0);
+                    let risk = approval
+                        .get("risk")
+                        .and_then(Value::as_str)
+                        .unwrap_or("normal");
+                    let node = approval
+                        .get("node_id")
+                        .and_then(Value::as_str)
+                        .unwrap_or("?");
+                    let message = approval
+                        .get("message")
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    lines.push(format!(
+                        "{id} [pending] rev={revision} risk={risk} node={node}"
+                    ));
+                    lines.push(format!("  {message}"));
+                }
+                if value.as_array().is_some_and(Vec::is_empty) {
+                    lines.push("No pending approvals".into());
+                }
+            }
+            app.orchestration_text("Approvals", lines);
+        });
+    }
+
+    fn decide_approval_command(&mut self, args: Option<&str>, approve: bool) {
+        let Some(id) = Self::first_arg(args) else {
+            self.toast(Toast::new(
+                "warning",
+                if approve {
+                    "Usage: /approve <approval-id>"
+                } else {
+                    "Usage: /deny <approval-id>"
+                },
+            ));
+            return;
+        };
+        let c = self.client.clone();
+        self.call(
+            async move { c.approval_decide(&id, approve).await },
+            move |app, value| {
+                let mut lines = Vec::new();
+                if let Some(approval) = value.get("approval") {
+                    lines.push(format!(
+                        "{} {}",
+                        approval.get("id").and_then(Value::as_str).unwrap_or("?"),
+                        value.get("status").and_then(Value::as_str).unwrap_or("?")
+                    ));
+                }
+                if let Some(next) = value.get("nextApproval") {
+                    lines.push(format!(
+                        "next approval pending: {} - use /approvals",
+                        next.get("id").and_then(Value::as_str).unwrap_or("?")
+                    ));
+                }
+                if let Some(error) = value
+                    .get("result")
+                    .and_then(|r| r.get("error"))
+                    .and_then(Value::as_str)
+                {
+                    lines.push(format!("error: {error}"));
+                }
+                app.orchestration_text("Approval decision", lines);
+            },
+        );
+    }
+
+    fn search_memory_hybrid(&mut self, args: Option<&str>) {
+        let Some(query) = args
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string)
+        else {
+            self.toast(Toast::new("warning", "Usage: /memory-search <query>"));
+            return;
+        };
+        let scope_id = self.project_scope_id();
+        let c = self.client.clone();
+        self.call(
+            async move { c.memory_hybrid(&query, Some("project"), Some(&scope_id)).await },
+            |app, value| {
+                let mut lines = vec![format!(
+                    "providerFallback={} weights={}",
+                    value.get("providerFallback").and_then(Value::as_bool).unwrap_or(true),
+                    value.get("weights").cloned().unwrap_or(Value::Null)
+                )];
+                if let Some(hits) = value.get("hits").and_then(Value::as_array) {
+                    for hit in hits {
+                        let model = hit.get("model").and_then(Value::as_str).unwrap_or("?");
+                        let fallback = hit.get("fallback").and_then(Value::as_bool).unwrap_or(true);
+                        let score = hit.get("score").and_then(Value::as_f64).unwrap_or(0.0);
+                        let lexical = hit.get("lexicalScore").and_then(Value::as_f64).unwrap_or(0.0);
+                        let semantic = hit.get("semanticScore").and_then(Value::as_f64).unwrap_or(0.0);
+                        let content = hit.get("content").and_then(Value::as_str).unwrap_or("");
+                        lines.push(format!("{score:.3} (lex={lexical:.2} sem={semantic:.2} {model} fallback={fallback}) {content}"));
+                    }
+                }
+                app.orchestration_text("Hybrid memory search", lines);
             },
         );
     }

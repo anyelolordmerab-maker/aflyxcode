@@ -145,6 +145,75 @@ fn route() -> Handler {
                 "content": "AflyxCode ejecuta Rust nativo"
             }]}),
         ),
+        ("GET", "/api/workflow/wf_1") => (
+            200,
+            json!({"data": {
+                "id": "wf_1",
+                "spec": "name: demo",
+                "graph_json": serde_json::to_string(&json!({
+                    "version": 2,
+                    "nodes": [
+                        {"id": "start", "kind": "action", "retry": {"maxAttempts": 2}},
+                        {"id": "gate", "kind": "condition"}
+                    ],
+                    "edges": [{"from": "start", "to": "gate", "fromPort": "default"}]
+                })).unwrap(),
+                "approved": true,
+                "enabled": true
+            }}),
+        ),
+        ("GET", "/api/workflow-run/run_1/nodes") => (
+            200,
+            json!({"data": {
+                "runId": "run_1",
+                "nodes": [{
+                    "nodePath": "start",
+                    "node_path": "start",
+                    "status": "succeeded",
+                    "attempt": 1,
+                    "durationMs": 12,
+                    "duration_ms": 12,
+                    "error": null
+                }]
+            }}),
+        ),
+        ("GET", "/api/approval") => (
+            200,
+            json!({"data": [{
+                "id": "ap_1",
+                "run_id": "run_1",
+                "workflow_id": "wf_1",
+                "revision": 2,
+                "node_id": "confirm",
+                "status": "pending",
+                "message": "desplegar cambios",
+                "risk": "high"
+            }]}),
+        ),
+        ("POST", "/api/approval/ap_1/approve") => (
+            200,
+            json!({"data": {
+                "approval": {"id": "ap_1", "status": "approved"},
+                "status": "approved",
+                "result": {"success": true}
+            }}),
+        ),
+        ("POST", "/api/memory/hybrid") => (
+            200,
+            json!({"data": {
+                "providerFallback": true,
+                "weights": {"semantic": 0.65, "lexical": 0.35},
+                "hits": [{
+                    "id": "mem_1",
+                    "content": "AflyxCode ejecuta Rust nativo",
+                    "score": 0.91,
+                    "lexicalScore": 0.8,
+                    "semanticScore": 0.95,
+                    "model": "hash-v1",
+                    "fallback": true
+                }]
+            }}),
+        ),
         ("GET", "/api/cron/next") => (
             200,
             json!({"data": {"next": "2026-12-16T10:00:00+00:00", "next_ms": 1_800_000_000_000_i64}}),
@@ -720,4 +789,56 @@ async fn editor_consumes_native_lsp_diagnostics_sse_event() {
     assert_contains(&lines, "1 ~ hello world");
     assert_contains(&lines, "hello world");
     assert!(!lines.iter().any(|line| line.contains("2 ! BROKEN here")));
+}
+
+#[tokio::test]
+async fn workflow_graph_nodes_and_approvals_render_at_40x12() {
+    let (mut app, mut rx, log) = flow(route()).await;
+    app.run_command("aflyx.workflow_graph", Some("wf_1".into()));
+    drive_until(&mut app, &mut rx, 1000, |app| !app.dialogs.is_empty()).await;
+    let lines = render(&mut app, 110, 32);
+    assert_contains(&lines, "DAG v2: 2 nodes, 1 edges");
+    assert_contains(&lines, "edge start -> gate [default]");
+    let infeasible = log.calls();
+    assert_eq!(infeasible, vec!["GET /api/workflow/wf_1"]);
+    let (small, _buf) = render_exact(&mut app, 40, 12);
+    assert!(!small.is_empty());
+
+    let (mut app, mut rx, log) = flow(route()).await;
+    app.run_command("aflyx.workflow_nodes", Some("run_1".into()));
+    drive_until(&mut app, &mut rx, 1000, |app| !app.dialogs.is_empty()).await;
+    let lines = render(&mut app, 110, 32);
+    assert_contains(&lines, "start [succeeded]");
+    assert_eq!(log.calls(), vec!["GET /api/workflow-run/run_1/nodes"]);
+
+    let (mut app, mut rx, log) = flow(route()).await;
+    app.run_command("aflyx.approvals", None);
+    drive_until(&mut app, &mut rx, 1000, |app| !app.dialogs.is_empty()).await;
+    let lines = render(&mut app, 110, 32);
+    assert_contains(&lines, "ap_1 [pending] rev=2 risk=high");
+    assert_contains(&lines, "/approve <id>");
+    let _ = render_exact(&mut app, 40, 12);
+    assert_eq!(log.calls(), vec!["GET /api/approval"]);
+
+    let (mut app, mut rx, log) = flow(route()).await;
+    app.run_command("aflyx.approve", Some("ap_1".into()));
+    drive_until(&mut app, &mut rx, 1000, |app| !app.dialogs.is_empty()).await;
+    let lines = render(&mut app, 110, 32);
+    assert_contains(&lines, "Approval decision");
+    assert_contains(&lines, "approved");
+    assert_eq!(log.calls(), vec!["POST /api/approval/ap_1/approve"]);
+}
+
+#[tokio::test]
+async fn hybrid_memory_search_renders_score_breakdown_and_fallback() {
+    let (mut app, mut rx, log) = flow(route()).await;
+    app.run_command("aflyx.memory_search", Some("rust nativo".into()));
+    drive_until(&mut app, &mut rx, 1000, |app| !app.dialogs.is_empty()).await;
+    let lines = render(&mut app, 110, 32);
+    assert_contains(&lines, "providerFallback=true");
+    assert_contains(&lines, "lex=0.80 sem=0.95 hash-v1 fallback=true");
+    assert_contains(&lines, "AflyxCode ejecuta Rust nativo");
+    assert_eq!(log.calls(), vec!["POST /api/memory/hybrid"]);
+    let (small, _buf) = render_exact(&mut app, 40, 12);
+    assert!(!small.is_empty());
 }

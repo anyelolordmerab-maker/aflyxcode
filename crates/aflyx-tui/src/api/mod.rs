@@ -1327,6 +1327,73 @@ impl Client {
             .await
     }
 
+    pub async fn workflow_get(&self, id: &str) -> anyhow::Result<Value> {
+        self.own_operation(
+            Method::GET,
+            &format!("/api/workflow/{}", urlencode(id)),
+            &[],
+            None,
+        )
+        .await
+    }
+
+    pub async fn workflow_run_nodes(&self, run_id: &str) -> anyhow::Result<Value> {
+        self.own_operation(
+            Method::GET,
+            &format!("/api/workflow-run/{}/nodes", urlencode(run_id)),
+            &[],
+            None,
+        )
+        .await
+    }
+
+    pub async fn approvals_pending(&self) -> anyhow::Result<Value> {
+        self.own_operation(
+            Method::GET,
+            "/api/approval",
+            &[("status", "pending".to_string())],
+            None,
+        )
+        .await
+    }
+
+    pub async fn approval_decide(&self, id: &str, approve: bool) -> anyhow::Result<Value> {
+        self.own_operation(
+            Method::POST,
+            &format!(
+                "/api/approval/{}/{}",
+                urlencode(id),
+                if approve { "approve" } else { "deny" }
+            ),
+            &[],
+            Some(json!({ "decided_by": "tui" })),
+        )
+        .await
+    }
+
+    pub async fn memory_hybrid(
+        &self,
+        query: &str,
+        scope: Option<&str>,
+        scope_id: Option<&str>,
+    ) -> anyhow::Result<Value> {
+        let mut body = serde_json::Map::new();
+        body.insert("query".into(), Value::String(query.to_string()));
+        if let Some(scope) = scope {
+            body.insert("scope".into(), Value::String(scope.to_string()));
+        }
+        if let Some(scope_id) = scope_id {
+            body.insert("scope_id".into(), Value::String(scope_id.to_string()));
+        }
+        self.own_operation(
+            Method::POST,
+            "/api/memory/hybrid",
+            &[],
+            Some(Value::Object(body)),
+        )
+        .await
+    }
+
     pub async fn workflow_run(&self, id: &str, directory: &str) -> anyhow::Result<Value> {
         self.own_operation(
             Method::POST,
