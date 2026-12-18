@@ -3475,7 +3475,7 @@ struct CoreHooks {
     /// Configured LSP manager for post-edit diagnostics.
     lsp: Option<Arc<aflyx_lsp::Manager>>,
     /// Bus for native visual diagnostics events (SSE `rpc.*`).
-    bus: Option<Arc<crate::bus::Bus>>,
+    bus: Option<crate::bus::Bus>,
     /// The request's tools: the repair schemas and the tool-owned `execute.before` rewrites
     /// ([`aflyx_tools::Tool::prepare_input`], e.g. subagent's).
     snapshot: Snapshot,
