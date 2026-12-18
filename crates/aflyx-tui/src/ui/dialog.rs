@@ -1710,11 +1710,13 @@ pub fn render(
                 t,
                 &mut cursor,
             ));
-            let hint = format!(
-                "i:edit a:append o:line x:del u:undo U:redo d:def h:hover r:refs s:syms w:save p:problems q:close  {}:{}",
-                e.row + 1,
-                e.col + 1
-            );
+            let hint = if inner < 46 {
+                "i:edit w:save d:def q:close".to_string()
+            } else {
+                format!(
+                    "w:save q:close i:edit d:def h:hover r:refs s:syms p:problems u:undo U:redo x:del '
+                )
+            };
             let hint = locale::take_width(&hint, inner);
             v.push(ins(SLine::new(vec![seg(hint, fg(t.text.muted))])));
             v.push(SLine::blank());

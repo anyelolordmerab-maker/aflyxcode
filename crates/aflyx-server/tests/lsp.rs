@@ -392,7 +392,10 @@ async fn lsp_save_previews_diff_requires_confirmation_and_writes_atomically() {
     assert_eq!(std::fs::read_to_string(&doc).unwrap(), original);
 
     // Wrong or missing token is rejected and leaves the file intact.
-    for bad in [json!({}), json!({ "token": "not-the-token" })] {
+    for (bad, expected) in [
+        (json!({}), StatusCode::BAD_REQUEST),
+        (json!({ "token": "not-the-token" }), StatusCode::CONFLICT),
+    ] {
         let mut request = json!({
             "directory": dir.path().to_string_lossy(),
             "path": "doc.txt",
@@ -403,7 +406,7 @@ async fn lsp_save_previews_diff_requires_confirmation_and_writes_atomically() {
             request["token"] = token.clone();
         }
         let r = h.req("POST", "/api/lsp/save", Some(request)).await;
-        assert_eq!(r.status, StatusCode::CONFLICT, "{:?}", r.body);
+        assert_eq!(r.status, expected, "{:?}", r.body);
         assert_eq!(std::fs::read_to_string(&doc).unwrap(), original);
     }
 
