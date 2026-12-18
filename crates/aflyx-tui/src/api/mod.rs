@@ -1283,6 +1283,16 @@ impl Client {
             .await
     }
 
+    pub async fn lsp_view(&self, path: &str) -> anyhow::Result<Value> {
+        self.own_operation(
+            Method::POST,
+            "/api/lsp/view",
+            &[],
+            Some(json!({ "path": path })),
+        )
+        .await
+    }
+
     pub async fn lsp_problems(&self, path: Option<&str>) -> anyhow::Result<Value> {
         let mut body = serde_json::Map::new();
         if let Some(path) = path {

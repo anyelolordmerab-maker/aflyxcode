@@ -579,6 +579,15 @@ impl App {
                 .slash("problems")
                 .args(),
         );
+        v.push(
+            cmd(
+                "aflyx.view",
+                "Open a text file with a diagnostics gutter",
+                "System",
+            )
+            .slash("view")
+            .args(),
+        );
         v.push(cmd("aflyx.workflows", "View workflows", "System").slash("workflows"));
         v.push(
             cmd("aflyx.workflow_run", "Run workflow by ID", "System")
@@ -1066,6 +1075,7 @@ impl App {
             "aflyx.policy" => self.open_policy(),
             "aflyx.lsp" => self.open_lsp_command(args.as_deref()),
             "aflyx.problems" => self.open_problems(args.as_deref()),
+            "aflyx.view" => self.open_view(args.as_deref()),
             "aflyx.workflows" => self.open_workflows(),
             "aflyx.workflow_run" => self.run_workflow_command(args.as_deref()),
             "aflyx.tasks" => self.open_tasks(),
@@ -3105,6 +3115,87 @@ impl App {
             }
             app.orchestration_text(&title, lines);
         });
+    }
+
+    fn open_view(&mut self, args: Option<&str>) {
+        let Some(path) = args.map(str::trim).filter(|value| !value.is_empty()) else {
+            self.info("Usage: /view <path>");
+            return;
+        };
+        let path = path.to_string();
+        let c = self.client.clone();
+        let requested = path.clone();
+        self.call(
+            async move { c.lsp_view(&requested).await },
+            move |app, value| {
+                let content = value.get("content").and_then(Value::as_str).unwrap_or("");
+                let diagnostics = value
+                    .get("diagnostics")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default();
+                let mut markers: std::collections::HashMap<u64, char> =
+                    std::collections::HashMap::new();
+                for item in &diagnostics {
+                    let line = item.get("line").and_then(Value::as_u64).unwrap_or(1);
+                    let severity = item.get("severity").and_then(Value::as_u64).unwrap_or(1);
+                    let marker = match severity {
+                        1 => '!',
+                        2 => '~',
+                        3 => 'i',
+                        _ => '.',
+                    };
+                    let replace = match markers.get(&line) {
+                        Some(existing) => match (existing, marker) {
+                            ('!', _) => false,
+                            (_, '!') => true,
+                            ('~', _) => false,
+                            (_, '~') => true,
+                            ('i', _) => false,
+                            _ => true,
+                        },
+                        None => true,
+                    };
+                    if replace {
+                        markers.insert(line, marker);
+                    }
+                }
+                let code_lines: Vec<&str> = if content.is_empty() {
+                    Vec::new()
+                } else {
+                    content.split('\n').collect()
+                };
+                let width = code_lines.len().max(1).to_string().len().max(4);
+                let mut lines = Vec::new();
+                if let Some(error) = value
+                    .get("diagnostics_error")
+                    .and_then(Value::as_str)
+                    .filter(|error| !error.is_empty())
+                {
+                    lines.push(format!("diagnostics unavailable: {error}"));
+                }
+                for (index, text) in code_lines.iter().enumerate() {
+                    let number = (index + 1) as u64;
+                    let marker = markers.get(&number).copied().unwrap_or(' ');
+                    let text = text.strip_suffix('\r').unwrap_or(text);
+                    lines.push(format!("{number:>width$} {marker} {text}"));
+                }
+                if lines.is_empty() {
+                    lines.push("(empty file)".to_string());
+                }
+                if !diagnostics.is_empty() {
+                    lines.push(String::new());
+                    for item in diagnostics.iter().take(50) {
+                        let line = item.get("line").and_then(Value::as_u64).unwrap_or(1);
+                        let character = item.get("character").and_then(Value::as_u64).unwrap_or(1);
+                        let message = item.get("message").and_then(Value::as_str).unwrap_or("");
+                        let source = item.get("source").and_then(Value::as_str).unwrap_or("");
+                        lines.push(format!("{path}:{line}:{character} {message} ({source})"));
+                    }
+                }
+                app.orchestration_text(&format!("View {path}"), lines);
+            },
+        );
     }
 
     fn open_problems(&mut self, args: Option<&str>) {

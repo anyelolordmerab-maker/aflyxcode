@@ -74,6 +74,23 @@ fn route() -> Handler {
                 "errors": []
             }}),
         ),
+        ("POST", "/api/lsp/view") => (
+            200,
+            json!({"data": {
+                "path": "doc.txt",
+                "content": "hello world\nBROKEN here\n",
+                "diagnostics": [{
+                    "path": "doc.txt",
+                    "line": 2,
+                    "character": 1,
+                    "severity": 1,
+                    "message": "mock broken token",
+                    "source": "mock-lsp",
+                    "server": "mock"
+                }],
+                "diagnostics_error": null
+            }}),
+        ),
         ("GET", "/api/workflow") => (
             200,
             json!({"data": [{
@@ -267,4 +284,17 @@ async fn lsp_query_and_problems_commands_render_real_sections() {
     assert_contains(&lines, "Scanned 1 file");
     assert_contains(&lines, "doc.txt:2:1");
     assert_contains(&lines, "mock broken token");
+}
+
+#[tokio::test]
+async fn view_command_shows_gutter_and_diagnostics_for_file() {
+    let (mut app, mut rx, log) = flow(route()).await;
+    app.run_command("aflyx.view", Some("doc.txt".to_string()));
+    drive_until(&mut app, &mut rx, 1000, |app| !app.dialogs.is_empty()).await;
+    assert_eq!(log.calls(), vec!["POST /api/lsp/view"]);
+    let lines = render(&mut app, 110, 32);
+    assert_contains(&lines, "View doc.txt");
+    assert_contains(&lines, "1   hello world");
+    assert_contains(&lines, "2 ! BROKEN here");
+    assert_contains(&lines, "doc.txt:2:1 mock broken token");
 }

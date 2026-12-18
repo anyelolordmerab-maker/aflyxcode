@@ -32,6 +32,7 @@ pub(crate) fn routes() -> Vec<(&'static str, MethodRouter<Arc<App>>)> {
         ("/api/lsp", get(status)),
         ("/api/lsp/query", axum::routing::post(query)),
         ("/api/lsp/problems", axum::routing::post(problems)),
+        ("/api/lsp/view", axum::routing::post(view)),
     ]
 }
 
@@ -411,6 +412,117 @@ async fn problems(State(app): State<Arc<App>>, body: Bytes) -> Response {
         Err(error) => error_response(
             StatusCode::INTERNAL_SERVER_ERROR,
             &format!("LSP problems task failed: {error}"),
+        ),
+    }
+}
+
+async fn view(State(app): State<Arc<App>>, body: Bytes) -> Response {
+    let value: Value = match serde_json::from_slice(&body) {
+        Ok(value) => value,
+        Err(_) => return error_response(StatusCode::BAD_REQUEST, "invalid JSON body"),
+    };
+    let Some(object) = value.as_object() else {
+        return error_response(StatusCode::BAD_REQUEST, "JSON body must be an object");
+    };
+    let path = match object.get("path") {
+        Some(Value::String(value)) if !value.trim().is_empty() && !value.contains('\0') => {
+            value.clone()
+        }
+        _ => return error_response(StatusCode::BAD_REQUEST, "path must be a non-empty string"),
+    };
+    let directory = match object.get("directory") {
+        None | Some(Value::Null) => app.meta.cwd.clone(),
+        Some(Value::String(value)) if !value.trim().is_empty() && !value.contains('\0') => {
+            value.clone()
+        }
+        _ => return error_response(StatusCode::BAD_REQUEST, "directory must be a string"),
+    };
+    let manager = app.lsp.clone();
+    let workspace = PathBuf::from(directory);
+    let outcome = tokio::task::spawn_blocking(move || -> Result<Value, (StatusCode, String)> {
+        let root = std::fs::canonicalize(&workspace).map_err(|error| {
+            (
+                StatusCode::BAD_REQUEST,
+                format!("cannot resolve workspace: {error}"),
+            )
+        })?;
+        let requested = Path::new(&path);
+        let joined = if requested.is_absolute() {
+            requested.to_path_buf()
+        } else {
+            root.join(requested)
+        };
+        let canonical = std::fs::canonicalize(&joined)
+            .map_err(|error| (StatusCode::NOT_FOUND, format!("file not found: {error}")))?;
+        if !canonical.starts_with(&root) {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                "path escapes the workspace".to_string(),
+            ));
+        }
+        let metadata = std::fs::metadata(&canonical).map_err(|error| {
+            (
+                StatusCode::BAD_REQUEST,
+                format!("cannot stat file: {error}"),
+            )
+        })?;
+        if !metadata.is_file() {
+            return Err((StatusCode::BAD_REQUEST, "path is not a file".to_string()));
+        }
+        if metadata.len() > 2 * 1024 * 1024 {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                "file is larger than 2 MiB".to_string(),
+            ));
+        }
+        let content = std::fs::read_to_string(&canonical).map_err(|error| {
+            (
+                StatusCode::BAD_REQUEST,
+                format!("cannot read UTF-8 file: {error}"),
+            )
+        })?;
+        let relative = canonical
+            .strip_prefix(&root)
+            .map_err(|_| {
+                (
+                    StatusCode::BAD_REQUEST,
+                    "path escapes the workspace".to_string(),
+                )
+            })?
+            .to_string_lossy()
+            .replace('\\', "/");
+        let mut entries = Vec::new();
+        let mut diagnostics_error = None;
+        match manager.diagnostics(&root, &relative) {
+            Ok(result) => {
+                let server = result.get("server").and_then(Value::as_str).unwrap_or("");
+                collect_diagnostics(&relative, server, &result, &mut entries);
+            }
+            Err(error) => diagnostics_error = Some(error.to_string()),
+        }
+        entries.sort_by(|left, right| {
+            let key = |value: &Value| {
+                (
+                    value.get("line").and_then(Value::as_u64).unwrap_or(0),
+                    value.get("character").and_then(Value::as_u64).unwrap_or(0),
+                )
+            };
+            key(left).cmp(&key(right))
+        });
+        Ok(json!({
+            "path": relative,
+            "content": content,
+            "diagnostics": entries,
+            "diagnostics_error": diagnostics_error,
+        }))
+    })
+    .await;
+    match outcome {
+        Ok(Ok(value)) => ok(value),
+        Ok(Err((status, message))) => error_response(status, &message),
+        Err(error) => error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("LSP view task failed: {error}"),
         ),
     }
 }

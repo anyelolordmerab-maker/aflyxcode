@@ -1357,8 +1357,8 @@ actions:
     tool: edit
     input:
       path: doc.txt
-      old_string: "ok"
-      new_string: "BROKEN"
+      oldString: "ok"
+      newString: "BROKEN"
 "#;
     let id = api.create_approved(spec).await;
     let (status, body) = api.run(&id).await;

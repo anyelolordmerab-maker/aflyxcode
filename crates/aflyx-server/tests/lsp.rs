@@ -282,3 +282,68 @@ async fn lsp_problems_scans_workspace_and_validates_input() {
         );
     }
 }
+
+#[tokio::test]
+async fn lsp_view_reads_confined_files_with_diagnostics_gutter_data() {
+    let h = harness(Some(PASSWORD));
+    let dir = workspace_with_config();
+    std::fs::write(dir.path().join("nested.txt"), "hello\nworld\n").unwrap();
+
+    let r = h
+        .req(
+            "POST",
+            "/api/lsp/view",
+            Some(json!({ "directory": dir.path().to_string_lossy(), "path": "doc.txt" })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let body = r.json();
+    assert_eq!(body["data"]["path"], "doc.txt");
+    assert!(body["data"]["content"].as_str().unwrap().contains("BROKEN"));
+    let diagnostics = body["data"]["diagnostics"].as_array().unwrap();
+    assert_eq!(diagnostics.len(), 1, "{body}");
+    assert_eq!(diagnostics[0]["line"], 2);
+    assert_eq!(diagnostics[0]["message"], "mock broken token");
+
+    let r = h
+        .req(
+            "POST",
+            "/api/lsp/view",
+            Some(json!({ "directory": dir.path().to_string_lossy(), "path": "nested.txt" })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(r.json()["data"]["diagnostics"].as_array().unwrap().len(), 0);
+
+    let outside = dir.path().parent().unwrap().join("outside.txt");
+    std::fs::write(&outside, "secret\n").unwrap();
+    for (body, expected) in [
+        (
+            json!({ "path": "missing.txt", "directory": dir.path().to_string_lossy() }),
+            StatusCode::NOT_FOUND,
+        ),
+        (
+            json!({ "path": "../outside.txt", "directory": dir.path().to_string_lossy() }),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            json!({ "path": outside.to_string_lossy(), "directory": dir.path().to_string_lossy() }),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            json!({ "path": "doc.txt", "directory": "/definitely/missing" }),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            json!({ "path": "", "directory": dir.path().to_string_lossy() }),
+            StatusCode::BAD_REQUEST,
+        ),
+        (json!({ "path": 7 }), StatusCode::BAD_REQUEST),
+        (json!("doc.txt"), StatusCode::BAD_REQUEST),
+    ] {
+        let r = h.req("POST", "/api/lsp/view", Some(body.clone())).await;
+        assert_eq!(r.status, expected, "body {body}: {:?}", r.body);
+    }
+    let r = h.req("POST", "/api/lsp/view", None).await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+}
