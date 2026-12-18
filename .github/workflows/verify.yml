@@ -17,10 +17,6 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # sccache cachea cada crate por hash de fuente/flags en la caché de Actions:
-  # los workspace crates no se recompilan en cada run solo por cambiar mtimes.
-  SCCACHE_GHA_ENABLED: "true"
-  RUSTC_WRAPPER: sccache
   CARGO_INCREMENTAL: "0"
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
@@ -74,15 +70,16 @@ jobs:
             test: |
               timeout -k 5s 120s cargo test --locked -p aflyx-tui --lib orchestration_tests
               timeout -k 5s 120s cargo test --locked -p aflyx-tui --lib home_
+          - name: binaries
+            package: workspace
+            build: cargo build --locked --workspace --bins
+            test: echo "binaries compiled"
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref || github.ref }}
 
       - uses: dtolnay/rust-toolchain@stable
-
-      - name: Enable sccache
-        uses: mozilla-actions/sccache-action@v0.0.11
 
       - uses: Swatinem/rust-cache@v2
         with:
