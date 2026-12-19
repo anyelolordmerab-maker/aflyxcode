@@ -83,7 +83,20 @@ impl Engine {
         };
         let deadline = Instant::now() + Duration::from_secs(effective_runtime);
         let actions = spec.actions.clone();
-        let cancel = CancellationToken::new();
+        let cancel = self.workflow_cancel_token(run_id);
+        struct LegacyCancelGuard<'a> {
+            engine: &'a Engine,
+            run_id: &'a str,
+        }
+        impl Drop for LegacyCancelGuard<'_> {
+            fn drop(&mut self) {
+                self.engine.clear_workflow_cancel(self.run_id);
+            }
+        }
+        let _cancel_guard = LegacyCancelGuard {
+            engine: self,
+            run_id,
+        };
         if let Err(error) = run_actions(
             &runner,
             &session_id,
@@ -228,6 +241,12 @@ async fn run_actions(
     let workflow_timeout = || format!("workflow exceeded {max_runtime_seconds} seconds");
     for (index, action) in actions.into_iter().enumerate() {
         let started = Instant::now();
+        if cancel.is_cancelled() {
+            let kind = action.kind().to_string();
+            let error = "workflow cancelled".to_string();
+            push_failure(result, index, &kind, None, error.clone(), started.elapsed());
+            return Err(error);
+        }
         let remaining = deadline.saturating_duration_since(started);
         if remaining.is_zero() {
             return Err(workflow_timeout());
@@ -241,7 +260,14 @@ async fn run_actions(
                 push_failure(result, index, &kind, None, error.clone(), started.elapsed());
                 return Err(error);
             }
-            tokio::time::sleep(delay).await;
+            tokio::select! {
+                _ = tokio::time::sleep(delay) => {}
+                _ = cancel.cancelled() => {
+                    let error = "workflow cancelled".to_string();
+                    push_failure(result, index, &kind, None, error.clone(), started.elapsed());
+                    return Err(error);
+                }
+            }
             result.actions.push(ActionResult {
                 index,
                 kind,

@@ -67,7 +67,34 @@ fn truthy(value: &Value) -> bool {
     }
 }
 
+/// Limpia el registro de cancelación al salir del run, incluso con errores.
+struct WorkflowCancelGuard<'a> {
+    engine: &'a Engine,
+    run_id: String,
+}
+
+impl Drop for WorkflowCancelGuard<'_> {
+    fn drop(&mut self) {
+        self.engine.clear_workflow_cancel(&self.run_id);
+    }
+}
+
 impl Engine {
+    /// Token de cancelación de un run, registrado para que la API lo pueda señalar.
+    pub(crate) fn workflow_cancel_token(&self, run_id: &str) -> CancellationToken {
+        self.app
+            .workflow_cancels
+            .lock()
+            .entry(run_id.to_string())
+            .or_default()
+            .clone()
+    }
+
+    /// Libera el registro de cancelación de un run terminado.
+    pub(crate) fn clear_workflow_cancel(&self, run_id: &str) {
+        self.app.workflow_cancels.lock().remove(run_id);
+    }
+
     /// Punto de entrada del motor 2.0 (grafo explícito o acciones lineales nuevas).
     #[allow(clippy::too_many_arguments)]
     pub(crate) async fn execute_workflow_graph_native(
@@ -104,7 +131,11 @@ impl Engine {
             Some(graph) => graph.clone(),
             None => WorkflowGraph::from_actions(&spec.actions)?,
         };
-        let cancel = CancellationToken::new();
+        let cancel = self.workflow_cancel_token(run_id);
+        let _cancel_guard = WorkflowCancelGuard {
+            engine: self,
+            run_id: run_id.to_string(),
+        };
         let runtime = GraphRuntime {
             engine: self,
             runner: &runner,
@@ -202,6 +233,10 @@ struct GraphRuntime<'a> {
 }
 
 impl GraphRuntime<'_> {
+    fn emit(&self, kind: &str, data: Value) {
+        self.engine.app.bus.publish(kind, data, None);
+    }
+
     fn remaining(&self) -> Result<Duration, GErr> {
         if self.cancel.is_cancelled() {
             return Err(gerr("workflow cancelled"));
@@ -357,6 +392,16 @@ impl GraphRuntime<'_> {
                     None,
                 )
                 .map_err(|e| gerr(e.to_string()))?;
+                self.emit(
+                    "workflow.node.skipped",
+                    json!({
+                        "runId": self.run_id,
+                        "workflowId": self.workflow_id,
+                        "nodeId": node.id,
+                        "nodePath": node_path,
+                        "status": "skipped",
+                    }),
+                );
                 continue;
             }
             state.json = input.clone();
@@ -384,6 +429,18 @@ impl GraphRuntime<'_> {
                     Some(&input),
                 )
                 .map_err(|e| gerr(e.to_string()))?;
+                self.emit(
+                    "workflow.node.started",
+                    json!({
+                        "runId": self.run_id,
+                        "workflowId": self.workflow_id,
+                        "nodeId": node.id,
+                        "nodePath": node_path,
+                        "nodeKind": node.kind.as_str(),
+                        "attempt": attempt,
+                        "status": "running",
+                    }),
+                );
                 let timeout_ms = node.timeout_ms.map(|ms| ms.min(self.max_runtime * 1000));
                 let future = Box::pin(self.execute_node(
                     node,
@@ -413,6 +470,17 @@ impl GraphRuntime<'_> {
                             None,
                         )
                         .map_err(|e| gerr(e.to_string()))?;
+                        self.emit(
+                            "workflow.node.succeeded",
+                            json!({
+                                "runId": self.run_id,
+                                "workflowId": self.workflow_id,
+                                "nodeId": node.id,
+                                "nodePath": node_path,
+                                "attempt": attempt,
+                                "status": "succeeded",
+                            }),
+                        );
                         final_output = Some(NodeOutput { output, ports });
                         break;
                     }
@@ -450,6 +518,18 @@ impl GraphRuntime<'_> {
                         };
                         runs::save_checkpoint(&self.engine.app.db, &checkpoint)
                             .map_err(|e| gerr(e.to_string()))?;
+                        self.emit(
+                            "workflow.node.waiting_approval",
+                            json!({
+                                "runId": self.run_id,
+                                "workflowId": self.workflow_id,
+                                "nodeId": node.id,
+                                "nodePath": node_path,
+                                "attempt": attempt,
+                                "status": "waiting_approval",
+                                "approvalId": approval.id,
+                            }),
+                        );
                         return Err(GErr::Suspended(approval));
                     }
                     Err(GErr::Failed(error)) => {
@@ -463,6 +543,19 @@ impl GraphRuntime<'_> {
                             Some(&attempt_error),
                         )
                         .map_err(|e| gerr(e.to_string()))?;
+                        self.emit(
+                            "workflow.node.failed",
+                            json!({
+                                "runId": self.run_id,
+                                "workflowId": self.workflow_id,
+                                "nodeId": node.id,
+                                "nodePath": node_path,
+                                "attempt": attempt,
+                                "maxAttempts": node.retry.max_attempts,
+                                "status": "failed",
+                                "error": attempt_error,
+                            }),
+                        );
                         attempt += 1;
                     }
                 }
@@ -831,6 +924,16 @@ impl GraphRuntime<'_> {
                     risk,
                 )
                 .map_err(|e| gerr(e.to_string()))?;
+                self.emit(
+                    "workflow.approval.requested",
+                    json!({
+                        "runId": self.run_id,
+                        "workflowId": self.workflow_id,
+                        "nodeId": node.id,
+                        "nodePath": node_path,
+                        "approval": approval,
+                    }),
+                );
                 Err(GErr::Suspended(approval))
             }
         }

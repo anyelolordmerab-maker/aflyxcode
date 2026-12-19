@@ -506,6 +506,48 @@ pub fn decide_approval(
     })
 }
 
+/// Marca una aprobación pendiente como "cambios pedidos" con motivo, sin aprobar el run.
+/// El checkpoint se descarta en la capa API: el usuario editará la spec y volverá a lanzar.
+pub fn request_approval_change(
+    db: &Database,
+    id: &str,
+    reason: Option<&str>,
+    decided_by: Option<&str>,
+) -> Result<ApprovalDecision> {
+    let ts = now();
+    db.immediate(|c| {
+        let existing: Option<String> = c
+            .query_row(
+                "SELECT status FROM aflyx_approval WHERE id = ?1",
+                params![id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(current_status) = existing else {
+            return Ok(ApprovalDecision::NotFound);
+        };
+        if current_status != "pending" {
+            let current = c.query_row(
+                &format!("SELECT {APPROVAL_COLS} FROM aflyx_approval WHERE id = ?1"),
+                params![id],
+                approval_from_row,
+            )?;
+            return Ok(ApprovalDecision::AlreadyDecided(current));
+        }
+        c.execute(
+            "UPDATE aflyx_approval SET status = 'changes_requested', reason = ?2, \
+             decided_at = ?3, decided_by = ?4 WHERE id = ?1 AND status = 'pending'",
+            params![id, reason, ts, decided_by.unwrap_or("user")],
+        )?;
+        let current = c.query_row(
+            &format!("SELECT {APPROVAL_COLS} FROM aflyx_approval WHERE id = ?1"),
+            params![id],
+            approval_from_row,
+        )?;
+        Ok(ApprovalDecision::Decided(current))
+    })
+}
+
 pub fn cancel_pending_approvals_for_workflow(db: &Database, workflow_id: &str) -> Result<usize> {
     let ts = now();
     let changed = db.with(|c| {

@@ -137,7 +137,9 @@ pub(crate) fn routes() -> Vec<(&'static str, MethodRouter<Arc<App>>)> {
         ("/api/workflow-run/{id}", get(get_workflow_run)),
         ("/api/task", get(list_tasks).post(create_task)),
         ("/api/task/claim", post(claim_task)),
+        ("/api/task/board", get(task_board)),
         ("/api/task/{id}", get(get_task)),
+        ("/api/task/{id}/retry", post(retry_task)),
         ("/api/task/{id}/complete", post(complete_task)),
         ("/api/task/{id}/fail", post(fail_task)),
         (
@@ -150,8 +152,12 @@ pub(crate) fn routes() -> Vec<(&'static str, MethodRouter<Arc<App>>)> {
             "/api/memory",
             get(list_or_search_memory).post(remember_memory),
         ),
-        ("/api/memory/{id}", get(get_memory).delete(forget_memory)),
+        (
+            "/api/memory/{id}",
+            get(get_memory).delete(forget_memory).patch(update_memory),
+        ),
         ("/api/memory/{id}/supersede", patch(supersede_memory)),
+        ("/api/memory/inject-preview", post(memory_inject_preview)),
         ("/api/cron/next", get(cron_next)),
         ("/api/workflow/{id}/versions", get(list_workflow_versions)),
         (
@@ -174,11 +180,18 @@ pub(crate) fn routes() -> Vec<(&'static str, MethodRouter<Arc<App>>)> {
         ("/api/workflow/{id}/events", get(list_workflow_events)),
         ("/api/workflow-run/{id}/nodes", get(list_run_nodes)),
         ("/api/workflow-run/{id}/checkpoint", get(get_run_checkpoint)),
+        ("/api/workflow-run/{id}/cancel", post(cancel_workflow_run)),
+        ("/api/workflow-run/{id}/retry", post(retry_workflow_run)),
         ("/api/workflow/events", post(emit_workflow_event)),
         ("/api/approval", get(list_approvals)),
         ("/api/approval/{id}", get(get_approval)),
         ("/api/approval/{id}/approve", post(approve_approval)),
         ("/api/approval/{id}/deny", post(deny_approval)),
+        (
+            "/api/approval/{id}/request-change",
+            post(request_approval_change),
+        ),
+        ("/api/approval/{id}/context", get(approval_context)),
         ("/api/webhook/{path}/{token}", post(receive_webhook)),
         ("/api/memory/hybrid", post(search_memory_hybrid)),
     ]
@@ -468,13 +481,40 @@ async fn start_workflow_run(
         Ok(run_id) => run_id,
         Err(e) => return domain_or_internal(e),
     };
+    execute_created_run(app, id, run_id, session_id, directory).await
+}
+
+async fn execute_created_run(
+    app: Arc<App>,
+    workflow_id: String,
+    run_id: String,
+    session_id: Option<String>,
+    directory: String,
+) -> Response {
+    let db = &app.db;
+    app.backend.publish_event(
+        "workflow.run.started",
+        json!({
+            "id": run_id,
+            "workflowId": workflow_id,
+            "directory": directory,
+        }),
+    );
     let executed = app
         .backend
-        .execute_workflow(id.clone(), run_id.clone(), session_id, directory)
+        .execute_workflow(workflow_id.clone(), run_id.clone(), session_id, directory)
         .await;
     match executed {
         Ok(result) => {
             if let Ok(Some(approval)) = pending_approval(db, &run_id) {
+                app.backend.publish_event(
+                    "workflow.approval.requested",
+                    json!({
+                        "runId": run_id,
+                        "workflowId": workflow_id,
+                        "approval": approval,
+                    }),
+                );
                 let result_json = serde_json::to_value(&result).ok();
                 let mut data = result_json.unwrap_or_else(|| json!({}));
                 if let Some(object) = data.as_object_mut() {
@@ -496,6 +536,21 @@ async fn start_workflow_run(
             ) {
                 tracing::error!(workflow_run = %run_id, error = %e, "failed to persist workflow run");
             }
+            if success {
+                app.backend.publish_event(
+                    "workflow.run.succeeded",
+                    json!({"id": run_id, "workflowId": workflow_id}),
+                );
+            } else {
+                app.backend.publish_event(
+                    "workflow.run.failed",
+                    json!({
+                        "id": run_id,
+                        "workflowId": workflow_id,
+                        "error": error_text,
+                    }),
+                );
+            }
             let mut data = result_json.unwrap_or_else(|| json!({}));
             if let Some(object) = data.as_object_mut() {
                 object.insert("id".to_string(), json!(run_id));
@@ -508,6 +563,14 @@ async fn start_workflow_run(
             {
                 tracing::error!(workflow_run = %run_id, error = %e, "failed to persist failed workflow run");
             }
+            app.backend.publish_event(
+                "workflow.run.failed",
+                json!({
+                    "id": run_id,
+                    "workflowId": workflow_id,
+                    "error": message,
+                }),
+            );
             let status = if message.contains("directory")
                 || message.contains("session")
                 || message.contains("not approved")
@@ -520,34 +583,6 @@ async fn start_workflow_run(
             };
             error(status, &message)
         }
-    }
-}
-
-async fn finish_workflow_run(
-    State(app): State<Arc<App>>,
-    Path(id): Path<String>,
-    Json(body): Json<Value>,
-) -> Response {
-    let Some(success) = body.get("success").and_then(Value::as_bool) else {
-        return bad("success is required and must be a boolean");
-    };
-    let result = body.get("result").cloned();
-    let error_text = match optional_str(&body, "error") {
-        Ok(value) => value,
-        Err(response) => return response,
-    };
-    match aflyx_orchestration::workflows::get_run(&app.db, &id) {
-        Ok(None) => return error(StatusCode::NOT_FOUND, "workflow run not found"),
-        Err(e) => return domain_or_internal(e),
-        Ok(Some(run)) if run.finished_at.is_some() => {
-            return error(StatusCode::CONFLICT, "workflow run is already finished");
-        }
-        Ok(Some(_)) => {}
-    }
-    match aflyx_orchestration::workflows::finish_run(&app.db, &id, success, result, error_text) {
-        Ok(true) => ok(json!({ "updated": true })),
-        Ok(false) => error(StatusCode::CONFLICT, "workflow run is already finished"),
-        Err(e) => domain_or_internal(e),
     }
 }
 
@@ -1013,6 +1048,17 @@ async fn decide_approval_route(app: Arc<App>, id: String, approve: bool, body: &
             (status, Json(json!({ "error": { "code": status.as_u16(), "message": message, "approval": approval } }))).into_response()
         }
         Ok(aflyx_orchestration::runs::ApprovalDecision::Decided(approval)) => {
+            let decided_event = json!({
+                "id": approval.id,
+                "approvalId": approval.id,
+                "workflowId": approval.workflow_id,
+                "runId": approval.run_id,
+                "decision": if approve { "approved" } else { "denied" },
+                "reason": approval.reason,
+                "decidedBy": approval.decided_by,
+            });
+            app.backend
+                .publish_event("workflow.approval.decided", decided_event);
             if !approve {
                 let _ = aflyx_orchestration::runs::clear_checkpoint(db, &approval.run_id);
                 let _ = aflyx_orchestration::workflows::finish_run(
@@ -1021,6 +1067,14 @@ async fn decide_approval_route(app: Arc<App>, id: String, approve: bool, body: &
                     false,
                     None,
                     Some("approval denied by user"),
+                );
+                app.backend.publish_event(
+                    "workflow.run.failed",
+                    json!({
+                        "id": approval.run_id,
+                        "workflowId": approval.workflow_id,
+                        "error": "approval denied by user",
+                    }),
                 );
                 return ok(json!({ "approval": approval, "status": "denied" }));
             }
@@ -1048,6 +1102,14 @@ async fn decide_approval_route(app: Arc<App>, id: String, approve: bool, body: &
             match app.backend.resume_workflow(checkpoint_json).await {
                 Ok(result) => {
                     if let Ok(Some(next)) = pending_approval(db, &approval.run_id) {
+                        app.backend.publish_event(
+                            "workflow.approval.requested",
+                            json!({
+                                "runId": approval.run_id,
+                                "workflowId": approval.workflow_id,
+                                "approval": next,
+                            }),
+                        );
                         let result_json = serde_json::to_value(&result).ok();
                         return ok(json!({
                             "approval": approval,
@@ -1067,6 +1129,24 @@ async fn decide_approval_route(app: Arc<App>, id: String, approve: bool, body: &
                     ) {
                         tracing::error!(run = %approval.run_id, %e, "failed to finish resumed run");
                     }
+                    if result.success {
+                        app.backend.publish_event(
+                            "workflow.run.succeeded",
+                            json!({
+                                "id": approval.run_id,
+                                "workflowId": approval.workflow_id,
+                            }),
+                        );
+                    } else {
+                        app.backend.publish_event(
+                            "workflow.run.failed",
+                            json!({
+                                "id": approval.run_id,
+                                "workflowId": approval.workflow_id,
+                                "error": result.error,
+                            }),
+                        );
+                    }
                     ok(json!({
                         "approval": approval,
                         "status": if result.success { "approved" } else { "failed" },
@@ -1080,6 +1160,14 @@ async fn decide_approval_route(app: Arc<App>, id: String, approve: bool, body: &
                         false,
                         None,
                         Some(&message),
+                    );
+                    app.backend.publish_event(
+                        "workflow.run.failed",
+                        json!({
+                            "id": approval.run_id,
+                            "workflowId": approval.workflow_id,
+                            "error": message,
+                        }),
                     );
                     error(StatusCode::INTERNAL_SERVER_ERROR, &message)
                 }
@@ -1115,6 +1203,10 @@ async fn execute_triggered(
     let db = &app.db;
     let run_id = aflyx_orchestration::workflows::start_run(db, workflow_id)
         .map_err(|e| (StatusCode::CONFLICT, e.to_string()))?;
+    app.backend.publish_event(
+        "workflow.run.started",
+        json!({"id": run_id, "workflowId": workflow_id, "directory": directory}),
+    );
     match app
         .backend
         .execute_workflow(
@@ -1127,6 +1219,14 @@ async fn execute_triggered(
     {
         Ok(result) => {
             if let Ok(Some(approval)) = pending_approval(db, &run_id) {
+                app.backend.publish_event(
+                    "workflow.approval.requested",
+                    json!({
+                        "runId": run_id,
+                        "workflowId": workflow_id,
+                        "approval": approval,
+                    }),
+                );
                 return Ok(json!({
                     "runId": run_id,
                     "status": "waiting_approval",
@@ -1142,6 +1242,21 @@ async fn execute_triggered(
                 result_json.clone(),
                 result.error.as_deref(),
             );
+            if result.success {
+                app.backend.publish_event(
+                    "workflow.run.succeeded",
+                    json!({"id": run_id, "workflowId": workflow_id}),
+                );
+            } else {
+                app.backend.publish_event(
+                    "workflow.run.failed",
+                    json!({
+                        "id": run_id,
+                        "workflowId": workflow_id,
+                        "error": result.error,
+                    }),
+                );
+            }
             Ok(json!({
                 "runId": run_id,
                 "success": result.success,
@@ -1156,6 +1271,10 @@ async fn execute_triggered(
                 false,
                 None,
                 Some(&message),
+            );
+            app.backend.publish_event(
+                "workflow.run.failed",
+                json!({"id": run_id, "workflowId": workflow_id, "error": message}),
             );
             Err((StatusCode::INTERNAL_SERVER_ERROR, message))
         }
@@ -1240,6 +1359,7 @@ async fn search_memory_hybrid(State(app): State<Arc<App>>, Json(body): Json<Valu
         Ok(value) => value.map(str::to_string),
         Err(response) => return response,
     };
+    let inject_location = scope_id.clone().unwrap_or_default();
     let limit = body
         .get("limit")
         .and_then(Value::as_u64)
@@ -1260,7 +1380,27 @@ async fn search_memory_hybrid(State(app): State<Arc<App>>, Json(body): Json<Valu
         .search_memory_hybrid(query.to_string(), scope, scope_id, limit, semantic, lexical)
         .await
     {
-        Ok(data) => ok(data),
+        Ok(mut data) => {
+            // Marca qué resultados entrarían en el bloque acotado que se inyecta en prompts
+            // para esta ubicación (mismos scopes y límite que la inyección real).
+            let injected_ids: Vec<String> =
+                aflyx_orchestration::memory::injection_hits(&app.db, query, &inject_location, 3)
+                    .map(|hits| hits.into_iter().map(|hit| hit.memory.id).collect())
+                    .unwrap_or_default();
+            if let Some(hits) = data.get_mut("hits").and_then(Value::as_array_mut) {
+                for hit in hits {
+                    let id = hit.get("id").and_then(Value::as_str).unwrap_or("");
+                    let injected = injected_ids.iter().any(|known| known == id);
+                    if let Some(object) = hit.as_object_mut() {
+                        object.insert("injected".to_string(), json!(injected));
+                    }
+                }
+            }
+            if let Some(object) = data.as_object_mut() {
+                object.insert("injectedIds".to_string(), json!(injected_ids));
+            }
+            ok(data)
+        }
         Err(message) => internal(message),
     }
 }
@@ -1268,6 +1408,304 @@ async fn get_workflow_run(State(app): State<Arc<App>>, Path(id): Path<String>) -
     match aflyx_orchestration::workflows::get_run(&app.db, &id) {
         Ok(Some(run)) => ok(json!(run)),
         Ok(None) => error(StatusCode::NOT_FOUND, "workflow run not found"),
+        Err(e) => domain_or_internal(e),
+    }
+}
+
+async fn cancel_workflow_run(State(app): State<Arc<App>>, Path(id): Path<String>) -> Response {
+    match aflyx_orchestration::workflows::get_run(&app.db, &id) {
+        Ok(None) => return error(StatusCode::NOT_FOUND, "workflow run not found"),
+        Err(e) => return domain_or_internal(e),
+        Ok(Some(_)) => {}
+    }
+    let cancelled = app.backend.cancel_workflow_run(&id);
+    ok(json!({ "id": id, "cancelled": cancelled }))
+}
+
+async fn retry_workflow_run(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+    body: Bytes,
+) -> Response {
+    let body = match parse_body(&body) {
+        Ok(body) => body,
+        Err(response) => return response,
+    };
+    let db = &app.db;
+    let run = match aflyx_orchestration::workflows::get_run(db, &id) {
+        Ok(Some(run)) => run,
+        Ok(None) => return error(StatusCode::NOT_FOUND, "workflow run not found"),
+        Err(e) => return domain_or_internal(e),
+    };
+    let workflow = match aflyx_orchestration::workflows::get_workflow(db, &run.workflow_id) {
+        Ok(Some(workflow)) => workflow,
+        Ok(None) => return error(StatusCode::NOT_FOUND, "workflow not found"),
+        Err(e) => return domain_or_internal(e),
+    };
+    if !workflow.approved {
+        return error(StatusCode::CONFLICT, "workflow requires approval");
+    }
+    if !workflow.enabled {
+        return error(StatusCode::CONFLICT, "workflow is disabled");
+    }
+    let requested = match optional_str(&body, "directory") {
+        Ok(Some(value)) => value.trim().to_string(),
+        Ok(None) => String::new(),
+        Err(response) => return response,
+    };
+    let directory = if !requested.is_empty() {
+        requested
+    } else if !workflow.directory.trim().is_empty() {
+        workflow.directory.clone()
+    } else {
+        app.meta.cwd.clone()
+    };
+    if !FsPath::new(&directory).is_dir() {
+        return bad("directory does not exist");
+    }
+    let session_id = match optional_str(&body, "session_id") {
+        Ok(value) => value
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string),
+        Err(response) => return response,
+    };
+    let run_id = match aflyx_orchestration::workflows::start_run(db, &workflow.id) {
+        Ok(run_id) => run_id,
+        Err(e) => return domain_or_internal(e),
+    };
+    execute_created_run(app, workflow.id, run_id, session_id, directory).await
+}
+
+async fn request_approval_change(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+    Json(body): Json<Value>,
+) -> Response {
+    let reason = body
+        .get("reason")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .unwrap_or("");
+    if reason.is_empty() || reason.len() > 1000 {
+        return bad("reason is required (1..=1000 bytes)");
+    }
+    let decided_by = body
+        .get("decided_by")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let db = &app.db;
+    match aflyx_orchestration::runs::request_approval_change(db, &id, Some(reason), decided_by) {
+        Ok(aflyx_orchestration::runs::ApprovalDecision::NotFound) => {
+            error(StatusCode::NOT_FOUND, "approval not found")
+        }
+        Ok(aflyx_orchestration::runs::ApprovalDecision::AlreadyDecided(approval)) => {
+            error(StatusCode::CONFLICT, "approval is already decided")
+        }
+        Ok(aflyx_orchestration::runs::ApprovalDecision::Decided(approval)) => {
+            let _ = aflyx_orchestration::runs::clear_checkpoint(db, &approval.run_id);
+            let message = format!("approval changes requested: {reason}");
+            if let Err(e) = aflyx_orchestration::workflows::finish_run(
+                db,
+                &approval.run_id,
+                false,
+                None,
+                Some(&message),
+            ) {
+                tracing::error!(run = %approval.run_id, %e, "failed to finish changes-requested run");
+            }
+            app.backend.publish_event(
+                "workflow.approval.decided",
+                json!({
+                    "id": approval.id,
+                    "approvalId": approval.id,
+                    "workflowId": approval.workflow_id,
+                    "runId": approval.run_id,
+                    "decision": "changes_requested",
+                    "reason": reason,
+                    "decidedBy": approval.decided_by,
+                }),
+            );
+            app.backend.publish_event(
+                "workflow.run.failed",
+                json!({
+                    "id": approval.run_id,
+                    "workflowId": approval.workflow_id,
+                    "error": message,
+                }),
+            );
+            ok(json!({
+                "approval": approval,
+                "status": "changes_requested",
+            }))
+        }
+        Err(e) => domain_or_internal(e),
+    }
+}
+
+async fn approval_context(State(app): State<Arc<App>>, Path(id): Path<String>) -> Response {
+    let db = &app.db;
+    let approval = match aflyx_orchestration::runs::get_approval(db, &id) {
+        Ok(Some(approval)) => approval,
+        Ok(None) => return error(StatusCode::NOT_FOUND, "approval not found"),
+        Err(e) => return domain_or_internal(e),
+    };
+    let workflow = aflyx_orchestration::workflows::get_workflow(db, &approval.workflow_id)
+        .ok()
+        .flatten();
+    let run = aflyx_orchestration::workflows::get_run(db, &approval.run_id)
+        .ok()
+        .flatten();
+    let node_runs =
+        aflyx_orchestration::runs::list_node_runs(db, &approval.run_id).unwrap_or_default();
+    let revision_diff = if approval.revision > 1 {
+        aflyx_orchestration::runs::version_diff(
+            db,
+            &approval.workflow_id,
+            approval.revision - 1,
+            approval.revision,
+        )
+        .ok()
+        .flatten()
+    } else {
+        None
+    };
+    ok(json!({
+        "approval": approval,
+        "workflow": workflow,
+        "run": run,
+        "nodeRuns": node_runs,
+        "revisionDiff": revision_diff,
+    }))
+}
+
+async fn update_memory(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+    Json(body): Json<Value>,
+) -> Response {
+    let content = match optional_str(&body, "content") {
+        Ok(value) => value,
+        Err(response) => return response,
+    };
+    let kind = match optional_str(&body, "kind") {
+        Ok(value) => value,
+        Err(response) => return response,
+    };
+    let confidence = match optional_f64(&body, "confidence") {
+        Ok(value) => value,
+        Err(response) => return response,
+    };
+    let set_expires = body.get("expires_at").is_some();
+    let expires_at = match optional_i64(&body, "expires_at") {
+        Ok(value) => value,
+        Err(response) => return response,
+    };
+    match aflyx_orchestration::memory::update_memory(
+        &app.db,
+        &id,
+        content.as_deref(),
+        kind.as_deref(),
+        confidence,
+        set_expires,
+        expires_at,
+    ) {
+        Ok(Some(memory)) => ok(json!(memory)),
+        Ok(None) => error(StatusCode::NOT_FOUND, "memory not found"),
+        Err(e) => domain_or_internal(e),
+    }
+}
+
+async fn memory_inject_preview(State(app): State<Arc<App>>, Json(body): Json<Value>) -> Response {
+    let Some(query) = body
+        .get("query")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|q| !q.is_empty())
+    else {
+        return bad("query is required");
+    };
+    let location = body
+        .get("location_key")
+        .or_else(|| body.get("locationKey"))
+        .or_else(|| body.get("scope_id"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let limit = body
+        .get("limit")
+        .and_then(Value::as_u64)
+        .unwrap_or(3)
+        .clamp(1, 8) as usize;
+    match aflyx_orchestration::memory::injection_block(&app.db, query, location, limit) {
+        Ok((block, hits)) => {
+            let ids: Vec<String> = hits.iter().map(|hit| hit.memory.id.clone()).collect();
+            let items: Vec<Value> = hits
+                .iter()
+                .map(|hit| {
+                    json!({
+                        "id": hit.memory.id,
+                        "content": hit.memory.content,
+                        "scope": hit.memory.scope,
+                        "scopeId": hit.memory.scope_id,
+                        "kind": hit.memory.kind,
+                        "confidence": hit.memory.confidence,
+                        "score": hit.score,
+                        "injected": true,
+                    })
+                })
+                .collect();
+            ok(json!({
+                "locationKey": location,
+                "block": block,
+                "hits": items,
+                "injectedIds": ids,
+            }))
+        }
+        Err(e) => domain_or_internal(e),
+    }
+}
+
+async fn task_board(
+    State(app): State<Arc<App>>,
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
+    let Some(project_id) = query.get("project_id") else {
+        return bad("project_id is required");
+    };
+    let rows = match aflyx_orchestration::tasks::list_tasks(
+        &app.db,
+        project_id,
+        query.get("state").map(String::as_str),
+    ) {
+        Ok(rows) => rows,
+        Err(e) => return domain_or_internal(e),
+    };
+    let mut tasks = Vec::with_capacity(rows.len());
+    for task in rows {
+        let deps = aflyx_orchestration::tasks::dependencies(&app.db, &task.id).unwrap_or_default();
+        let mut value = match serde_json::to_value(&task) {
+            Ok(value) => value,
+            Err(e) => return internal(e),
+        };
+        if let Some(object) = value.as_object_mut() {
+            object.insert("dependencies".to_string(), json!(deps));
+        }
+        tasks.push(value);
+    }
+    ok(json!({
+        "projectId": project_id,
+        "tasks": tasks,
+    }))
+}
+
+async fn retry_task(State(app): State<Arc<App>>, Path(id): Path<String>) -> Response {
+    match aflyx_orchestration::tasks::retry_task(&app.db, &id) {
+        Ok(true) => ok(json!({ "id": id, "retried": true })),
+        Ok(false) => error(
+            StatusCode::CONFLICT,
+            "task not found or not retryable (state must be failed or cancelled)",
+        ),
         Err(e) => domain_or_internal(e),
     }
 }

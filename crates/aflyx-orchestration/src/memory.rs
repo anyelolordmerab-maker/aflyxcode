@@ -144,6 +144,170 @@ pub fn remember(
     Ok(mem)
 }
 
+/// Edita una memoria activa: contenido, tipo, confianza y expiración. Al cambiar el
+/// contenido invalida embeddings cacheados y regenera el fallback determinista.
+pub fn update_memory(
+    db: &Database,
+    id: &str,
+    content: Option<&str>,
+    kind: Option<&str>,
+    confidence: Option<f64>,
+    set_expires: bool,
+    expires_at: Option<i64>,
+) -> Result<Option<Memory>> {
+    validate_label(id, "memory id", 200)?;
+    if let Some(content) = content {
+        if content.trim().is_empty() || content.len() > MAX_CONTENT || content.contains('\0') {
+            return Err(error::invalid(format!(
+                "content must contain 1..={MAX_CONTENT} bytes without NUL"
+            )));
+        }
+    }
+    if let Some(kind) = kind {
+        validate_label(kind, "kind", 64)?;
+    }
+    if let Some(confidence) = confidence {
+        if !confidence.is_finite() || !(0.0..=1.0).contains(&confidence) {
+            return Err(error::invalid(
+                "confidence must be finite and between 0 and 1",
+            ));
+        }
+    }
+    let ts = now();
+    db.immediate(|c| {
+        let existing: Option<Memory> = c
+            .query_row(
+                &format!("SELECT {MEMORY_COLS} FROM aflyx_memory WHERE id = ?1"),
+                params![id],
+                memory_from_row,
+            )
+            .optional()?;
+        let Some(existing) = existing else {
+            return Ok(None);
+        };
+        if existing.forgotten_at.is_some() {
+            return Err(error::invalid("forgotten memory cannot be edited"));
+        }
+        let new_content = content.unwrap_or(&existing.content).to_string();
+        let new_kind = kind.unwrap_or(&existing.kind).to_string();
+        let new_confidence = confidence.unwrap_or(existing.confidence);
+        let new_expires = if set_expires {
+            expires_at
+        } else {
+            existing.expires_at
+        };
+        let hash = content_hash(&new_content);
+        c.execute(
+            "UPDATE aflyx_memory SET content = ?2, kind = ?3, confidence = ?4, \
+             expires_at = ?5, content_hash = ?6 WHERE id = ?1",
+            params![id, new_content, new_kind, new_confidence, new_expires, hash],
+        )?;
+        if new_content != existing.content {
+            let fallback = vector::fallback_embedding(&new_content);
+            let embedding = vector::encode_vector(&fallback).map_err(error::invalid)?;
+            c.execute(
+                "UPDATE aflyx_memory SET embedding = ?2, embedding_model = ?3 WHERE id = ?1",
+                params![id, embedding, FALLBACK_MODEL],
+            )?;
+            c.execute("DELETE FROM aflyx_memory_hash WHERE memory_id = ?1", params![id])?;
+            c.execute(
+                "INSERT INTO aflyx_memory_hash (memory_id, model, content_hash, dim, embedding, updated_at) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![id, FALLBACK_MODEL, hash, fallback.len() as i64, embedding, ts],
+            )?;
+        }
+        let current = c.query_row(
+            &format!("SELECT {MEMORY_COLS} FROM aflyx_memory WHERE id = ?1"),
+            params![id],
+            memory_from_row,
+        )?;
+        Ok(Some(current))
+    })
+}
+
+/// Selecciona memorias inyectables en el prompt de agente para una ubicación:
+/// solo scopes `project:<loc.key>`, `global:global` y `user:user`, nunca otros.
+pub fn injection_hits(
+    db: &Database,
+    query: &str,
+    location_key: &str,
+    limit: usize,
+) -> Result<Vec<HybridHit>> {
+    let limit = limit.clamp(1, 8);
+    if query.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    let weights = HybridWeights {
+        semantic: 0.6,
+        lexical: 0.4,
+    };
+    let mut hits: Vec<HybridHit> = Vec::new();
+    let mut seen: BTreeSet<String> = BTreeSet::new();
+    let mut scopes: Vec<(&str, &str)> = vec![("global", "global"), ("user", "user")];
+    if !location_key.trim().is_empty() {
+        scopes.insert(0, ("project", location_key));
+    }
+    for (scope, scope_id) in scopes {
+        let found =
+            search_memories_hybrid(db, query, Some(scope), Some(scope_id), 3, None, weights)?;
+        for hit in found {
+            if hit.score >= 0.05 && seen.insert(hit.memory.id.clone()) {
+                hits.push(hit);
+            }
+        }
+    }
+    hits.sort_by(|a, b| {
+        b.score
+            .partial_cmp(&a.score)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| b.memory.time_created.cmp(&a.memory.time_created))
+    });
+    hits.truncate(limit);
+    Ok(hits)
+}
+
+/// Bloque acotado de contexto de memoria para anteponer al prompt (máx. 1200 chars).
+pub fn injection_block(
+    db: &Database,
+    query: &str,
+    location_key: &str,
+    limit: usize,
+) -> Result<(String, Vec<HybridHit>)> {
+    let hits = injection_hits(db, query, location_key, limit)?;
+    let mut lines: Vec<String> = Vec::new();
+    let mut used = 0usize;
+    let mut chosen: Vec<HybridHit> = Vec::new();
+    for hit in hits {
+        if hit.memory.confidence < 0.2 {
+            continue;
+        }
+        let clipped: String = hit.memory.content.chars().take(400).collect();
+        let line = format!(
+            "- [{}|{}:{}|conf={:.2}|score={:.2}] {}",
+            hit.memory.kind,
+            hit.memory.scope,
+            hit.memory.scope_id,
+            hit.memory.confidence,
+            hit.score,
+            clipped.replace('\n', " ")
+        );
+        if used + line.chars().count() + 1 > 1_100 {
+            break;
+        }
+        used += line.chars().count() + 1;
+        lines.push(line);
+        chosen.push(hit);
+    }
+    if lines.is_empty() {
+        return Ok((String::new(), Vec::new()));
+    }
+    let block = format!(
+        "<aflyx-memory context=\"bounded\">\n{}\n</aflyx-memory>",
+        lines.join("\n")
+    );
+    Ok((block, chosen))
+}
+
 fn content_hash(content: &str) -> String {
     use sha2::{Digest, Sha256};
     hex::encode(Sha256::digest(content.as_bytes()))

@@ -968,6 +968,24 @@ fn orchestration_workflow_cmd() -> Cmd {
                 ],
             ),
             cmd(
+                "cancel",
+                "Request cancellation of an active workflow run",
+                vec![arg("id", "id", "Run ID", ArgMode::Required)],
+            ),
+            cmd(
+                "retry",
+                "Start a new run of the same workflow as a finished run",
+                vec![
+                    arg("id", "id", "Run ID", ArgMode::Required),
+                    string("directory", "directory")
+                        .desc("Workspace directory (defaults to workflow/current)")
+                        .p(),
+                    string("session", "session")
+                        .desc("Existing session ID (same workspace)")
+                        .p(),
+                ],
+            ),
+            cmd(
                 "runs",
                 "List recent runs of a workflow",
                 vec![
@@ -1071,6 +1089,19 @@ fn orchestration_task_cmd() -> Cmd {
                     .p(),
                     string("worker", "worker").desc("Expected lease owner").p(),
                 ],
+            ),
+            cmd(
+                "board",
+                "Render the task board grouped by state with dependencies",
+                vec![
+                    string("project", "project").desc("Project ID").p(),
+                    string("state", "state").desc("Filter by state").p(),
+                ],
+            ),
+            cmd(
+                "retry",
+                "Retry a failed or cancelled task (resets attempts)",
+                vec![arg("id", "id", "Task ID", ArgMode::Required)],
             ),
             cmd(
                 "dependencies",
@@ -1184,6 +1215,59 @@ fn orchestration_memory_cmd() -> Cmd {
                         Arity::Optional,
                     )
                     .p(),
+                ],
+            ),
+            cmd(
+                "explore",
+                "Explore memories with hybrid scores and injection visibility",
+                vec![
+                    arg("query", "query", "Search text", ArgMode::Required),
+                    string("scope", "scope").p(),
+                    string("scopeId", "scope-id").p(),
+                    flag(
+                        "limit",
+                        "limit",
+                        Prim::Int(IntCheck::Between(1, 100)),
+                        Arity::Optional,
+                    )
+                    .p(),
+                ],
+            ),
+            cmd(
+                "inject-preview",
+                "Show the bounded memory block that would be injected in a prompt",
+                vec![
+                    arg("query", "query", "Prompt text", ArgMode::Required),
+                    string("locationKey", "location-key")
+                        .desc("Location key (project scope id)")
+                        .p(),
+                    flag(
+                        "limit",
+                        "limit",
+                        Prim::Int(IntCheck::Between(1, 8)),
+                        Arity::Optional,
+                    )
+                    .p(),
+                ],
+            ),
+            cmd(
+                "edit",
+                "Edit a memory (content, kind, confidence, expiry)",
+                vec![
+                    arg("id", "id", "Memory ID", ArgMode::Required),
+                    string("content", "content").p(),
+                    string("kind", "kind").p(),
+                    string("confidence", "confidence").p(),
+                    flag(
+                        "expiresAt",
+                        "expires-at",
+                        Prim::Int(IntCheck::Min(0)),
+                        Arity::Optional,
+                    )
+                    .p(),
+                    boolean("clearExpiry", "clear-expiry")
+                        .desc("Remove the expiry")
+                        .p(),
                 ],
             ),
             cmd(

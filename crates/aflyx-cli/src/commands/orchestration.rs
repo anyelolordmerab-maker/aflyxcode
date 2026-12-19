@@ -98,6 +98,103 @@ fn query(pairs: &[(&str, String)]) -> String {
         .join("&")
 }
 
+fn print_task_board(data: &Value) {
+    let tasks = data
+        .get("tasks")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let mut out = String::new();
+    out.push_str(&format!(
+        "Tablero {} ({} tareas)",
+        data.get("projectId").and_then(Value::as_str).unwrap_or("?"),
+        tasks.len()
+    ));
+    out.push_str(EOL);
+    for state in ["pending", "running", "done", "failed", "cancelled"] {
+        let column: Vec<&Value> = tasks
+            .iter()
+            .filter(|task| task.get("state").and_then(Value::as_str) == Some(state))
+            .collect();
+        if column.is_empty() {
+            continue;
+        }
+        out.push_str(&format!("[{state}] {}", column.len()));
+        out.push_str(EOL);
+        for task in column {
+            let id = task.get("id").and_then(Value::as_str).unwrap_or("?");
+            let title = task.get("title").and_then(Value::as_str).unwrap_or("");
+            let attempts = task.get("attempts").and_then(Value::as_i64).unwrap_or(0);
+            let max_attempts = task
+                .get("max_attempts")
+                .and_then(Value::as_i64)
+                .unwrap_or(1);
+            out.push_str(&format!(
+                "  {id} {title} (attempts {attempts}/{max_attempts})"
+            ));
+            out.push_str(EOL);
+            if let Some(deps) = task.get("dependencies").and_then(Value::as_array) {
+                for dep in deps {
+                    let dep = dep
+                        .as_str()
+                        .map(str::to_string)
+                        .unwrap_or_else(|| dep.to_string());
+                    out.push_str(&format!("      +-- depende de {dep}"));
+                    out.push_str(EOL);
+                }
+            }
+        }
+    }
+    write_stdout(&out);
+}
+
+fn print_memory_explore(data: &Value) {
+    let fallback = data
+        .get("providerFallback")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    let weights = data.get("weights").cloned().unwrap_or(Value::Null);
+    let mut out = String::new();
+    out.push_str(&format!(
+        "explorador híbrido providerFallback={fallback} pesos={weights}"
+    ));
+    out.push_str(EOL);
+    for hit in data
+        .get("hits")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let score = hit.get("score").and_then(Value::as_f64).unwrap_or(0.0);
+        let lexical = hit
+            .get("lexicalScore")
+            .and_then(Value::as_f64)
+            .unwrap_or(0.0);
+        let semantic = hit
+            .get("semanticScore")
+            .and_then(Value::as_f64)
+            .unwrap_or(0.0);
+        let injected = hit
+            .get("injected")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let scope = hit.get("scope").and_then(Value::as_str).unwrap_or("?");
+        let scope_id = hit.get("scopeId").and_then(Value::as_str).unwrap_or("?");
+        let kind = hit.get("kind").and_then(Value::as_str).unwrap_or("fact");
+        let content = hit.get("content").and_then(Value::as_str).unwrap_or("");
+        let flag = if injected {
+            "[INYECTADA]"
+        } else {
+            "[no inyectada]"
+        };
+        out.push_str(&format!(
+            "{flag} score={score:.3} lex={lexical:.2} sem={semantic:.2} [{kind}|{scope}:{scope_id}] {content}"
+        ));
+        out.push_str(EOL);
+    }
+    write_stdout(&out);
+}
+
 pub async fn workflow(global: &Global, input: &Input, sub: &str) -> anyhow::Result<i32> {
     let inner = async {
         match sub {
@@ -296,6 +393,23 @@ pub async fn workflow(global: &Global, input: &Input, sub: &str) -> anyhow::Resu
                     .await?,
                 );
             }
+            "cancel" => {
+                let id = required(input.str("id"), "id")?;
+                let url = format!("/api/workflow-run/{}/cancel", encode_component(&id));
+                print_json(&call(global, input, "POST", &url, Some(json!({}))).await?);
+            }
+            "retry" => {
+                let id = required(input.str("id"), "id")?;
+                let mut body = serde_json::Map::new();
+                if let Some(directory) = input.str("directory") {
+                    body.insert("directory".into(), Value::String(directory));
+                }
+                if let Some(session) = input.str("session") {
+                    body.insert("session_id".into(), Value::String(session));
+                }
+                let url = format!("/api/workflow-run/{}/retry", encode_component(&id));
+                print_json(&call(global, input, "POST", &url, Some(Value::Object(body))).await?);
+            }
             "runs" => {
                 let id = required(input.str("id"), "id")?;
                 let mut url = format!("/api/workflow/{}/runs", encode_component(&id));
@@ -412,6 +526,21 @@ pub async fn task(global: &Global, input: &Input, sub: &str) -> anyhow::Result<i
                 }
                 let url = format!("/api/task/{}/fail", encode_component(&id));
                 print_json(&call(global, input, "POST", &url, Some(Value::Object(body))).await?);
+            }
+            "board" => {
+                let project = required(input.str("project"), "project")?;
+                let mut pairs = vec![("project_id", project)];
+                if let Some(state) = input.str("state") {
+                    pairs.push(("state", state));
+                }
+                let url = format!("/api/task/board?{}", query(&pairs));
+                let data = call(global, input, "GET", &url, None).await?;
+                print_task_board(&data);
+            }
+            "retry" => {
+                let id = required(input.str("id"), "id")?;
+                let url = format!("/api/task/{}/retry", encode_component(&id));
+                print_json(&call(global, input, "POST", &url, Some(json!({}))).await?);
             }
             "dependencies" => {
                 let id = required(input.str("id"), "id")?;
@@ -541,6 +670,73 @@ pub async fn memory(global: &Global, input: &Input, sub: &str) -> anyhow::Result
                     )
                     .await?,
                 );
+            }
+            "explore" => {
+                let query_text = required(input.str("query"), "query")?;
+                let mut body = serde_json::Map::new();
+                body.insert("query".into(), Value::String(query_text));
+                if let Some(scope) = input.str("scope") {
+                    body.insert("scope".into(), Value::String(scope));
+                }
+                if let Some(scope_id) = input.str("scopeId") {
+                    body.insert("scope_id".into(), Value::String(scope_id));
+                }
+                if let Some(limit) = input.int("limit") {
+                    body.insert("limit".into(), json!(limit));
+                }
+                let data = call(
+                    global,
+                    input,
+                    "POST",
+                    "/api/memory/hybrid",
+                    Some(Value::Object(body)),
+                )
+                .await?;
+                print_memory_explore(&data);
+            }
+            "inject-preview" => {
+                let query_text = required(input.str("query"), "query")?;
+                let mut body = serde_json::Map::new();
+                body.insert("query".into(), Value::String(query_text));
+                if let Some(location) = input.str("locationKey") {
+                    body.insert("location_key".into(), Value::String(location));
+                }
+                if let Some(limit) = input.int("limit") {
+                    body.insert("limit".into(), json!(limit));
+                }
+                print_json(
+                    &call(
+                        global,
+                        input,
+                        "POST",
+                        "/api/memory/inject-preview",
+                        Some(Value::Object(body)),
+                    )
+                    .await?,
+                );
+            }
+            "edit" => {
+                let id = required(input.str("id"), "id")?;
+                let mut body = serde_json::Map::new();
+                if let Some(content) = input.str("content") {
+                    body.insert("content".into(), Value::String(content));
+                }
+                if let Some(kind) = input.str("kind") {
+                    body.insert("kind".into(), Value::String(kind));
+                }
+                if let Some(raw) = input.str("confidence") {
+                    let confidence: f64 = raw
+                        .parse()
+                        .map_err(|_| anyhow::anyhow!("--confidence must be a number"))?;
+                    body.insert("confidence".into(), json!(confidence));
+                }
+                if input.flag("clearExpiry") {
+                    body.insert("expires_at".into(), Value::Null);
+                } else if let Some(expires_at) = input.int("expiresAt") {
+                    body.insert("expires_at".into(), json!(expires_at));
+                }
+                let url = format!("/api/memory/{}", encode_component(&id));
+                print_json(&call(global, input, "PATCH", &url, Some(Value::Object(body))).await?);
             }
             "get" => {
                 let id = required(input.str("id"), "id")?;

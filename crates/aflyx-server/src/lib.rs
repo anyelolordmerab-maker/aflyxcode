@@ -66,6 +66,14 @@ pub trait NativeBackend: Send + Sync + 'static {
         Err("workflow resume is not available in this backend".to_string())
     }
 
+    /// Cancela un run de workflow activo (señal cooperativa; el motor la observa entre nodos).
+    fn cancel_workflow_run(&self, _run_id: &str) -> bool {
+        false
+    }
+
+    /// Publica un evento de orquestación en el bus (SSE `/api/event`).
+    fn publish_event(&self, _kind: &str, _data: serde_json::Value) {}
+
     /// Búsqueda híbrida de memoria (proveedor de embeddings + fallback explícito).
     async fn search_memory_hybrid(
         &self,

@@ -56,6 +56,9 @@ pub struct App {
     pub home_memory: crate::home_memory::HomeMemory,
     /// The machines this server works on (2.4.5 `Machines.Service`, behind the `machines` flag), made on first use.
     machines: OnceLock<Arc<aflyx_machine::Machines>>,
+    /// Tokens de cancelación de runs de workflow en curso, indexados por id de run.
+    pub workflow_cancels:
+        parking_lot::Mutex<std::collections::HashMap<String, tokio_util::sync::CancellationToken>>,
 }
 
 /// Moves a session to an absolute directory; the error is the move's failure message.
@@ -272,6 +275,7 @@ impl App {
         Arc::new(App {
             search_build,
             home_memory: Default::default(),
+            workflow_cancels: Default::default(),
             plugins,
             global,
             sessions: Sessions::new(bus.clone(), version.clone()),

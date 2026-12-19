@@ -132,6 +132,7 @@ pub const PUBLIC_EVENT_TYPES: &[&str] = &[
 pub fn is_public_event(event_type: &str) -> bool {
     event_type == "server.connected"
         || event_type.starts_with("rpc.")
+        || event_type.starts_with("workflow.")
         || PUBLIC_EVENT_TYPES.contains(&event_type)
 }
 

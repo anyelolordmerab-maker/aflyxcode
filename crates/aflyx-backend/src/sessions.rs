@@ -637,6 +637,28 @@ impl Engine {
                 .and_then(|v| serde_json::from_value(v).ok())
                 .or(body.delivery);
         }
+        // Inyección acotada de memoria relevante (scopes de esta ubicación, global y usuario)
+        // antes de materializar el prompt. Se registra qué memorias se inyectaron.
+        if let Ok((block, hits)) =
+            aflyx_orchestration::memory::injection_block(&self.app.db, &body.text, &loc.key, 3)
+        {
+            if !block.is_empty() {
+                body.text = format!("{block}\n\n{}", body.text);
+                let injected: Vec<Value> = hits
+                    .iter()
+                    .map(|hit| {
+                        json!({
+                            "id": hit.memory.id,
+                            "score": hit.score,
+                            "scope": hit.memory.scope,
+                            "scopeId": hit.memory.scope_id,
+                        })
+                    })
+                    .collect();
+                let metadata = body.metadata.get_or_insert_with(Default::default);
+                metadata.insert("aflyxMemoryInjected".to_string(), Value::Array(injected));
+            }
+        }
         let (files, skills) = self.prepare_prompt(&loc, body.files, body.skills).await?;
         let input = PromptInput {
             id: body.id.clone(),

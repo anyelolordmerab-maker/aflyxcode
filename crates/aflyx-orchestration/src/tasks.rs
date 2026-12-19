@@ -328,6 +328,20 @@ pub fn fail_task_owned(
     }
 }
 
+/// Reintenta una tarea fallida/cancelada: la devuelve a `pending` con intentos a cero.
+pub fn retry_task(db: &Database, id: &str) -> Result<bool> {
+    let ts = now();
+    db.with(|c| {
+        let changed = c.execute(
+            "UPDATE aflyx_task SET state = 'pending', attempts = 0, worker_id = NULL, \
+             error = NULL, lease_until = NULL, next_run_at = 0, time_updated = ?2 \
+             WHERE id = ?1 AND state IN ('failed', 'cancelled')",
+            params![id, ts],
+        )?;
+        Ok(changed > 0)
+    })
+}
+
 pub fn add_dependency(db: &Database, task_id: &str, depends_on: &str) -> Result<bool> {
     validate_text(task_id, "task id", 200, false)?;
     validate_text(depends_on, "depends_on", 200, false)?;

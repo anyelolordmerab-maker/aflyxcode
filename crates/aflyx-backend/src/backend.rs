@@ -102,6 +102,21 @@ impl aflyx_server::NativeBackend for Engine {
         self.resume_workflow_checkpoint(&checkpoint).await
     }
 
+    fn publish_event(&self, kind: &str, data: serde_json::Value) {
+        self.app.bus.publish(kind, data, None);
+    }
+
+    fn cancel_workflow_run(&self, run_id: &str) -> bool {
+        let cancellations = self.app.workflow_cancels.lock();
+        match cancellations.get(run_id) {
+            Some(token) => {
+                token.cancel();
+                true
+            }
+            None => false,
+        }
+    }
+
     async fn search_memory_hybrid(
         &self,
         query: String,
