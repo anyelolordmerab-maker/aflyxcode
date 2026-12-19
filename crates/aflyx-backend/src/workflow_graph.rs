@@ -505,7 +505,7 @@ impl GraphRuntime<'_> {
                             workflow_id: self.workflow_id.to_string(),
                             revision: self.revision,
                             node_id: node.id.clone(),
-                            node_path,
+                            node_path: node_path.clone(),
                             context: json!({
                                 "json": state.json,
                                 "nodes": nodes_value,
