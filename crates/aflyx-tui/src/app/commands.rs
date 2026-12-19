@@ -4610,10 +4610,11 @@ impl App {
             return;
         }
         let id = id.to_string();
+        let ui_id = id.clone();
         let c = self.client.clone();
         self.call(
             async move { c.task_complete(&id, "tui", output.as_deref()).await },
-            |app, value| {
+            move |app, value| {
                 let updated = value
                     .get("updated")
                     .and_then(Value::as_bool)
@@ -4621,7 +4622,7 @@ impl App {
                 app.orchestration_text(
                     "Task complete",
                     vec![if updated {
-                        format!("task {id} completed")
+                        format!("task {ui_id} completed")
                     } else {
                         "task not completed (not found or not owned)".to_string()
                     }],
@@ -4666,8 +4667,9 @@ impl App {
             self.toast(Toast::new("warning", "Usage: /task-retry <task-id>"));
             return;
         };
+        let ui_id = id.clone();
         let c = self.client.clone();
-        self.call(async move { c.task_retry(&id).await }, |app, value| {
+        self.call(async move { c.task_retry(&id).await }, move |app, value| {
             let retried = value
                 .get("retried")
                 .and_then(Value::as_bool)
@@ -4675,9 +4677,9 @@ impl App {
             app.orchestration_text(
                 "Task retry",
                 vec![if retried {
-                    format!("task {id} returned to pending")
+                    format!("task {ui_id} returned to pending")
                 } else {
-                    format!("task {id} is not retryable (must be failed or cancelled)")
+                    format!("task {ui_id} is not retryable (must be failed or cancelled)")
                 }],
             );
         });
@@ -4805,22 +4807,26 @@ impl App {
             self.toast(Toast::new("warning", "Usage: /memory-forget <memory-id>"));
             return;
         };
+        let ui_id = id.clone();
         let c = self.client.clone();
-        self.call(async move { c.memory_forget(&id).await }, |app, value| {
-            let forgotten = value
-                .get("forgotten")
-                .or_else(|| value.get("deleted"))
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
-            app.orchestration_text(
-                "Memory forget",
-                vec![if forgotten {
-                    format!("memory {id} forgotten")
-                } else {
-                    format!("memory {id} was not forgotten")
-                }],
-            );
-        });
+        self.call(
+            async move { c.memory_forget(&id).await },
+            move |app, value| {
+                let forgotten = value
+                    .get("forgotten")
+                    .or_else(|| value.get("deleted"))
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                app.orchestration_text(
+                    "Memory forget",
+                    vec![if forgotten {
+                        format!("memory {ui_id} forgotten")
+                    } else {
+                        format!("memory {ui_id} was not forgotten")
+                    }],
+                );
+            },
+        );
     }
 
     fn replace_memory_command(&mut self, args: Option<&str>) {

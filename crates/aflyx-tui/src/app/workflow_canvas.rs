@@ -675,11 +675,7 @@ fn mutate_canvas(app: &mut App, action: impl FnOnce(&mut Value) -> Result<String
 fn prompt(app: &mut App, purpose: &str, title: &str, initial: String, data: Value) {
     let mut dialog = Dialog::new(
         purpose,
-        Body::Prompt(Box::new(PromptDialog::new(
-            title,
-            "Enter para confirmar",
-            initial,
-        ))),
+        Body::Prompt(PromptDialog::new(title, "Enter para confirmar", &initial)),
     );
     dialog.data = data;
     app.dialogs.push(dialog);
@@ -744,7 +740,8 @@ pub(super) fn open(app: &mut App, id: &str) {
                 "status": "Listo: edita con teclado y guarda con s",
             });
             ensure_positions(&mut data);
-            set_selected(&mut data, node_ids(&data).first().cloned());
+            let first_node = node_ids(&data).first().cloned();
+            set_selected(&mut data, first_node);
             let title = canvas_title(&data);
             let lines = canvas_lines(&data, app);
             let mut dialog = Dialog::text("workflow-canvas", TextDialog::new(title, lines));

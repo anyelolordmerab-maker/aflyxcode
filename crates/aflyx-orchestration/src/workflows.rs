@@ -5,6 +5,7 @@ use aflyx_storage::Database;
 use anyhow::Result;
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::error::{self};
 use crate::spec::{Trigger, WorkflowSpec};
