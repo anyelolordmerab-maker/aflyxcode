@@ -128,6 +128,8 @@ pub(crate) fn routes() -> Vec<(&'static str, MethodRouter<Arc<App>>)> {
                 .patch(update_workflow)
                 .delete(delete_workflow),
         ),
+        ("/api/workflow/{id}/graph", post(update_workflow_graph)),
+        ("/api/workflow/{id}/canvas", get(workflow_canvas)),
         ("/api/workflow/{id}/runs", get(list_workflow_runs)),
         ("/api/workflow/{id}/run", post(start_workflow_run)),
         (
@@ -348,6 +350,77 @@ async fn create_workflow(State(app): State<Arc<App>>, Json(body): Json<Value>) -
     }
 }
 
+fn legacy_actions_graph(actions: &[aflyx_orchestration::spec::Action]) -> Value {
+    let mut nodes = Vec::with_capacity(actions.len());
+    let mut edges = Vec::new();
+    for (index, action) in actions.iter().enumerate() {
+        let id = format!("n{}", index + 1);
+        nodes.push(json!({
+            "id": id,
+            "kind": "action",
+            "config": { "action": action },
+        }));
+        if index > 0 {
+            edges.push(json!({ "from": format!("n{index}"), "to": id }));
+        }
+    }
+    json!({ "version": 2, "nodes": nodes, "edges": edges })
+}
+
+async fn workflow_canvas(State(app): State<Arc<App>>, Path(id): Path<String>) -> Response {
+    let db = &app.db;
+    let workflow = match aflyx_orchestration::workflows::get_workflow(db, &id) {
+        Ok(Some(workflow)) => workflow,
+        Ok(None) => return error(StatusCode::NOT_FOUND, "workflow not found"),
+        Err(e) => return domain_or_internal(e),
+    };
+    let spec = match aflyx_orchestration::spec::WorkflowSpec::parse(&workflow.spec) {
+        Ok(spec) => spec,
+        Err(e) => return error(StatusCode::CONFLICT, &e),
+    };
+    let name = spec.name.clone();
+    let graph = match spec.graph {
+        Some(graph) => serde_json::to_value(graph).unwrap_or(Value::Null),
+        None => legacy_actions_graph(&spec.actions),
+    };
+    let versions =
+        aflyx_orchestration::runs::list_workflow_versions(db, &id, 10).unwrap_or_default();
+    ok(json!({
+        "workflow": workflow,
+        "name": name,
+        "graph": graph,
+        "pendingApproval": !workflow.approved,
+        "versions": versions,
+    }))
+}
+
+async fn update_workflow_graph(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+    Json(body): Json<Value>,
+) -> Response {
+    let graph = body.get("graph").cloned().unwrap_or(body);
+    if !graph.is_object() {
+        return bad("graph must be an object");
+    }
+    match aflyx_orchestration::workflows::update_workflow_graph(&app.db, &id, graph) {
+        Ok(Some(workflow)) => {
+            let _ = aflyx_orchestration::runs::cancel_pending_approvals_for_workflow(&app.db, &id);
+            app.backend.publish_event(
+                "workflow.version.created",
+                json!({
+                    "id": workflow.id,
+                    "revision": workflow.revision,
+                    "approved": workflow.approved,
+                }),
+            );
+            ok(json!(workflow))
+        }
+        Ok(None) => error(StatusCode::NOT_FOUND, "workflow not found"),
+        Err(e) => domain_or_internal(e),
+    }
+}
+
 async fn get_workflow(State(app): State<Arc<App>>, Path(id): Path<String>) -> Response {
     match aflyx_orchestration::workflows::get_workflow(&app.db, &id) {
         Ok(Some(w)) => ok(json!(w)),
@@ -410,6 +483,34 @@ async fn delete_workflow(State(app): State<Arc<App>>, Path(id): Path<String>) ->
     match aflyx_orchestration::workflows::delete_workflow(&app.db, &id) {
         Ok(true) => ok(json!({ "deleted": true })),
         Ok(false) => error(StatusCode::NOT_FOUND, "workflow not found"),
+        Err(e) => domain_or_internal(e),
+    }
+}
+
+async fn finish_workflow_run(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+    Json(body): Json<Value>,
+) -> Response {
+    let Some(success) = body.get("success").and_then(Value::as_bool) else {
+        return bad("success is required and must be a boolean");
+    };
+    let result = body.get("result").cloned();
+    let error_text = match optional_str(&body, "error") {
+        Ok(value) => value,
+        Err(response) => return response,
+    };
+    match aflyx_orchestration::workflows::get_run(&app.db, &id) {
+        Ok(None) => return error(StatusCode::NOT_FOUND, "workflow run not found"),
+        Err(e) => return domain_or_internal(e),
+        Ok(Some(run)) if run.finished_at.is_some() => {
+            return error(StatusCode::CONFLICT, "workflow run is already finished");
+        }
+        Ok(Some(_)) => {}
+    }
+    match aflyx_orchestration::workflows::finish_run(&app.db, &id, success, result, error_text) {
+        Ok(true) => ok(json!({ "updated": true })),
+        Ok(false) => error(StatusCode::CONFLICT, "workflow run is already finished"),
         Err(e) => domain_or_internal(e),
     }
 }
@@ -1359,7 +1460,11 @@ async fn search_memory_hybrid(State(app): State<Arc<App>>, Json(body): Json<Valu
         Ok(value) => value.map(str::to_string),
         Err(response) => return response,
     };
-    let inject_location = scope_id.clone().unwrap_or_default();
+    let inject_location = match optional_str(&body, "location_key") {
+        Ok(Some(value)) if !value.trim().is_empty() => value.to_string(),
+        Ok(_) => scope_id.clone().unwrap_or_default(),
+        Err(response) => return response,
+    };
     let limit = body
         .get("limit")
         .and_then(Value::as_u64)

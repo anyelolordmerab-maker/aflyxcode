@@ -645,6 +645,116 @@ impl App {
             .slash("memory-search")
             .args(),
         );
+        v.push(
+            cmd(
+                "aflyx.workflow_editor",
+                "Open workflow graph editor (canvas V2)",
+                "System",
+            )
+            .slash("workflow-editor")
+            .args(),
+        );
+        v.push(
+            cmd(
+                "aflyx.workflow_cancel",
+                "Cancel an in-flight workflow run",
+                "System",
+            )
+            .slash("workflow-cancel")
+            .args(),
+        );
+        v.push(
+            cmd(
+                "aflyx.workflow_retry",
+                "Retry a failed/cancelled workflow run",
+                "System",
+            )
+            .slash("workflow-retry")
+            .args(),
+        );
+        v.push(
+            cmd(
+                "aflyx.approval_context",
+                "Show approval context, node runs and revision diff",
+                "System",
+            )
+            .slash("approval-context")
+            .args(),
+        );
+        v.push(
+            cmd(
+                "aflyx.approval_request_change",
+                "Request changes on a pending approval",
+                "System",
+            )
+            .slash("request-change")
+            .args(),
+        );
+        v.push(
+            cmd(
+                "aflyx.task_board",
+                "Task board grouped by state with dependencies",
+                "System",
+            )
+            .slash("task-board")
+            .args(),
+        );
+        v.push(
+            cmd(
+                "aflyx.task_claim",
+                "Claim the next available task",
+                "System",
+            )
+            .slash("task-claim")
+            .args(),
+        );
+        v.push(
+            cmd("aflyx.task_complete", "Complete a claimed task", "System")
+                .slash("task-complete")
+                .args(),
+        );
+        v.push(
+            cmd("aflyx.task_fail", "Fail a claimed task", "System")
+                .slash("task-fail")
+                .args(),
+        );
+        v.push(
+            cmd(
+                "aflyx.task_retry",
+                "Retry a failed/cancelled task",
+                "System",
+            )
+            .slash("task-retry")
+            .args(),
+        );
+        v.push(
+            cmd(
+                "aflyx.memory_explore",
+                "Explore hybrid memory hits with injection preview",
+                "System",
+            )
+            .slash("memory-explore")
+            .args(),
+        );
+        v.push(
+            cmd("aflyx.memory_edit", "Edit a memory", "System")
+                .slash("memory-edit")
+                .args(),
+        );
+        v.push(
+            cmd("aflyx.memory_forget", "Forget a memory", "System")
+                .slash("memory-forget")
+                .args(),
+        );
+        v.push(
+            cmd(
+                "aflyx.memory_replace",
+                "Replace a memory with a corrected one",
+                "System",
+            )
+            .slash("memory-replace")
+            .args(),
+        );
         v.push(cmd("aflyx.tasks", "View task queue", "System").slash("tasks"));
         v.push(cmd("aflyx.memories", "View project memories", "System").slash("memories"));
         v.push(
@@ -1131,6 +1241,20 @@ impl App {
             "aflyx.workflow_run" => self.run_workflow_command(args.as_deref()),
             "aflyx.workflow_graph" => self.open_workflow_graph(args.as_deref()),
             "aflyx.workflow_nodes" => self.open_workflow_nodes(args.as_deref()),
+            "aflyx.workflow_editor" => self.open_workflow_editor(args.as_deref()),
+            "aflyx.workflow_cancel" => self.cancel_workflow_run_command(args.as_deref()),
+            "aflyx.workflow_retry" => self.retry_workflow_run_command(args.as_deref()),
+            "aflyx.approval_context" => self.approval_context_command(args.as_deref()),
+            "aflyx.approval_request_change" => self.request_change_command(args.as_deref()),
+            "aflyx.task_board" => self.open_task_board(),
+            "aflyx.task_claim" => self.task_claim_command(args.as_deref()),
+            "aflyx.task_complete" => self.task_complete_command(args.as_deref()),
+            "aflyx.task_fail" => self.task_fail_command(args.as_deref()),
+            "aflyx.task_retry" => self.task_retry_command(args.as_deref()),
+            "aflyx.memory_explore" => self.explore_memory_command(args.as_deref()),
+            "aflyx.memory_edit" => self.edit_memory_command(args.as_deref()),
+            "aflyx.memory_forget" => self.forget_memory_command(args.as_deref()),
+            "aflyx.memory_replace" => self.replace_memory_command(args.as_deref()),
             "aflyx.approvals" => self.open_approvals(),
             "aflyx.approve" => self.decide_approval_command(args.as_deref(), true),
             "aflyx.deny" => self.decide_approval_command(args.as_deref(), false),
@@ -4027,7 +4151,11 @@ impl App {
                 let mut lines = Vec::new();
                 if let Some(nodes) = value.get("nodes").and_then(Value::as_array) {
                     for node in nodes {
-                        let path = node.get("node_path").and_then(Value::as_str).unwrap_or("?");
+                        let path = node
+                            .get("nodePath")
+                            .or_else(|| node.get("node_path"))
+                            .and_then(Value::as_str)
+                            .unwrap_or("?");
                         let status = node.get("status").and_then(Value::as_str).unwrap_or("?");
                         let attempt = node.get("attempt").and_then(Value::as_u64).unwrap_or(0);
                         let duration = node.get("duration_ms").and_then(Value::as_i64).unwrap_or(0);
@@ -4045,8 +4173,10 @@ impl App {
     fn open_approvals(&mut self) {
         let c = self.client.clone();
         self.call(async move { c.approvals_pending().await }, |app, value| {
-            let mut lines =
-                vec!["/approve <id> aprueba y reanuda | /deny <id> rechaza".to_string()];
+            let mut lines = vec![
+                "/approval-context <id> contexto+diff | /approve <id> [motivo] | /deny <id> [motivo] | /request-change <id> <motivo>"
+                    .to_string(),
+            ];
             if let Some(items) = value.as_array() {
                 for approval in items {
                     let id = approval.get("id").and_then(Value::as_str).unwrap_or("?");
@@ -4059,7 +4189,8 @@ impl App {
                         .and_then(Value::as_str)
                         .unwrap_or("normal");
                     let node = approval
-                        .get("node_id")
+                        .get("nodeId")
+                        .or_else(|| approval.get("node_id"))
                         .and_then(Value::as_str)
                         .unwrap_or("?");
                     let message = approval
@@ -4084,23 +4215,37 @@ impl App {
             self.toast(Toast::new(
                 "warning",
                 if approve {
-                    "Usage: /approve <approval-id>"
+                    "Usage: /approve <approval-id> [motivo]"
                 } else {
-                    "Usage: /deny <approval-id>"
+                    "Usage: /deny <approval-id> [motivo]"
                 },
             ));
             return;
         };
+        let reason = args
+            .and_then(|raw| raw.split_once(char::is_whitespace))
+            .map(|(_, rest)| rest.trim().to_string())
+            .filter(|rest| !rest.is_empty());
         let c = self.client.clone();
         self.call(
-            async move { c.approval_decide(&id, approve).await },
+            async move {
+                c.approval_decide_with_reason(&id, approve, reason.as_deref())
+                    .await
+            },
             move |app, value| {
                 let mut lines = Vec::new();
                 if let Some(approval) = value.get("approval") {
                     lines.push(format!(
-                        "{} {}",
+                        "{} {} reason={}",
                         approval.get("id").and_then(Value::as_str).unwrap_or("?"),
-                        value.get("status").and_then(Value::as_str).unwrap_or("?")
+                        approval
+                            .get("status")
+                            .and_then(Value::as_str)
+                            .unwrap_or(value.get("status").and_then(Value::as_str).unwrap_or("?")),
+                        approval
+                            .get("reason")
+                            .and_then(Value::as_str)
+                            .unwrap_or("-")
                     ));
                 }
                 if let Some(next) = value.get("nextApproval") {
@@ -4109,14 +4254,632 @@ impl App {
                         next.get("id").and_then(Value::as_str).unwrap_or("?")
                     ));
                 }
-                if let Some(error) = value
-                    .get("result")
-                    .and_then(|r| r.get("error"))
-                    .and_then(Value::as_str)
-                {
-                    lines.push(format!("error: {error}"));
+                if let Some(result) = value.get("result") {
+                    let status = result.get("status").and_then(Value::as_str).unwrap_or("");
+                    if !status.is_empty() {
+                        lines.push(format!("run status: {status}"));
+                    }
+                    if let Some(error) = result.get("error").and_then(Value::as_str) {
+                        lines.push(format!("error: {error}"));
+                    }
+                }
+                if lines.is_empty() {
+                    lines.push("approval decision recorded".into());
                 }
                 app.orchestration_text("Approval decision", lines);
+            },
+        );
+    }
+
+    fn open_workflow_editor(&mut self, args: Option<&str>) {
+        let Some(id) = Self::first_arg(args) else {
+            self.toast(Toast::new(
+                "warning",
+                "Usage: /workflow-editor <workflow-id>",
+            ));
+            return;
+        };
+        super::workflow_canvas::open(self, &id);
+    }
+
+    fn cancel_workflow_run_command(&mut self, args: Option<&str>) {
+        let Some(id) = Self::first_arg(args) else {
+            self.toast(Toast::new("warning", "Usage: /workflow-cancel <run-id>"));
+            return;
+        };
+        let c = self.client.clone();
+        self.call(
+            async move { c.workflow_run_cancel(&id).await },
+            |app, value| {
+                let cancelled = value
+                    .get("cancelled")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                let run_id = value.get("id").and_then(Value::as_str).unwrap_or("?");
+                app.orchestration_text(
+                    "Workflow cancel",
+                    vec![format!(
+                        "{run_id}: {}",
+                        if cancelled {
+                            "cancellation requested"
+                        } else {
+                            "no in-flight execution found; run marked cancelled in history"
+                        }
+                    )],
+                );
+            },
+        );
+    }
+
+    fn retry_workflow_run_command(&mut self, args: Option<&str>) {
+        let Some(id) = Self::first_arg(args) else {
+            self.toast(Toast::new(
+                "warning",
+                "Usage: /workflow-retry <run-id> [directory]",
+            ));
+            return;
+        };
+        let directory = args
+            .and_then(|raw| raw.split_once(char::is_whitespace))
+            .map(|(_, rest)| rest.trim().to_string())
+            .filter(|rest| !rest.is_empty());
+        let c = self.client.clone();
+        self.call(
+            async move { c.workflow_run_retry(&id, directory.as_deref(), None).await },
+            |app, value| {
+                let mut lines = Vec::new();
+                let run_id = value
+                    .get("id")
+                    .or_else(|| value.get("run_id"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("?");
+                let status = value
+                    .get("status")
+                    .and_then(Value::as_str)
+                    .unwrap_or_else(|| {
+                        if value
+                            .get("success")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false)
+                        {
+                            "succeeded"
+                        } else {
+                            "finished"
+                        }
+                    });
+                lines.push(format!("retried run {run_id}: {status}"));
+                if let Some(approval) = value.get("approval") {
+                    lines.push(format!(
+                        "waiting approval {} - use /approvals",
+                        approval.get("id").and_then(Value::as_str).unwrap_or("?")
+                    ));
+                }
+                if let Some(error) = value.get("error").and_then(Value::as_str) {
+                    lines.push(format!("error: {error}"));
+                }
+                app.orchestration_text("Workflow retry", lines);
+            },
+        );
+    }
+
+    fn approval_context_command(&mut self, args: Option<&str>) {
+        let Some(id) = Self::first_arg(args) else {
+            self.toast(Toast::new(
+                "warning",
+                "Usage: /approval-context <approval-id>",
+            ));
+            return;
+        };
+        let c = self.client.clone();
+        self.call(
+            async move { c.approval_context(&id).await },
+            |app, value| {
+                let mut lines = Vec::new();
+                if let Some(approval) = value.get("approval") {
+                    lines.push(format!(
+                        "approval {} status={} run={} node={} rev={} risk={}",
+                        approval.get("id").and_then(Value::as_str).unwrap_or("?"),
+                        approval
+                            .get("status")
+                            .and_then(Value::as_str)
+                            .unwrap_or("?"),
+                        approval
+                            .get("runId")
+                            .or_else(|| approval.get("run_id"))
+                            .and_then(Value::as_str)
+                            .unwrap_or("?"),
+                        approval
+                            .get("nodeId")
+                            .or_else(|| approval.get("node_id"))
+                            .and_then(Value::as_str)
+                            .unwrap_or("?"),
+                        approval
+                            .get("revision")
+                            .and_then(Value::as_i64)
+                            .unwrap_or(0),
+                        approval
+                            .get("risk")
+                            .and_then(Value::as_str)
+                            .unwrap_or("normal")
+                    ));
+                    if let Some(message) = approval.get("message").and_then(Value::as_str) {
+                        lines.push(format!("message: {message}"));
+                    }
+                }
+                if let Some(workflow) = value.get("workflow") {
+                    lines.push(format!(
+                        "workflow {} enabled={} approved={} rev={}",
+                        workflow.get("id").and_then(Value::as_str).unwrap_or("?"),
+                        workflow
+                            .get("enabled")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false),
+                        workflow
+                            .get("approved")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false),
+                        workflow
+                            .get("revision")
+                            .and_then(Value::as_i64)
+                            .unwrap_or(0)
+                    ));
+                }
+                if let Some(run) = value.get("run") {
+                    lines.push(format!(
+                        "run {} status={}",
+                        run.get("id").and_then(Value::as_str).unwrap_or("?"),
+                        run.get("status").and_then(Value::as_str).unwrap_or("?")
+                    ));
+                }
+                if let Some(nodes) = value.get("nodeRuns").and_then(Value::as_array) {
+                    lines.push(format!("node runs: {}", nodes.len()));
+                    for node in nodes.iter().take(20) {
+                        lines.push(format!(
+                            "  {} [{}] attempt={}",
+                            node.get("nodePath")
+                                .or_else(|| node.get("node_path"))
+                                .and_then(Value::as_str)
+                                .unwrap_or("?"),
+                            node.get("status").and_then(Value::as_str).unwrap_or("?"),
+                            node.get("attempt").and_then(Value::as_u64).unwrap_or(0)
+                        ));
+                    }
+                }
+                if let Some(diff) = value.get("revisionDiff").filter(|d| !d.is_null()) {
+                    let from = diff.get("from").and_then(Value::as_i64).unwrap_or(0);
+                    let to = diff.get("to").and_then(Value::as_i64).unwrap_or(0);
+                    let truncated = diff
+                        .get("truncated")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
+                    lines.push(format!(
+                        "revision diff r{from} -> r{to}{}",
+                        if truncated { " (truncated)" } else { "" }
+                    ));
+                    if let Some(diff_lines) = diff.get("lines").and_then(Value::as_array) {
+                        for line in diff_lines.iter().take(24) {
+                            if let Some(text) = line.as_str() {
+                                lines.push(format!("  {text}"));
+                            }
+                        }
+                    } else {
+                        for key in ["removed", "added"] {
+                            if let Some(items) = diff.get(key).and_then(Value::as_array) {
+                                for line in items.iter().take(10) {
+                                    if let Some(text) = line.as_str() {
+                                        lines.push(format!("  {key}: {text}"));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                app.orchestration_text("Approval context", lines);
+            },
+        );
+    }
+
+    fn request_change_command(&mut self, args: Option<&str>) {
+        let Some(id) = Self::first_arg(args) else {
+            self.toast(Toast::new(
+                "warning",
+                "Usage: /request-change <approval-id> <motivo>",
+            ));
+            return;
+        };
+        let reason = args
+            .and_then(|raw| raw.split_once(char::is_whitespace))
+            .map(|(_, rest)| rest.trim().to_string())
+            .filter(|rest| !rest.is_empty());
+        let Some(reason) = reason else {
+            self.toast(Toast::new(
+                "warning",
+                "Usage: /request-change <approval-id> <motivo>",
+            ));
+            return;
+        };
+        let c = self.client.clone();
+        self.call(
+            async move { c.approval_request_change(&id, &reason).await },
+            |app, value| {
+                let mut lines = Vec::new();
+                if let Some(approval) = value.get("approval") {
+                    lines.push(format!(
+                        "{} [{}] reason={}",
+                        approval.get("id").and_then(Value::as_str).unwrap_or("?"),
+                        approval
+                            .get("status")
+                            .and_then(Value::as_str)
+                            .unwrap_or("?"),
+                        approval
+                            .get("reason")
+                            .and_then(Value::as_str)
+                            .unwrap_or("-")
+                    ));
+                }
+                if lines.is_empty() {
+                    lines.push("changes requested; edit workflow and resubmit".into());
+                }
+                app.orchestration_text("Request approval changes", lines);
+            },
+        );
+    }
+
+    fn open_task_board(&mut self) {
+        let project = self.project_scope_id();
+        let c = self.client.clone();
+        self.call(async move { c.task_board(&project).await }, |app, value| {
+            let mut lines = Vec::new();
+            if let Some(tasks) = value.get("tasks").and_then(Value::as_array) {
+                let mut groups: std::collections::BTreeMap<String, Vec<&Value>> =
+                    std::collections::BTreeMap::new();
+                for task in tasks {
+                    let state = task
+                        .get("state")
+                        .and_then(Value::as_str)
+                        .unwrap_or("unknown");
+                    groups.entry(state.to_string()).or_default().push(task);
+                }
+                for (state, items) in groups {
+                    lines.push(format!("[{state}] {}", items.len()));
+                    for task in items {
+                        let id = task.get("id").and_then(Value::as_str).unwrap_or("?");
+                        let title = task.get("title").and_then(Value::as_str).unwrap_or("");
+                        let attempts = task.get("attempts").and_then(Value::as_i64).unwrap_or(0);
+                        let max_attempts =
+                            task.get("max_attempts").and_then(Value::as_i64).unwrap_or(0);
+                        let deps: Vec<&str> = task
+                            .get("dependencies")
+                            .and_then(Value::as_array)
+                            .map(|deps| {
+                                deps.iter().filter_map(Value::as_str).collect::<Vec<_>>()
+                            })
+                            .unwrap_or_default();
+                        let dep_text = if deps.is_empty() {
+                            String::new()
+                        } else {
+                            format!("  deps=[{}]", deps.join(","))
+                        };
+                        lines.push(format!(
+                            "  {id} {title} attempts={attempts}/{max_attempts}{dep_text}"
+                        ));
+                    }
+                }
+                if tasks.is_empty() {
+                    lines.push("No tasks in board".into());
+                }
+            }
+            lines.push(
+                "/task-claim <worker> | /task-complete <id> [output] | /task-fail <id> <error> | /task-retry <id>"
+                    .into(),
+            );
+            app.orchestration_text("Task board", lines);
+        });
+    }
+
+    fn task_claim_command(&mut self, args: Option<&str>) {
+        let worker = Self::first_arg(args).unwrap_or_else(|| "tui".to_string());
+        let c = self.client.clone();
+        self.call(async move { c.task_claim(&worker).await }, |app, value| {
+            let mut lines = Vec::new();
+            if let Some(id) = value.get("id").and_then(Value::as_str) {
+                let title = value.get("title").and_then(Value::as_str).unwrap_or("");
+                let state = value.get("state").and_then(Value::as_str).unwrap_or("?");
+                lines.push(format!("claimed {id} [{state}] {title}"));
+            } else if value.get("error").is_none() {
+                lines.push("no pending tasks available".into());
+            }
+            app.orchestration_text("Task claim", lines);
+        });
+    }
+
+    fn task_complete_command(&mut self, args: Option<&str>) {
+        let raw = args.map(str::trim).unwrap_or("");
+        let mut parts = raw.splitn(2, char::is_whitespace);
+        let id = parts.next().unwrap_or("").trim();
+        let output = parts
+            .next()
+            .map(str::trim)
+            .filter(|o| !o.is_empty())
+            .map(str::to_string);
+        if id.is_empty() {
+            self.toast(Toast::new(
+                "warning",
+                "Usage: /task-complete <task-id> [output]",
+            ));
+            return;
+        }
+        let id = id.to_string();
+        let c = self.client.clone();
+        self.call(
+            async move { c.task_complete(&id, "tui", output.as_deref()).await },
+            |app, value| {
+                let updated = value
+                    .get("updated")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                app.orchestration_text(
+                    "Task complete",
+                    vec![if updated {
+                        format!("task {id} completed")
+                    } else {
+                        "task not completed (not found or not owned)".to_string()
+                    }],
+                );
+            },
+        );
+    }
+
+    fn task_fail_command(&mut self, args: Option<&str>) {
+        let raw = args.map(str::trim).unwrap_or("");
+        let mut parts = raw.splitn(2, char::is_whitespace);
+        let id = parts.next().unwrap_or("").trim();
+        let error = parts.next().unwrap_or("").trim();
+        if id.is_empty() || error.is_empty() {
+            self.toast(Toast::new("warning", "Usage: /task-fail <task-id> <error>"));
+            return;
+        }
+        let id = id.to_string();
+        let error = error.to_string();
+        let c = self.client.clone();
+        self.call(
+            async move { c.task_fail(&id, "tui", &error).await },
+            |app, value| {
+                let updated = value
+                    .get("updated")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                app.orchestration_text(
+                    "Task fail",
+                    vec![if updated {
+                        "task marked failed".to_string()
+                    } else {
+                        "task not failed (not found or not owned)".to_string()
+                    }],
+                );
+            },
+        );
+    }
+
+    fn task_retry_command(&mut self, args: Option<&str>) {
+        let Some(id) = Self::first_arg(args) else {
+            self.toast(Toast::new("warning", "Usage: /task-retry <task-id>"));
+            return;
+        };
+        let c = self.client.clone();
+        self.call(async move { c.task_retry(&id).await }, |app, value| {
+            let retried = value
+                .get("retried")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            app.orchestration_text(
+                "Task retry",
+                vec![if retried {
+                    format!("task {id} returned to pending")
+                } else {
+                    format!("task {id} is not retryable (must be failed or cancelled)")
+                }],
+            );
+        });
+    }
+
+    fn explore_memory_command(&mut self, args: Option<&str>) {
+        let Some(query) = args
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string)
+        else {
+            self.toast(Toast::new("warning", "Usage: /memory-explore <query>"));
+            return;
+        };
+        let scope_id = self.project_scope_id();
+        let location_key = self.location_dir();
+        let c = self.client.clone();
+        self.call(
+            async move {
+                let hybrid = c
+                    .memory_hybrid_at(
+                        &query,
+                        Some("project"),
+                        Some(&scope_id),
+                        Some(&location_key),
+                    )
+                    .await?;
+                let preview = c.memory_inject_preview(&query, &location_key, 3).await?;
+                Ok(json!({ "hybrid": hybrid, "preview": preview }))
+            },
+            |app, value| {
+                let hybrid = value.get("hybrid").cloned().unwrap_or(Value::Null);
+                let preview = value.get("preview").cloned().unwrap_or(Value::Null);
+                let mut lines = vec![format!(
+                    "providerFallback={} weights={}",
+                    hybrid
+                        .get("providerFallback")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(true),
+                    hybrid.get("weights").cloned().unwrap_or(Value::Null)
+                )];
+                let injected: std::collections::BTreeSet<String> = hybrid
+                    .get("injectedIds")
+                    .and_then(Value::as_array)
+                    .map(|ids| {
+                        ids.iter()
+                            .filter_map(Value::as_str)
+                            .map(str::to_string)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                if let Some(hits) = hybrid.get("hits").and_then(Value::as_array) {
+                    for hit in hits {
+                        let id = hit
+                            .get("id")
+                            .or_else(|| hit.get("memoryId"))
+                            .and_then(Value::as_str)
+                            .unwrap_or("?");
+                        let model = hit.get("model").and_then(Value::as_str).unwrap_or("?");
+                        let fallback = hit.get("fallback").and_then(Value::as_bool).unwrap_or(true);
+                        let score = hit.get("score").and_then(Value::as_f64).unwrap_or(0.0);
+                        let lexical = hit.get("lexicalScore").and_then(Value::as_f64).unwrap_or(0.0);
+                        let semantic = hit.get("semanticScore").and_then(Value::as_f64).unwrap_or(0.0);
+                        let content = hit.get("content").and_then(Value::as_str).unwrap_or("");
+                        let mark = if hit
+                            .get("injected")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false)
+                            || injected.contains(id)
+                        {
+                            "injected"
+                        } else {
+                            "not-injected"
+                        };
+                        lines.push(format!(
+                            "{id} {score:.3} (lex={lexical:.2} sem={semantic:.2} {model} fallback={fallback}) [{mark}] {content}"
+                        ));
+                    }
+                }
+                if let Some(block) = preview.get("block").and_then(Value::as_str) {
+                    if !block.trim().is_empty() {
+                        lines.push("— injection preview —".into());
+                        for line in block.lines().take(12) {
+                            lines.push(line.to_string());
+                        }
+                    }
+                }
+                lines.push(
+                    "/memory-edit <id> <content> | /memory-forget <id> | /memory-replace <old-id> <content>"
+                        .into(),
+                );
+                app.orchestration_text("Memory explorer", lines);
+            },
+        );
+    }
+
+    fn edit_memory_command(&mut self, args: Option<&str>) {
+        let raw = args.map(str::trim).unwrap_or("");
+        let mut parts = raw.splitn(2, char::is_whitespace);
+        let id = parts.next().unwrap_or("").trim();
+        let content = parts.next().unwrap_or("").trim();
+        if id.is_empty() || content.is_empty() {
+            self.toast(Toast::new(
+                "warning",
+                "Usage: /memory-edit <memory-id> <content>",
+            ));
+            return;
+        }
+        let id = id.to_string();
+        let content = content.to_string();
+        let c = self.client.clone();
+        self.call(
+            async move { c.memory_update(&id, json!({ "content": content })).await },
+            |app, value| {
+                let mid = value.get("id").and_then(Value::as_str).unwrap_or("?");
+                let kind = value.get("kind").and_then(Value::as_str).unwrap_or("fact");
+                let text = value.get("content").and_then(Value::as_str).unwrap_or("");
+                app.orchestration_text("Memory updated", vec![format!("{mid} ({kind}) {text}")]);
+            },
+        );
+    }
+
+    fn forget_memory_command(&mut self, args: Option<&str>) {
+        let Some(id) = Self::first_arg(args) else {
+            self.toast(Toast::new("warning", "Usage: /memory-forget <memory-id>"));
+            return;
+        };
+        let c = self.client.clone();
+        self.call(async move { c.memory_forget(&id).await }, |app, value| {
+            let forgotten = value
+                .get("forgotten")
+                .or_else(|| value.get("deleted"))
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            app.orchestration_text(
+                "Memory forget",
+                vec![if forgotten {
+                    format!("memory {id} forgotten")
+                } else {
+                    format!("memory {id} was not forgotten")
+                }],
+            );
+        });
+    }
+
+    fn replace_memory_command(&mut self, args: Option<&str>) {
+        let raw = args.map(str::trim).unwrap_or("");
+        let mut parts = raw.splitn(2, char::is_whitespace);
+        let old_id = parts.next().unwrap_or("").trim();
+        let content = parts.next().unwrap_or("").trim();
+        if old_id.is_empty() || content.is_empty() {
+            self.toast(Toast::new(
+                "warning",
+                "Usage: /memory-replace <old-id> <new content>",
+            ));
+            return;
+        }
+        let old_id = old_id.to_string();
+        let content = content.to_string();
+        let c = self.client.clone();
+        self.call(
+            async move {
+                let old = c.memory_get(&old_id).await?;
+                let scope = old.get("scope").and_then(Value::as_str).unwrap_or("project");
+                let scope_id = old.get("scope_id").and_then(Value::as_str).unwrap_or("");
+                let kind = old.get("kind").and_then(Value::as_str).unwrap_or("fact");
+                if scope_id.is_empty() {
+                    anyhow::bail!("memory is missing scope_id");
+                }
+                let created = c
+                    .memory_create(json!({
+                        "scope": scope,
+                        "scope_id": scope_id,
+                        "kind": kind,
+                        "content": content,
+                        "source": "user",
+                        "confidence": old.get("confidence").and_then(Value::as_f64).unwrap_or(1.0),
+                    }))
+                    .await?;
+                let new_id = created
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| anyhow::anyhow!("memory create response missing id"))?
+                    .to_string();
+                let superseded = c.memory_supersede(&old_id, &new_id).await?;
+                Ok(json!({ "oldId": old_id, "newId": new_id, "created": created, "superseded": superseded }))
+            },
+            |app, value| {
+                let old_id = value.get("oldId").and_then(Value::as_str).unwrap_or("?");
+                let new_id = value.get("newId").and_then(Value::as_str).unwrap_or("?");
+                let done = value
+                    .get("superseded")
+                    .and_then(|s| s.get("superseded"))
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                app.orchestration_text(
+                    "Memory replace",
+                    vec![format!(
+                        "{old_id} superseded_by {new_id}: {}",
+                        if done { "ok" } else { "pending" }
+                    )],
+                );
             },
         );
     }

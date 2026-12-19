@@ -1956,6 +1956,8 @@ impl App {
     /// Purpose-specific keys of text dialogs (`Outcome::Key`).
     fn dialog_key(&mut self, purpose: &str, key: &str, d: &dialog::Dialog) {
         match (purpose, key) {
+            ("workflow-canvas", _) => super::workflow_canvas::key(self, key),
+            ("workflow-canvas-diff", _) => super::workflow_canvas::diff_key(self, key),
             ("editor", _) => self.editor_key(key, d),
             ("editor-diff", _) => self.editor_diff_key(key, d),
             ("editor-results", _) => self.editor_results_key(key, d),
@@ -2294,6 +2296,11 @@ impl App {
 
     fn dialog_submit(&mut self, purpose: &str, text: &str, d: &dialog::Dialog) {
         match purpose {
+            "workflow-canvas-add" | "workflow-canvas-connect" | "workflow-canvas-edit" => {
+                let data = d.data.clone();
+                self.close_dialog();
+                super::workflow_canvas::submit(self, purpose, text, &data);
+            }
             "rename" => {
                 let sid = d.data.as_str().unwrap_or("").to_string();
                 self.dialogs.clear();

@@ -185,6 +185,27 @@ pub fn create_workflow(
     Ok(workflow)
 }
 
+/// Guarda un grafo DAG editado desde el canvas, conservando el resto de la spec.
+/// Incrementa la revisión y deja el workflow pendiente de aprobación.
+pub fn update_workflow_graph(db: &Database, id: &str, graph: Value) -> Result<Option<Workflow>> {
+    let Some(workflow) = get_workflow(db, id)? else {
+        return Ok(None);
+    };
+    let mut spec = crate::spec::WorkflowSpec::parse(&workflow.spec).map_err(error::invalid)?;
+    let parsed: crate::graph::WorkflowGraph = serde_json::from_value(graph)
+        .map_err(|e| error::invalid(format!("invalid workflow graph: {e}")))?;
+    parsed
+        .validate()
+        .map_err(|e| error::invalid(format!("workflow graph: {e}")))?;
+    spec.graph = Some(parsed);
+    let yaml = serde_yaml::to_string(&spec)
+        .map_err(|e| error::invalid(format!("cannot serialize workflow spec: {e}")))?;
+    if !update_workflow_spec(db, id, &yaml)? {
+        return Ok(None);
+    }
+    get_workflow(db, id)
+}
+
 pub fn update_workflow_spec(db: &Database, id: &str, spec: &str) -> Result<bool> {
     let parsed = invalid_spec(spec)?;
     let ts = now();

@@ -1371,11 +1371,276 @@ impl Client {
         .await
     }
 
+    pub async fn workflow_canvas(&self, id: &str) -> anyhow::Result<Value> {
+        self.own_operation(
+            Method::GET,
+            &format!("/api/workflow/{}/canvas", urlencode(id)),
+            &[],
+            None,
+        )
+        .await
+    }
+
+    pub async fn workflow_update(&self, id: &str, body: Value) -> anyhow::Result<Value> {
+        self.own_operation(
+            Method::PATCH,
+            &format!("/api/workflow/{}", urlencode(id)),
+            &[],
+            Some(body),
+        )
+        .await
+    }
+
+    pub async fn workflow_versions(&self, id: &str, limit: u32) -> anyhow::Result<Value> {
+        self.own_operation(
+            Method::GET,
+            &format!("/api/workflow/{}/versions", urlencode(id)),
+            &[("limit", limit.to_string())],
+            None,
+        )
+        .await
+    }
+
+    pub async fn workflow_version_diff(
+        &self,
+        id: &str,
+        from: i64,
+        to: i64,
+    ) -> anyhow::Result<Value> {
+        self.own_operation(
+            Method::GET,
+            &format!("/api/workflow/{}/version-diff", urlencode(id)),
+            &[("from", from.to_string()), ("to", to.to_string())],
+            None,
+        )
+        .await
+    }
+
+    pub async fn workflow_graph_save(&self, id: &str, graph: Value) -> anyhow::Result<Value> {
+        self.own_operation(
+            Method::POST,
+            &format!("/api/workflow/{}/graph", urlencode(id)),
+            &[],
+            Some(json!({ "graph": graph })),
+        )
+        .await
+    }
+
+    pub async fn workflow_run_cancel(&self, run_id: &str) -> anyhow::Result<Value> {
+        self.own_operation(
+            Method::POST,
+            &format!("/api/workflow-run/{}/cancel", urlencode(run_id)),
+            &[],
+            Some(json!({})),
+        )
+        .await
+    }
+
+    pub async fn workflow_run_retry(
+        &self,
+        run_id: &str,
+        directory: Option<&str>,
+        session_id: Option<&str>,
+    ) -> anyhow::Result<Value> {
+        let mut body = serde_json::Map::new();
+        if let Some(directory) = directory {
+            body.insert("directory".into(), Value::String(directory.to_string()));
+        }
+        if let Some(session_id) = session_id {
+            body.insert("session_id".into(), Value::String(session_id.to_string()));
+        }
+        self.own_operation(
+            Method::POST,
+            &format!("/api/workflow-run/{}/retry", urlencode(run_id)),
+            &[],
+            Some(Value::Object(body)),
+        )
+        .await
+    }
+
+    pub async fn approval_context(&self, id: &str) -> anyhow::Result<Value> {
+        self.own_operation(
+            Method::GET,
+            &format!("/api/approval/{}/context", urlencode(id)),
+            &[],
+            None,
+        )
+        .await
+    }
+
+    pub async fn approval_decide_with_reason(
+        &self,
+        id: &str,
+        approve: bool,
+        reason: Option<&str>,
+    ) -> anyhow::Result<Value> {
+        let mut body = serde_json::Map::new();
+        body.insert("decided_by".into(), Value::String("tui".to_string()));
+        if let Some(reason) = reason {
+            body.insert("reason".into(), Value::String(reason.to_string()));
+        }
+        self.own_operation(
+            Method::POST,
+            &format!(
+                "/api/approval/{}/{}",
+                urlencode(id),
+                if approve { "approve" } else { "deny" }
+            ),
+            &[],
+            Some(Value::Object(body)),
+        )
+        .await
+    }
+
+    pub async fn approval_request_change(&self, id: &str, reason: &str) -> anyhow::Result<Value> {
+        self.own_operation(
+            Method::POST,
+            &format!("/api/approval/{}/request-change", urlencode(id)),
+            &[],
+            Some(json!({ "decided_by": "tui", "reason": reason })),
+        )
+        .await
+    }
+
+    pub async fn task_board(&self, project_id: &str) -> anyhow::Result<Value> {
+        self.own_operation(
+            Method::GET,
+            "/api/task/board",
+            &[("project_id", project_id.to_string())],
+            None,
+        )
+        .await
+    }
+
+    pub async fn task_claim(&self, worker_id: &str) -> anyhow::Result<Value> {
+        self.own_operation(
+            Method::POST,
+            "/api/task/claim",
+            &[],
+            Some(json!({ "worker_id": worker_id })),
+        )
+        .await
+    }
+
+    pub async fn task_complete(
+        &self,
+        id: &str,
+        worker_id: &str,
+        output: Option<&str>,
+    ) -> anyhow::Result<Value> {
+        let mut body = serde_json::Map::new();
+        body.insert("worker_id".into(), Value::String(worker_id.to_string()));
+        if let Some(output) = output {
+            body.insert("output".into(), Value::String(output.to_string()));
+        }
+        self.own_operation(
+            Method::POST,
+            &format!("/api/task/{}/complete", urlencode(id)),
+            &[],
+            Some(Value::Object(body)),
+        )
+        .await
+    }
+
+    pub async fn task_fail(&self, id: &str, worker_id: &str, error: &str) -> anyhow::Result<Value> {
+        self.own_operation(
+            Method::POST,
+            &format!("/api/task/{}/fail", urlencode(id)),
+            &[],
+            Some(json!({ "worker_id": worker_id, "error": error })),
+        )
+        .await
+    }
+
+    pub async fn task_retry(&self, id: &str) -> anyhow::Result<Value> {
+        self.own_operation(
+            Method::POST,
+            &format!("/api/task/{}/retry", urlencode(id)),
+            &[],
+            Some(json!({})),
+        )
+        .await
+    }
+
+    pub async fn memory_get(&self, id: &str) -> anyhow::Result<Value> {
+        self.own_operation(
+            Method::GET,
+            &format!("/api/memory/{}", urlencode(id)),
+            &[],
+            None,
+        )
+        .await
+    }
+
+    pub async fn memory_update(&self, id: &str, body: Value) -> anyhow::Result<Value> {
+        self.own_operation(
+            Method::PATCH,
+            &format!("/api/memory/{}", urlencode(id)),
+            &[],
+            Some(body),
+        )
+        .await
+    }
+
+    pub async fn memory_forget(&self, id: &str) -> anyhow::Result<Value> {
+        self.own_operation(
+            Method::DELETE,
+            &format!("/api/memory/{}", urlencode(id)),
+            &[],
+            None,
+        )
+        .await
+    }
+
+    pub async fn memory_create(&self, body: Value) -> anyhow::Result<Value> {
+        self.own_operation(Method::POST, "/api/memory", &[], Some(body))
+            .await
+    }
+
+    pub async fn memory_supersede(&self, old_id: &str, new_id: &str) -> anyhow::Result<Value> {
+        self.own_operation(
+            Method::PATCH,
+            &format!("/api/memory/{}/supersede", urlencode(old_id)),
+            &[],
+            Some(json!({ "new_id": new_id })),
+        )
+        .await
+    }
+
+    pub async fn memory_inject_preview(
+        &self,
+        query: &str,
+        location_key: &str,
+        limit: u32,
+    ) -> anyhow::Result<Value> {
+        self.own_operation(
+            Method::POST,
+            "/api/memory/inject-preview",
+            &[],
+            Some(json!({
+                "query": query,
+                "location_key": location_key,
+                "limit": limit,
+            })),
+        )
+        .await
+    }
+
     pub async fn memory_hybrid(
         &self,
         query: &str,
         scope: Option<&str>,
         scope_id: Option<&str>,
+    ) -> anyhow::Result<Value> {
+        self.memory_hybrid_at(query, scope, scope_id, None).await
+    }
+
+    pub async fn memory_hybrid_at(
+        &self,
+        query: &str,
+        scope: Option<&str>,
+        scope_id: Option<&str>,
+        location_key: Option<&str>,
     ) -> anyhow::Result<Value> {
         let mut body = serde_json::Map::new();
         body.insert("query".into(), Value::String(query.to_string()));
@@ -1384,6 +1649,12 @@ impl Client {
         }
         if let Some(scope_id) = scope_id {
             body.insert("scope_id".into(), Value::String(scope_id.to_string()));
+        }
+        if let Some(location_key) = location_key {
+            body.insert(
+                "location_key".into(),
+                Value::String(location_key.to_string()),
+            );
         }
         self.own_operation(
             Method::POST,

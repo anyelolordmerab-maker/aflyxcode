@@ -34,6 +34,7 @@ pub mod terminal;
 pub mod update;
 pub mod usage;
 pub mod view;
+pub mod workflow_canvas;
 pub mod workspace;
 
 use crate::api::sse::{ConnStatus, SseMsg};
