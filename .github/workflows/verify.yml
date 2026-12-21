@@ -36,7 +36,7 @@ jobs:
             package: aflyx-orchestration
             build: cargo test --locked -p aflyx-orchestration --lib --no-run
             test: timeout -k 5s 180s cargo test --locked -p aflyx-orchestration --lib
-          - name: sandbox
+          - name: sandbox2
             package: aflyx-sandbox
             build: cargo test --locked -p aflyx-sandbox --lib --no-run
             test: timeout -k 5s 180s cargo test --locked -p aflyx-sandbox --lib
@@ -62,8 +62,8 @@ jobs:
             test: timeout -k 5s 180s cargo test --locked -p aflyx-backend --test client_mcp --test credential_events --test v2_2_5 --test workflows
           - name: cli
             package: aflyx-cli
-            build: cargo test --locked -p aflyx-cli --test orchestration --test security --test lsp --test golden --test review --no-run
-            test: timeout -k 5s 180s cargo test --locked -p aflyx-cli --test orchestration --test security --test lsp --test golden --test review
+            build: cargo test --locked -p aflyx-cli --test security --test lsp --test golden --test review --no-run
+            test: timeout -k 5s 180s cargo test --locked -p aflyx-cli --test security --test lsp --test golden --test review
           - name: review
             package: aflyx-review
             build: cargo test --locked -p aflyx-review --no-run
@@ -71,18 +71,11 @@ jobs:
           - name: tui
             package: aflyx-tui
             build: cargo test --locked -p aflyx-tui --lib --no-run
-            test: |
-              timeout -k 5s 120s cargo test --locked -p aflyx-tui --lib orchestration_tests
-              timeout -k 5s 120s cargo test --locked -p aflyx-tui --lib workflow_canvas
-              timeout -k 5s 120s cargo test --locked -p aflyx-tui --lib home_
+            test: timeout -k 5s 120s cargo test --locked -p aflyx-tui --lib home_
           - name: orchestration2
-            package: aflyx-backend
-            build: cargo test --locked -p aflyx-backend --test workflows --no-run
-            test: timeout -k 5s 180s cargo test --locked -p aflyx-backend --test workflows
-          - name: sandbox2
-            package: aflyx-sandbox
-            build: cargo test --locked -p aflyx-sandbox --lib --no-run
-            test: timeout -k 5s 180s cargo test --locked -p aflyx-sandbox --lib
+            package: aflyx-cli
+            build: cargo test --locked -p aflyx-cli --test orchestration --no-run
+            test: timeout -k 5s 180s cargo test --locked -p aflyx-cli --test orchestration
           - name: visual-workflows
             package: aflyx-tui
             build: cargo test --locked -p aflyx-tui --lib --no-run
