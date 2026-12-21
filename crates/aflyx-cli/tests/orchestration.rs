@@ -135,7 +135,7 @@ fn orchestration_cli_commands_roundtrip_through_real_service() {
         "--worker",
         "cli-worker",
         "--lease-ms",
-        "5000",
+        "60000",
     ]));
     assert_eq!(claimed["id"], task_id.as_str());
     let done = json_stdout(&env.run(&[
@@ -176,6 +176,112 @@ fn orchestration_cli_commands_roundtrip_through_real_service() {
     assert_eq!(found[0]["id"], memory_id);
     let cron = json_stdout(&env.run(&["cron", "next", "*/5 * * * *", "--timezone", "UTC"]));
     assert!(cron["next_ms"].as_i64().unwrap() > 0);
+
+    // Cancelación y reintento de runs.
+    let run_id = runs[0]["id"].as_str().unwrap().to_string();
+    let cancelled = json_stdout(&env.run(&["workflow", "cancel", &run_id]));
+    assert_eq!(cancelled["id"], run_id.as_str());
+    assert_eq!(cancelled["cancelled"], false);
+    let retried = json_stdout(&env.run(&["workflow", "retry", &run_id, "--directory", &work]));
+    assert_eq!(retried["success"], true, "{retried}");
+    assert_ne!(retried["id"].as_str().unwrap(), run_id.as_str());
+
+    // Tareas: dependencia, fallo definitivo, tablero y reintento.
+    let task2 = json_stdout(&env.run(&[
+        "task",
+        "create",
+        "--project",
+        "p1",
+        "--title",
+        "tarea dos",
+        "--max-attempts",
+        "1",
+    ]));
+    let task2_id = task2["id"].as_str().unwrap().to_string();
+    let depended = json_stdout(&env.run(&["task", "depend", &task2_id, &task_id]));
+    assert_eq!(depended["changed"], true, "{depended}");
+    let claimed2 = json_stdout(&env.run(&[
+        "task",
+        "claim",
+        "--worker",
+        "cli-worker",
+        "--lease-ms",
+        "60000",
+    ]));
+    assert_eq!(claimed2["id"], task2_id.as_str());
+    let failed = json_stdout(&env.run(&[
+        "task",
+        "fail",
+        &task2_id,
+        "--error",
+        "fallo controlado",
+        "--worker",
+        "cli-worker",
+    ]));
+    assert_eq!(failed["updated"], true);
+    let failed_task = json_stdout(&env.run(&["task", "get", &task2_id]));
+    assert_eq!(failed_task["state"], "failed");
+    let board = env.run(&["task", "board", "--project", "p1"]);
+    assert_eq!(board.status.code(), Some(0));
+    let board_text = common::text(&board.stdout);
+    assert!(board_text.contains("Tablero p1"), "{board_text}");
+    assert!(board_text.contains(task2_id.as_str()), "{board_text}");
+    assert!(board_text.contains("depende de"), "{board_text}");
+    assert!(board_text.contains(task_id.as_str()), "{board_text}");
+    let task_retried = json_stdout(&env.run(&["task", "retry", &task2_id]));
+    assert_eq!(task_retried["retried"], true);
+    let retried_task = json_stdout(&env.run(&["task", "get", &task2_id]));
+    assert_eq!(retried_task["state"], "pending");
+    assert_eq!(retried_task["attempts"], 0);
+
+    // Memoria: explorar híbrido, preview de inyección y edición.
+    let explore = env.run(&[
+        "memory",
+        "explore",
+        "Rust",
+        "--scope",
+        "project",
+        "--scope-id",
+        "p1",
+    ]);
+    assert_eq!(explore.status.code(), Some(0));
+    let explore_text = common::text(&explore.stdout);
+    assert!(
+        explore_text.contains("explorador híbrido"),
+        "{explore_text}"
+    );
+    assert!(
+        explore_text.contains("AflyxCode usa Rust en el motor"),
+        "{explore_text}"
+    );
+    let preview = json_stdout(&env.run(&[
+        "memory",
+        "inject-preview",
+        "Rust",
+        "--location-key",
+        "p1",
+        "--limit",
+        "3",
+    ]));
+    assert!(
+        preview["block"]
+            .as_str()
+            .unwrap_or("")
+            .contains("AflyxCode usa Rust en el motor"),
+        "{preview}"
+    );
+    let edited = json_stdout(&env.run(&[
+        "memory",
+        "edit",
+        memory_id,
+        "--content",
+        "AflyxCode usa Rust y SQLite en el motor",
+        "--kind",
+        "fact",
+    ]));
+    assert_eq!(edited["content"], "AflyxCode usa Rust y SQLite en el motor");
+    let got = json_stdout(&env.run(&["memory", "get", memory_id]));
+    assert_eq!(got["content"], "AflyxCode usa Rust y SQLite en el motor");
 
     let stop = env.run(&["service", "stop"]);
     assert_eq!(stop.status.code(), Some(0));

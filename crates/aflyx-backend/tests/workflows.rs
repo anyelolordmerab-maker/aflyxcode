@@ -1582,3 +1582,622 @@ actions:
     );
     server.shutdown().await;
 }
+
+// ---------------------------------------------------------------------------
+// Motor de grafos 2.0: flujos complejos reales (DAG, bucles, subworkflow,
+// aprobación con checkpoint/reanudación, reintentos, timeout y secretos).
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn workflow_graph_complex_dag_parallel_condition_switch_loops_subworkflow() {
+    let api = api(json!({ "*": "allow" }));
+    let child_spec = r#"name: graph-child
+trigger: { type: manual }
+max_runtime_seconds: 30
+actions:
+  - kind: write_file
+    path: child.txt
+    content: "child={{ $json }}\n"
+"#;
+    let child_id = api.create_approved(child_spec).await;
+    let parent_spec = r#"name: graph-complex
+trigger: { type: manual }
+actions: []
+max_runtime_seconds: 30
+vars:
+  flag: true
+  mode: fast
+  items: [alpha, beta, gamma]
+graph:
+  nodes:
+    - id: fork
+      kind: parallel
+    - id: left
+      kind: action
+      config:
+        action:
+          kind: write_file
+          path: left.txt
+          content: "left\n"
+    - id: right
+      kind: action
+      config:
+        action:
+          kind: write_file
+          path: right.txt
+          content: "right\n"
+    - id: join
+      kind: join
+      config:
+        mode: all
+    - id: gate
+      kind: condition
+      config:
+        when: "$vars.flag"
+    - id: yes
+      kind: action
+      config:
+        action:
+          kind: write_file
+          path: yes.txt
+          content: "yes\n"
+    - id: no
+      kind: action
+      config:
+        action:
+          kind: write_file
+          path: no.txt
+          content: "no\n"
+    - id: branch
+      kind: switch
+      config:
+        cases:
+          - when: "$vars.mode == 'fast'"
+            port: fast
+        defaultPort: slow
+    - id: fast
+      kind: action
+      config:
+        action:
+          kind: write_file
+          path: fast.txt
+          content: "fast\n"
+    - id: slow
+      kind: action
+      config:
+        action:
+          kind: write_file
+          path: slow.txt
+          content: "slow\n"
+    - id: each
+      kind: for_each
+      config:
+        items: "$vars.items"
+        maxIterations: 10
+        body:
+          nodes:
+            - id: body
+              kind: action
+              config:
+                action:
+                  kind: template
+                  path: "items/{{ $json }}.txt"
+                  content: "item={{ $json }}"
+          edges: []
+    - id: seed
+      kind: action
+      config:
+        action:
+          kind: transform
+          mode: json
+          path: "0"
+    - id: loop
+      kind: while
+      config:
+        when: "$json < 3"
+        maxIterations: 5
+        body:
+          nodes:
+            - id: inc
+              kind: action
+              config:
+                action:
+                  kind: transform
+                  mode: json
+                  path: "$json + 1"
+          edges: []
+    - id: child
+      kind: sub_workflow
+      config:
+        workflowId: CHILD_ID
+  edges:
+    - { from: fork, to: left }
+    - { from: fork, to: right }
+    - { from: left, to: join }
+    - { from: right, to: join }
+    - { from: join, to: gate }
+    - { from: gate, fromPort: "true", to: yes }
+    - { from: gate, fromPort: "false", to: no }
+    - { from: yes, to: branch }
+    - { from: branch, fromPort: "fast", to: fast }
+    - { from: branch, fromPort: "slow", to: slow }
+    - { from: fast, to: each }
+    - { from: each, to: seed }
+    - { from: seed, to: loop }
+    - { from: loop, to: child }
+"#
+    .replace("CHILD_ID", &child_id);
+    let parent_id = api.create_approved(&parent_spec).await;
+    let (status, body) = api.run(&parent_id).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["data"]["success"], true, "{body}");
+    assert_eq!(
+        std::fs::read_to_string(api.cwd.join("left.txt")).unwrap(),
+        "left\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(api.cwd.join("right.txt")).unwrap(),
+        "right\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(api.cwd.join("yes.txt")).unwrap(),
+        "yes\n"
+    );
+    assert!(
+        !api.cwd.join("no.txt").exists(),
+        "rama false no debe ejecutarse"
+    );
+    assert_eq!(
+        std::fs::read_to_string(api.cwd.join("fast.txt")).unwrap(),
+        "fast\n"
+    );
+    assert!(
+        !api.cwd.join("slow.txt").exists(),
+        "rama default no debe ejecutarse"
+    );
+    for item in ["alpha", "beta", "gamma"] {
+        assert_eq!(
+            std::fs::read_to_string(api.cwd.join(format!("items/{item}.txt"))).unwrap(),
+            format!("item={item}")
+        );
+    }
+    assert_eq!(
+        std::fs::read_to_string(api.cwd.join("child.txt")).unwrap(),
+        "child=3\n",
+        "el while debe ejecutar 3 iteraciones y pasar el resultado al subworkflow"
+    );
+    let run_id = body["data"]["id"].as_str().expect("run id");
+    let (status, nodes) = api
+        .req("GET", &format!("/api/workflow-run/{run_id}/nodes"), None)
+        .await;
+    assert_eq!(status, 200, "{nodes}");
+    let rows = nodes["data"].as_array().expect("node runs array");
+    assert!(
+        rows.iter().any(|row| row["nodeId"] == "no"),
+        "la rama no ejecutada debe registrarse como skipped"
+    );
+    let no_row = rows.iter().find(|row| row["nodeId"] == "no").unwrap();
+    assert_eq!(no_row["status"], "skipped");
+    assert!(rows.iter().any(|row| row["nodeId"] == "child"
+        && row["nodeKind"] == "sub_workflow"
+        && row["status"] == "succeeded"));
+}
+
+#[tokio::test]
+async fn workflow_graph_approval_checkpoint_and_resume() {
+    let api = api(json!({ "*": "allow" }));
+    let spec = r#"name: approval-graph
+trigger: { type: manual }
+actions: []
+max_runtime_seconds: 30
+vars:
+  who: operator
+graph:
+  nodes:
+    - id: prep
+      kind: action
+      config:
+        action:
+          kind: write_file
+          path: prep.txt
+          content: "prep\n"
+    - id: gate
+      kind: approval
+      config:
+        message: "approve {{ $vars.who }}"
+        risk: high
+    - id: after
+      kind: action
+      config:
+        action:
+          kind: write_file
+          path: after.txt
+          content: "after\n"
+  edges:
+    - { from: prep, to: gate }
+    - { from: gate, to: after }
+"#;
+    let id = api.create_approved(spec).await;
+    let (status, body) = api.run(&id).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["data"]["status"], "waiting_approval", "{body}");
+    let approval_id = body["data"]["approval"]["id"]
+        .as_str()
+        .expect("approval id")
+        .to_string();
+    assert_eq!(body["data"]["approval"]["message"], "approve operator");
+    assert_eq!(body["data"]["approval"]["risk"], "high");
+    assert!(api.cwd.join("prep.txt").exists());
+    assert!(
+        !api.cwd.join("after.txt").exists(),
+        "after no debe ejecutarse antes de aprobar"
+    );
+    let (status, pending) = api.req("GET", "/api/approval?status=pending", None).await;
+    assert_eq!(status, 200, "{pending}");
+    assert!(
+        pending["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["id"] == approval_id)
+    );
+    let (status, context) = api
+        .req("GET", &format!("/api/approval/{approval_id}/context"), None)
+        .await;
+    assert_eq!(status, 200, "{context}");
+    assert_eq!(context["data"]["approval"]["id"], approval_id);
+    assert!(context["data"]["nodeRuns"].is_array());
+    let (status, decided) = api
+        .req(
+            "POST",
+            &format!("/api/approval/{approval_id}/approve"),
+            Some(json!({ "reason": "looks good" })),
+        )
+        .await;
+    assert_eq!(status, 200, "{decided}");
+    assert_eq!(decided["data"]["status"], "approved", "{decided}");
+    assert_eq!(decided["data"]["approval"]["reason"], "looks good");
+    assert_eq!(
+        std::fs::read_to_string(api.cwd.join("after.txt")).unwrap(),
+        "after\n",
+        "la reanudación desde checkpoint debe continuar el grafo"
+    );
+    let (status, again) = api
+        .req(
+            "POST",
+            &format!("/api/approval/{approval_id}/approve"),
+            Some(json!({})),
+        )
+        .await;
+    assert_eq!(status, 409, "{again}");
+}
+
+#[tokio::test]
+async fn workflow_graph_retry_timeout_and_secret_redaction() {
+    let api = api(json!({ "*": "allow" }));
+    let retry_spec = r#"name: graph-retry
+trigger: { type: manual }
+actions: []
+max_runtime_seconds: 30
+graph:
+  nodes:
+    - id: flaky
+      kind: action
+      retry:
+        maxAttempts: 3
+        backoffMs: 1
+        maxBackoffMs: 5
+      config:
+        action:
+          kind: process
+          program: sh
+          args: ["-c", "if [ -f retry_marker ]; then printf ok; else printf x > retry_marker; exit 7; fi"]
+          cwd: .
+    - id: done
+      kind: action
+      config:
+        action:
+          kind: write_file
+          path: retry-done.txt
+          content: "done\n"
+  edges:
+    - { from: flaky, to: done }
+"#;
+    let id = api.create_approved(retry_spec).await;
+    let (status, body) = api.run(&id).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["data"]["success"], true, "{body}");
+    assert_eq!(
+        std::fs::read_to_string(api.cwd.join("retry-done.txt")).unwrap(),
+        "done\n"
+    );
+    let run_id = body["data"]["id"].as_str().unwrap();
+    let (_, nodes) = api
+        .req("GET", &format!("/api/workflow-run/{run_id}/nodes"), None)
+        .await;
+    let rows = nodes["data"].as_array().unwrap();
+    let flaky = rows.iter().find(|row| row["nodeId"] == "flaky").unwrap();
+    assert_eq!(flaky["attempt"], 2, "{flaky}");
+    assert_eq!(flaky["status"], "succeeded");
+
+    let timeout_spec = r#"name: graph-timeout
+trigger: { type: manual }
+actions: []
+max_runtime_seconds: 30
+graph:
+  nodes:
+    - id: slow
+      kind: action
+      timeoutMs: 80
+      retry:
+        maxAttempts: 1
+      config:
+        action:
+          kind: process
+          program: sh
+          args: ["-c", "sleep 2"]
+          cwd: .
+  edges: []
+"#;
+    let timeout_id = api.create_approved(timeout_spec).await;
+    let (status, body) = api.run(&timeout_id).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["data"]["success"], false, "{body}");
+    let error = body["data"]["error"].as_str().unwrap_or("");
+    assert!(error.contains("timed out"), "{error}");
+
+    unsafe { std::env::set_var("AFLYX_TEST_GRAPH_SECRET", "s3cr3t-value-xyz") };
+    let secret_spec = r#"name: graph-secret
+trigger: { type: manual }
+actions: []
+max_runtime_seconds: 30
+secrets:
+  - name: token
+    source: env
+    key: AFLYX_TEST_GRAPH_SECRET
+graph:
+  nodes:
+    - id: leak
+      kind: action
+      retry:
+        maxAttempts: 1
+      config:
+        action:
+          kind: process
+          program: sh
+          args: ["-c", "echo {{ $secrets.token }} >&2; exit 4"]
+          cwd: .
+  edges: []
+"#;
+    let secret_id = api.create_approved(secret_spec).await;
+    let (status, body) = api.run(&secret_id).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["data"]["success"], false, "{body}");
+    let text = body.to_string();
+    assert!(
+        !text.contains("s3cr3t-value-xyz"),
+        "el secreto no debe filtrarse: {text}"
+    );
+    assert!(
+        text.contains("[REDACTED]"),
+        "el error debe redactarse: {text}"
+    );
+    unsafe { std::env::remove_var("AFLYX_TEST_GRAPH_SECRET") };
+}
+
+async fn mock_embeddings(axum::Json(_body): axum::Json<Value>) -> axum::Json<Value> {
+    axum::Json(json!({ "data": [{ "embedding": [1.0, 0.0, 0.0] }] }))
+}
+
+#[tokio::test]
+async fn memory_hybrid_uses_local_mock_embeddings_and_marks_injected() {
+    let api = api(json!({ "*": "allow" }));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let mock = axum::Router::new().route("/v1/embeddings", axum::routing::post(mock_embeddings));
+    let server = tokio::spawn(async move {
+        let _ = axum::serve(listener, mock).await;
+    });
+    unsafe {
+        std::env::set_var("AFLYX_EMBEDDING_URL", format!("http://{addr}/v1"));
+        std::env::set_var("AFLYX_EMBEDDING_MODEL", "mock-embed");
+    }
+    let (status, created) = api
+        .req(
+            "POST",
+            "/api/memory",
+            Some(json!({
+                "scope": "project",
+                "scope_id": "loc1",
+                "content": "Rust backend seguro",
+                "kind": "fact",
+                "source": "user",
+                "confidence": 1.0
+            })),
+        )
+        .await;
+    assert_eq!(status, 200, "{created}");
+    let mem_id = created["data"]["id"]
+        .as_str()
+        .expect("memory id")
+        .to_string();
+    let (status, other) = api
+        .req(
+            "POST",
+            "/api/memory",
+            Some(json!({
+                "scope": "project",
+                "scope_id": "loc2",
+                "content": "Rust backend seguro",
+                "kind": "fact"
+            })),
+        )
+        .await;
+    assert_eq!(status, 200, "{other}");
+    let other_id = other["data"]["id"].as_str().unwrap().to_string();
+    aflyx_orchestration::memory::store_embedding(
+        &api.app.db,
+        &mem_id,
+        "mock-embed",
+        &[1.0, 0.0, 0.0],
+    )
+    .unwrap();
+
+    let (status, hybrid) = api
+        .req(
+            "POST",
+            "/api/memory/hybrid",
+            Some(json!({
+                "query": "Rust backend",
+                "scope": "project",
+                "scope_id": "loc1",
+                "location_key": "loc1",
+                "limit": 5
+            })),
+        )
+        .await;
+    assert_eq!(status, 200, "{hybrid}");
+    assert_eq!(hybrid["data"]["providerFallback"], false, "{hybrid}");
+    let hits = hybrid["data"]["hits"].as_array().expect("hits");
+    let hit = hits
+        .iter()
+        .find(|hit| hit["id"] == mem_id)
+        .unwrap_or_else(|| panic!("missing memory hit: {hybrid}"));
+    assert_eq!(hit["model"], "mock-embed");
+    assert_eq!(hit["fallback"], false);
+    assert!(hit["semanticScore"].as_f64().unwrap() > 0.9, "{hit}");
+    assert_eq!(hit["injected"], true, "{hit}");
+    assert!(
+        hits.iter().all(|hit| hit["id"] != other_id),
+        "scope ajeno no debe aparecer"
+    );
+    let injected_ids = hybrid["data"]["injectedIds"].as_array().unwrap();
+    assert!(injected_ids.iter().any(|id| id == &json!(mem_id)));
+
+    let (status, preview) = api
+        .req(
+            "POST",
+            "/api/memory/inject-preview",
+            Some(json!({ "query": "Rust backend", "location_key": "loc1", "limit": 3 })),
+        )
+        .await;
+    assert_eq!(status, 200, "{preview}");
+    let block = preview["data"]["block"].as_str().unwrap_or("");
+    assert!(block.contains("<aflyx-memory"), "{preview}");
+    assert!(block.contains("Rust backend seguro"), "{preview}");
+    assert!(!block.contains("loc2"), "{preview}");
+
+    server.abort();
+    unsafe {
+        std::env::remove_var("AFLYX_EMBEDDING_URL");
+        std::env::remove_var("AFLYX_EMBEDDING_MODEL");
+    }
+}
+
+#[tokio::test]
+async fn workflow_run_publishes_sse_bus_events_and_cancels() {
+    let api = api(json!({ "*": "allow" }));
+    let spec = r#"name: sse-events
+trigger: { type: manual }
+max_runtime_seconds: 30
+actions:
+  - kind: write_file
+    path: sse.txt
+    content: "ok\n"
+"#;
+    let id = api.create_approved(spec).await;
+    let mut rx = api.app.bus.subscribe();
+    let (status, body) = api.run(&id).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["data"]["success"], true, "{body}");
+    let mut kinds = Vec::new();
+    while let Ok(event) = rx.try_recv() {
+        kinds.push(event.kind.clone());
+    }
+    assert!(
+        kinds.iter().any(|kind| kind == "workflow.run.started"),
+        "faltan eventos started: {kinds:?}"
+    );
+    assert!(
+        kinds
+            .iter()
+            .any(|kind| kind == "workflow.run.succeeded" || kind == "workflow.run.finished"),
+        "faltan eventos de fin: {kinds:?}"
+    );
+
+    let slow_spec = r#"name: cancel-me
+trigger: { type: manual }
+max_runtime_seconds: 30
+actions:
+  - kind: process
+    program: sh
+    args: ["-c", "sleep 5"]
+    cwd: .
+"#;
+    let slow_id = api.create_approved(slow_spec).await;
+    let directory = api.cwd.display().to_string();
+    let run_path = format!("/api/workflow/{slow_id}/run");
+    let run_body = json!({ "directory": directory });
+    let cancel_fut = async {
+        use std::time::Duration;
+        let mut run_id = None;
+        for _ in 0..100 {
+            tokio::time::sleep(Duration::from_millis(30)).await;
+            if let Ok(runs) = aflyx_orchestration::workflows::list_runs(&api.app.db, &slow_id, 1) {
+                if let Some(run) = runs.first() {
+                    run_id = Some(run.id.clone());
+                    break;
+                }
+            }
+        }
+        let run_id = run_id.expect("run created before cancel");
+        let (status, cancel) = api
+            .req("POST", &format!("/api/workflow-run/{run_id}/cancel"), None)
+            .await;
+        (status, cancel, run_id)
+    };
+    let run_fut = api.req("POST", &run_path, Some(run_body));
+    let ((status, body), (cancel_status, cancel_body, run_id)) = tokio::join!(run_fut, cancel_fut);
+    assert_eq!(cancel_status, 200, "{cancel_body}");
+    assert_eq!(cancel_body["data"]["cancelled"], true, "{cancel_body}");
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["data"]["success"], false, "{body}");
+    let error = body["data"]["error"].as_str().unwrap_or("");
+    assert!(error.contains("cancel"), "{error}");
+    assert_eq!(body["data"]["id"], run_id);
+}
+
+#[tokio::test]
+async fn workflow_failed_run_can_be_retried_via_api() {
+    let api = api(json!({ "*": "allow" }));
+    let spec = r#"name: failing
+trigger: { type: manual }
+max_runtime_seconds: 30
+actions:
+  - kind: process
+    program: false
+    args: []
+    cwd: .
+"#;
+    let id = api.create_approved(spec).await;
+    let (status, body) = api.run(&id).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["data"]["success"], false, "{body}");
+    let first_run = body["data"]["id"].as_str().expect("run id").to_string();
+    let (status, retry) = api
+        .req(
+            "POST",
+            &format!("/api/workflow-run/{first_run}/retry"),
+            Some(json!({ "directory": api.cwd.display().to_string() })),
+        )
+        .await;
+    assert_eq!(status, 200, "{retry}");
+    assert_eq!(retry["data"]["success"], false, "{retry}");
+    let second_run = retry["data"]["id"].as_str().expect("retry run id");
+    assert_ne!(second_run, first_run, "el retry debe crear un run nuevo");
+    let (status, runs) = api
+        .req("GET", &format!("/api/workflow/{id}/runs?limit=10"), None)
+        .await;
+    assert_eq!(status, 200, "{runs}");
+    assert!(runs["data"].as_array().unwrap().len() >= 2);
+}
