@@ -1,0 +1,13 @@
+[package]
+name = "aflyx-review"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Rattle-style contract review for AflyxCode: proof obligations from requires/ensures/total/invariants"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

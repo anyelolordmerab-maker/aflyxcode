@@ -62,8 +62,12 @@ jobs:
             test: timeout -k 5s 180s cargo test --locked -p aflyx-backend --test client_mcp --test credential_events --test v2_2_5 --test workflows
           - name: cli
             package: aflyx-cli
-            build: cargo test --locked -p aflyx-cli --test orchestration --test security --test lsp --test golden --no-run
-            test: timeout -k 5s 180s cargo test --locked -p aflyx-cli --test orchestration --test security --test lsp --test golden
+            build: cargo test --locked -p aflyx-cli --test orchestration --test security --test lsp --test golden --test review --no-run
+            test: timeout -k 5s 180s cargo test --locked -p aflyx-cli --test orchestration --test security --test lsp --test golden --test review
+          - name: review
+            package: aflyx-review
+            build: cargo test --locked -p aflyx-review --no-run
+            test: timeout -k 5s 120s cargo test --locked -p aflyx-review
           - name: tui
             package: aflyx-tui
             build: cargo test --locked -p aflyx-tui --lib --no-run

@@ -37,6 +37,7 @@ _aflyx() {
     'task:Manage durable AflyxCode tasks'
     'memory:Manage durable AflyxCode memories'
     'cron:Cron scheduling utilities'
+    'review:Rattle-style contract review: proof obligations for requires/ensures/total/invariants'
     'policy:Show sandbox policy, isolation capabilities and vendor permission statements'
     'context:Inspect or create pre-run context plans'
     'sandbox:Rootless fail-closed sandbox for Termux and desktop'
@@ -142,6 +143,9 @@ _aflyx() {
           ;;
         cron)
           _aflyx_cron
+          ;;
+        review)
+          _aflyx_review
           ;;
         policy)
           _aflyx_policy
@@ -954,6 +958,8 @@ _aflyx_workflow() {
     'delete:Delete a workflow'
     'run:Run a workflow through the native engine'
     'runs:List workflow runs'
+    'cancel:Request cancellation of an active workflow run'
+    'retry:Start a new run of the same workflow as a finished run'
     'export:Export a workflow as JSON'
     'import:Import a workflow from JSON'
   )
@@ -1004,6 +1010,12 @@ _aflyx_workflow() {
           ;;
         runs)
           _aflyx_workflow_runs
+          ;;
+        cancel)
+          _aflyx_workflow_cancel
+          ;;
+        retry)
+          _aflyx_workflow_retry
           ;;
         export)
           _aflyx_workflow_export
@@ -1111,6 +1123,24 @@ _aflyx_workflow_runs() {
   _arguments "${specs[@]}"
 }
 
+_aflyx_workflow_cancel() {
+  local -a specs
+  specs=(
+    ':Run ID:'
+  )
+  _arguments "${specs[@]}"
+}
+
+_aflyx_workflow_retry() {
+  local -a specs
+  specs=(
+    '(--directory)--directory[Workspace directory (defaults to workflow/current)]:value:'
+    '(--session)--session[Existing session ID (same workspace)]:value:'
+    ':Run ID:'
+  )
+  _arguments "${specs[@]}"
+}
+
 _aflyx_workflow_export() {
   local -a specs
   specs=(
@@ -1139,6 +1169,8 @@ _aflyx_task() {
     'claim:Claim a task'
     'complete:Complete a task'
     'fail:Fail a task'
+    'board:Render the task board grouped by state with dependencies'
+    'retry:Retry a failed or cancelled task (resets attempts)'
     'dependencies:List task dependencies'
     'depend:Add a task dependency'
     'undepend:Remove a task dependency'
@@ -1175,6 +1207,12 @@ _aflyx_task() {
           ;;
         fail)
           _aflyx_task_fail
+          ;;
+        board)
+          _aflyx_task_board
+          ;;
+        retry)
+          _aflyx_task_retry
           ;;
         dependencies)
           _aflyx_task_dependencies
@@ -1250,6 +1288,23 @@ _aflyx_task_fail() {
   _arguments "${specs[@]}"
 }
 
+_aflyx_task_board() {
+  local -a specs
+  specs=(
+    '(--project)--project[Project ID]:value:'
+    '(--state)--state[Filter by state]:value:'
+  )
+  _arguments "${specs[@]}"
+}
+
+_aflyx_task_retry() {
+  local -a specs
+  specs=(
+    ':Task ID:'
+  )
+  _arguments "${specs[@]}"
+}
+
 _aflyx_task_dependencies() {
   local -a specs
   specs=(
@@ -1288,6 +1343,9 @@ _aflyx_memory() {
     'get:Get one memory'
     'forget:Forget a memory'
     'supersede:Supersede a memory'
+    'explore:Explore memories with hybrid scores and injection visibility'
+    'inject-preview:Show the bounded memory block that would be injected in a prompt'
+    'edit:Edit a memory (content, kind, confidence, expiry)'
   )
 
   local -a specs
@@ -1321,6 +1379,15 @@ _aflyx_memory() {
           ;;
         supersede)
           _aflyx_memory_supersede
+          ;;
+        explore)
+          _aflyx_memory_explore
+          ;;
+        inject-preview)
+          _aflyx_memory_inject_preview
+          ;;
+        edit)
+          _aflyx_memory_edit
           ;;
       esac
       ;;
@@ -1389,6 +1456,41 @@ _aflyx_memory_supersede() {
   _arguments "${specs[@]}"
 }
 
+_aflyx_memory_explore() {
+  local -a specs
+  specs=(
+    '(--scope)--scope:value:'
+    '(--scope-id)--scope-id:value:'
+    '(--limit)--limit:integer:'
+    ':Search text:'
+  )
+  _arguments "${specs[@]}"
+}
+
+_aflyx_memory_inject_preview() {
+  local -a specs
+  specs=(
+    '(--location-key)--location-key[Location key (project scope id)]:value:'
+    '(--limit)--limit:integer:'
+    ':Prompt text:'
+  )
+  _arguments "${specs[@]}"
+}
+
+_aflyx_memory_edit() {
+  local -a specs
+  specs=(
+    ':Memory ID:'
+    '(--content)--content:value:'
+    '(--kind)--kind:value:'
+    '(--confidence)--confidence:value:'
+    '(--expires-at)--expires-at:integer:'
+    '(--clear-expiry --no-clear-expiry)--clear-expiry[Remove the expiry]'
+    '(--clear-expiry --no-clear-expiry)--no-clear-expiry[Disable clear-expiry]'
+  )
+  _arguments "${specs[@]}"
+}
+
 _aflyx_cron() {
   local context state state_descr line
   typeset -A opt_args
@@ -1428,6 +1530,19 @@ _aflyx_cron_next() {
   )
   _arguments "${specs[@]}"
 }
+_aflyx_review() {
+  local -a specs
+  specs=(
+    '(--json --no-json)--json[Print the full report as JSON]'
+    '(--json --no-json)--no-json[Disable json]'
+    '(--strict --no-strict)--strict[Also require contracts on public functions (and on all functions in .rt files)]'
+    '(--strict --no-strict)--no-strict[Disable strict]'
+    '(--extensions)--extensions[Comma-separated file extensions (default: rs,rt)]:value:'
+    ':File or directory to review:_files'
+  )
+  _arguments "${specs[@]}"
+}
+
 _aflyx_policy() {
   local -a specs
   specs=(

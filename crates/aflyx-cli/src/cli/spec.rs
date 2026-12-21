@@ -785,6 +785,7 @@ pub fn root() -> Cmd {
         orchestration_task_cmd(),
         orchestration_memory_cmd(),
         orchestration_cron_cmd(),
+        review_cmd(),
         policy_cmd(),
         context_cmd(),
         sandbox_cmd(),
@@ -1493,6 +1494,28 @@ fn lsp_cmd() -> Cmd {
                 ],
             )
             .globals(server_flags()),
+        ],
+    )
+}
+
+fn review_cmd() -> Cmd {
+    cmd(
+        "review",
+        "Rattle-style contract review: proof obligations for requires/ensures/total/invariants",
+        vec![
+            arg(
+                "path",
+                "path",
+                "File or directory to review (default: current directory)",
+                ArgMode::Optional,
+            ),
+            boolean("json", "json").desc("Print the full report as JSON").p(),
+            boolean("strict", "strict")
+                .desc("Also require contracts on public functions (and on all functions in .rt files)")
+                .p(),
+            string("extensions", "extensions")
+                .desc("Comma-separated file extensions (default: rs,rt)")
+                .p(),
         ],
     )
 }

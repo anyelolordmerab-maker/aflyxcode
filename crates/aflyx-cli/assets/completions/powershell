@@ -34,6 +34,7 @@ $global:_aflyx_Completions[''] = @{
     @{ name = 'task'; description = 'Manage durable AflyxCode tasks' }
     @{ name = 'memory'; description = 'Manage durable AflyxCode memories' }
     @{ name = 'cron'; description = 'Cron scheduling utilities' }
+    @{ name = 'review'; description = 'Rattle-style contract review: proof obligations for requires/ensures/total/invariants' }
     @{ name = 'policy'; description = 'Show sandbox policy, isolation capabilities and vendor permission statements' }
     @{ name = 'context'; description = 'Inspect or create pre-run context plans' }
     @{ name = 'sandbox'; description = 'Rootless fail-closed sandbox for Termux and desktop' }
@@ -700,7 +701,7 @@ Register-ArgumentCompleter -Native -CommandName 'aflyx' -ScriptBlock {
 ###-end-aflyx-completions-###
 
 $global:_aflyx_Completions['workflow'] = @{
-  subcommands = @('list', 'get', 'create', 'update', 'validate', 'approve', 'enable', 'disable', 'delete', 'run', 'runs', 'export', 'import')
+  subcommands = @('list', 'get', 'create', 'update', 'validate', 'approve', 'enable', 'disable', 'delete', 'run', 'runs', 'cancel', 'retry', 'export', 'import')
   flags = @()
   arguments = @()
 }
@@ -789,6 +790,23 @@ $global:_aflyx_Completions['workflow runs'] = @{
     @{ name = 'id'; variadic = $false; values = @(); pathType = $null; description = 'Workflow ID' }
   )
 }
+$global:_aflyx_Completions['workflow cancel'] = @{
+  subcommands = @()
+  flags =   @()
+  arguments =   @(
+    @{ name = 'id'; variadic = $false; values = @(); pathType = $null; description = 'Run ID' }
+  )
+}
+$global:_aflyx_Completions['workflow retry'] = @{
+  subcommands = @()
+  flags =   @(
+    @{ name = 'directory'; forms = @('--directory'); takesValue = $true; values = @(); pathType = $null; description = 'Workspace directory (defaults to workflow/current)' }
+    @{ name = 'session'; forms = @('--session'); takesValue = $true; values = @(); pathType = $null; description = 'Existing session ID (same workspace)' }
+  )
+  arguments =   @(
+    @{ name = 'id'; variadic = $false; values = @(); pathType = $null; description = 'Run ID' }
+  )
+}
 $global:_aflyx_Completions['workflow export'] = @{
   subcommands = @()
   flags =   @()
@@ -804,7 +822,7 @@ $global:_aflyx_Completions['workflow import'] = @{
   )
 }
 $global:_aflyx_Completions['task'] = @{
-  subcommands = @('list', 'create', 'get', 'claim', 'complete', 'fail', 'dependencies', 'depend', 'undepend')
+  subcommands = @('list', 'create', 'get', 'claim', 'complete', 'fail', 'board', 'retry', 'dependencies', 'depend', 'undepend')
   flags = @()
   arguments = @()
 }
@@ -865,6 +883,21 @@ $global:_aflyx_Completions['task fail'] = @{
     @{ name = 'id'; variadic = $false; values = @(); pathType = $null; description = 'Task ID' }
   )
 }
+$global:_aflyx_Completions['task board'] = @{
+  subcommands = @()
+  flags =   @(
+    @{ name = 'project'; forms = @('--project'); takesValue = $true; values = @(); pathType = $null; description = 'Project ID' }
+    @{ name = 'state'; forms = @('--state'); takesValue = $true; values = @(); pathType = $null; description = 'Filter by state' }
+  )
+  arguments =   @()
+}
+$global:_aflyx_Completions['task retry'] = @{
+  subcommands = @()
+  flags =   @()
+  arguments =   @(
+    @{ name = 'id'; variadic = $false; values = @(); pathType = $null; description = 'Task ID' }
+  )
+}
 $global:_aflyx_Completions['task dependencies'] = @{
   subcommands = @()
   flags =   @()
@@ -889,7 +922,7 @@ $global:_aflyx_Completions['task undepend'] = @{
   )
 }
 $global:_aflyx_Completions['memory'] = @{
-  subcommands = @('list', 'search', 'add', 'get', 'forget', 'supersede')
+  subcommands = @('list', 'search', 'add', 'get', 'forget', 'supersede', 'explore', 'inject-preview', 'edit')
   flags = @()
   arguments = @()
 }
@@ -949,6 +982,40 @@ $global:_aflyx_Completions['memory supersede'] = @{
     @{ name = 'new-id'; variadic = $false; values = @(); pathType = $null; description = 'Replacement memory ID' }
   )
 }
+$global:_aflyx_Completions['memory explore'] = @{
+  subcommands = @()
+  flags =   @(
+    @{ name = 'scope'; forms = @('--scope'); takesValue = $true; values = @(); pathType = $null; description = None }
+    @{ name = 'scope-id'; forms = @('--scope-id'); takesValue = $true; values = @(); pathType = $null; description = None }
+    @{ name = 'limit'; forms = @('--limit'); takesValue = $true; values = @(); pathType = $null; description = None }
+  )
+  arguments =   @(
+    @{ name = 'query'; variadic = $false; values = @(); pathType = $null; description = 'Search text' }
+  )
+}
+$global:_aflyx_Completions['memory inject-preview'] = @{
+  subcommands = @()
+  flags =   @(
+    @{ name = 'location-key'; forms = @('--location-key'); takesValue = $true; values = @(); pathType = $null; description = 'Location key (project scope id)' }
+    @{ name = 'limit'; forms = @('--limit'); takesValue = $true; values = @(); pathType = $null; description = None }
+  )
+  arguments =   @(
+    @{ name = 'prompt'; variadic = $false; values = @(); pathType = $null; description = 'Prompt text' }
+  )
+}
+$global:_aflyx_Completions['memory edit'] = @{
+  subcommands = @()
+  flags =   @(
+    @{ name = 'content'; forms = @('--content'); takesValue = $true; values = @(); pathType = $null; description = None }
+    @{ name = 'kind'; forms = @('--kind'); takesValue = $true; values = @(); pathType = $null; description = None }
+    @{ name = 'confidence'; forms = @('--confidence'); takesValue = $true; values = @(); pathType = $null; description = None }
+    @{ name = 'expires-at'; forms = @('--expires-at'); takesValue = $true; values = @(); pathType = $null; description = None }
+    @{ name = 'clear-expiry'; forms = @('--clear-expiry'); takesValue = $false; negation = '--no-clear-expiry'; values = @(); pathType = $null; description = 'Remove the expiry' }
+  )
+  arguments =   @(
+    @{ name = 'id'; variadic = $false; values = @(); pathType = $null; description = 'Memory ID' }
+  )
+}
 $global:_aflyx_Completions['cron'] = @{
   subcommands = @('next')
   flags = @()
@@ -964,6 +1031,17 @@ $global:_aflyx_Completions['cron next'] = @{
   )
 }
 
+$global:_aflyx_Completions['review'] = @{
+  subcommands = @()
+  flags =   @(
+    @{ name = 'json'; forms = @('--json'); takesValue = $false; negation = '--no-json'; values = @(); pathType = $null; description = 'Print the full report as JSON' }
+    @{ name = 'strict'; forms = @('--strict'); takesValue = $false; negation = '--no-strict'; values = @(); pathType = $null; description = 'Also require contracts on public functions (and on all functions in .rt files)' }
+    @{ name = 'extensions'; forms = @('--extensions'); takesValue = $true; values = @(); pathType = $null; description = 'Comma-separated file extensions (default: rs,rt)' }
+  )
+  arguments =   @(
+    @{ name = 'path'; variadic = $false; values = @(); pathType = $null; description = 'File or directory to review (default: current directory)' }
+  )
+}
 $global:_aflyx_Completions['policy'] = @{
   subcommands = @()
   flags =   @(

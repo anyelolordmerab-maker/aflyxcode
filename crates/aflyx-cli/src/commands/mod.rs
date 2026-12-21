@@ -6,6 +6,7 @@ pub mod machine;
 pub mod mcp;
 pub mod orchestration;
 pub mod plugin;
+pub mod review;
 pub mod security;
 pub mod session;
 pub mod stats;
@@ -122,7 +123,11 @@ pub async fn dispatch(global: &Global, inv: &Invocation) -> anyhow::Result<i32> 
         "workflow emit" => orchestration::workflow(global, input, "emit").await,
         "workflow export" => orchestration::workflow(global, input, "export").await,
         "workflow import" => orchestration::workflow(global, input, "import").await,
+        "workflow cancel" => orchestration::workflow(global, input, "cancel").await,
+        "workflow retry" => orchestration::workflow(global, input, "retry").await,
         "task list" => orchestration::task(global, input, "list").await,
+        "task board" => orchestration::task(global, input, "board").await,
+        "task retry" => orchestration::task(global, input, "retry").await,
         "task create" => orchestration::task(global, input, "create").await,
         "task get" => orchestration::task(global, input, "get").await,
         "task claim" => orchestration::task(global, input, "claim").await,
@@ -138,7 +143,11 @@ pub async fn dispatch(global: &Global, inv: &Invocation) -> anyhow::Result<i32> 
         "memory get" => orchestration::memory(global, input, "get").await,
         "memory forget" => orchestration::memory(global, input, "forget").await,
         "memory supersede" => orchestration::memory(global, input, "supersede").await,
+        "memory explore" => orchestration::memory(global, input, "explore").await,
+        "memory inject-preview" => orchestration::memory(global, input, "inject-preview").await,
+        "memory edit" => orchestration::memory(global, input, "edit").await,
         "cron next" => orchestration::cron(global, input, "next").await,
+        "review" => review::run(global, input).await,
         "policy" => security::policy(global, input).await,
         "context plan" => security::context(global, input, "plan").await,
         "sandbox status" => security::sandbox(global, input, "status").await,

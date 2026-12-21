@@ -18,6 +18,7 @@ aflyx-core = { path = "../aflyx-core" }
 aflyx-server = { path = "../aflyx-server" }
 aflyx-backend = { path = "../aflyx-backend" }
 aflyx-sandbox = { path = "../aflyx-sandbox" }
+aflyx-review = { path = "../aflyx-review" }
 aflyx-tools = { path = "../aflyx-tools" }
 aflyx-config = { path = "../aflyx-config" }
 aflyx-mcp = { path = "../aflyx-mcp" }

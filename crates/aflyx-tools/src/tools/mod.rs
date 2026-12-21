@@ -14,6 +14,7 @@ pub mod mcp_resource;
 pub mod patch;
 pub mod question;
 pub mod read;
+pub mod review;
 pub mod shell;
 pub mod skill;
 pub mod subagent;
@@ -114,6 +115,7 @@ pub fn builtin(
         Arc::new(video_generate::VideoGenerateTool),
         // Core keeps it only while a decision model is available (2.4.6).
         Arc::new(classify::ClassifyTool),
+        Arc::new(review::ReviewTool),
     ];
     tools.extend(aflyx::tools());
     tools.extend(mcp_resource::tools());
