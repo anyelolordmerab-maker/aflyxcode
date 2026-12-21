@@ -2515,14 +2515,44 @@ _aflyx_policy()
   local _command_index="$1"
   _init_completion -n "$COMP_WORDBREAKS" || return
 
-  local _used_0=""
+  local _used_0="" _used_1="" _used_2="" _used_3="" _used_4="" _used_5="" _used_6="" _used_7="" _used_8="" _used_9="" _used_10="" _used_11="" _used_12="" _used_13="" _used_14="" _used_15=""
   for ((i = 1; i < cword; i++)); do
     case "${words[i]%%=*}" in
       --json|--no-json) _used_0=1 ;;
+      --audit|--no-audit) _used_1=1 ;;
+      --watch|--no-watch) _used_2=1 ;;
+      --export|--no-export) _used_3=1 ;;
+      --prune|--no-prune) _used_4=1 ;;
+      --edit|--no-edit) _used_5=1 ;;
+      --confirm|--no-confirm) _used_6=1 ;;
+      --patch) _used_7=1 ;;
+      --actor) _used_8=1 ;;
+      --source) _used_9=1 ;;
+      --action) _used_10=1 ;;
+      --from) _used_11=1 ;;
+      --to) _used_12=1 ;;
+      --limit) _used_13=1 ;;
+      --offset) _used_14=1 ;;
+      --retention-days) _used_15=1 ;;
     esac
   done
   local _filtered_flags=""
   [[ -n "$_used_0" ]] || _filtered_flags+=" --json --no-json"
+  [[ -n "$_used_1" ]] || _filtered_flags+=" --audit --no-audit"
+  [[ -n "$_used_2" ]] || _filtered_flags+=" --watch --no-watch"
+  [[ -n "$_used_3" ]] || _filtered_flags+=" --export --no-export"
+  [[ -n "$_used_4" ]] || _filtered_flags+=" --prune --no-prune"
+  [[ -n "$_used_5" ]] || _filtered_flags+=" --edit --no-edit"
+  [[ -n "$_used_6" ]] || _filtered_flags+=" --confirm --no-confirm"
+  [[ -n "$_used_7" ]] || _filtered_flags+=" --patch"
+  [[ -n "$_used_8" ]] || _filtered_flags+=" --actor"
+  [[ -n "$_used_9" ]] || _filtered_flags+=" --source"
+  [[ -n "$_used_10" ]] || _filtered_flags+=" --action"
+  [[ -n "$_used_11" ]] || _filtered_flags+=" --from"
+  [[ -n "$_used_12" ]] || _filtered_flags+=" --to"
+  [[ -n "$_used_13" ]] || _filtered_flags+=" --limit"
+  [[ -n "$_used_14" ]] || _filtered_flags+=" --offset"
+  [[ -n "$_used_15" ]] || _filtered_flags+=" --retention-days"
 
   if [[ "$cur" == -* ]]; then
     COMPREPLY=( $(compgen -W "$_filtered_flags" -- "$cur") )
@@ -2627,14 +2657,16 @@ _aflyx_sandbox_status()
   local _command_index="$1"
   _init_completion -n "$COMP_WORDBREAKS" || return
 
-  local _used_0=""
+  local _used_0="" _used_1=""
   for ((i = 1; i < cword; i++)); do
     case "${words[i]%%=*}" in
       --json|--no-json) _used_0=1 ;;
+      --visual|--no-visual) _used_1=1 ;;
     esac
   done
   local _filtered_flags=""
   [[ -n "$_used_0" ]] || _filtered_flags+=" --json --no-json"
+  [[ -n "$_used_1" ]] || _filtered_flags+=" --visual --no-visual"
 
   if [[ "$cur" == -* ]]; then
     COMPREPLY=( $(compgen -W "$_filtered_flags" -- "$cur") )

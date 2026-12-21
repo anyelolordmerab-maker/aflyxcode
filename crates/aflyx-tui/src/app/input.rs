@@ -1958,6 +1958,8 @@ impl App {
         match (purpose, key) {
             ("workflow-canvas", _) => super::workflow_canvas::key(self, key),
             ("workflow-canvas-diff", _) => super::workflow_canvas::diff_key(self, key),
+            ("policy-editor", _) => super::policy_editor::key(self, key),
+            ("policy-editor-preview", _) => super::policy_editor::preview_key(self, key),
             ("editor", _) => self.editor_key(key, d),
             ("editor-diff", _) => self.editor_diff_key(key, d),
             ("editor-results", _) => self.editor_results_key(key, d),
@@ -2300,6 +2302,11 @@ impl App {
                 let data = d.data.clone();
                 self.close_dialog();
                 super::workflow_canvas::submit(self, purpose, text, &data);
+            }
+            "policy-editor-edit" => {
+                let data = d.data.clone();
+                self.close_dialog();
+                super::policy_editor::submit_edit(self, text, &data);
             }
             "rename" => {
                 let sid = d.data.as_str().unwrap_or("").to_string();

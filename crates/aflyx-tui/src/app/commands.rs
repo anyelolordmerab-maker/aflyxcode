@@ -569,6 +569,14 @@ impl App {
         v.push(cmd("aflyx.status", "View status", "System").slash("status"));
         v.push(cmd("aflyx.policy", "View sandbox security policy", "System").slash("policy"));
         v.push(
+            cmd("aflyx.policy_audit", "View sandbox policy audit trail", "System")
+                .slash("policy-audit"),
+        );
+        v.push(
+            cmd("aflyx.policy_edit", "Edit sandbox security policy visually", "System")
+                .slash("policy-edit"),
+        );
+        v.push(
             cmd(
                 "aflyx.lsp",
                 "View LSP servers or query an operation",
@@ -1234,6 +1242,8 @@ impl App {
             "aflyx.settings" => self.open_settings(None),
             "aflyx.status" => self.open_status(),
             "aflyx.policy" => self.open_policy(),
+            "aflyx.policy_audit" => self.open_policy_audit(),
+            "aflyx.policy_edit" => super::policy_editor::open(self),
             "aflyx.lsp" => self.open_lsp_command(args.as_deref()),
             "aflyx.problems" => self.open_problems(args.as_deref()),
             "aflyx.view" => self.open_view(args.as_deref()),
@@ -3000,6 +3010,18 @@ impl App {
             .unwrap_or_else(|| self.location_dir())
     }
 
+    pub(crate) fn refresh_sandbox_status(&mut self) {
+        let c = self.client.clone();
+        self.spawn(async move { c.security_policy().await }, |app, result| {
+            if let Ok(value) = result {
+                app.sandbox_status = value
+                    .pointer("/sandbox/profile")
+                    .and_then(Value::as_str)
+                    .map(|profile| format!("sandbox:{profile}"));
+            }
+        });
+    }
+
     fn open_policy(&mut self) {
         let c = self.client.clone();
         self.call(async move { c.security_policy().await }, |app, value| {
@@ -3032,6 +3054,32 @@ impl App {
                     .and_then(Value::as_u64)
                     .unwrap_or(0)
             ));
+            lines.push(format!(
+                "integrity: {}",
+                if value["signed"].as_bool().unwrap_or(false) {
+                    format!(
+                        "signed ({})",
+                        value["integritySha256"].as_str().unwrap_or("")
+                    )
+                } else {
+                    "unsigned".to_string()
+                }
+            ));
+            if let Some(audit) = value["auditLatest"].as_array() {
+                if !audit.is_empty() {
+                    lines.push(format!("audit entries (latest {}):", audit.len()));
+                    for entry in audit {
+                        lines.push(format!(
+                            "  #{} {} {} {} · {} cambio(s)",
+                            entry["id"].as_i64().unwrap_or(0),
+                            entry["createdAt"].as_i64().unwrap_or(0),
+                            entry["actor"].as_str().unwrap_or(""),
+                            entry["action"].as_str().unwrap_or(""),
+                            entry["diff"].as_array().map(|d| d.len()).unwrap_or(0)
+                        ));
+                    }
+                }
+            }
             if let Some(abi) = caps.get("landlockAbi").and_then(Value::as_u64) {
                 lines.push(format!("landlock ABI: {abi}"));
             }
@@ -3054,6 +3102,45 @@ impl App {
                 ));
             }
             app.orchestration_text("Security policy", lines);
+        });
+    }
+
+    fn open_policy_audit(&mut self) {
+        let c = self.client.clone();
+        let dir = self.opts.directory.clone();
+        self.call(async move { c.security_policy_audit(&dir, 50).await }, |app, value| {
+            let mut lines = Vec::new();
+            lines.push(format!(
+                "total: {}",
+                value["total"].as_i64().unwrap_or(0)
+            ));
+            if let Some(entries) = value["entries"].as_array() {
+                for entry in entries {
+                    lines.push(format!(
+                        "#{} {} actor={} action={} source={} cambios={}",
+                        entry["id"].as_i64().unwrap_or(0),
+                        entry["createdAt"].as_i64().unwrap_or(0),
+                        entry["actor"].as_str().unwrap_or(""),
+                        entry["action"].as_str().unwrap_or(""),
+                        entry["source"].as_str().unwrap_or(""),
+                        entry["diff"].as_array().map(|d| d.len()).unwrap_or(0)
+                    ));
+                    if let Some(diff) = entry["diff"].as_array() {
+                        for change in diff {
+                            lines.push(format!(
+                                "    {}: {} -> {}",
+                                change["path"].as_str().unwrap_or("/"),
+                                change["before"],
+                                change["after"]
+                            ));
+                        }
+                    }
+                }
+            }
+            if lines.len() == 1 {
+                lines.push("(sin entradas de auditoría)".to_string());
+            }
+            app.orchestration_text("Policy audit", lines);
         });
     }
 

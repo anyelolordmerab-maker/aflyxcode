@@ -5,7 +5,7 @@
 
 use super::{App, Toast};
 use crate::ui::dialog::{Body, Dialog, PromptDialog, TextDialog};
-use crate::ui::text::{SLine, fg, seg};
+use crate::ui::text::{SLine, bold, fg, seg};
 use serde_json::{Value, json};
 
 const HELP: &str = "n/m nodo | h/l/y/b mover | a + | c -> | d - | o arista | x borrar | f form | i inspector | u/r undo/redo | s guardar | v diff | p aprobar | q cerrar";
@@ -534,18 +534,58 @@ fn clip(text: &str, max: usize) -> String {
     }
 }
 
+fn text_width(text: &str) -> usize {
+    text.chars().count()
+}
+
+fn pad_right(text: &str, width: usize) -> String {
+    let clipped: String = text.chars().take(width).collect();
+    let len = text_width(&clipped);
+    format!("{clipped}{}", " ".repeat(width.saturating_sub(len)))
+}
+
+fn box_top(id: &str, width: usize) -> String {
+    let left = format!("╭─ {id} ");
+    let inner = width.saturating_sub(text_width(&left) + 1);
+    format!("{left}{}╮", "─".repeat(inner))
+}
+
+fn box_bottom(width: usize) -> String {
+    format!("╰{}╯", "─".repeat(width.saturating_sub(2)))
+}
+
+fn box_mid(inner: &str, width: usize) -> String {
+    format!("│ {} │", pad_right(inner, width.saturating_sub(4)))
+}
+
+fn node_attempts(node: &Value) -> u64 {
+    node.pointer("/retry/maxAttempts")
+        .and_then(Value::as_u64)
+        .unwrap_or(1)
+}
+
+fn node_timeout(node: &Value) -> String {
+    node.get("timeoutMs")
+        .and_then(Value::as_u64)
+        .map(|ms| format!(" timeout={ms}ms"))
+        .unwrap_or_default()
+}
+
 fn canvas_lines(data: &Value, app: &App) -> Vec<SLine> {
     let theme = app.theme();
     let base = fg(theme.text.base);
     let muted = fg(theme.text.muted);
     let warning = fg(theme.text.feedback.warning.base);
     let success = fg(theme.text.feedback.success.base);
-    let mut rows: Vec<(String, usize)> = Vec::new();
+    let mut lines: Vec<SLine> = Vec::new();
     let status = data
         .get("status")
         .and_then(Value::as_str)
         .unwrap_or("listo");
-    rows.push((format!("Estado: {}", clip(status, 120)), 1));
+    lines.push(SLine::new(vec![
+        seg("● ", success),
+        seg(format!("Estado: {}", clip(status, 120)), base),
+    ]));
     let nodes = data
         .get("nodes")
         .and_then(Value::as_array)
@@ -556,35 +596,120 @@ fn canvas_lines(data: &Value, app: &App) -> Vec<SLine> {
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
-    rows.push((
+    lines.push(SLine::new(vec![seg(
         format!("Nodos ({}) · Aristas ({})", nodes.len(), edges.len()),
-        2,
-    ));
+        muted,
+    )]));
     let selected = selected_id(data);
-    for node in &nodes {
-        let id = node.get("id").and_then(Value::as_str).unwrap_or("?");
-        let kind = node.get("kind").and_then(Value::as_str).unwrap_or("action");
-        let (x, y) = position(data, id);
-        let marker = if selected.as_deref() == Some(id) {
-            ">"
-        } else {
-            " "
-        };
-        let attempts = node
-            .pointer("/retry/maxAttempts")
-            .and_then(Value::as_u64)
-            .unwrap_or(1);
-        let timeout = node
-            .get("timeoutMs")
-            .and_then(Value::as_u64)
-            .map(|ms| format!(" timeout={ms}ms"))
-            .unwrap_or_default();
-        rows.push((
-            format!("{marker} {id} [{kind}] @({x},{y}) intentos={attempts}{timeout}"),
-            0,
-        ));
-        let config = node.get("config").cloned().unwrap_or(Value::Null);
-        rows.push((format!("    config: {}", clip(&config.to_string(), 140)), 3));
+    let (term_w, term_h) = app.size;
+    let mut xs: Vec<i64> = nodes
+        .iter()
+        .map(|node| {
+            position(
+                data,
+                node.get("id").and_then(Value::as_str).unwrap_or("?"),
+            )
+            .0
+        })
+        .collect();
+    xs.sort();
+    xs.dedup();
+    let mut ys: Vec<i64> = nodes
+        .iter()
+        .map(|node| {
+            position(
+                data,
+                node.get("id").and_then(Value::as_str).unwrap_or("?"),
+            )
+            .1
+        })
+        .collect();
+    ys.sort();
+    ys.dedup();
+    const BOX_W: usize = 22;
+    let grid_w = xs.len() * BOX_W + xs.len().saturating_sub(1) * 2;
+    let wide = term_w >= 72
+        && term_h >= 18
+        && !nodes.is_empty()
+        && grid_w <= (term_w as usize).saturating_sub(6);
+    if wide {
+        for y in &ys {
+            for part in 0..3usize {
+                let mut segs: Vec<crate::ui::text::Seg> = Vec::new();
+                for (col, x) in xs.iter().enumerate() {
+                    if col > 0 {
+                        segs.push(seg("  ", base));
+                    }
+                    let found = nodes.iter().find(|node| {
+                        position(
+                            data,
+                            node.get("id").and_then(Value::as_str).unwrap_or("?"),
+                        ) == (*x, *y)
+                    });
+                    match found {
+                        Some(node) => {
+                            let id = node.get("id").and_then(Value::as_str).unwrap_or("?");
+                            let kind =
+                                node.get("kind").and_then(Value::as_str).unwrap_or("action");
+                            let style = if selected.as_deref() == Some(id) {
+                                bold(warning)
+                            } else {
+                                muted
+                            };
+                            let attempts = node_attempts(node);
+                            let timeout = node_timeout(node);
+                            let text = match part {
+                                0 => box_top(id, BOX_W),
+                                1 => box_mid(
+                                    &format!("{kind} @({x},{y}) intentos={attempts}{timeout}"),
+                                    BOX_W,
+                                ),
+                                _ => box_bottom(BOX_W),
+                            };
+                            segs.push(seg(text, style));
+                        }
+                        None => segs.push(seg(" ".repeat(BOX_W), base)),
+                    }
+                }
+                lines.push(SLine::new(segs));
+            }
+        }
+        if let Some(id) = selected.as_deref() {
+            if let Some(index) = node_index(data, id) {
+                let config = data["nodes"][index]
+                    .get("config")
+                    .cloned()
+                    .unwrap_or(Value::Null);
+                lines.push(SLine::new(vec![seg(
+                    format!("    config: {}", clip(&config.to_string(), 140)),
+                    muted,
+                )]));
+            }
+        }
+    } else {
+        for node in &nodes {
+            let id = node.get("id").and_then(Value::as_str).unwrap_or("?");
+            let kind = node.get("kind").and_then(Value::as_str).unwrap_or("action");
+            let (x, y) = position(data, id);
+            let is_selected = selected.as_deref() == Some(id);
+            let marker = if is_selected { ">" } else { " " };
+            let id_style = if is_selected { bold(warning) } else { bold(base) };
+            lines.push(SLine::new(vec![
+                seg(format!("{marker} "), if is_selected { warning } else { base }),
+                seg(id.to_string(), id_style),
+                seg(format!(" [{kind}] "), muted),
+                seg(format!("@({x},{y})"), base),
+                seg(
+                    format!(" intentos={}{}", node_attempts(node), node_timeout(node)),
+                    muted,
+                ),
+            ]));
+            let config = node.get("config").cloned().unwrap_or(Value::Null);
+            lines.push(SLine::new(vec![seg(
+                format!("    config: {}", clip(&config.to_string(), 140)),
+                muted,
+            )]));
+        }
     }
     if data
         .get("showInspector")
@@ -593,14 +718,17 @@ fn canvas_lines(data: &Value, app: &App) -> Vec<SLine> {
     {
         if let Some(id) = selected.as_deref() {
             if let Some(index) = node_index(data, id) {
-                rows.push(("Inspector (JSON)".to_string(), 2));
+                lines.push(SLine::new(vec![seg("Inspector (JSON)", muted)]));
                 let pretty = serde_json::to_string_pretty(&data["nodes"][index])
                     .unwrap_or_else(|_| "{}".to_string());
                 for line in pretty.lines().take(40) {
-                    rows.push((line.to_string(), 3));
+                    lines.push(SLine::new(vec![seg(line.to_string(), base)]));
                 }
             }
         }
+    }
+    if !edges.is_empty() {
+        lines.push(SLine::new(vec![seg("Aristas", muted)]));
     }
     let selected_edge = selected_edge(data);
     for (index, edge) in edges.iter().enumerate() {
@@ -610,31 +738,23 @@ fn canvas_lines(data: &Value, app: &App) -> Vec<SLine> {
             .get("fromPort")
             .and_then(Value::as_str)
             .unwrap_or("default");
-        let marker = if selected_edge == Some(index) {
-            ">"
-        } else {
-            " "
-        };
-        rows.push((format!("{marker} {from} -> {to} [{port}]"), 0));
+        let is_selected = selected_edge == Some(index);
+        let from_style = if is_selected { bold(warning) } else { base };
+        lines.push(SLine::new(vec![
+            seg(if is_selected { "> " } else { "  " }, from_style),
+            seg(from.to_string(), from_style),
+            seg(" -> ", muted),
+            seg(to.to_string(), if is_selected { bold(warning) } else { base }),
+            seg(format!(" [{port}]"), muted),
+        ]));
     }
-    rows.push((format!("Teclas: {HELP}"), 2));
+    lines.push(SLine::new(vec![seg(format!("Teclas: {HELP}"), muted)]));
     let id = data
         .get("workflowId")
         .and_then(Value::as_str)
         .unwrap_or("?");
-    rows.push((format!("Workflow: {id}"), 2));
-    rows.into_iter()
-        .map(|(text, tone)| {
-            let style = match tone {
-                1 => success,
-                2 => muted,
-                3 => base,
-                _ if text.starts_with('>') => warning,
-                _ => base,
-            };
-            SLine::new(vec![seg(text, style)])
-        })
-        .collect()
+    lines.push(SLine::new(vec![seg(format!("Workflow: {id}"), muted)]));
+    lines
 }
 
 fn paint(app: &mut App, index: usize, data: Value) {
@@ -1302,7 +1422,8 @@ mod tests {
         set_selected(&mut d, Some("a".into()));
         d["showInspector"] = json!(true);
         d["status"] = json!("guardado");
-        let app = app();
+        let mut app = app();
+        // Wide terminal: spatial boxes.
         let joined = canvas_lines(&d, &app)
             .iter()
             .map(SLine::text)
@@ -1310,15 +1431,23 @@ mod tests {
             .join("\n");
         assert!(joined.contains("Estado: guardado"), "{joined}");
         assert!(joined.contains("Nodos (2) · Aristas (1)"), "{joined}");
-        assert!(
-            joined.contains("> a [action] @(4,2) intentos=1"),
-            "{joined}"
-        );
+        assert!(joined.contains("╭─ a"), "{joined}");
+        assert!(joined.contains("action @(4,2) intentos=1"), "{joined}");
+        assert!(joined.contains("╰"), "{joined}");
         assert!(joined.contains("config:"), "{joined}");
         assert!(joined.contains("Inspector (JSON)"), "{joined}");
         assert!(joined.contains("a -> b [true]"), "{joined}");
         assert!(joined.contains("Teclas:"), "{joined}");
         assert!(joined.contains("Workflow: wf_1"), "{joined}");
+
+        // Compact terminal (minimum 40x12): single-line chips.
+        app.size = (40, 12);
+        let joined = canvas_lines(&d, &app)
+            .iter()
+            .map(SLine::text)
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(joined.contains("> a [action] @(4,2) intentos=1"), "{joined}");
     }
 
     #[test]
@@ -1332,11 +1461,13 @@ mod tests {
             "workflow-canvas",
             Body::Text(Box::new(TextDialog::new("Canvas", vec![]))),
         ));
+        app.size = (40, 12);
         paint(&mut app, 0, d);
         assert_eq!(app.dialogs[0].purpose, "workflow-canvas");
         assert!(matches!(&app.dialogs[0].body, Body::Text(_)));
         let rendered = render(&mut app, 40, 12).join("\n");
         assert!(rendered.contains("Canvas DAG"), "{rendered}");
         assert!(rendered.contains("Nodos (2)"), "{rendered}");
+        assert!(rendered.contains("> a [action]"), "{rendered}");
     }
 }

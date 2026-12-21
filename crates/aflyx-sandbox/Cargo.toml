@@ -9,6 +9,7 @@ description = "Rootless, fail-closed sandbox and workspace confinement for Aflyx
 libc = "0.2"
 serde.workspace = true
 serde_json.workspace = true
+sha2 = "0.10"
 thiserror.workspace = true
 
 [dev-dependencies]

@@ -763,6 +763,14 @@ impl App {
                     }
                     right.push(g);
                 }
+                if show_details {
+                    if let Some(sb) = &self.sandbox_status {
+                        if live || goal.is_some() || usage_ok {
+                            right.push(s(" · ", t.text.muted));
+                        }
+                        right.push(s(sb.clone(), t.text.muted));
+                    }
+                }
                 if show_details && usage_ok {
                     if live || goal.is_some() {
                         right.push(s(" · ", t.text.muted));

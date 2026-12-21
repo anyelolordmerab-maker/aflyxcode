@@ -1548,6 +1548,27 @@ _aflyx_policy() {
   specs=(
     '(--json --no-json)--json[Print raw JSON]'
     '(--json --no-json)--no-json[Disable json]'
+    '(--audit --no-audit)--audit[List policy audit entries instead of the current policy]'
+    '(--audit --no-audit)--no-audit[Disable audit]'
+    '(--watch --no-watch)--watch[With --audit, stream new audit entries as they appear]'
+    '(--watch --no-watch)--no-watch[Disable watch]'
+    '(--export --no-export)--export[With --audit, print entries as NDJSON lines]'
+    '(--export --no-export)--no-export[Disable export]'
+    '(--prune --no-prune)--prune[Delete audit entries older than --retention-days]'
+    '(--prune --no-prune)--no-prune[Disable prune]'
+    '(--edit --no-edit)--edit[Preview (or with --confirm apply) a policy patch]'
+    '(--edit --no-edit)--no-edit[Disable edit]'
+    '(--confirm --no-confirm)--confirm[Apply the --edit patch after previewing it]'
+    '(--confirm --no-confirm)--no-confirm[Disable confirm]'
+    '(--patch)--patch[Policy patch as a JSON object (with --edit)]:value:'
+    '(--actor)--actor[Audit actor label (default: cli)]:value:'
+    '(--source)--source[Audit source label (default: cli)]:value:'
+    '(--action)--action[Filter audit entries by action (with --audit)]:value:'
+    '(--from)--from[Filter audit entries from this epoch-ms timestamp]:value:'
+    '(--to)--to[Filter audit entries up to this epoch-ms timestamp]:value:'
+    '(--limit)--limit[Maximum audit entries to return]:integer:'
+    '(--offset)--offset[Audit entries to skip]:integer:'
+    '(--retention-days)--retention-days[Audit retention window in days (with --prune)]:integer:'
     ':Workspace directory:'
   )
   _arguments "${specs[@]}"
@@ -1590,6 +1611,8 @@ _aflyx_sandbox_status() {
   specs=(
     '(--json --no-json)--json[Print raw JSON]'
     '(--json --no-json)--no-json[Disable json]'
+    '(--visual --no-visual)--visual[Render a framed visual status panel]'
+    '(--visual --no-visual)--no-visual[Disable visual]'
     ':Workspace directory:'
   )
   _arguments "${specs[@]}"

@@ -314,6 +314,7 @@ pub async fn run(opts: TuiOptions) -> anyhow::Result<i32> {
     caps.apply_replies(&replies);
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<AppMsg>();
     let mut app = App::new(opts, config, tx.clone());
+    app.refresh_sandbox_status();
     app.gfx.caps = caps;
     if let Ok(custom) = theme::discover(std::path::Path::new(&app.opts.directory)) {
         app.themes.set_custom(custom);

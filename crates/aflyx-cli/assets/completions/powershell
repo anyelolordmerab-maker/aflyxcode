@@ -1046,6 +1046,21 @@ $global:_aflyx_Completions['policy'] = @{
   subcommands = @()
   flags =   @(
     @{ name = 'json'; forms = @('--json'); takesValue = $false; negation = '--no-json'; values = @(); pathType = $null; description = 'Print raw JSON' }
+    @{ name = 'audit'; forms = @('--audit'); takesValue = $false; negation = '--no-audit'; values = @(); pathType = $null; description = 'List policy audit entries instead of the current policy' }
+    @{ name = 'watch'; forms = @('--watch'); takesValue = $false; negation = '--no-watch'; values = @(); pathType = $null; description = 'With --audit, stream new audit entries as they appear' }
+    @{ name = 'export'; forms = @('--export'); takesValue = $false; negation = '--no-export'; values = @(); pathType = $null; description = 'With --audit, print entries as NDJSON lines' }
+    @{ name = 'prune'; forms = @('--prune'); takesValue = $false; negation = '--no-prune'; values = @(); pathType = $null; description = 'Delete audit entries older than --retention-days' }
+    @{ name = 'edit'; forms = @('--edit'); takesValue = $false; negation = '--no-edit'; values = @(); pathType = $null; description = 'Preview (or with --confirm apply) a policy patch' }
+    @{ name = 'confirm'; forms = @('--confirm'); takesValue = $false; negation = '--no-confirm'; values = @(); pathType = $null; description = 'Apply the --edit patch after previewing it' }
+    @{ name = 'patch'; forms = @('--patch'); takesValue = $true; values = @(); pathType = $null; description = 'Policy patch as a JSON object (with --edit)' }
+    @{ name = 'actor'; forms = @('--actor'); takesValue = $true; values = @(); pathType = $null; description = 'Audit actor label (default: cli)' }
+    @{ name = 'source'; forms = @('--source'); takesValue = $true; values = @(); pathType = $null; description = 'Audit source label (default: cli)' }
+    @{ name = 'action'; forms = @('--action'); takesValue = $true; values = @(); pathType = $null; description = 'Filter audit entries by action (with --audit)' }
+    @{ name = 'from'; forms = @('--from'); takesValue = $true; values = @(); pathType = $null; description = 'Filter audit entries from this epoch-ms timestamp' }
+    @{ name = 'to'; forms = @('--to'); takesValue = $true; values = @(); pathType = $null; description = 'Filter audit entries up to this epoch-ms timestamp' }
+    @{ name = 'limit'; forms = @('--limit'); takesValue = $true; values = @(); pathType = $null; description = 'Maximum audit entries to return' }
+    @{ name = 'offset'; forms = @('--offset'); takesValue = $true; values = @(); pathType = $null; description = 'Audit entries to skip' }
+    @{ name = 'retention-days'; forms = @('--retention-days'); takesValue = $true; values = @(); pathType = $null; description = 'Audit retention window in days (with --prune)' }
   )
   arguments =   @(
     @{ name = 'directory'; variadic = $false; values = @(); pathType = $null; description = 'Workspace directory (defaults to current directory)' }
@@ -1078,6 +1093,7 @@ $global:_aflyx_Completions['sandbox status'] = @{
   subcommands = @()
   flags =   @(
     @{ name = 'json'; forms = @('--json'); takesValue = $false; negation = '--no-json'; values = @(); pathType = $null; description = 'Print raw JSON' }
+    @{ name = 'visual'; forms = @('--visual'); takesValue = $false; negation = '--no-visual'; values = @(); pathType = $null; description = 'Render a framed visual status panel' }
   )
   arguments =   @(
     @{ name = 'directory'; variadic = $false; values = @(); pathType = $null; description = 'Workspace directory (defaults to current directory)' }

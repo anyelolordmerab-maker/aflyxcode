@@ -414,3 +414,69 @@ fn sandbox_cli_status_and_exec_enforce_rootless_confinement() {
         assert!(stderr.contains("scratch"), "{stderr}");
     }
 }
+
+#[test]
+fn policy_audit_edit_and_sandbox_visual_cli_roundtrip() {
+    let env = common::Env::new();
+    write_config(&env);
+    let port = free_port();
+    assert_eq!(
+        env.run(&["service", "set", "port", &port.to_string()])
+            .status
+            .code(),
+        Some(0)
+    );
+    assert_eq!(env.run(&["service", "start"]).status.code(), Some(0));
+
+    let work = env.path("work");
+    std::fs::create_dir_all(work.join(".aflyx")).unwrap();
+    std::fs::write(
+        work.join(".aflyx/policy.json"),
+        json!({"profile": "workspace", "maxRuntimeSeconds": 300}).to_string(),
+    )
+    .unwrap();
+    let dir = work.display().to_string();
+    let patch = r#"{"profile":"strict","limits":{"maxOpenFiles":128}}"#;
+
+    // Preview only: the file stays unsigned/workspace.
+    let preview = env.run(&["policy", &dir, "--edit", "--patch", patch]);
+    assert_eq!(preview.status.code(), Some(0), "{}", common::text(&preview.stderr));
+    let text = common::text(&preview.stdout);
+    assert!(text.contains("policy preview"), "{text}");
+    assert!(text.contains("profile:"), "{text}");
+    assert!(text.contains("limits.maxOpenFiles:"), "{text}");
+    let on_disk = std::fs::read_to_string(work.join(".aflyx/policy.json")).unwrap();
+    assert!(on_disk.contains("\"workspace\""), "{on_disk}");
+    assert!(!on_disk.contains("integritySha256"), "{on_disk}");
+
+    // Confirmed edit signs the policy.
+    let applied = env.run(&["policy", &dir, "--edit", "--confirm", "--patch", patch]);
+    assert_eq!(applied.status.code(), Some(0), "{}", common::text(&applied.stderr));
+    let text = common::text(&applied.stdout);
+    assert!(text.contains("policy updated"), "{text}");
+    let on_disk = std::fs::read_to_string(work.join(".aflyx/policy.json")).unwrap();
+    assert!(on_disk.contains("\"strict\""), "{on_disk}");
+    assert!(on_disk.contains("integritySha256"), "{on_disk}");
+
+    // Audit list (JSON) and export (NDJSON).
+    let audit = json_stdout(&env.run(&["policy", &dir, "--audit", "--json"]));
+    assert_eq!(audit["total"], 1, "{audit}");
+    assert_eq!(audit["entries"][0]["action"], "update");
+    assert_eq!(audit["entries"][0]["actor"], "cli");
+
+    let exported = env.run(&["policy", &dir, "--audit", "--export"]);
+    assert_eq!(exported.status.code(), Some(0), "{}", common::text(&exported.stderr));
+    assert!(
+        common::text(&exported.stdout).contains("\"action\":\"update\""),
+        "{}",
+        common::text(&exported.stdout)
+    );
+
+    // Visual sandbox status renders a framed panel with the signed state.
+    let visual = env.run(&["sandbox", "status", &dir, "--visual"]);
+    assert_eq!(visual.status.code(), Some(0), "{}", common::text(&visual.stderr));
+    let text = common::text(&visual.stdout);
+    assert!(text.contains("AflyxCode sandbox"), "{text}");
+    assert!(text.contains("integrity : signed"), "{text}");
+    assert!(text.starts_with('+'), "{text}");
+}

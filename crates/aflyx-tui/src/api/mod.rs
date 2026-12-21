@@ -1274,6 +1274,57 @@ impl Client {
             .await
     }
 
+    pub async fn security_policy_preview(
+        &self,
+        directory: &str,
+        patch: Value,
+    ) -> anyhow::Result<Value> {
+        self.own_operation(
+            Method::POST,
+            "/api/security/policy/preview",
+            &[],
+            Some(json!({"directory": directory, "patch": patch})),
+        )
+        .await
+    }
+
+    pub async fn security_policy_update(
+        &self,
+        directory: &str,
+        patch: Value,
+    ) -> anyhow::Result<Value> {
+        self.own_operation(
+            Method::POST,
+            "/api/security/policy/update",
+            &[],
+            Some(json!({
+                "directory": directory,
+                "patch": patch,
+                "confirm": true,
+                "actor": "tui",
+                "source": "tui",
+            })),
+        )
+        .await
+    }
+
+    pub async fn security_policy_audit(
+        &self,
+        directory: &str,
+        limit: usize,
+    ) -> anyhow::Result<Value> {
+        self.own_operation(
+            Method::GET,
+            "/api/security/policy/audit",
+            &[
+                ("directory", directory.to_string()),
+                ("limit", limit.to_string()),
+            ],
+            None,
+        )
+        .await
+    }
+
     pub async fn lsp_status(&self) -> anyhow::Result<Value> {
         self.own_operation(Method::GET, "/api/lsp", &[], None).await
     }

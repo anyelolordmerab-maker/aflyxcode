@@ -1334,6 +1334,66 @@ fn policy_cmd() -> Cmd {
                 ArgMode::Optional,
             ),
             boolean("json", "json").desc("Print raw JSON").p(),
+            boolean("audit", "audit")
+                .desc("List policy audit entries instead of the current policy")
+                .p(),
+            boolean("watch", "watch")
+                .desc("With --audit, stream new audit entries as they appear")
+                .p(),
+            boolean("export", "export")
+                .desc("With --audit, print entries as NDJSON lines")
+                .p(),
+            boolean("prune", "prune")
+                .desc("Delete audit entries older than --retention-days")
+                .p(),
+            boolean("edit", "edit")
+                .desc("Preview (or with --confirm apply) a policy patch")
+                .p(),
+            boolean("confirm", "confirm")
+                .desc("Apply the --edit patch after previewing it")
+                .p(),
+            string("patch", "patch")
+                .desc("Policy patch as a JSON object (with --edit)")
+                .p(),
+            string("actor", "actor")
+                .desc("Audit actor label (default: cli)")
+                .p(),
+            string("source", "source")
+                .desc("Audit source label (default: cli)")
+                .p(),
+            string("action", "action")
+                .desc("Filter audit entries by action (with --audit)")
+                .p(),
+            string("from", "from")
+                .desc("Filter audit entries from this epoch-ms timestamp")
+                .p(),
+            string("to", "to")
+                .desc("Filter audit entries up to this epoch-ms timestamp")
+                .p(),
+            flag(
+                "limit",
+                "limit",
+                Prim::Int(IntCheck::Min(1)),
+                Arity::Optional,
+            )
+            .desc("Maximum audit entries to return")
+            .p(),
+            flag(
+                "offset",
+                "offset",
+                Prim::Int(IntCheck::Min(0)),
+                Arity::Optional,
+            )
+            .desc("Audit entries to skip")
+            .p(),
+            flag(
+                "retentionDays",
+                "retention-days",
+                Prim::Int(IntCheck::Min(1)),
+                Arity::Optional,
+            )
+            .desc("Audit retention window in days (with --prune)")
+            .p(),
         ],
     )
     .globals(server_flags())
@@ -1393,6 +1453,9 @@ fn sandbox_cmd() -> Cmd {
                         ArgMode::Optional,
                     ),
                     boolean("json", "json").desc("Print raw JSON").p(),
+                    boolean("visual", "visual")
+                        .desc("Render a framed visual status panel")
+                        .p(),
                 ],
             )
             .globals(server_flags()),

@@ -528,6 +528,42 @@ complete -c aflyx -n '__fish_seen_subcommand_from policy' -f
 complete -c aflyx -n '__fish_seen_subcommand_from policy; and not __fish_contains_opt json no-json'' -l json -d 'Print raw JSON'
 complete -c aflyx -n '__fish_seen_subcommand_from policy; and not __fish_contains_opt json no-json'' -l no-json -d 'Disable json'
 complete -c aflyx -n '__fish_seen_subcommand_from policy; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt json no-json' -f -a '--json' -d 'Print raw JSON'
+complete -c aflyx -n '__fish_seen_subcommand_from policy; and not __fish_contains_opt audit no-audit'' -l audit -d 'List policy audit entries instead of the current policy'
+complete -c aflyx -n '__fish_seen_subcommand_from policy; and not __fish_contains_opt audit no-audit'' -l no-audit -d 'Disable audit'
+complete -c aflyx -n '__fish_seen_subcommand_from policy; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt audit no-audit' -f -a '--audit' -d 'List policy audit entries instead of the current policy'
+complete -c aflyx -n '__fish_seen_subcommand_from policy; and not __fish_contains_opt watch no-watch'' -l watch -d 'With --audit, stream new audit entries as they appear'
+complete -c aflyx -n '__fish_seen_subcommand_from policy; and not __fish_contains_opt watch no-watch'' -l no-watch -d 'Disable watch'
+complete -c aflyx -n '__fish_seen_subcommand_from policy; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt watch no-watch' -f -a '--watch' -d 'With --audit, stream new audit entries as they appear'
+complete -c aflyx -n '__fish_seen_subcommand_from policy; and not __fish_contains_opt export no-export'' -l export -d 'With --audit, print entries as NDJSON lines'
+complete -c aflyx -n '__fish_seen_subcommand_from policy; and not __fish_contains_opt export no-export'' -l no-export -d 'Disable export'
+complete -c aflyx -n '__fish_seen_subcommand_from policy; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt export no-export' -f -a '--export' -d 'With --audit, print entries as NDJSON lines'
+complete -c aflyx -n '__fish_seen_subcommand_from policy; and not __fish_contains_opt prune no-prune'' -l prune -d 'Delete audit entries older than --retention-days'
+complete -c aflyx -n '__fish_seen_subcommand_from policy; and not __fish_contains_opt prune no-prune'' -l no-prune -d 'Disable prune'
+complete -c aflyx -n '__fish_seen_subcommand_from policy; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt prune no-prune' -f -a '--prune' -d 'Delete audit entries older than --retention-days'
+complete -c aflyx -n '__fish_seen_subcommand_from policy; and not __fish_contains_opt edit no-edit'' -l edit -d 'Preview (or with --confirm apply) a policy patch'
+complete -c aflyx -n '__fish_seen_subcommand_from policy; and not __fish_contains_opt edit no-edit'' -l no-edit -d 'Disable edit'
+complete -c aflyx -n '__fish_seen_subcommand_from policy; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt edit no-edit' -f -a '--edit' -d 'Preview (or with --confirm apply) a policy patch'
+complete -c aflyx -n '__fish_seen_subcommand_from policy; and not __fish_contains_opt confirm no-confirm'' -l confirm -d 'Apply the --edit patch after previewing it'
+complete -c aflyx -n '__fish_seen_subcommand_from policy; and not __fish_contains_opt confirm no-confirm'' -l no-confirm -d 'Disable confirm'
+complete -c aflyx -n '__fish_seen_subcommand_from policy; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt confirm no-confirm' -f -a '--confirm' -d 'Apply the --edit patch after previewing it'
+complete -c aflyx -n '__fish_seen_subcommand_from policy; and begin; not __fish_contains_opt patch; or contains -- (commandline -poc)[-1] --patch; end' -l patch -d 'Policy patch as a JSON object (with --edit)' -r -f
+complete -c aflyx -n '__fish_seen_subcommand_from policy; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt patch' -f -a '--patch' -d 'Policy patch as a JSON object (with --edit)'
+complete -c aflyx -n '__fish_seen_subcommand_from policy; and begin; not __fish_contains_opt actor; or contains -- (commandline -poc)[-1] --actor; end' -l actor -d 'Audit actor label (default: cli)' -r -f
+complete -c aflyx -n '__fish_seen_subcommand_from policy; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt actor' -f -a '--actor' -d 'Audit actor label (default: cli)'
+complete -c aflyx -n '__fish_seen_subcommand_from policy; and begin; not __fish_contains_opt source; or contains -- (commandline -poc)[-1] --source; end' -l source -d 'Audit source label (default: cli)' -r -f
+complete -c aflyx -n '__fish_seen_subcommand_from policy; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt source' -f -a '--source' -d 'Audit source label (default: cli)'
+complete -c aflyx -n '__fish_seen_subcommand_from policy; and begin; not __fish_contains_opt action; or contains -- (commandline -poc)[-1] --action; end' -l action -d 'Filter audit entries by action (with --audit)' -r -f
+complete -c aflyx -n '__fish_seen_subcommand_from policy; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt action' -f -a '--action' -d 'Filter audit entries by action (with --audit)'
+complete -c aflyx -n '__fish_seen_subcommand_from policy; and begin; not __fish_contains_opt from; or contains -- (commandline -poc)[-1] --from; end' -l from -d 'Filter audit entries from this epoch-ms timestamp' -r -f
+complete -c aflyx -n '__fish_seen_subcommand_from policy; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt from' -f -a '--from' -d 'Filter audit entries from this epoch-ms timestamp'
+complete -c aflyx -n '__fish_seen_subcommand_from policy; and begin; not __fish_contains_opt to; or contains -- (commandline -poc)[-1] --to; end' -l to -d 'Filter audit entries up to this epoch-ms timestamp' -r -f
+complete -c aflyx -n '__fish_seen_subcommand_from policy; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt to' -f -a '--to' -d 'Filter audit entries up to this epoch-ms timestamp'
+complete -c aflyx -n '__fish_seen_subcommand_from policy; and begin; not __fish_contains_opt limit; or contains -- (commandline -poc)[-1] --limit; end' -l limit -d 'Maximum audit entries to return' -r -f
+complete -c aflyx -n '__fish_seen_subcommand_from policy; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt limit' -f -a '--limit' -d 'Maximum audit entries to return'
+complete -c aflyx -n '__fish_seen_subcommand_from policy; and begin; not __fish_contains_opt offset; or contains -- (commandline -poc)[-1] --offset; end' -l offset -d 'Audit entries to skip' -r -f
+complete -c aflyx -n '__fish_seen_subcommand_from policy; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt offset' -f -a '--offset' -d 'Audit entries to skip'
+complete -c aflyx -n '__fish_seen_subcommand_from policy; and begin; not __fish_contains_opt retention-days; or contains -- (commandline -poc)[-1] --retention-days; end' -l retention-days -d 'Audit retention window in days (with --prune)' -r -f
+complete -c aflyx -n '__fish_seen_subcommand_from policy; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt retention-days' -f -a '--retention-days' -d 'Audit retention window in days (with --prune)'
 complete -c aflyx -n '__fish_seen_subcommand_from context; and not __fish_seen_subcommand_from plan' -a 'plan' -d 'Build a bounded context plan from .aflyx/context.md and project files'
 complete -c aflyx -n '__fish_seen_subcommand_from context; and __fish_seen_subcommand_from plan' -f
 complete -c aflyx -n '__fish_seen_subcommand_from context; and __fish_seen_subcommand_from plan; and begin; not __fish_contains_opt budget-bytes; or contains -- (commandline -poc)[-1] --budget-bytes; end' -l budget-bytes -d 'Maximum context bytes' -r -f
@@ -547,6 +583,9 @@ complete -c aflyx -n '__fish_seen_subcommand_from sandbox; and __fish_seen_subco
 complete -c aflyx -n '__fish_seen_subcommand_from sandbox; and __fish_seen_subcommand_from status; and not __fish_contains_opt json no-json'' -l json -d 'Print raw JSON'
 complete -c aflyx -n '__fish_seen_subcommand_from sandbox; and __fish_seen_subcommand_from status; and not __fish_contains_opt json no-json'' -l no-json -d 'Disable json'
 complete -c aflyx -n '__fish_seen_subcommand_from sandbox; and __fish_seen_subcommand_from status; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt json no-json' -f -a '--json' -d 'Print raw JSON'
+complete -c aflyx -n '__fish_seen_subcommand_from sandbox; and __fish_seen_subcommand_from status; and not __fish_contains_opt visual no-visual'' -l visual -d 'Render a framed visual status panel'
+complete -c aflyx -n '__fish_seen_subcommand_from sandbox; and __fish_seen_subcommand_from status; and not __fish_contains_opt visual no-visual'' -l no-visual -d 'Disable visual'
+complete -c aflyx -n '__fish_seen_subcommand_from sandbox; and __fish_seen_subcommand_from status; and not string match -q -- "-*" (commandline -ct); and not __fish_contains_opt visual no-visual' -f -a '--visual' -d 'Render a framed visual status panel'
 complete -c aflyx -n '__fish_seen_subcommand_from sandbox; and __fish_seen_subcommand_from exec' -f
 complete -c aflyx -n '__fish_seen_subcommand_from sandbox; and __fish_seen_subcommand_from exec; and begin; not __fish_contains_opt workspace; or contains -- (commandline -poc)[-1] --workspace; end' -l workspace -d 'Workspace directory (defaults to current directory)' -r -f
 complete -c aflyx -n '__fish_seen_subcommand_from sandbox; and __fish_seen_subcommand_from exec; and begin; not __fish_contains_opt scratch; or contains -- (commandline -poc)[-1] --scratch; end' -l scratch -d 'Existing per-run scratch directory (0700)' -r -f

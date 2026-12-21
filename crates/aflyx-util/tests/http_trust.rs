@@ -144,6 +144,7 @@ fn probe_child() {
     });
 }
 
+#[derive(Debug)]
 struct Outcome {
     stdout: String,
     stderr: String,
@@ -252,7 +253,8 @@ fn trusted_self_signed_ca_certificate_as_server_certificate() {
     let (port, _negotiated) = serve(cert, key);
     let url = format!("https://127.0.0.1:{port}/");
     let (other_pem, other_cert, other_key) = self_signed_ca(&["example.invalid"]);
-    let other_url = format!("https://127.0.0.1:{}/", serve(other_cert, other_key));
+    let (other_port, _other_negotiated) = serve(other_cert, other_key);
+    let other_url = format!("https://127.0.0.1:{other_port}/");
     let dir = tempfile::tempdir().unwrap();
     let (trusted, other) = (dir.path().join("self.pem"), dir.path().join("other.pem"));
     std::fs::write(&trusted, pem).unwrap();

@@ -21,6 +21,7 @@ pub mod media;
 pub mod migration;
 pub mod panel;
 pub mod plugins;
+pub mod policy_editor;
 pub mod program_status;
 pub mod restore;
 pub mod selection;
@@ -434,6 +435,9 @@ pub struct App {
     pub project_names: HashMap<String, String>,
     /// The plugin manager dialog's state.
     pub plugins: plugins::PluginsState,
+    /// Effective sandbox profile for the header indicator (`workspace`/`strict`),
+    /// loaded once at startup; `None` until the first policy fetch succeeds.
+    pub sandbox_status: Option<String>,
     /// Built-in features disabled from `/plugins` for this run.
     pub disabled_builtins: HashSet<String>,
     /// Live reload of `cli.json`.
@@ -606,6 +610,7 @@ impl App {
             palette_session: Default::default(),
             project_names: HashMap::new(),
             plugins: Default::default(),
+            sandbox_status: None,
             disabled_builtins: HashSet::new(),
             config_watch: Default::default(),
             integration: Default::default(),
