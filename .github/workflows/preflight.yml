@@ -52,16 +52,6 @@ jobs:
       - name: Formato
         run: cargo fmt --all --check
 
-      - name: Regenerar lock del subárbol rustls (temporal, solo artefacto)
-        continue-on-error: true
-        run: cargo update -p rustls
-
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: cargo-lock
-          path: Cargo.lock
-
       - name: Preflight estático y cargo check
         shell: bash
         run: bash .github/scripts/preflight.sh
