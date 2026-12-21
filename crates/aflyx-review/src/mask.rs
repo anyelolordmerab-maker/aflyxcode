@@ -109,7 +109,8 @@ pub fn mask_chars(chars: &[char]) -> Vec<char> {
                 continue;
             }
             if i + 1 < n && chars[i + 1] == '\\' {
-                let mut j = i + 2;
+                // Skip the escaped character itself (`'\''`, `'\\'`, `'\n'`, `'\u{..}'`).
+                let mut j = i + 3;
                 let limit = (i + 12).min(n);
                 let mut close = None;
                 while j < limit {
@@ -350,7 +351,7 @@ mod tests {
         assert_eq!(chars.len(), masked.len());
         let joined: String = masked.iter().collect();
         assert!(!joined.contains("fn fake"));
-        assert!(!joined.contains("unwrap()"));
+        assert_eq!(joined.matches("unwrap()").count(), 1, "{joined}");
         assert!(joined.contains("x.unwrap()"));
         assert!(joined.contains("let c ="));
         let lines = LineMap::new(&chars);
