@@ -36,6 +36,43 @@ pub struct SandboxConfig {
     pub scratch_root: Option<String>,
     /// Prevent workflows from modifying `.aflyx/policy.json`.
     pub protect_policy_files: bool,
+    /// OS resource limits applied to sandboxed child processes.
+    pub limits: ResourceLimits,
+    /// SHA-256 of the canonical policy without this field. Empty means unsigned
+    /// (legacy/manual policy); strict execution rejects unsigned policies.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub integrity_sha256: String,
+}
+
+/// Per-process resource limits. `None` leaves that limit untouched.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ResourceLimits {
+    /// CPU seconds; when unset the sandbox uses `maxRuntimeSeconds + 30`.
+    pub cpu_seconds: Option<u64>,
+    /// Virtual memory ceiling (`RLIMIT_AS`).
+    pub address_space_bytes: Option<u64>,
+    /// Maximum processes/threads for the user (`RLIMIT_NPROC`).
+    pub max_processes: Option<u64>,
+    /// Maximum open file descriptors (`RLIMIT_NOFILE`).
+    pub max_open_files: Option<u64>,
+    /// Maximum size of a single written file (`RLIMIT_FSIZE`).
+    pub max_file_size_bytes: Option<u64>,
+    /// Allow the child to dump core (disabled by default).
+    pub allow_core_dumps: bool,
+}
+
+impl Default for ResourceLimits {
+    fn default() -> Self {
+        Self {
+            cpu_seconds: None,
+            address_space_bytes: Some(8 << 30),
+            max_processes: Some(4096),
+            max_open_files: Some(4096),
+            max_file_size_bytes: Some(4 << 30),
+            allow_core_dumps: false,
+        }
+    }
 }
 
 impl Default for SandboxConfig {
@@ -51,6 +88,8 @@ impl Default for SandboxConfig {
             env_allowlist: Vec::new(),
             scratch_root: None,
             protect_policy_files: true,
+            limits: ResourceLimits::default(),
+            integrity_sha256: String::new(),
         }
     }
 }
@@ -105,6 +144,54 @@ impl SandboxConfig {
                 ));
             }
         }
+        if !self.integrity_sha256.is_empty()
+            && (self.integrity_sha256.len() != 64
+                || !self.integrity_sha256.chars().all(|c| c.is_ascii_hexdigit()))
+        {
+            return Err(SandboxError::InvalidPolicy(
+                "integritySha256 must be empty or a 64-char hex SHA-256".to_string(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Canonical JSON used for the integrity hash (the hash field itself excluded).
+    pub fn canonical_value(&self) -> serde_json::Value {
+        let mut value = serde_json::to_value(self).unwrap_or(serde_json::Value::Null);
+        if let Some(object) = value.as_object_mut() {
+            object.remove("integritySha256");
+        }
+        value
+    }
+
+    /// SHA-256 over the canonical policy encoding.
+    pub fn compute_integrity(&self) -> String {
+        let encoded =
+            serde_json::to_string(&self.canonical_value()).unwrap_or_else(|_| "null".to_string());
+        let mut hasher = Sha256::new();
+        hasher.update(encoded.as_bytes());
+        format!("{:x}", hasher.finalize())
+    }
+
+    /// Return a copy signed with the current integrity hash.
+    pub fn signed(mut self) -> Self {
+        self.integrity_sha256 = self.compute_integrity();
+        self
+    }
+
+    /// Verify the stored hash when present. Unsigned policies verify here and are
+    /// rejected later only by strict execution.
+    pub fn verify_integrity(&self) -> Result<(), SandboxError> {
+        if self.integrity_sha256.is_empty() {
+            return Ok(());
+        }
+        let expected = self.compute_integrity();
+        if !expected.eq_ignore_ascii_case(&self.integrity_sha256) {
+            return Err(SandboxError::PolicyIntegrity(
+                "policy.json does not match integritySha256; refusing to use a tampered policy"
+                    .to_string(),
+            ));
+        }
         Ok(())
     }
 
@@ -131,6 +218,7 @@ impl SandboxConfig {
                     SandboxError::InvalidPolicy(format!("cannot parse policy: {e}"))
                 })?;
                 config.validate()?;
+                config.verify_integrity()?;
                 Ok((config, Some(policy_path)))
             }
             Ok(_) => Err(SandboxError::InvalidPolicy(
@@ -143,6 +231,63 @@ impl SandboxConfig {
             }
             Err(error) => Err(SandboxError::Io(error)),
         }
+    }
+
+    /// Sign and atomically write `.aflyx/policy.json` under `root`.
+    /// Returns the written path and the signed configuration actually stored.
+    pub fn save_to(
+        root: &Path,
+        config: &SandboxConfig,
+    ) -> Result<(PathBuf, SandboxConfig), SandboxError> {
+        config.validate()?;
+        let signed = config.clone().signed();
+        let workspace = crate::confinement::canonical_workspace(root)?;
+        let aflyx_dir = workspace.join(".aflyx");
+        if let Ok(meta) = std::fs::symlink_metadata(&aflyx_dir) {
+            if meta.file_type().is_symlink() || !meta.is_dir() {
+                return Err(SandboxError::InvalidPolicy(
+                    ".aflyx must be a real directory inside the workspace".to_string(),
+                ));
+            }
+        } else {
+            std::fs::create_dir(&aflyx_dir)?;
+        }
+        let policy_path = aflyx_dir.join("policy.json");
+        if let Ok(meta) = std::fs::symlink_metadata(&policy_path) {
+            if meta.file_type().is_symlink() || !meta.is_file() {
+                return Err(SandboxError::InvalidPolicy(
+                    "policy.json must be a regular file (symlinks are rejected)".to_string(),
+                ));
+            }
+        }
+        let raw = serde_json::to_vec_pretty(&signed)
+            .map_err(|e| SandboxError::InvalidPolicy(format!("cannot serialize policy: {e}")))?;
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or_default();
+        let temp_path = aflyx_dir.join(format!(".policy.json.tmp-{}-{nanos}", std::process::id()));
+        let write_result = (|| -> Result<(), SandboxError> {
+            let mut options = std::fs::OpenOptions::new();
+            options.write(true).create_new(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                options.mode(0o600);
+            }
+            let mut file = options.open(&temp_path)?;
+            use std::io::Write;
+            file.write_all(&raw)?;
+            file.sync_all()?;
+            drop(file);
+            std::fs::rename(&temp_path, &policy_path)?;
+            Ok(())
+        })();
+        if write_result.is_err() {
+            let _ = std::fs::remove_file(&temp_path);
+        }
+        write_result?;
+        Ok((policy_path, signed))
     }
 
     /// Whether a program is allowed to execute under this policy. A bare name (no `/`)

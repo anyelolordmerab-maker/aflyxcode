@@ -166,9 +166,8 @@ impl Server {
         let seen: Arc<Mutex<Vec<Seen>>> = Arc::default();
         let recorded = seen.clone();
         let acceptor = tls.then(|| {
-            #[allow(deprecated)]
             // ring provider is portable; rustls 0.23.48 deprecated it for lack of PQ
-            let provider = Arc::new(rustls::crypto::ring::default_provider());
+            let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
             let mut roots = rustls::RootCertStore::empty();
             roots.add(pki.ca.der().clone()).unwrap();
             let verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(

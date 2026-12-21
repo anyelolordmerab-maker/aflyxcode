@@ -7,7 +7,7 @@ use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::Path;
 use std::process::Command;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use rcgen::{BasicConstraints, CertificateParams, DnType, IsCa, KeyPair, KeyUsagePurpose};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
@@ -65,9 +65,11 @@ fn self_signed_ca(names: &[&str]) -> (String, CertificateDer<'static>, PrivateKe
 }
 
 /// Serves `HTTP/1.1 200 ok` over TLS on a background thread; returns the port.
-fn serve(cert: CertificateDer<'static>, key: PrivateKeyDer<'static>) -> u16 {
-    #[allow(deprecated)] // ring provider is portable; rustls 0.23.48 deprecated it for lack of PQ
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+fn serve(
+    cert: CertificateDer<'static>,
+    key: PrivateKeyDer<'static>,
+) -> (u16, Arc<Mutex<Option<String>>>) {
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let mut config = rustls::ServerConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .unwrap()
@@ -78,9 +80,13 @@ fn serve(cert: CertificateDer<'static>, key: PrivateKeyDer<'static>) -> u16 {
     let config = Arc::new(config);
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
+    let negotiated: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+    let observed = negotiated.clone();
     std::thread::spawn(move || {
+        let observed = observed;
         for socket in listener.incoming().flatten() {
             let config = config.clone();
+            let observed = observed.clone();
             std::thread::spawn(move || {
                 let Ok(conn) = rustls::ServerConnection::new(config) else {
                     return;
@@ -94,6 +100,9 @@ fn serve(cert: CertificateDer<'static>, key: PrivateKeyDer<'static>) -> u16 {
                         Ok(n) => request.extend_from_slice(&buf[..n]),
                     }
                 }
+                if let Some(group) = tls.conn.negotiated_key_exchange_group() {
+                    *observed.lock().unwrap() = Some(format!("{:?}", group.name()));
+                }
                 let _ = tls.write_all(
                     b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\nok",
                 );
@@ -102,7 +111,7 @@ fn serve(cert: CertificateDer<'static>, key: PrivateKeyDer<'static>) -> u16 {
             });
         }
     });
-    port
+    (port, negotiated)
 }
 
 /// Child side: GET `$AFLYX_TLS_PROBE_URL` with the shared client and print the outcome.
@@ -177,7 +186,7 @@ fn path(p: &Path) -> &str {
 #[test]
 fn environment_controls_certificate_trust() {
     let (ca_pem, cert, key) = pki();
-    let port = serve(cert, key);
+    let (port, _negotiated) = serve(cert, key);
     let url = format!("https://127.0.0.1:{port}/");
     let dir = tempfile::tempdir().unwrap();
     let ca = dir.path().join("ca.pem");
@@ -240,7 +249,8 @@ fn environment_controls_certificate_trust() {
 fn trusted_self_signed_ca_certificate_as_server_certificate() {
     // Accepted like BoringSSL does when the certificate itself is trusted, but still checked against the host name.
     let (pem, cert, key) = self_signed_ca(&["127.0.0.1", "localhost"]);
-    let url = format!("https://127.0.0.1:{}/", serve(cert, key));
+    let (port, _negotiated) = serve(cert, key);
+    let url = format!("https://127.0.0.1:{port}/");
     let (other_pem, other_cert, other_key) = self_signed_ca(&["example.invalid"]);
     let other_url = format!("https://127.0.0.1:{}/", serve(other_cert, other_key));
     let dir = tempfile::tempdir().unwrap();
@@ -255,5 +265,24 @@ fn trusted_self_signed_ca_certificate_as_server_certificate() {
         !wrong_host.ok() && wrong_host.stdout.contains("certificate not valid for name"),
         "{}",
         wrong_host.stdout
+    );
+}
+
+#[test]
+fn negotiates_post_quantum_hybrid_group() {
+    let (ca_pem, cert, key) = pki();
+    let (port, negotiated) = serve(cert, key);
+    let dir = tempfile::tempdir().unwrap();
+    let ca = dir.path().join("ca.pem");
+    std::fs::write(&ca, &ca_pem).unwrap();
+    let outcome = probe(
+        &format!("https://127.0.0.1:{port}/"),
+        &[("NODE_EXTRA_CA_CERTS", path(&ca))],
+    );
+    assert!(outcome.ok(), "{outcome:?}");
+    assert_eq!(
+        negotiated.lock().unwrap().as_deref(),
+        Some("X25519MLKEM768"),
+        "the shared client must prefer the hybrid post-quantum group"
     );
 }

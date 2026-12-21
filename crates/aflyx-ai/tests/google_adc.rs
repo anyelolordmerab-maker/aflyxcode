@@ -716,8 +716,7 @@ fn mtls_sts(
     client_ca: rustls::pki_types::CertificateDer<'static>,
 ) -> (u16, std::sync::Arc<parking_lot::Mutex<Vec<String>>>) {
     use std::io::{Read, Write};
-    #[allow(deprecated)] // ring provider is portable; rustls 0.23.48 deprecated it for lack of PQ
-    let provider = std::sync::Arc::new(rustls::crypto::ring::default_provider());
+    let provider = std::sync::Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let mut roots = rustls::RootCertStore::empty();
     roots.add(client_ca).unwrap();
     let verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(

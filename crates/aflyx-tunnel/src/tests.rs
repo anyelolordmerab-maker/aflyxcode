@@ -85,9 +85,8 @@ async fn public_request(
         roots.add(cert.unwrap()).unwrap();
     }
     let config = rustls::ClientConfig::builder_with_provider(Arc::new(
-        #[allow(deprecated)]
-        // ring provider is portable; rustls 0.23.48 deprecated it for lack of PQ
-        rustls::crypto::ring::default_provider(),
+        // AWS-LC provider with post-quantum hybrid groups preferred
+        rustls::crypto::aws_lc_rs::default_provider(),
     ))
     .with_safe_default_protocol_versions()
     .unwrap()

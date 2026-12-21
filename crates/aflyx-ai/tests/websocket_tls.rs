@@ -51,8 +51,7 @@ fn pki() -> (String, CertificateDer<'static>, PrivateKeyDer<'static>) {
 
 /// Accepts WebSocket upgrades over TLS and sends one text frame; returns the port.
 fn serve(cert: CertificateDer<'static>, key: PrivateKeyDer<'static>) -> u16 {
-    #[allow(deprecated)] // ring provider is portable; rustls 0.23.48 deprecated it for lack of PQ
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let config = rustls::ServerConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .unwrap()

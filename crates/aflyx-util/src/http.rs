@@ -223,11 +223,19 @@ impl Trust {
     }
 }
 
-#[allow(deprecated)] // ring provider is portable; rustls 0.23.48 deprecated it for lack of PQ
+/// Crypto provider for every outgoing TLS client in AflyxCode: AWS-LC RS with
+/// post-quantum hybrid key exchange (`X25519MLKEM768`) preferred, per RFC 10024
+/// transition guidance. Classical groups remain enabled for interoperability; a
+/// peer without ML-KEM negotiates X25519 instead (no downgrade below classical).
+pub fn crypto_provider() -> Arc<CryptoProvider> {
+    if let Some(provider) = CryptoProvider::get_default() {
+        return provider.clone();
+    }
+    Arc::new(rustls::crypto::aws_lc_rs::default_provider())
+}
+
 fn provider() -> Arc<CryptoProvider> {
-    CryptoProvider::get_default()
-        .cloned()
-        .unwrap_or_else(|| Arc::new(rustls::crypto::ring::default_provider()))
+    crypto_provider()
 }
 
 /// Where a client's verifier finds the trust: the process-wide one is read on the first handshake (or by

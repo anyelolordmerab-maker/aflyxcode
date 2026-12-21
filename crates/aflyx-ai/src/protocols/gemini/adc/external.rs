@@ -527,8 +527,7 @@ fn mtls_client(
     certs: Vec<rustls::pki_types::CertificateDer<'static>>,
     key: rustls::pki_types::PrivateKeyDer<'static>,
 ) -> Result<reqwest::Client, String> {
-    #[allow(deprecated)] // ring provider is portable; rustls 0.23.48 deprecated it for lack of PQ
-    let provider = rustls::crypto::ring::default_provider();
+    let provider = aflyx_util::http::crypto_provider();
     let signing = provider
         .key_provider
         .load_private_key(key)

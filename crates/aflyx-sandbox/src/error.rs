@@ -15,6 +15,8 @@ pub enum SandboxError {
     ProtectedPath(PathBuf),
     #[error("invalid sandbox policy: {0}")]
     InvalidPolicy(String),
+    #[error("sandbox policy integrity check failed: {0}")]
+    PolicyIntegrity(String),
     #[error("command is not allowed by sandbox policy: {0}")]
     CommandDenied(String),
     #[error("required isolation is unavailable: {0}")]

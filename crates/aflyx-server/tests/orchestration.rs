@@ -991,3 +991,126 @@ async fn task_board_memory_edit_and_inject_preview_routes() {
             .contains("Rust ownership and borrows")
     );
 }
+
+#[tokio::test]
+async fn policy_preview_update_audit_and_export() {
+    let h = harness(Some(PASSWORD));
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join(".aflyx")).unwrap();
+    std::fs::write(
+        dir.path().join(".aflyx/policy.json"),
+        json!({"profile": "workspace", "maxRuntimeSeconds": 300}).to_string(),
+    )
+    .unwrap();
+    let directory = dir.path().to_string_lossy().into_owned();
+    let patch = json!({
+        "profile": "strict",
+        "maxRuntimeSeconds": 45,
+        "limits": {"maxOpenFiles": 128}
+    });
+
+    // Preview reports the diff without writing.
+    let r = h
+        .req(
+            "POST",
+            "/api/security/policy/preview",
+            Some(json!({"directory": directory, "patch": patch})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let preview = r.json();
+    let paths: Vec<&str> = preview["data"]["diff"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|d| d["path"].as_str())
+        .collect();
+    assert!(paths.contains(&"profile"), "{preview}");
+    assert!(paths.contains(&"limits.maxOpenFiles"), "{preview}");
+    assert!(paths.contains(&"maxRuntimeSeconds"), "{preview}");
+    let on_disk = std::fs::read_to_string(dir.path().join(".aflyx/policy.json")).unwrap();
+    assert!(on_disk.contains("\"workspace\""), "{on_disk}");
+    assert!(!on_disk.contains("integritySha256"), "{on_disk}");
+
+    // Update requires explicit confirmation.
+    let r = h
+        .req(
+            "POST",
+            "/api/security/policy/update",
+            Some(json!({"directory": directory, "patch": patch, "actor": "policy-test", "source": "test"})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{:?}", r.body);
+
+    // Confirmed update writes the policy signed and records the audit row.
+    let r = h
+        .req(
+            "POST",
+            "/api/security/policy/update",
+            Some(json!({
+                "directory": directory,
+                "patch": patch,
+                "confirm": true,
+                "actor": "policy-test",
+                "source": "test"
+            })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let updated = r.json();
+    assert_eq!(updated["data"]["changed"], true);
+    assert_eq!(
+        updated["data"]["sandbox"]["integritySha256"]
+            .as_str()
+            .unwrap()
+            .len(),
+        64
+    );
+    let on_disk = std::fs::read_to_string(dir.path().join(".aflyx/policy.json")).unwrap();
+    assert!(on_disk.contains("\"strict\""), "{on_disk}");
+    assert!(on_disk.contains("integritySha256"), "{on_disk}");
+
+    let encoded = enc(&directory);
+    let r = h
+        .get(&format!("/api/security/policy?directory={encoded}"))
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let body = r.json();
+    assert_eq!(body["data"]["signed"], true);
+    assert_eq!(body["data"]["integrityValid"], true);
+
+    // Audit list is filterable and exportable as NDJSON.
+    let r = h
+        .get(&format!(
+            "/api/security/policy/audit?actor=policy-test&directory={encoded}"
+        ))
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let body = r.json();
+    assert_eq!(body["data"]["total"], 1, "{body}");
+    assert_eq!(body["data"]["entries"][0]["action"], "update");
+    assert!(
+        body["data"]["entries"][0]["diff"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["path"] == "profile")
+    );
+
+    let r = h
+        .get("/api/security/policy/audit/export?actor=policy-test")
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let text = String::from_utf8_lossy(&r.body);
+    assert!(text.contains("\"action\":\"update\""), "{text}");
+
+    let r = h
+        .req(
+            "POST",
+            "/api/security/policy/audit/prune",
+            Some(json!({"retentionDays": 3650, "actor": "policy-test", "source": "test"})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(r.json()["data"]["deleted"], 0);
+}

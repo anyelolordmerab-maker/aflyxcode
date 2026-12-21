@@ -161,8 +161,7 @@ pub fn server_config(identity: &Identity) -> Result<Arc<rustls::ServerConfig>, S
     }
     let key = PrivateKeyDer::from_pem_slice(identity.private_key.as_bytes())
         .map_err(|e| format!("Invalid tunnel private key: {e:?}"))?;
-    #[allow(deprecated)] // ring provider is portable; rustls 0.23.48 deprecated it for lack of PQ
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = aflyx_util::http::crypto_provider();
     let config = rustls::ServerConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .map_err(|e| e.to_string())?

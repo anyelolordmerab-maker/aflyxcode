@@ -701,17 +701,11 @@ actions:
 #[tokio::test]
 async fn sandbox_allowlist_strict_denies_disallowed_shell() {
     let api = api(json!({ "*": "allow" }));
-    std::fs::create_dir_all(api.cwd.join(".aflyx")).unwrap();
-    std::fs::write(
-        api.cwd.join(".aflyx/policy.json"),
-        json!({
-            "profile": "strict",
-            "maxRuntimeSeconds": 10,
-            "allowCommands": ["git"]
-        })
-        .to_string(),
-    )
-    .unwrap();
+    let mut policy = aflyx_sandbox::SandboxConfig::default();
+    policy.profile = aflyx_sandbox::SandboxProfile::Strict;
+    policy.max_runtime_seconds = 10;
+    policy.allow_commands = vec!["git".to_string()];
+    aflyx_sandbox::SandboxConfig::save_to(&api.cwd, &policy).unwrap();
     let spec = r#"
 name: deny-shell
 trigger: { type: manual }
@@ -1945,10 +1939,10 @@ graph:
 "#;
     let timeout_id = api.create_approved(timeout_spec).await;
     let (status, body) = api.run(&timeout_id).await;
-    assert_eq!(status, 200, "{body}");
-    assert_eq!(body["data"]["success"], false, "{body}");
-    let error = body["data"]["error"].as_str().unwrap_or("");
+    assert_eq!(status, 500, "{body}");
+    let error = body["error"]["message"].as_str().unwrap_or("");
     assert!(error.contains("timed out"), "{error}");
+    assert!(error.contains("after 1 attempt"), "{error}");
 
     unsafe { std::env::set_var("AFLYX_TEST_GRAPH_SECRET", "s3cr3t-value-xyz") };
     let secret_spec = r#"name: graph-secret

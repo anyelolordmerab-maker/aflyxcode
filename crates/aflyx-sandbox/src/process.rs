@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::confinement::{canonical_workspace, is_protected_policy_path, resolve_from_canonical};
 use crate::error::SandboxError;
 use crate::landlock;
-use crate::policy::{SandboxConfig, SandboxProfile, valid_env_name};
+use crate::policy::{ResourceLimits, SandboxConfig, SandboxProfile, valid_env_name};
 
 static SCRATCH_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -319,6 +319,15 @@ impl Sandbox {
     pub fn for_workspace(workspace: &Path) -> Result<Self, SandboxError> {
         let root = canonical_workspace(workspace)?;
         let (config, policy_path) = SandboxConfig::load(&root)?;
+        if policy_path.is_some()
+            && config.profile == SandboxProfile::Strict
+            && config.integrity_sha256.is_empty()
+        {
+            return Err(SandboxError::PolicyIntegrity(
+                "strict policy requires integritySha256; sign it with the policy editor or API"
+                    .to_string(),
+            ));
+        }
         let scratch = ScratchDir::create(&root, &config)?;
         let caps = detect_capabilities();
         Ok(Self {
@@ -822,7 +831,16 @@ fn validate_scratch(
 /// group isolation and runtime limit. Returns the child exit code.
 pub fn run_confined(request: &ExecRequest) -> Result<i32, SandboxError> {
     let root = canonical_workspace(&request.workspace)?;
-    let (config, _) = SandboxConfig::load(&root)?;
+    let (config, policy_path) = SandboxConfig::load(&root)?;
+    if policy_path.is_some()
+        && config.profile == SandboxProfile::Strict
+        && config.integrity_sha256.is_empty()
+    {
+        return Err(SandboxError::PolicyIntegrity(
+            "strict policy requires integritySha256; sign it with the policy editor or API"
+                .to_string(),
+        ));
+    }
     if request.program.is_empty() || request.program.contains('\0') {
         return Err(SandboxError::CommandDenied(request.program.clone()));
     }
@@ -999,6 +1017,24 @@ pub fn run_confined(request: &ExecRequest) -> Result<i32, SandboxError> {
         use std::os::unix::process::CommandExt;
         command.process_group(0);
     }
+
+    // Resource limits are inherited by every descendant of the sandboxed command.
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        let limits = config.limits.clone();
+        let cpu = limits
+            .cpu_seconds
+            .unwrap_or_else(|| config.max_runtime_seconds.saturating_add(30));
+        // SAFETY: the closure only calls setrlimit (async-signal-safe) and allocates nothing.
+        unsafe {
+            command.pre_exec(move || {
+                apply_resource_limits(&limits, cpu);
+                Ok(())
+            });
+        }
+    }
+
     let mut child = command.spawn()?;
     let deadline = Instant::now() + Duration::from_secs(config.max_runtime_seconds);
     let status = loop {
@@ -1030,6 +1066,37 @@ pub fn run_confined(request: &ExecRequest) -> Result<i32, SandboxError> {
         std::thread::sleep(Duration::from_millis(25));
     };
     Ok(status.code().unwrap_or(128))
+}
+
+#[cfg(unix)]
+fn apply_resource_limits(limits: &ResourceLimits, cpu_seconds: u64) {
+    fn set(resource: libc::c_int, soft: u64, hard: u64) {
+        let limit = libc::rlimit {
+            rlim_cur: soft as libc::rlim_t,
+            rlim_max: hard as libc::rlim_t,
+        };
+        // Best effort: a kernel may not support a limit (common on Android). Spawning must
+        // still work; the limits that are supported are inherited by the whole process tree.
+        unsafe {
+            libc::setrlimit(resource as _, &limit);
+        }
+    }
+    set(libc::RLIMIT_CPU, cpu_seconds, cpu_seconds.saturating_add(1));
+    if !limits.allow_core_dumps {
+        set(libc::RLIMIT_CORE, 0, 0);
+    }
+    if let Some(value) = limits.max_open_files {
+        set(libc::RLIMIT_NOFILE, value, value);
+    }
+    if let Some(value) = limits.max_file_size_bytes {
+        set(libc::RLIMIT_FSIZE, value, value);
+    }
+    if let Some(value) = limits.address_space_bytes {
+        set(libc::RLIMIT_AS, value, value);
+    }
+    if let Some(value) = limits.max_processes {
+        set(libc::RLIMIT_NPROC, value, value);
+    }
 }
 
 #[cfg(test)]
@@ -1491,5 +1558,37 @@ mod tests {
             run_confined(&request),
             Err(SandboxError::Workspace(_))
         ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn confines_children_with_resource_limits() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = canonical_workspace(dir.path()).unwrap();
+        std::fs::create_dir_all(root.join(".aflyx")).unwrap();
+        let mut policy = serde_json::to_value(SandboxConfig::default()).unwrap();
+        policy["limits"]["maxOpenFiles"] = serde_json::json!(64);
+        std::fs::write(
+            root.join(".aflyx/policy.json"),
+            serde_json::to_vec(&policy).unwrap(),
+        )
+        .unwrap();
+        let scratch = ScratchDir::create(&root, &SandboxConfig::default()).unwrap();
+        let request = ExecRequest {
+            workspace: root.clone(),
+            scratch: scratch.path().to_path_buf(),
+            cwd: None,
+            require_isolation: false,
+            program: "sh".into(),
+            args: vec!["-c".into(), "ulimit -n > limits.txt".into()],
+            env: Vec::new(),
+        };
+        assert_eq!(run_confined(&request).unwrap(), 0);
+        let value: u64 = std::fs::read_to_string(root.join("limits.txt"))
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        assert_eq!(value, 64);
     }
 }

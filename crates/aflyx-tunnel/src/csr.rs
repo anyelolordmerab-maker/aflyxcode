@@ -161,6 +161,6 @@ mod tests {
         use rustls::pki_types::PrivateKeyDer;
         use rustls::pki_types::pem::PemObject;
         let parsed = PrivateKeyDer::from_pem_slice(key.pem.as_bytes()).unwrap();
-        assert!(rustls::crypto::ring::sign::any_supported_type(&parsed).is_ok());
+        assert!(rustls::crypto::aws_lc_rs::sign::any_supported_type(&parsed).is_ok());
     }
 }
