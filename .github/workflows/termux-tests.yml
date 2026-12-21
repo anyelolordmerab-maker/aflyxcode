@@ -7,7 +7,7 @@ on:
   workflow_run:
     workflows: ["verify"]
     types: [completed]
-    branches: [master]
+    branches: [integration3]
 
 # Sin cancel-in-progress: una ejecución qemu completa calienta la caché;
 # cancelarla a mitad la deja siempre fría.

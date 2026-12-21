@@ -73,6 +73,7 @@ jobs:
             build: cargo test --locked -p aflyx-tui --lib --no-run
             test: |
               timeout -k 5s 120s cargo test --locked -p aflyx-tui --lib orchestration_tests
+              timeout -k 5s 120s cargo test --locked -p aflyx-tui --lib workflow_canvas
               timeout -k 5s 120s cargo test --locked -p aflyx-tui --lib home_
           - name: binaries
             package: workspace

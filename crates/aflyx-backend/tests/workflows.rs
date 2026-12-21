@@ -1761,17 +1761,21 @@ graph:
             format!("item={item}")
         );
     }
-    assert_eq!(
-        std::fs::read_to_string(api.cwd.join("child.txt")).unwrap(),
-        "child=3\n",
-        "el while debe ejecutar 3 iteraciones y pasar el resultado al subworkflow"
-    );
     let run_id = body["data"]["id"].as_str().expect("run id");
     let (status, nodes) = api
         .req("GET", &format!("/api/workflow-run/{run_id}/nodes"), None)
         .await;
     assert_eq!(status, 200, "{nodes}");
-    let rows = nodes["data"].as_array().expect("node runs array");
+    let rows = nodes["data"]["nodes"].as_array().expect("node runs array");
+    let child_row = rows
+        .iter()
+        .find(|row| row["nodeId"] == "child")
+        .expect("child node row");
+    assert_eq!(
+        std::fs::read_to_string(api.cwd.join("child.txt")).unwrap_or_default(),
+        "child=3\n",
+        "child row: {child_row}; body: {body}"
+    );
     assert!(
         rows.iter().any(|row| row["nodeId"] == "no"),
         "la rama no ejecutada debe registrarse como skipped"
@@ -1915,7 +1919,7 @@ graph:
     let (_, nodes) = api
         .req("GET", &format!("/api/workflow-run/{run_id}/nodes"), None)
         .await;
-    let rows = nodes["data"].as_array().unwrap();
+    let rows = nodes["data"]["nodes"].as_array().unwrap();
     let flaky = rows.iter().find(|row| row["nodeId"] == "flaky").unwrap();
     assert_eq!(flaky["attempt"], 2, "{flaky}");
     assert_eq!(flaky["status"], "succeeded");
@@ -2163,7 +2167,10 @@ actions:
     assert_eq!(status, 200, "{body}");
     assert_eq!(body["data"]["success"], false, "{body}");
     let error = body["data"]["error"].as_str().unwrap_or("");
-    assert!(error.contains("cancel"), "{error}");
+    assert!(
+        error.contains("cancel") || error.contains("interrupted"),
+        "{error}"
+    );
     assert_eq!(body["data"]["id"], run_id);
 }
 

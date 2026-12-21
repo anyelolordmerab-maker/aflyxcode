@@ -1099,3 +1099,244 @@ pub(super) fn diff_key(app: &mut App, key: &str) {
         app.close_dialog();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::tests::{app, render};
+
+    fn data() -> Value {
+        json!({
+            "workflowId": "wf_1",
+            "name": "Demo",
+            "revision": 3,
+            "approved": false,
+            "nodes": [],
+            "edges": [],
+            "positions": {},
+            "undo": [],
+            "redo": [],
+            "selected": Value::Null,
+            "selectedEdge": Value::Null,
+            "dirty": false,
+        })
+    }
+
+    fn add(data: &mut Value, spec: &str) -> String {
+        add_node(data, spec).unwrap()
+    }
+
+    #[test]
+    fn default_nodes_cover_every_kind_and_reject_unknown() {
+        let kinds = [
+            "action",
+            "condition",
+            "switch",
+            "parallel",
+            "join",
+            "for_each",
+            "while",
+            "sub_workflow",
+            "approval",
+        ];
+        for kind in kinds {
+            let node = default_node("n1", kind).unwrap();
+            assert_eq!(node["id"], "n1");
+            assert_eq!(node["kind"], kind);
+            assert!(node["config"].is_object(), "{kind}");
+        }
+        let error = default_node("n1", "wat").unwrap_err();
+        assert!(error.contains("kind desconocido"), "{error}");
+    }
+
+    #[test]
+    fn add_connect_edit_delete_and_disconnect() {
+        let mut d = data();
+        assert_eq!(add(&mut d, "a action"), "nodo a añadido");
+        assert_eq!(selected_id(&d).as_deref(), Some("a"));
+        assert_eq!(node_ids(&d), vec!["a".to_string()]);
+        assert!(d["positions"].get("a").is_some());
+        add(&mut d, "b switch");
+        assert!(
+            add_node(&mut d, "a action")
+                .unwrap_err()
+                .contains("ya existe")
+        );
+        assert!(
+            add_node(&mut d, "a! action")
+                .unwrap_err()
+                .contains("id inválido")
+        );
+        add(&mut d, r#"c action {"echo":true}"#);
+        assert_eq!(d["nodes"][2]["config"]["echo"], json!(true));
+        assert!(
+            add_node(&mut d, "d action []")
+                .unwrap_err()
+                .contains("objeto JSON")
+        );
+
+        assert_eq!(connect(&mut d, "a -> b").unwrap(), "arista a -> b añadida");
+        assert_eq!(
+            connect(&mut d, "a:true -> b").unwrap(),
+            "arista a -> b añadida"
+        );
+        assert!(connect(&mut d, "a -> b").unwrap_err().contains("ya existe"));
+        assert!(
+            connect(&mut d, "a -> a")
+                .unwrap_err()
+                .contains("consigo mismo")
+        );
+        assert!(connect(&mut d, "z -> b").unwrap_err().contains("no existe"));
+        assert!(connect(&mut d, "a").unwrap_err().contains("formato"));
+
+        assert_eq!(
+            edit_node(&mut d, "a", r#"condition|3|250|{"when":"true"}"#).unwrap(),
+            "nodo a actualizado"
+        );
+        assert_eq!(d["nodes"][0]["kind"], "condition");
+        assert_eq!(d["nodes"][0]["retry"]["maxAttempts"], 3);
+        assert_eq!(d["nodes"][0]["timeoutMs"], 250);
+        assert!(
+            edit_node(&mut d, "a", "action|0")
+                .unwrap_err()
+                .contains("entre 1 y 10")
+        );
+        assert!(
+            edit_node(&mut d, "a", "action|x")
+                .unwrap_err()
+                .contains("entero")
+        );
+        edit_node(&mut d, "a", "action||0").unwrap();
+        assert!(d["nodes"][0].get("timeoutMs").is_none());
+        assert!(
+            edit_node(&mut d, "zzz", "action")
+                .unwrap_err()
+                .contains("no existe")
+        );
+
+        d["selectedEdge"] = json!(0);
+        disconnect(&mut d).unwrap();
+        assert_eq!(d["edges"].as_array().unwrap().len(), 1);
+
+        delete_node(&mut d, "a");
+        assert_eq!(node_ids(&d), vec!["b".to_string(), "c".to_string()]);
+        assert!(d["edges"].as_array().unwrap().is_empty());
+        assert!(d["positions"].get("a").is_none());
+    }
+
+    #[test]
+    fn selection_cycles_and_undo_redo_restore_positions() {
+        let mut d = data();
+        add(&mut d, "a action");
+        add(&mut d, "b action");
+        add(&mut d, "c action");
+        assert_eq!(selected_id(&d).as_deref(), Some("c"));
+        cycle_selection(&mut d, 1);
+        assert_eq!(selected_id(&d).as_deref(), Some("a"));
+        cycle_selection(&mut d, -1);
+        assert_eq!(selected_id(&d).as_deref(), Some("c"));
+        cycle_selection(&mut d, -1);
+        assert_eq!(selected_id(&d).as_deref(), Some("b"));
+
+        connect(&mut d, "a -> b").unwrap();
+        connect(&mut d, "b -> c").unwrap();
+        d["selectedEdge"] = json!(0);
+        cycle_edge(&mut d);
+        assert_eq!(selected_edge(&d), Some(1));
+        cycle_edge(&mut d);
+        assert_eq!(selected_edge(&d), None);
+        let mut empty = data();
+        cycle_edge(&mut empty);
+        assert_eq!(empty["status"], "sin aristas");
+
+        set_selected(&mut d, Some("a".into()));
+        let before = position(&d, "a");
+        move_node(&mut d, 5, 3);
+        assert_eq!(position(&d, "a"), (before.0 + 5, before.1 + 3));
+        undo(&mut d);
+        assert_eq!(position(&d, "a"), before);
+        redo(&mut d);
+        assert_eq!(position(&d, "a"), (before.0 + 5, before.1 + 3));
+
+        d["undo"] = json!([]);
+        d["redo"] = json!([]);
+        undo(&mut d);
+        assert_eq!(d["status"], "nada que deshacer");
+        redo(&mut d);
+        assert_eq!(d["status"], "nada que rehacer");
+    }
+
+    #[test]
+    fn ensure_positions_fills_missing_grid_slots_and_keeps_existing() {
+        let mut d = data();
+        d["nodes"] = json!([{"id":"a"},{"id":"b"},{"id":"c"},{"id":"d"}]);
+        d["positions"] = json!({"a":[9,9]});
+        ensure_positions(&mut d);
+        assert_eq!(position(&d, "a"), (9, 9));
+        assert_eq!(position(&d, "b"), (28, 2));
+        assert_eq!(position(&d, "c"), (52, 2));
+        assert_eq!(position(&d, "d"), (4, 6));
+    }
+
+    #[test]
+    fn canvas_title_reports_revision_approval_and_dirty_state() {
+        let mut d = data();
+        d["approved"] = json!(true);
+        d["dirty"] = json!(true);
+        assert_eq!(
+            canvas_title(&d),
+            "Canvas DAG · Demo · rev 3 · aprobado · cambios sin guardar"
+        );
+        assert_eq!(
+            canvas_title(&json!({})),
+            "Canvas DAG · workflow · rev 0 · pendiente aprobación"
+        );
+    }
+
+    #[test]
+    fn canvas_lines_render_nodes_edges_inspector_and_help() {
+        let mut d = data();
+        add(&mut d, "a action");
+        add(&mut d, "b condition");
+        connect(&mut d, "a:true -> b").unwrap();
+        set_selected(&mut d, Some("a".into()));
+        d["showInspector"] = json!(true);
+        d["status"] = json!("guardado");
+        let app = app();
+        let joined = canvas_lines(&d, &app)
+            .iter()
+            .map(SLine::text)
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(joined.contains("Estado: guardado"), "{joined}");
+        assert!(joined.contains("Nodos (2) · Aristas (1)"), "{joined}");
+        assert!(
+            joined.contains("> a [action] @(4,2) intentos=1"),
+            "{joined}"
+        );
+        assert!(joined.contains("config:"), "{joined}");
+        assert!(joined.contains("Inspector (JSON)"), "{joined}");
+        assert!(joined.contains("a -> b [true]"), "{joined}");
+        assert!(joined.contains("Teclas:"), "{joined}");
+        assert!(joined.contains("Workflow: wf_1"), "{joined}");
+    }
+
+    #[test]
+    fn paint_renders_canvas_dialog_at_40x12() {
+        let mut app = app();
+        let mut d = data();
+        add(&mut d, "a action");
+        add(&mut d, "b action");
+        connect(&mut d, "a -> b").unwrap();
+        app.dialogs.push(Dialog::new(
+            "workflow-canvas",
+            Body::Text(Box::new(TextDialog::new("Canvas", vec![]))),
+        ));
+        paint(&mut app, 0, d);
+        assert_eq!(app.dialogs[0].purpose, "workflow-canvas");
+        assert!(matches!(&app.dialogs[0].body, Body::Text(_)));
+        let rendered = render(&mut app, 40, 12).join("\n");
+        assert!(rendered.contains("Canvas DAG"), "{rendered}");
+        assert!(rendered.contains("Nodos (2)"), "{rendered}");
+    }
+}
