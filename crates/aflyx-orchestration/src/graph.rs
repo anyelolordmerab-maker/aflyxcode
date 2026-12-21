@@ -566,11 +566,7 @@ impl WorkflowGraph {
                 .filter(|edge| edge.from == node.id)
                 .collect();
             match node.kind {
-                NodeKind::Action
-                | NodeKind::Parallel
-                | NodeKind::Join
-                | NodeKind::ForEach
-                | NodeKind::While => {
+                NodeKind::Action | NodeKind::Join | NodeKind::ForEach | NodeKind::While => {
                     if all_out.iter().any(|edge| edge.from_port.is_some()) {
                         return Err(format!(
                             "{} node {} only supports the default output port",
@@ -585,9 +581,16 @@ impl WorkflowGraph {
                             node.id
                         ));
                     }
-                    if node.kind == NodeKind::Parallel
-                        && !(1..=MAX_PARALLEL).contains(&default_edges)
-                    {
+                }
+                NodeKind::Parallel => {
+                    if all_out.iter().any(|edge| edge.from_port.is_some()) {
+                        return Err(format!(
+                            "{} node {} only supports the default output port",
+                            node.kind.as_str(),
+                            node.id
+                        ));
+                    }
+                    if !(1..=MAX_PARALLEL).contains(&default_edges) {
                         return Err(format!(
                             "parallel node {} requires 1..={MAX_PARALLEL} outgoing edges",
                             node.id
@@ -846,6 +849,22 @@ mod tests {
         assert_eq!(g.targets("start", Some("true")), vec!["yes"]);
         assert_eq!(g.entry().unwrap().id, "start");
         assert_eq!(g.reachable_order().unwrap(), order);
+    }
+
+    #[test]
+    fn parallel_forks_over_multiple_default_edges() {
+        let g = graph(
+            vec![
+                json!({"id": "fork", "kind": "parallel", "config": {"maxBranches": 2}}),
+                action("left"),
+                action("right"),
+            ],
+            vec![
+                json!({"from": "fork", "to": "left"}),
+                json!({"from": "fork", "to": "right"}),
+            ],
+        );
+        g.validate().unwrap();
     }
 
     #[test]

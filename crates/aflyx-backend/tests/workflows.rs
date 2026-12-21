@@ -1890,8 +1890,8 @@ graph:
       config:
         action:
           kind: process
-          program: sh
-          args: ["-c", "if [ -f retry_marker ]; then printf ok; else printf x > retry_marker; exit 7; fi"]
+          program: python3
+          args: ["-c", "import os,sys; p='retry_marker'; n=int(open(p).read()) if os.path.exists(p) else 0; open(p,'w').write(str(n+1)); sys.exit(0 if n else 7)"]
           cwd: .
     - id: done
       kind: action
@@ -1934,8 +1934,8 @@ graph:
       config:
         action:
           kind: process
-          program: sh
-          args: ["-c", "sleep 2"]
+          program: python3
+          args: ["-c", "import time; time.sleep(2)"]
           cwd: .
   edges: []
 "#;
@@ -1964,8 +1964,8 @@ graph:
       config:
         action:
           kind: process
-          program: sh
-          args: ["-c", "echo {{ $secrets.token }} >&2; exit 4"]
+          program: python3
+          args: ["-c", "import sys; print('{{ $secrets.token }}', file=sys.stderr); sys.exit(4)"]
           cwd: .
   edges: []
 "#;
@@ -2130,8 +2130,8 @@ trigger: { type: manual }
 max_runtime_seconds: 30
 actions:
   - kind: process
-    program: sh
-    args: ["-c", "sleep 5"]
+    program: python3
+    args: ["-c", "import time; time.sleep(5)"]
     cwd: .
 "#;
     let slow_id = api.create_approved(slow_spec).await;
@@ -2175,7 +2175,7 @@ trigger: { type: manual }
 max_runtime_seconds: 30
 actions:
   - kind: process
-    program: false
+    program: "false"
     args: []
     cwd: .
 "#;
