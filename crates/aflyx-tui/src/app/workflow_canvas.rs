@@ -614,7 +614,7 @@ fn canvas_lines(data: &Value, app: &App) -> Vec<SLine> {
         .collect();
     ys.sort();
     ys.dedup();
-    const BOX_W: usize = 22;
+    const BOX_W: usize = 30;
     let grid_w = xs.len() * BOX_W + xs.len().saturating_sub(1) * 2;
     let wide = term_w >= 72
         && term_h >= 18
@@ -1455,6 +1455,7 @@ mod tests {
         add(&mut d, "a action");
         add(&mut d, "b action");
         connect(&mut d, "a -> b").unwrap();
+        set_selected(&mut d, Some("a".into()));
         app.dialogs.push(Dialog::new(
             "workflow-canvas",
             Body::Text(Box::new(TextDialog::new("Canvas", vec![]))),

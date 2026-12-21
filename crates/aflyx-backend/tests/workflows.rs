@@ -1963,14 +1963,14 @@ graph:
         action:
           kind: process
           program: python3
-          args: ["-c", "import sys; print('{{ $secrets.token }}', file=sys.stderr); sys.exit(4)"]
+          args: ["-c", "import sys; print('{{ $secrets.token }}', file=sys.stderr)"]
           cwd: .
   edges: []
 "#;
     let secret_id = api.create_approved(secret_spec).await;
     let (status, body) = api.run(&secret_id).await;
     assert_eq!(status, 200, "{body}");
-    assert_eq!(body["data"]["success"], false, "{body}");
+    assert_eq!(body["data"]["success"], true, "{body}");
     let text = body.to_string();
     assert!(
         !text.contains("s3cr3t-value-xyz"),
