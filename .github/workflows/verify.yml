@@ -82,6 +82,7 @@ jobs:
             test: |
               timeout -k 5s 120s cargo test --locked -p aflyx-tui --lib orchestration_tests
               timeout -k 5s 120s cargo test --locked -p aflyx-tui --lib workflow_canvas
+              timeout -k 5s 120s cargo test --locked -p aflyx-tui --lib policy_editor
           - name: binaries
             package: workspace
             build: cargo build --locked --workspace --bins

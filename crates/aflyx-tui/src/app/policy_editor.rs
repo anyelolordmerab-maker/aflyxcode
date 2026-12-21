@@ -492,6 +492,7 @@ pub(super) fn submit_edit(app: &mut App, text: &str, prompt_data: &Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::tests::app;
 
     fn sample() -> Value {
         json!({
@@ -528,5 +529,30 @@ mod tests {
         let lines = diff_lines(&before, &after);
         assert!(lines.iter().any(|l| l.contains("profile")), "{lines:?}");
         assert!(!lines.iter().any(|l| l.contains("integrity")), "{lines:?}");
+    }
+
+    #[test]
+    fn editor_keys_navigate_toggle_and_preview() {
+        let mut app = app();
+        let data = sample();
+        let mut dialog = Dialog::new(
+            "policy-editor",
+            Body::Text(Box::new(TextDialog::new(
+                "t".to_string(),
+                editor_lines(&app, &data),
+            ))),
+        );
+        dialog.data = data;
+        app.dialogs.push(dialog);
+        key(&mut app, "j");
+        assert_eq!(app.dialogs[0].data["selected"], 1);
+        key(&mut app, " ");
+        assert_eq!(app.dialogs[0].data["config"]["allowNetwork"], true);
+        key(&mut app, "p");
+        assert!(
+            app.dialogs
+                .iter()
+                .any(|d| d.purpose == "policy-editor-preview")
+        );
     }
 }
