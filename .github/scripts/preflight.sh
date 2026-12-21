@@ -80,8 +80,17 @@ for raw in open(json_path, encoding='utf-8', errors='ignore'):
     errors.append(rendered)
 if rc != 0:
     if not errors:
-        err = open(err_path, encoding='utf-8', errors='ignore').read().strip()
-        errors.append(err[-4000:] if err else f'cargo salió con {rc} sin mensaje de error')
+        err = open(err_path, encoding='utf-8', errors='ignore').read()
+        lines = err.splitlines()
+        interesting = [
+            line for line in lines
+            if any(word in line.lower() for word in ('error', 'failed', 'panic', 'killed'))
+        ]
+        picked = interesting[-40:] or lines[-40:]
+        errors.append(
+            f'cargo salió con {rc} sin mensaje JSON de error; stderr relevante:\n'
+            + '\n'.join(picked)[-6000:]
+        )
     print(f'{name}: {len(errors)} error(es)')
     print('\n---\n'.join(errors))
     sys.exit(1)

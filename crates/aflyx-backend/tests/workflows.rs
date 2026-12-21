@@ -2202,3 +2202,176 @@ actions:
     assert_eq!(status, 200, "{runs}");
     assert!(runs["data"].as_array().unwrap().len() >= 2);
 }
+
+#[tokio::test]
+async fn workflow_full_flow_parallel_http_memory_loop_approval_subworkflow() {
+    let api = api(json!({ "*": "allow" }));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let hits = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let seen = hits.clone();
+    let mock = axum::Router::new().route(
+        "/api/data",
+        axum::routing::get(move || {
+            let seen = seen.clone();
+            async move {
+                seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                axum::Json(json!({"hits": 2}))
+            }
+        }),
+    );
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, mock).await;
+    });
+
+    let child_id = api
+        .create_approved(
+            r#"name: child-flow
+trigger: { type: manual }
+actions:
+  - kind: write_file
+    path: child-flow.txt
+    content: "child\n"
+max_runtime_seconds: 20
+"#,
+        )
+        .await;
+    let spec = r#"name: full-flow
+trigger: { type: manual }
+actions: []
+max_runtime_seconds: 60
+graph:
+  nodes:
+    - id: seed
+      kind: action
+      config:
+        action:
+          kind: transform
+          mode: json
+          path: "0"
+    - id: fork
+      kind: parallel
+      config:
+        maxBranches: 2
+    - id: fetch
+      kind: action
+      config:
+        action:
+          kind: http_request
+          url: "http://ADDR/api/data"
+    - id: remember
+      kind: action
+      config:
+        action:
+          kind: memory_remember
+          content: "flow-note"
+          scope: project
+          scope_id: p-flow
+    - id: join
+      kind: join
+      config:
+        mode: all
+        nOf: 2
+    - id: after
+      kind: action
+      config:
+        action:
+          kind: write_file
+          path: joined.txt
+          content: "joined\n"
+    - id: reset
+      kind: action
+      config:
+        action:
+          kind: transform
+          mode: json
+          path: "0"
+    - id: loop
+      kind: while
+      config:
+        when: "$json < 2"
+        maxIterations: 5
+        body:
+          nodes:
+            - id: inc
+              kind: action
+              config:
+                action:
+                  kind: transform
+                  mode: json
+                  path: "$json + 1"
+          edges: []
+    - id: gate
+      kind: approval
+      config:
+        message: "approve loop={{ $json }}"
+        risk: medium
+    - id: final
+      kind: action
+      config:
+        action:
+          kind: write_file
+          path: final-flow.txt
+          content: "final={{ $json }}\n"
+    - id: child
+      kind: sub_workflow
+      config:
+        workflowId: CHILD_ID
+  edges:
+    - { from: seed, to: fork }
+    - { from: fork, to: fetch }
+    - { from: fork, to: remember }
+    - { from: fetch, to: join }
+    - { from: remember, to: join }
+    - { from: join, to: after }
+    - { from: after, to: reset }
+    - { from: reset, to: loop }
+    - { from: loop, to: gate }
+    - { from: gate, to: final }
+    - { from: final, to: child }
+"#
+    .replace("ADDR", &addr.to_string())
+    .replace("CHILD_ID", &child_id);
+    let id = api.create_approved(&spec).await;
+    let (status, body) = api.run(&id).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["data"]["status"], "waiting_approval", "{body}");
+    let approval_id = body["data"]["approval"]["id"]
+        .as_str()
+        .expect("approval id")
+        .to_string();
+    assert_eq!(body["data"]["approval"]["message"], "approve loop=2");
+    assert!(api.cwd.join("joined.txt").exists());
+    assert!(!api.cwd.join("final-flow.txt").exists());
+    assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 1);
+
+    let (status, decided) = api
+        .req(
+            "POST",
+            &format!("/api/approval/{approval_id}/approve"),
+            Some(json!({ "reason": "ok" })),
+        )
+        .await;
+    assert_eq!(status, 200, "{decided}");
+    assert_eq!(
+        std::fs::read_to_string(api.cwd.join("final-flow.txt")).unwrap(),
+        "final=2\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(api.cwd.join("child-flow.txt")).unwrap(),
+        "child\n"
+    );
+
+    let (status, memories) = api
+        .req("GET", "/api/memory?scope=project&scope_id=p-flow", None)
+        .await;
+    assert_eq!(status, 200, "{memories}");
+    assert!(
+        memories["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|m| m["content"] == "flow-note"),
+        "{memories}"
+    );
+}
