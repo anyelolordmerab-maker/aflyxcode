@@ -499,3 +499,40 @@ mod tests {
         ));
     }
 }
+
+#[cfg(test)]
+mod integrity_tests {
+    use super::*;
+
+    #[test]
+    fn rejects_a_tampered_signed_policy() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::create_dir_all(root.join(".aflyx")).unwrap();
+        let mut policy = SandboxConfig::default();
+        policy.profile = SandboxProfile::Strict;
+        policy.max_runtime_seconds = 10;
+        policy.allow_commands = vec!["git".to_string()];
+        SandboxConfig::save_to(&root, &policy).unwrap();
+        let path = root.join(".aflyx/policy.json");
+        let mut value: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        value["maxRuntimeSeconds"] = serde_json::json!(999);
+        std::fs::write(&path, value.to_string()).unwrap();
+        let error = SandboxConfig::load(&root).unwrap_err();
+        assert!(matches!(error, SandboxError::PolicyIntegrity(_)), "{error}");
+    }
+
+    #[test]
+    fn signed_policy_roundtrips_and_verifies() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::create_dir_all(root.join(".aflyx")).unwrap();
+        let policy = SandboxConfig::default();
+        let (_, signed) = SandboxConfig::save_to(&root, &policy).unwrap();
+        assert!(!signed.integrity_sha256.is_empty());
+        let (loaded, _) = SandboxConfig::load(&root).unwrap();
+        assert_eq!(loaded.canonical_value(), signed.canonical_value());
+        loaded.verify_integrity().unwrap();
+    }
+}

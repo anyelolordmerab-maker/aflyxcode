@@ -56,6 +56,25 @@ fn redact(text: &str, secret_values: &BTreeMap<String, Value>) -> String {
     secrets::redact_secrets(&secrets::redact_patterns(text), secret_values)
 }
 
+/// Redact every string in a structured tool result (outputs can carry the
+/// command text in nested fields, not only in `stdout`/`stderr`).
+fn redact_value(value: &mut Value, secret_values: &BTreeMap<String, Value>) {
+    match value {
+        Value::String(text) => *text = redact(text, secret_values),
+        Value::Array(items) => {
+            for item in items {
+                redact_value(item, secret_values);
+            }
+        }
+        Value::Object(map) => {
+            for item in map.values_mut() {
+                redact_value(item, secret_values);
+            }
+        }
+        Value::Null | Value::Bool(_) | Value::Number(_) => {}
+    }
+}
+
 fn truthy(value: &Value) -> bool {
     match value {
         Value::Null => false,
@@ -985,7 +1004,8 @@ impl GraphRuntime<'_> {
         }
         let stdout = redact(&stdout, secret_values);
         let stderr = redact(&stderr, secret_values);
-        let value = output.unwrap_or_else(|| json!({ "stdout": stdout, "stderr": stderr }));
+        let mut value = output.unwrap_or_else(|| json!({ "stdout": stdout, "stderr": stderr }));
+        redact_value(&mut value, secret_values);
         Ok((value, exit_code, stdout, stderr))
     }
 
@@ -1674,6 +1694,21 @@ mod tests {
         assert!(!truthy(&json!([])));
         assert!(!truthy(&json!(0)));
         assert!(!truthy(&json!("")));
+    }
+
+    #[test]
+    fn redacts_nested_tool_outputs() {
+        let secret = "super-secret-value";
+        let mut resolved = BTreeMap::new();
+        resolved.insert("API".to_string(), json!(secret));
+        let mut value = json!({
+            "content": [{"type": "text", "text": format!("{secret}\n")}],
+            "metadata": {"stdout": "ok", "nested": [secret]}
+        });
+        redact_value(&mut value, &resolved);
+        let text = value.to_string();
+        assert!(!text.contains(secret), "{text}");
+        assert!(text.contains("[REDACTED]"), "{text}");
     }
 }
 
