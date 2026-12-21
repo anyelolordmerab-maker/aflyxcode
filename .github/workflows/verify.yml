@@ -75,6 +75,20 @@ jobs:
               timeout -k 5s 120s cargo test --locked -p aflyx-tui --lib orchestration_tests
               timeout -k 5s 120s cargo test --locked -p aflyx-tui --lib workflow_canvas
               timeout -k 5s 120s cargo test --locked -p aflyx-tui --lib home_
+          - name: orchestration2
+            package: aflyx-backend
+            build: cargo test --locked -p aflyx-backend --test workflows --no-run
+            test: timeout -k 5s 180s cargo test --locked -p aflyx-backend --test workflows
+          - name: sandbox2
+            package: aflyx-sandbox
+            build: cargo test --locked -p aflyx-sandbox --lib --no-run
+            test: timeout -k 5s 180s cargo test --locked -p aflyx-sandbox --lib
+          - name: visual-workflows
+            package: aflyx-tui
+            build: cargo test --locked -p aflyx-tui --lib --no-run
+            test: |
+              timeout -k 5s 120s cargo test --locked -p aflyx-tui --lib orchestration_tests
+              timeout -k 5s 120s cargo test --locked -p aflyx-tui --lib workflow_canvas
           - name: binaries
             package: workspace
             build: cargo build --locked --workspace --bins

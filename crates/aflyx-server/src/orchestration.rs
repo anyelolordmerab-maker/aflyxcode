@@ -160,6 +160,7 @@ pub(crate) fn routes() -> Vec<(&'static str, MethodRouter<Arc<App>>)> {
         ),
         ("/api/memory/{id}/supersede", patch(supersede_memory)),
         ("/api/memory/inject-preview", post(memory_inject_preview)),
+        ("/api/memory/reindex", post(memory_reindex)),
         ("/api/cron/next", get(cron_next)),
         ("/api/workflow/{id}/versions", get(list_workflow_versions)),
         (
@@ -1767,6 +1768,17 @@ async fn memory_inject_preview(State(app): State<Arc<App>>, Json(body): Json<Val
                 "injectedIds": ids,
             }))
         }
+        Err(e) => domain_or_internal(e),
+    }
+}
+
+async fn memory_reindex(State(app): State<Arc<App>>) -> Response {
+    match aflyx_orchestration::memory::reindex_memories(&app.db) {
+        Ok(stats) => ok(json!({
+            "checked": stats.checked,
+            "reindexed": stats.reindexed,
+            "prunedHashes": stats.pruned_hashes,
+        })),
         Err(e) => domain_or_internal(e),
     }
 }

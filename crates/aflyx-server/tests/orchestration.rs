@@ -990,6 +990,13 @@ async fn task_board_memory_edit_and_inject_preview_routes() {
             .unwrap()
             .contains("Rust ownership and borrows")
     );
+
+    // Reindex recomputes hashes/fallback for the active memory.
+    let r = h.req("POST", "/api/memory/reindex", Some(json!({}))).await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let body = r.json();
+    assert!(body["data"]["checked"].as_u64().unwrap() >= 1, "{body}");
+    assert!(body["data"]["reindexed"].as_u64().unwrap() >= 1, "{body}");
 }
 
 #[tokio::test]

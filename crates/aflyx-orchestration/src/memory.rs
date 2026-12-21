@@ -398,6 +398,60 @@ pub fn get_embedding(db: &Database, memory_id: &str, model: &str) -> Result<Opti
         .map_err(error::invalid)
 }
 
+/// Resultado de un reindexado completo de la memoria activa.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReindexStats {
+    pub checked: usize,
+    pub reindexed: usize,
+    pub pruned_hashes: usize,
+}
+
+/// Recalcula `content_hash` y el embedding fallback de toda memoria activa y
+/// poda filas de hash de otros modelos cuyo hash ya no coincide con el contenido.
+/// Los embeddings externos vigentes (hash correcto) se conservan intactos.
+pub fn reindex_memories(db: &Database) -> Result<ReindexStats> {
+    db.immediate(|c| {
+        let mut stmt =
+            c.prepare("SELECT id, content FROM aflyx_memory WHERE forgotten_at IS NULL")?;
+        let rows: Vec<(String, String)> = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        drop(stmt);
+        let ts = now();
+        let mut stats = ReindexStats {
+            checked: 0,
+            reindexed: 0,
+            pruned_hashes: 0,
+        };
+        for (id, content) in rows {
+            stats.checked += 1;
+            let hash = content_hash(&content);
+            let fallback = vector::fallback_embedding(&content);
+            let encoded = vector::encode_vector(&fallback).map_err(error::invalid)?;
+            c.execute(
+                "UPDATE aflyx_memory SET content_hash = ?2 WHERE id = ?1",
+                params![id, hash],
+            )?;
+            c.execute(
+                "INSERT INTO aflyx_memory_hash (memory_id, model, content_hash, dim, embedding, updated_at) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6) \
+                 ON CONFLICT(memory_id, model) DO UPDATE SET \
+                   content_hash = excluded.content_hash, dim = excluded.dim, \
+                   embedding = excluded.embedding, updated_at = excluded.updated_at",
+                params![id, FALLBACK_MODEL, hash, fallback.len() as i64, encoded, ts],
+            )?;
+            let pruned = c.execute(
+                "DELETE FROM aflyx_memory_hash WHERE memory_id = ?1 AND model != ?2 AND content_hash != ?3",
+                params![id, FALLBACK_MODEL, hash],
+            )?;
+            stats.pruned_hashes += pruned;
+            stats.reindexed += 1;
+        }
+        Ok(stats)
+    })
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct HybridHit {
     pub memory: Memory,
