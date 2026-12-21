@@ -429,8 +429,9 @@ pub(super) fn key(app: &mut App, key_name: &str) {
             let mut dialog = Dialog::new(
                 "policy-editor-edit",
                 Body::Prompt(PromptDialog::new(
-                    format!("Valor para {path} (JSON o texto):"),
-                    current.to_string(),
+                    &format!("Valor para {path} (JSON o texto):"),
+                    "",
+                    &current.to_string(),
                 )),
             );
             dialog.data = prompt_data;
@@ -478,10 +479,7 @@ pub(super) fn submit_edit(app: &mut App, text: &str, prompt_data: &Value) {
         }
     };
     if !valid {
-        app.toast(Toast::new(
-            "warning",
-            &format!("valor inválido para {path}"),
-        ));
+        app.toast(Toast::new("warning", format!("valor inválido para {path}")));
         return;
     }
     mutate_editor(app, |data| {
