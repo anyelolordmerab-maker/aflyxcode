@@ -604,25 +604,13 @@ fn canvas_lines(data: &Value, app: &App) -> Vec<SLine> {
     let (term_w, term_h) = app.size;
     let mut xs: Vec<i64> = nodes
         .iter()
-        .map(|node| {
-            position(
-                data,
-                node.get("id").and_then(Value::as_str).unwrap_or("?"),
-            )
-            .0
-        })
+        .map(|node| position(data, node.get("id").and_then(Value::as_str).unwrap_or("?")).0)
         .collect();
     xs.sort();
     xs.dedup();
     let mut ys: Vec<i64> = nodes
         .iter()
-        .map(|node| {
-            position(
-                data,
-                node.get("id").and_then(Value::as_str).unwrap_or("?"),
-            )
-            .1
-        })
+        .map(|node| position(data, node.get("id").and_then(Value::as_str).unwrap_or("?")).1)
         .collect();
     ys.sort();
     ys.dedup();
@@ -641,16 +629,13 @@ fn canvas_lines(data: &Value, app: &App) -> Vec<SLine> {
                         segs.push(seg("  ", base));
                     }
                     let found = nodes.iter().find(|node| {
-                        position(
-                            data,
-                            node.get("id").and_then(Value::as_str).unwrap_or("?"),
-                        ) == (*x, *y)
+                        position(data, node.get("id").and_then(Value::as_str).unwrap_or("?"))
+                            == (*x, *y)
                     });
                     match found {
                         Some(node) => {
                             let id = node.get("id").and_then(Value::as_str).unwrap_or("?");
-                            let kind =
-                                node.get("kind").and_then(Value::as_str).unwrap_or("action");
+                            let kind = node.get("kind").and_then(Value::as_str).unwrap_or("action");
                             let style = if selected.as_deref() == Some(id) {
                                 bold(warning)
                             } else {
@@ -693,9 +678,16 @@ fn canvas_lines(data: &Value, app: &App) -> Vec<SLine> {
             let (x, y) = position(data, id);
             let is_selected = selected.as_deref() == Some(id);
             let marker = if is_selected { ">" } else { " " };
-            let id_style = if is_selected { bold(warning) } else { bold(base) };
+            let id_style = if is_selected {
+                bold(warning)
+            } else {
+                bold(base)
+            };
             lines.push(SLine::new(vec![
-                seg(format!("{marker} "), if is_selected { warning } else { base }),
+                seg(
+                    format!("{marker} "),
+                    if is_selected { warning } else { base },
+                ),
                 seg(id.to_string(), id_style),
                 seg(format!(" [{kind}] "), muted),
                 seg(format!("@({x},{y})"), base),
@@ -744,7 +736,10 @@ fn canvas_lines(data: &Value, app: &App) -> Vec<SLine> {
             seg(if is_selected { "> " } else { "  " }, from_style),
             seg(from.to_string(), from_style),
             seg(" -> ", muted),
-            seg(to.to_string(), if is_selected { bold(warning) } else { base }),
+            seg(
+                to.to_string(),
+                if is_selected { bold(warning) } else { base },
+            ),
             seg(format!(" [{port}]"), muted),
         ]));
     }
@@ -1447,7 +1442,10 @@ mod tests {
             .map(SLine::text)
             .collect::<Vec<_>>()
             .join("\n");
-        assert!(joined.contains("> a [action] @(4,2) intentos=1"), "{joined}");
+        assert!(
+            joined.contains("> a [action] @(4,2) intentos=1"),
+            "{joined}"
+        );
     }
 
     #[test]

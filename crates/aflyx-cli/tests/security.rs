@@ -440,7 +440,12 @@ fn policy_audit_edit_and_sandbox_visual_cli_roundtrip() {
 
     // Preview only: the file stays unsigned/workspace.
     let preview = env.run(&["policy", &dir, "--edit", "--patch", patch]);
-    assert_eq!(preview.status.code(), Some(0), "{}", common::text(&preview.stderr));
+    assert_eq!(
+        preview.status.code(),
+        Some(0),
+        "{}",
+        common::text(&preview.stderr)
+    );
     let text = common::text(&preview.stdout);
     assert!(text.contains("policy preview"), "{text}");
     assert!(text.contains("profile:"), "{text}");
@@ -451,7 +456,12 @@ fn policy_audit_edit_and_sandbox_visual_cli_roundtrip() {
 
     // Confirmed edit signs the policy.
     let applied = env.run(&["policy", &dir, "--edit", "--confirm", "--patch", patch]);
-    assert_eq!(applied.status.code(), Some(0), "{}", common::text(&applied.stderr));
+    assert_eq!(
+        applied.status.code(),
+        Some(0),
+        "{}",
+        common::text(&applied.stderr)
+    );
     let text = common::text(&applied.stdout);
     assert!(text.contains("policy updated"), "{text}");
     let on_disk = std::fs::read_to_string(work.join(".aflyx/policy.json")).unwrap();
@@ -465,7 +475,12 @@ fn policy_audit_edit_and_sandbox_visual_cli_roundtrip() {
     assert_eq!(audit["entries"][0]["actor"], "cli");
 
     let exported = env.run(&["policy", &dir, "--audit", "--export"]);
-    assert_eq!(exported.status.code(), Some(0), "{}", common::text(&exported.stderr));
+    assert_eq!(
+        exported.status.code(),
+        Some(0),
+        "{}",
+        common::text(&exported.stderr)
+    );
     assert!(
         common::text(&exported.stdout).contains("\"action\":\"update\""),
         "{}",
@@ -474,7 +489,12 @@ fn policy_audit_edit_and_sandbox_visual_cli_roundtrip() {
 
     // Visual sandbox status renders a framed panel with the signed state.
     let visual = env.run(&["sandbox", "status", &dir, "--visual"]);
-    assert_eq!(visual.status.code(), Some(0), "{}", common::text(&visual.stderr));
+    assert_eq!(
+        visual.status.code(),
+        Some(0),
+        "{}",
+        common::text(&visual.stderr)
+    );
     let text = common::text(&visual.stdout);
     assert!(text.contains("AflyxCode sandbox"), "{text}");
     assert!(text.contains("integrity : signed"), "{text}");

@@ -88,10 +88,7 @@ fn adjust(data: &mut Value, delta: i64) {
             let is_strict = current.as_str() == Some("strict");
             json!(if is_strict { "workspace" } else { "strict" })
         }
-        "allowNetwork"
-        | "requireIsolation"
-        | "minimalEnvironment"
-        | "protectPolicyFiles" => {
+        "allowNetwork" | "requireIsolation" | "minimalEnvironment" | "protectPolicyFiles" => {
             json!(!current.as_bool().unwrap_or(false))
         }
         "maxRuntimeSeconds" => {
@@ -123,12 +120,7 @@ fn adjust(data: &mut Value, delta: i64) {
             }
         }
         "limits.addressSpaceBytes" => {
-            let options: [Option<i64>; 4] = [
-                None,
-                Some(1 << 30),
-                Some(4 << 30),
-                Some(8 << 30),
-            ];
+            let options: [Option<i64>; 4] = [None, Some(1 << 30), Some(4 << 30), Some(8 << 30)];
             let at = options
                 .iter()
                 .position(|o| *o == current.as_i64())
@@ -253,7 +245,10 @@ fn editor_lines(app: &App, data: &Value) -> Vec<SLine> {
             ),
             muted,
         )]),
-        SLine::new(vec![seg("CAMPOS · j/k mover · espacio/+/- ajustar · e valor · p diff · y confirmar · q cerrar", muted)]),
+        SLine::new(vec![seg(
+            "CAMPOS · j/k mover · espacio/+/- ajustar · e valor · p diff · y confirmar · q cerrar",
+            muted,
+        )]),
     ];
     let at = selected(data);
     for (index, (path, label)) in FIELDS.iter().enumerate() {
@@ -371,31 +366,34 @@ fn apply_preview(app: &mut App) {
 
 pub(super) fn open(app: &mut App) {
     let client = app.client.clone();
-    app.call(async move { client.security_policy().await }, |app, value| {
-        let directory = value
-            .get("directory")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string();
-        let sandbox = value.get("sandbox").cloned().unwrap_or_else(|| json!({}));
-        let data = json!({
-            "directory": directory,
-            "original": sandbox.clone(),
-            "config": sandbox,
-            "selected": 0,
-            "status": "listo",
-        });
-        let mut dialog = Dialog::new(
-            "policy-editor",
-            Body::Text(Box::new(TextDialog::new(
-                editor_title(&data),
-                editor_lines(app, &data),
-            ))),
-        );
-        dialog.data = data;
-        app.dialogs.push(dialog);
-        app.dirty = true;
-    });
+    app.call(
+        async move { client.security_policy().await },
+        |app, value| {
+            let directory = value
+                .get("directory")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let sandbox = value.get("sandbox").cloned().unwrap_or_else(|| json!({}));
+            let data = json!({
+                "directory": directory,
+                "original": sandbox.clone(),
+                "config": sandbox,
+                "selected": 0,
+                "status": "listo",
+            });
+            let mut dialog = Dialog::new(
+                "policy-editor",
+                Body::Text(Box::new(TextDialog::new(
+                    editor_title(&data),
+                    editor_lines(app, &data),
+                ))),
+            );
+            dialog.data = data;
+            app.dialogs.push(dialog);
+            app.dirty = true;
+        },
+    );
 }
 
 pub(super) fn key(app: &mut App, key_name: &str) {
@@ -462,16 +460,21 @@ pub(super) fn submit_edit(app: &mut App, text: &str, prompt_data: &Value) {
     let value: Value = match trimmed {
         "on" | "true" | "sí" | "si" => json!(true),
         "off" | "false" | "no" => json!(false),
-        _ => serde_json::from_str(trimmed)
-            .unwrap_or_else(|_| Value::String(trimmed.to_string())),
+        _ => serde_json::from_str(trimmed).unwrap_or_else(|_| Value::String(trimmed.to_string())),
     };
     let valid = match (path.as_str(), &value) {
         ("profile", Value::String(s)) => s == "workspace" || s == "strict",
-        ("allowNetwork" | "requireIsolation" | "minimalEnvironment" | "protectPolicyFiles", Value::Bool(_)) => true,
+        (
+            "allowNetwork" | "requireIsolation" | "minimalEnvironment" | "protectPolicyFiles",
+            Value::Bool(_),
+        ) => true,
         ("maxRuntimeSeconds" | "maxOutputBytes", Value::Number(_)) => true,
         (_, Value::Null) => true,
         _ => {
-            matches!(path.as_str(), "limits.cpuSeconds" | "limits.addressSpaceBytes")
+            matches!(
+                path.as_str(),
+                "limits.cpuSeconds" | "limits.addressSpaceBytes"
+            )
         }
     };
     if !valid {

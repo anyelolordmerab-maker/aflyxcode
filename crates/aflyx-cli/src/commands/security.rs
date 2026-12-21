@@ -37,7 +37,6 @@ async fn fetch_policy(global: &Global, input: &Input) -> anyhow::Result<Value> {
     call(global, input, "GET", &url, None).await
 }
 
-
 fn audit_query(global_directory: &str, input: &Input, export: bool) -> String {
     let mut url = format!(
         "/api/security/policy/audit?directory={}",
@@ -144,12 +143,35 @@ fn visual_panel(data: &Value) -> String {
     let mut rows = vec![
         "AflyxCode sandbox".to_string(),
         format!("workspace : {}", data["directory"].as_str().unwrap_or("")),
-        format!("policy    : {}", data["policyFile"].as_str().unwrap_or("(defaults)")),
-        format!("profile   : {}", sandbox["profile"].as_str().unwrap_or("workspace")),
-        format!("isolation : {}", caps["effective"].as_str().unwrap_or("workspace-confined")),
+        format!(
+            "policy    : {}",
+            data["policyFile"].as_str().unwrap_or("(defaults)")
+        ),
+        format!(
+            "profile   : {}",
+            sandbox["profile"].as_str().unwrap_or("workspace")
+        ),
+        format!(
+            "isolation : {}",
+            caps["effective"].as_str().unwrap_or("workspace-confined")
+        ),
         format!("degraded  : {}", caps["degraded"].as_bool().unwrap_or(true)),
-        format!("network   : {}", if sandbox["allowNetwork"].as_bool().unwrap_or(false) { "allowed" } else { "blocked (best effort)" }),
-        format!("integrity : {}", if data["signed"].as_bool().unwrap_or(false) { "signed" } else { "unsigned" }),
+        format!(
+            "network   : {}",
+            if sandbox["allowNetwork"].as_bool().unwrap_or(false) {
+                "allowed"
+            } else {
+                "blocked (best effort)"
+            }
+        ),
+        format!(
+            "integrity : {}",
+            if data["signed"].as_bool().unwrap_or(false) {
+                "signed"
+            } else {
+                "unsigned"
+            }
+        ),
     ];
     if let Some(abi) = caps["landlockAbi"].as_u64() {
         rows.push(format!("landlock  : ABI {abi}"));
@@ -177,14 +199,25 @@ pub async fn policy(global: &Global, input: &Input) -> anyhow::Result<i32> {
                 "actor": input.str("actor").unwrap_or_else(|| "cli".to_string()),
                 "source": input.str("source").unwrap_or_else(|| "cli".to_string()),
             });
-            let data = call(global, input, "POST", "/api/security/policy/audit/prune", Some(body)).await?;
+            let data = call(
+                global,
+                input,
+                "POST",
+                "/api/security/policy/audit/prune",
+                Some(body),
+            )
+            .await?;
             if input.flag("json") {
                 print_json(&data);
             } else {
                 write_stdout(&format!(
                     "pruned {} audit entr{} older than {} day(s){EOL}",
                     data["deleted"].as_u64().unwrap_or(0),
-                    if data["deleted"].as_u64().unwrap_or(0) == 1 { "y" } else { "ies" },
+                    if data["deleted"].as_u64().unwrap_or(0) == 1 {
+                        "y"
+                    } else {
+                        "ies"
+                    },
                     data["retentionDays"].as_i64().unwrap_or(90)
                 ));
             }
@@ -192,9 +225,8 @@ pub async fn policy(global: &Global, input: &Input) -> anyhow::Result<i32> {
         }
         if input.flag("edit") {
             let raw_patch = input.str("patch").unwrap_or_default();
-            let patch: Value = serde_json::from_str(&raw_patch).map_err(|e| {
-                anyhow::anyhow!("--patch must be a JSON object: {e}")
-            })?;
+            let patch: Value = serde_json::from_str(&raw_patch)
+                .map_err(|e| anyhow::anyhow!("--patch must be a JSON object: {e}"))?;
             if !patch.is_object() {
                 anyhow::bail!("--patch must be a JSON object");
             }
@@ -248,7 +280,8 @@ pub async fn policy(global: &Global, input: &Input) -> anyhow::Result<i32> {
                             if export || input.flag("json") {
                                 write_stdout(&format!(
                                     "{}{EOL}",
-                                    serde_json::to_string(entry).unwrap_or_else(|_| "{}".to_string())
+                                    serde_json::to_string(entry)
+                                        .unwrap_or_else(|_| "{}".to_string())
                                 ));
                             } else {
                                 write_stdout(&audit_line(entry));
@@ -294,7 +327,10 @@ pub async fn policy(global: &Global, input: &Input) -> anyhow::Result<i32> {
         out.push_str(&format!(
             "  integrity: {}{EOL}",
             if data["signed"].as_bool().unwrap_or(false) {
-                format!("signed ({})", data["integritySha256"].as_str().unwrap_or(""))
+                format!(
+                    "signed ({})",
+                    data["integritySha256"].as_str().unwrap_or("")
+                )
             } else {
                 "unsigned".to_string()
             }
