@@ -909,3 +909,85 @@ async fn workflow_directory_binding_is_validated_and_exported() {
     let r = h.req("DELETE", &format!("/api/workflow/{id}"), None).await;
     assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
 }
+
+#[tokio::test]
+async fn task_board_memory_edit_and_inject_preview_routes() {
+    let h = harness(Some(PASSWORD));
+
+    // Board: two tasks, the second depends on the first.
+    let r = h
+        .req(
+            "POST",
+            "/api/task",
+            Some(json!({"project_id": "p1", "title": "primera"})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let first = r.json()["data"]["id"].as_str().unwrap().to_string();
+    let r = h
+        .req(
+            "POST",
+            "/api/task",
+            Some(json!({"project_id": "p1", "title": "segunda"})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let second = r.json()["data"]["id"].as_str().unwrap().to_string();
+    let r = h
+        .req(
+            "POST",
+            &format!("/api/task/{second}/dependencies"),
+            Some(json!({"depends_on": first})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+
+    let r = h.get("/api/task/board?project_id=p1").await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let board = r.json();
+    assert_eq!(board["data"]["projectId"], "p1");
+    let tasks = board["data"]["tasks"].as_array().unwrap();
+    assert_eq!(tasks.len(), 2);
+    let row = tasks.iter().find(|t| t["id"] == second.as_str()).unwrap();
+    assert_eq!(row["dependencies"], json!([first]));
+
+    // Memory edit.
+    let r = h
+        .req(
+            "POST",
+            "/api/memory",
+            Some(json!({"scope": "project", "scope_id": "p1", "content": "Rust ownership"})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let mem = r.json()["data"]["id"].as_str().unwrap().to_string();
+    let r = h
+        .req(
+            "PATCH",
+            &format!("/api/memory/{mem}"),
+            Some(json!({"content": "Rust ownership and borrows", "confidence": 0.9})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(r.json()["data"]["content"], "Rust ownership and borrows");
+    assert_eq!(r.json()["data"]["confidence"], 0.9);
+
+    // Injection preview reads the real bounded block from the DB.
+    let r = h
+        .req(
+            "POST",
+            "/api/memory/inject-preview",
+            Some(json!({"query": "Rust", "location_key": "p1", "limit": 3})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let preview = r.json();
+    assert_eq!(preview["data"]["locationKey"], "p1");
+    assert_eq!(preview["data"]["injectedIds"], json!([mem]));
+    assert!(
+        preview["data"]["block"]
+            .as_str()
+            .unwrap()
+            .contains("Rust ownership and borrows")
+    );
+}

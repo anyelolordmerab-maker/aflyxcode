@@ -1069,9 +1069,11 @@ impl GraphRuntime<'_> {
                 if rendered.len() > aflyx_orchestration::spec::MAX_WRITE_BYTES {
                     return Err(gerr("rendered template exceeds write limit"));
                 }
+                let rendered_path = expr::render_template(&path.to_string_lossy(), expr_ctx)
+                    .map_err(|e| gerr(e.to_string()))?;
                 let target = self
                     .sandbox
-                    .resolve_write(path)
+                    .resolve_write(std::path::Path::new(rendered_path.as_str()))
                     .map_err(|e| gerr(e.to_string()))?;
                 if let Some(parent) = target.parent() {
                     std::fs::create_dir_all(parent).map_err(|e| gerr(e.to_string()))?;
@@ -1514,7 +1516,7 @@ impl GraphRuntime<'_> {
             legacy => {
                 let rendered =
                     render_action_templates(legacy, expr_ctx).map_err(|e| gerr(e.to_string()))?;
-                let (tool, input, action_timeout, _check_exit) =
+                let (tool, input, action_timeout, check_exit) =
                     build_invocation(&rendered, self.root, self.sandbox)
                         .map_err(|e| gerr(e.to_string()))?;
                 let (output, _, _, _) = self
@@ -1522,7 +1524,7 @@ impl GraphRuntime<'_> {
                         &tool,
                         input,
                         action_timeout.or(Some(self.max_runtime)),
-                        false,
+                        check_exit,
                         secret_values,
                     )
                     .await?;
