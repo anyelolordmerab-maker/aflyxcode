@@ -1,0 +1,54 @@
+//! The single composition root for AflyxCode's modular runtime.
+//!
+//! Entry points (CLI, service and compatibility launchers) must obtain their App, runner and
+//! server engine from this crate. They must not open a second database or construct a parallel
+//! agent/server state graph.
+
+use std::sync::Arc;
+
+use aflyx_core::app::App;
+use aflyx_util::Global;
+
+/// One process-wide application graph: one database, App, and session runner.
+pub struct Runtime {
+    pub app: Arc<App>,
+    pub runner: Arc<aflyx_core::runner::Engine>,
+}
+
+/// Open the channel database and construct the core runtime + session runner.
+pub fn build(global: &Global) -> anyhow::Result<Runtime> {
+    // The certificate store is read while the database opens; HTTP clients need it preloaded.
+    aflyx_util::http::preload();
+    let db = aflyx_storage::Database::open(
+        &global.database(aflyx_util::version::CHANNEL),
+        &global.data,
+    )?;
+    let app = App::new(global.clone(), db, aflyx_util::version::VERSION);
+    let services = aflyx_core::services::default_services(&app);
+    let runner = aflyx_core::runner::Engine::new(app.clone(), &services);
+    Ok(Runtime { app, runner })
+}
+
+/// Start the canonical server over this runtime. All HTTP/API adapters must be mounted by the
+/// server/backend composition; callers must not create another App, database, or runner.
+pub async fn serve(
+    runtime: &Runtime,
+    options: aflyx_server::ServerOptions,
+) -> anyhow::Result<(
+    aflyx_server::RunningServer,
+    Arc<aflyx_backend::Engine>,
+)> {
+    aflyx_backend::start(
+        runtime.app.clone(),
+        Some(runtime.runner.clone()),
+        options,
+    )
+    .await
+}
+
+/// Shut down process-owned plugin and model transports after the server has stopped accepting
+/// requests. Callers remain responsible for stopping the RunningServer first.
+pub async fn shutdown(runtime: &Runtime) {
+    runtime.app.plugins.shutdown().await;
+    runtime.app.model_transport.shutdown().await;
+}
