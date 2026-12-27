@@ -1,41 +1,26 @@
-//! Builds the in-process server runtime: database → `aflyx_core::app::App` → session runner →
-//! `aflyx_backend` HTTP server (which also resumes suspended sessions at boot).
+//! CLI compatibility facade over the canonical AflyxCode runtime.
+//!
+//! Runtime construction and server lifecycle live in aflyx-runtime so future entry points cannot
+//! accidentally build a second App, runner, or database.
 
-use std::sync::Arc;
+pub use aflyx_runtime::Runtime;
 
-use aflyx_core::app::App;
-use aflyx_util::Global;
-
-pub struct Runtime {
-    pub app: Arc<App>,
-    pub runner: Arc<aflyx_core::runner::Engine>,
+pub fn build(global: &aflyx_util::Global) -> anyhow::Result<Runtime> {
+    aflyx_runtime::build(global)
 }
 
-/// Open the channel database and construct the core runtime + session runner.
-pub fn build(global: &Global) -> anyhow::Result<Runtime> {
-    // The certificate store is read while the database opens; the HTTP clients below need it.
-    aflyx_util::http::preload();
-    let db = aflyx_storage::Database::open(
-        &global.database(aflyx_util::version::CHANNEL),
-        &global.data,
-    )?;
-    let app = App::new(global.clone(), db, aflyx_util::version::VERSION);
-    let services = aflyx_core::services::default_services(&app);
-    let runner = aflyx_core::runner::Engine::new(app.clone(), &services);
-    Ok(Runtime { app, runner })
-}
-
-/// Bind the HTTP API for the runtime (marks it ready). `aflyx_backend::start` adopts an inherited
-/// `AFLYX_PTY_HANDOFF` at boot; the returned engine serves
-/// `POST /api/experimental/persistent-pty/handoff` (`Engine::prepare_pty_handoff`), which the
-/// client side of `service stop/restart`/version replacement calls before terminating this process
-/// and then passes to the replacement contender through `AFLYX_PTY_HANDOFF` (`service.rs`).
+/// Bind the canonical HTTP API and return its engine for persistent-PTY handoff.
 pub async fn serve(
-    rt: &Runtime,
-    opts: aflyx_server::ServerOptions,
+    runtime: &Runtime,
+    options: aflyx_server::ServerOptions,
 ) -> anyhow::Result<(
     aflyx_server::RunningServer,
     std::sync::Arc<aflyx_backend::Engine>,
 )> {
-    aflyx_backend::start(rt.app.clone(), Some(rt.runner.clone()), opts).await
+    aflyx_runtime::serve(runtime, options).await
+}
+
+/// Stop process-owned transports after the server has stopped accepting requests.
+pub async fn shutdown(runtime: &Runtime) {
+    aflyx_runtime::shutdown(runtime).await;
 }
