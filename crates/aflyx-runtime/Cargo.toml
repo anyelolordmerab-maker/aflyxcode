@@ -1,0 +1,17 @@
+[package]
+name = "aflyx-runtime"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Single composition root for the AflyxCode vendor runtime"
+
+[dependencies]
+aflyx-util = { path = "../aflyx-util" }
+aflyx-storage = { path = "../aflyx-storage" }
+aflyx-core = { path = "../aflyx-core" }
+aflyx-server = { path = "../aflyx-server" }
+aflyx-backend = { path = "../aflyx-backend" }
+anyhow.workspace = true
+
+[lints]
+workspace = true
