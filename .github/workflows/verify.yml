@@ -2,6 +2,12 @@ name: verify
 
 # One manually authorized run for the complete final validation. No PR/push trigger.
 on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Branch or commit to validate
+        required: true
+        type: string
   workflow_dispatch:
     inputs:
       ref:
