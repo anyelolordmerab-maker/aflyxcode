@@ -47,7 +47,7 @@ fn sensitive_key(key: &str) -> bool {
 fn redact_sensitive(value: &Value) -> Value {
     match value {
         Value::Object(object) => {
-            let mut redacted = serde_json::Map::with_capacity(object.len());
+            let mut redacted = serde_json::Map::new();
             for (key, value) in object {
                 redacted.insert(
                     key.clone(),
