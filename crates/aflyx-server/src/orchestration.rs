@@ -20,31 +20,27 @@ use chrono::Utc;
 use futures::stream::{self, StreamExt};
 use std::convert::Infallible;
 use std::time::Duration;
-use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::app::App;
 
 
-#[derive(Debug, Default, Deserialize)]
-struct LegacyEventQuery {
-    after: Option<i64>,
-    limit: Option<u32>,
-    kind: Option<String>,
-}
-
-/// Compatibility page over the canonical vendor event aggregate. The route is protected by the
-/// server's process authentication gate; the old Store journal is no longer queried.
+/// Compatibility page over the canonical vendor event aggregate. Invalid cursor/limit
+/// values retain the old API's fallback behavior.
 async fn legacy_event_feed(
     State(app): State<Arc<App>>,
-    Query(query): Query<LegacyEventQuery>,
+    Query(query): Query<HashMap<String, String>>,
 ) -> Response {
-    match aflyx_orchestration::events::list_since(
-        &app.db,
-        query.after.unwrap_or(0),
-        query.limit.unwrap_or(100),
-        query.kind.as_deref(),
-    ) {
+    let after = query
+        .get("after")
+        .and_then(|value| value.parse::<i64>().ok())
+        .unwrap_or(0);
+    let limit = query
+        .get("limit")
+        .and_then(|value| value.parse::<u32>().ok())
+        .unwrap_or(100)
+        .clamp(1, 500);
+    match aflyx_orchestration::events::list_since(&app.db, after, limit, None) {
         Ok(page) => (
             StatusCode::OK,
             Json(json!({
@@ -62,16 +58,15 @@ async fn legacy_event_feed(
 async fn legacy_event_stream(
     State(app): State<Arc<App>>,
     headers: axum::http::HeaderMap,
-    Query(query): Query<LegacyEventQuery>,
+    Query(query): Query<HashMap<String, String>>,
 ) -> Response {
     let initial = headers
         .get("last-event-id")
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.trim().parse::<i64>().ok())
-        .or(query.after)
         .unwrap_or(0)
         .max(0);
-    let kind = query.kind;
+    let kind = query.get("kind").cloned();
     let db = app.db.clone();
     let ready = SseEvent::default()
         .event("ready")
