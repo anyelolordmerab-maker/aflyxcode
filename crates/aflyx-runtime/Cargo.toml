@@ -7,6 +7,7 @@ description = "Single composition root for the AflyxCode vendor runtime"
 
 [dependencies]
 aflyx-util = { path = "../aflyx-util" }
+aflyx-config = { path = "../aflyx-config" }
 aflyx-storage = { path = "../aflyx-storage" }
 aflyx-core = { path = "../aflyx-core" }
 aflyx-server = { path = "../aflyx-server" }
