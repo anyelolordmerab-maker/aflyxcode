@@ -129,14 +129,18 @@ La auditoría de rutas compara primero el comportamiento legacy con el contrato 
 - La creación acepta proyecto, prioridad, máximo de intentos, presupuesto y dependencias; valida y persiste tarea + dependencias en una sola transacción.
 - El heartbeat extiende el lease únicamente si el worker indicado sigue siendo el propietario de la tarea.
 - Añadidos adaptadores /v1/tasks, /v1/tasks/claim, /v1/tasks/{id}/heartbeat y /v1/tasks/{id}/complete en aflyx-server::orchestration.
+- Añadido importador semántico para tareas históricas; conserva IDs y relaciones, convierte timestamps de segundos a milisegundos y es idempotente por ruta canónica de origen.
+- Añadidos adaptadores /v1/local/workflows* para listado, creación, validación, exportación, importación, runs, aprobación, desactivación y ejecución; todos llaman aflyx-orchestration y usan aflyx_local_workflow.
+- Añadido importador semántico de workflows y runs; valida todas las specs con el parser vendor, preserva IDs/estados/relaciones, convierte fechas y registra la revisión inicial en aflyx_workflow_version.
+- La aprobación legacy ahora actualiza approved, enabled, approved_revision y schedule en una única transacción.
 - Los adaptadores usan App.db, aflyx_task, el backend y el bus vendor; no acceden al Store antiguo.
 - La respuesta legacy traduce pending a queued y done a succeeded solo en el límite HTTP; el estado persistido sigue siendo el del dominio vendor.
-- Añadida prueba unitaria para la creación con dependencias/presupuesto, listado global, atomicidad ante dependencia inválida y ownership del heartbeat. La prueba está escrita, no ejecutada.
+- Añadida prueba unitaria para la creación con dependencias/presupuesto, listado global, atomicidad ante dependencia inválida y ownership del heartbeat. Las pruebas están escritas, no ejecutadas.
 
 ### Gaps que no se deben ocultar
 
-- /v1/local/workflows usa local_automation::WorkflowSpec, mientras el vendor usa aflyx_orchestration::spec::WorkflowSpec con graph/DAG, versiones, aprobaciones, secretos y ejecución por backend. No son intercambiables por nombre: falta conversor versionado y migración de runs.
-- El antiguo Orchestrator guarda tareas en tablas tasks/task_dependencies; la primera migración ya ofrece nuevos adaptadores vendor, pero aún falta importar las filas históricas y relaciones a aflyx_task sin colisiones ni pérdida de IDs.
+- /v1/local/workflows usaba local_automation::WorkflowSpec; los adaptadores actuales convierten el JSON legacy a la especificación vendor, validan con WorkflowSpec::parse y usan la misma tabla aflyx_local_workflow. El importador semántico preserva IDs, aprobaciones, estado de trigger, runs y crea la versión vendor inicial. Las acciones no aceptadas por el parser vendor bloquean la migración en vez de perderse.
+- El antiguo Orchestrator guardaba tareas en tablas tasks/task_dependencies; ya existe un importador semántico hacia aflyx_task que preserva IDs, dependencias, presupuesto, leases, estados y fechas. La importación se detiene ante colisiones o estados desconocidos.
 - El antiguo /v1/memory tiene scopes y retención diferentes al memory store vendor; falta mapping por scope, consentimiento, timestamps, referencias y blobs.
 - Los eventos antiguos se guardan en una tabla propia; falta migración a eventos vendor y traducción de cursor/SSE.
 - Las rutas de MCP, chat, LSP, plugins, skills y workspace no se deben implementar de nuevo: falta mover los consumidores legacy al servicio vendor y mantener adaptadores wire-format donde sea necesario.
