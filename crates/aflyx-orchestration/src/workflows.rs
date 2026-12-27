@@ -306,6 +306,57 @@ pub fn import_legacy_workflows(
     }
 }
 
+/// Atomically import a validated bundle. Imported workflows remain disabled and unapproved,
+/// matching the legacy product's mandatory human-approval gate.
+pub fn import_workflow_specs(
+    db: &Database,
+    items: &[(String, String)],
+) -> Result<Vec<String>> {
+    anyhow::ensure!(items.len() <= 500, "workflow bundle exceeds 500 entries");
+    let mut prepared = Vec::with_capacity(items.len());
+    for (spec, directory) in items {
+        let parsed = invalid_spec(spec)?;
+        anyhow::ensure!(
+            directory.is_empty() || std::path::Path::new(directory).is_dir(),
+            "workflow directory does not exist: {directory}"
+        );
+        prepared.push((
+            spec.clone(),
+            directory.clone(),
+            graph_json_for(&parsed),
+            secret_refs_for(&parsed),
+        ));
+    }
+    let ids = prepared
+        .iter()
+        .map(|_| aflyx_schema::id::ascending("wf"))
+        .collect::<Vec<_>>();
+    db.immediate(|connection| {
+        let mut inserted = Vec::with_capacity(prepared.len());
+        for ((spec, directory, graph_json, secret_refs), id) in prepared.iter().zip(&ids) {
+            let ts = now();
+            connection.execute(
+                "INSERT INTO aflyx_local_workflow
+                 (id, spec, approved, enabled, next_run_at, trigger_state, time_created,
+                  time_updated, directory, revision, graph_json, approved_revision, secret_refs)
+                 VALUES (?1, ?2, 0, 0, 0, NULL, ?3, ?3, ?4, 1, ?5, 0, ?6)",
+                params![id, spec, ts, directory, graph_json, secret_refs],
+            )?;
+            crate::runs::insert_version_tx(
+                connection,
+                id,
+                1,
+                spec,
+                secret_refs,
+                graph_json,
+                ts,
+            )?;
+            inserted.push(id.clone());
+        }
+        Ok(inserted)
+    })
+}
+
 pub fn list_workflows(db: &Database) -> Result<Vec<Workflow>> {
     db.with(|c| {
         let mut stmt = c.prepare(&format!(
