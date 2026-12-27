@@ -678,7 +678,7 @@ fn write_private_atomic(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
 /// Merge an overlay into this process-level settings document. Objects merge recursively; a
 /// value present in the higher-priority file replaces the lower-priority value.
 pub fn overlay(mut self, other: AflyxRuntime) -> AflyxRuntime {
-    let mut base = serde_json::to_value(self).unwrap_or(Value::Null);
+    let mut base = serde_json::to_value(&self).unwrap_or(Value::Null);
     let incoming = serde_json::to_value(other).unwrap_or(Value::Null);
     merge_json(&mut base, incoming);
     self = serde_json::from_value(base).unwrap_or_default();
