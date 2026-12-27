@@ -426,6 +426,16 @@ pub fn root() -> Cmd {
                         ArgMode::Required,
                     )],
                 ),
+                cmd(
+                    "legacy-config",
+                    "Convert legacy aflyx.toml into the canonical vendor config",
+                    vec![arg(
+                        "source",
+                        "source",
+                        "Path to the original aflyx.toml file (never modified)",
+                        ArgMode::Required,
+                    )],
+                ),
             ],
         ),
         cmd(
