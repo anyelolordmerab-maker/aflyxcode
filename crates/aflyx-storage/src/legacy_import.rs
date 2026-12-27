@@ -342,6 +342,64 @@ mod tests {
     use std::fs;
 
     #[test]
+    fn imports_legacy_tasks_into_vendor_schema_preserving_ids_and_relations() {
+        let directory = tempfile::tempdir().unwrap();
+        let source = directory.path().join("legacy-tasks.sqlite");
+        let destination_path = directory.path().join("vendor-tasks.sqlite");
+        let source_db = rusqlite::Connection::open(&source).unwrap();
+        source_db.execute_batch(
+            "CREATE TABLE tasks(
+                id TEXT PRIMARY KEY, project_id TEXT NOT NULL, title TEXT NOT NULL,
+                description TEXT NOT NULL, state TEXT NOT NULL, priority INTEGER NOT NULL,
+                worker_id TEXT, attempts INTEGER NOT NULL, max_attempts INTEGER NOT NULL,
+                budget_usd REAL NOT NULL, output TEXT, error TEXT, lease_until INTEGER,
+                next_run_at INTEGER NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+             );
+             CREATE TABLE task_dependencies(
+                task_id TEXT NOT NULL, depends_on TEXT NOT NULL,
+                PRIMARY KEY(task_id, depends_on)
+             );
+             INSERT INTO tasks VALUES
+                ('legacy-1','project','parent','desc','succeeded',4,NULL,1,3,2.5,'done',NULL,NULL,0,100,120),
+                ('legacy-2','project','child','desc','queued',3,NULL,0,2,5.0,NULL,NULL,NULL,0,110,130);
+             INSERT INTO task_dependencies VALUES ('legacy-2','legacy-1');",
+        ).unwrap();
+        drop(source_db);
+
+        let destination = Database::open(&destination_path, directory.path()).unwrap();
+        let first = import_legacy_tasks(&destination, &source).unwrap();
+        assert_eq!(first.tasks_imported, 2);
+        assert_eq!(first.dependencies_imported, 1);
+        assert!(!first.already_imported);
+
+        let parent: (String, i64, f64) = destination.with(|connection| {
+            connection.query_row(
+                "SELECT state, time_created, budget_usd FROM aflyx_task WHERE id='legacy-1'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+        }).unwrap();
+        assert_eq!(parent, ("done".to_string(), 100_000, 2.5));
+
+        let dependency: String = destination.with(|connection| {
+            connection.query_row(
+                "SELECT depends_on FROM aflyx_task_dependency WHERE task_id='legacy-2'",
+                [],
+                |row| row.get(0),
+            )
+        }).unwrap();
+        assert_eq!(dependency, "legacy-1");
+
+        let second = import_legacy_tasks(&destination, &source).unwrap();
+        assert!(second.already_imported);
+        assert_eq!(second.tasks_imported, 2);
+
+        let original = rusqlite::Connection::open(&source).unwrap();
+        let count: i64 = original.query_row("SELECT COUNT(*) FROM tasks", [], |row| row.get(0)).unwrap();
+        assert_eq!(count, 2);
+    }
+
+    #[test]
     fn imports_legacy_tables_without_modifying_source_and_is_idempotent() {
         let directory = tempfile::tempdir().unwrap();
         let source = directory.path().join("legacy.sqlite");
