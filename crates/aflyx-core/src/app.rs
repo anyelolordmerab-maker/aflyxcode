@@ -18,6 +18,8 @@ use crate::session::Sessions;
 
 pub struct App {
     pub global: Arc<Global>,
+    /// Aflyx process settings loaded from the canonical vendor config's namespaced extension.
+    pub runtime_settings: Option<aflyx_config::runtime::AflyxRuntime>,
     pub db: Database,
     pub bus: Bus,
     pub sessions: Sessions,
@@ -210,6 +212,15 @@ impl App {
     }
 
     pub fn new(global: Global, db: Database, version: impl Into<String>) -> Arc<App> {
+        Self::new_with_runtime_settings(global, db, version, None)
+    }
+
+    pub fn new_with_runtime_settings(
+        global: Global,
+        db: Database,
+        version: impl Into<String>,
+        runtime_settings: Option<aflyx_config::runtime::AflyxRuntime>,
+    ) -> Arc<App> {
         let version = version.into();
         let bus = Bus::new(db.clone());
         let agents = Arc::new(RwLock::new(Agents::builtin(&global.home)));
@@ -278,6 +289,7 @@ impl App {
             workflow_cancels: Default::default(),
             plugins,
             global,
+            runtime_settings,
             sessions: Sessions::new(bus.clone(), version.clone()),
             jobs,
             forms: crate::form::Forms::new(bus.clone()),
