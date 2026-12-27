@@ -179,3 +179,16 @@ La auditoría de rutas compara primero el comportamiento legacy con el contrato 
 - La operación no se ejecuta al construir Runtime ni al iniciar el servidor; el archivo origen permanece intacto.
 - Pruebas unitarias de memoria y eventos escritas, no ejecutadas. No se han ejecutado builds, tests, CI ni workflows.
 - Pendiente: automatizaciones, credenciales, configuración, seguridad, chat/sesiones, blobs, adaptadores /v1 y publicación/replay/SSE de eventos operativos en el bus vendor.
+
+
+## B0.3 — Configuración global y migración del TOML antiguo
+
+- Se añadió el namespace tipado aflyx dentro del Info vendor. No se crea un segundo parser de configuración en runtime: el mismo loader/normalizador de aflyx-config conserva tanto los campos vendor como la extensión Aflyx.
+- La migración convierte providers a providers nativos (package/env/settings/models/cost), MCP a servidores local/remote nativos y allow_write/allow_shell a reglas vendor allow/ask. La selección por prioridad se convierte en el model por defecto; prioridad y origen de pricing quedan preservados en la extensión.
+- La extensión conserva los ajustes de proceso que el esquema vendor no representa directamente: bind, api_token_env, database, workspace root, scheduler tick/allowlists/max runtime, daily budget, max_steps, allowed_domains, auto_commit y MCP allowed_tools.
+- aflyx-runtime carga solo la extensión global; los archivos de proyecto no pueden cambiar bind, base de datos ni cwd del proceso. Database path, loopback bind, password desde el nombre de variable de entorno y workspace cwd se aplican al construir/servir Runtime.
+- El token antiguo se mantiene como variable de entorno, nunca se copia su valor al JSON. El servidor vendor acepta Bearer como compatibilidad junto a Basic/auth_token/session. El bind migrado sigue limitado a loopback.
+- Añadido aflyx migrate legacy-config <source>. La conversión valida rutas, token, precios, providers, MCP y límites; crea aflyx.jsonc con escritura atómica y permisos 0600; no sobrescribe aflyx.json/aflyx.jsonc existentes y no modifica el TOML original.
+- La migración de configuración es explícita y separada de la migración de SQLite.
+- Pendiente de integración operativa: aplicar automation allowlists/max_runtime/tick, daily budget, tools.max_steps/allowed_domains/auto_commit y MCP per-tool allowed_tools en los ejecutores vendor. Se preservan ya, pero la migración no afirma paridad hasta conectar esos controles.
+- Pruebas de conversión, round-trip y carga global añadidas; no ejecutadas. No se han ejecutado builds, tests, CI ni workflows.
