@@ -66,6 +66,8 @@ No se permite que el arranque importe datos de forma silenciosa. La migración d
 
 ### B0.4 — Seguridad única
 
+- Caveat actual de eventos: los adaptadores /v1/events usan la autenticación de proceso del servidor vendor y ya no consultan bearer/scopes del Store antiguo. La equivalencia granular de events:read todavía no está cerrada; no se declara paridad de scopes hasta integrar la política por identidad/recurso en B0.4.
+
 - Unificar la política legacy bearer/scopes con aflyx-server::auth, aflyx-core permissions/policy y aflyx-sandbox.
 - Definir identidad y permisos por usuario local, proyecto, sesión, agente, herramienta, plugin, workflow y recurso.
 - La política debe fallar cerrada y no puede debilitarse por overrides de configuración.
