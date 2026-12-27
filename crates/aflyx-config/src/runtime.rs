@@ -615,3 +615,46 @@ fn write_private_atomic(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
     if result.is_err() { let _ = fs::remove_file(&temporary); }
     result
 }
+
+
+/// Merge an overlay into this process-level settings document. Objects merge recursively; a
+/// value present in the higher-priority file replaces the lower-priority value.
+pub fn overlay(mut self, other: AflyxRuntime) -> AflyxRuntime {
+    let mut base = serde_json::to_value(self).unwrap_or(Value::Null);
+    let incoming = serde_json::to_value(other).unwrap_or(Value::Null);
+    merge_json(&mut base, incoming);
+    self = serde_json::from_value(base).unwrap_or_default();
+    self
+}
+
+fn merge_json(base: &mut Value, incoming: Value) {
+    match (base, incoming) {
+        (Value::Object(base), Value::Object(incoming)) => {
+            for (key, value) in incoming {
+                match base.get_mut(&key) {
+                    Some(existing) => merge_json(existing, value),
+                    None => { base.insert(key, value); }
+                }
+            }
+        }
+        (base, incoming) => *base = incoming,
+    }
+}
+
+/// Load only the global Aflyx extension. Project-level config cannot change process bind/database
+/// settings. aflyx.jsonc overlays aflyx.json, matching the vendor config precedence.
+pub fn load_global(config_dir: &Path) -> anyhow::Result<Option<AflyxRuntime>> {
+    let mut settings: Option<AflyxRuntime> = None;
+    for name in crate::discovery::NAMES {
+        let path = config_dir.join(name);
+        if let Some(crate::schema::Entry::Document { info, .. }) = crate::load::load_file(&path)? {
+            if let Some(extension) = info.aflyx {
+                settings = Some(match settings {
+                    Some(current) => current.overlay(extension),
+                    None => extension,
+                });
+            }
+        }
+    }
+    Ok(settings)
+}
