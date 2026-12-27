@@ -240,7 +240,7 @@ fn validate_automation_executables(
         "cd", "pwd", "echo", "printf", "test", "[", "true", "false", ":", "exit",
         "export", "unset", "set",
     ];
-    let mut allowed: HashSet<&str> = allowed_executables.iter()
+    let allowed: HashSet<&str> = allowed_executables.iter()
         .chain(allowed_termux_commands.iter())
         .map(String::as_str)
         .collect();
@@ -274,7 +274,7 @@ fn validate_automation_executables(
             .file_name()
             .and_then(|value| value.to_str())
             .unwrap_or(executable);
-        if BUILTINS.contains(&name) || allowed.remove(name) {
+        if BUILTINS.contains(&name) || allowed.contains(name) {
             continue;
         }
         if allowed_executables.iter().any(|value| value == name)
