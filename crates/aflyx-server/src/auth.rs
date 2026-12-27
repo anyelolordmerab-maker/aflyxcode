@@ -67,7 +67,7 @@ pub(crate) fn decode_credential(input: &str) -> Credentials {
     }
 }
 
-/// `auth_token` query (precedence) or `Authorization: Basic ...`.
+/// `auth_token` query (precedence), legacy `Authorization: Bearer ...`, or Basic credentials.
 pub(crate) fn credential_from_request(
     query: &[(String, String)],
     headers: &HeaderMap,
@@ -81,6 +81,15 @@ pub(crate) fn credential_from_request(
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
+    if let Some((scheme, token)) = auth.split_once(' ')
+        && scheme.eq_ignore_ascii_case("bearer")
+        && !token.trim().is_empty()
+    {
+        return Credentials {
+            username: USERNAME.to_string(),
+            password: token.trim().to_string(),
+        };
+    }
     if auth.len() > 5 && auth[..5].eq_ignore_ascii_case("basic") {
         let rest = &auth[5..];
         if rest.starts_with(|c: char| c.is_whitespace()) {
@@ -500,6 +509,9 @@ mod tests {
         assert!(!auth().authorized_request(&q, &h));
         let q = vec![("auth_token".to_string(), STANDARD.encode("aflyx:secret"))];
         assert!(auth().authorized_request(&q, &HeaderMap::new()));
+        let mut bearer = HeaderMap::new();
+        bearer.insert(header::AUTHORIZATION, HeaderValue::from_static("Bearer secret"));
+        assert!(auth().authorized_request(&[], &bearer));
         let q = vec![("auth_token".to_string(), STANDARD.encode("other:secret"))];
         assert!(!auth().authorized_request(&q, &HeaderMap::new()));
         assert!(!auth().authorized_request(&[], &HeaderMap::new()));
