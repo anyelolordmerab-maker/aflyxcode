@@ -1,18 +1,23 @@
 name: termux-tests
 
+# Reusable by the single consolidated verify workflow; direct dispatch is manual-only.
 on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Branch or commit to test
+        required: true
+        type: string
   workflow_dispatch:
-  schedule:
-    - cron: "0 6 * * *"
-  workflow_run:
-    workflows: ["verify"]
-    types: [completed]
-    branches: [integration3]
+    inputs:
+      ref:
+        description: Branch or commit to test
+        required: true
+        default: work/b0-runtime-unification-2026-12-27
+        type: string
 
-# Sin cancel-in-progress: una ejecución qemu completa calienta la caché;
-# cancelarla a mitad la deja siempre fría.
 concurrency:
-  group: termux-tests
+  group: termux-tests-${{ inputs.ref || github.ref }}
   cancel-in-progress: false
 
 permissions:
@@ -21,23 +26,20 @@ permissions:
 jobs:
   termux-qemu:
     name: termux aarch64 (tests con qemu)
-    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ inputs.ref || github.sha }}
 
-      # La compilación es nativa en el host (x86_64) apuntando al target
-      # aarch64-linux-android. Antes se compilaba TODO dentro del rootfs
-      # emulado: 5-15x más lento. Aquí qemu sólo EJECUTA los binarios.
+      # Compilar en el host para aarch64-linux-android; QEMU solo ejecuta los binarios.
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android
       - uses: Swatinem/rust-cache@v2
         with:
-          key: termux-cross-tests
+          key: termux-cross-tests-${{ inputs.ref || github.ref }}
       - name: Compilar la suite para aarch64/bionic en el host
         shell: bash
         env:
@@ -94,7 +96,6 @@ jobs:
             -e PREFIX=/data/data/com.termux/files/usr \
             termux/termux-docker:aarch64 bash -lc '
               set -euo pipefail
-              # Los binarios enlazados con el NDK piden /system/bin/linker64.
               mkdir -p /system/bin /system/lib64
               LINKER="$(find /ndk-sysroot/usr/lib/aarch64-linux-android -name linker64 -print -quit)"
               if [ -n "$LINKER" ]; then
