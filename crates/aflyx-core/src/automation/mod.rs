@@ -1679,7 +1679,7 @@ impl Automations {
         self.tick_at(self.clock.now()).await
     }
 
-    /// `nextWake(from)`: rows due by `from` that could not run are rechecked after at most MAX_SLEEP.
+    /// `nextWake(from)`: rows due by `from` that could not run are rechecked after at most the configured poll interval.
     fn next_wake(&self, from: i64) -> i64 {
         let at: Option<i64> = self
             .db
@@ -1807,7 +1807,7 @@ impl Automations {
                 lease.leading = false;
                 lease.checked = true;
             }
-            self.doorbell.wait(MAX_SLEEP).await;
+            self.doorbell.wait(self.max_sleep_ms).await;
             return Ok(());
         }
         if !leading {
@@ -1820,12 +1820,12 @@ impl Automations {
         }
         if !active {
             self.release_leader();
-            self.doorbell.wait(MAX_SLEEP).await;
+            self.doorbell.wait(self.max_sleep_ms).await;
             return Ok(());
         }
         // No timer tick or next-slot query for event-only databases; timer-only databases need no extra probe.
         if self.reconcile_watches(now).await > 0 && !self.has_active_rows(true) {
-            self.doorbell.wait(MAX_SLEEP).await;
+            self.doorbell.wait(self.max_sleep_ms).await;
             return Ok(());
         }
         let me = self.clone();
@@ -1847,7 +1847,7 @@ impl Automations {
         drop(heartbeat);
         if !self.has_active_rows(false) {
             self.release_leader();
-            self.doorbell.wait(MAX_SLEEP).await;
+            self.doorbell.wait(self.max_sleep_ms).await;
             return Ok(());
         }
         let wait = self.next_wake(now);
@@ -1868,7 +1868,7 @@ impl Automations {
         }
         let _release = Release(self.clone());
         loop {
-            // A failure in the loop's own work is logged and retried after MAX_SLEEP instead of ending the scheduler
+            // A failure in the loop's own work is logged and retried after the configured poll interval instead of ending the scheduler
             // for the life of the process (2.4.5, #68145).
             let failed = match std::panic::AssertUnwindSafe(self.iteration())
                 .catch_unwind()
