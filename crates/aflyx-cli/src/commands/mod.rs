@@ -71,6 +71,7 @@ pub async fn dispatch(global: &Global, inv: &Invocation) -> anyhow::Result<i32> 
         "acp" => crate::acp::run(global, input).await,
         "upgrade" => upgrade::upgrade(global, input).await,
         "migrate legacy" => migration::legacy(global, input).await,
+        "migrate legacy-config" => migration::legacy_config(global, input).await,
         "uninstall" => upgrade::uninstall(global, input).await,
         "debug paths" => debug_paths(global, input),
         "debug config" => debug_config(global).await,
