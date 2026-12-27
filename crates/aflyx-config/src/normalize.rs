@@ -577,7 +577,7 @@ pub fn normalize(input: &Value) -> NormalizeResult {
     }
 
     type Atomic = fn(&Value, Vec<String>, &mut Diags) -> Option<Value>;
-    let native_atomic: [(&str, Atomic); 14] = [
+    let native_atomic: [(&str, Atomic); 15] = [
         ("$schema", |v, p, d| decode_encoded::<String>(v, p, d)),
         ("shell", |v, p, d| decode_encoded::<String>(v, p, d)),
         ("default_agent", |v, p, d| decode_encoded::<String>(v, p, d)),
@@ -596,6 +596,7 @@ pub fn normalize(input: &Value) -> NormalizeResult {
         ("websearch", |v, p, d| decode_encoded::<WebSearch>(v, p, d)),
         ("worktree", |v, p, d| decode_encoded::<Worktree>(v, p, d)),
         ("warming", |v, p, d| decode_encoded::<Warming>(v, p, d)),
+        ("aflyx", |v, p, d| decode_encoded::<crate::runtime::AflyxRuntime>(v, p, d)),
     ];
     for (key, f) in native_atomic {
         let Some(raw) = input.get(key) else { continue };
