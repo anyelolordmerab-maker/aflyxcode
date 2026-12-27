@@ -797,6 +797,14 @@ mod legacy_event_tests {
         assert!(second.already_imported);
         assert_eq!(second.events_imported, 2);
 
+        let next = crate::events::append(
+            &destination,
+            "task.updated",
+            &serde_json::json!({ "id": "task-2" }),
+        )
+        .unwrap();
+        assert_eq!(next, 3);
+
         let original = rusqlite::Connection::open(&source).unwrap();
         let count: i64 = original.query_row("SELECT COUNT(*) FROM events", [], |row| row.get(0)).unwrap();
         assert_eq!(count, 2);
