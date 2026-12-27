@@ -802,3 +802,241 @@ mod legacy_event_tests {
         assert_eq!(count, 2);
     }
 }
+
+
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LegacyTaskImportReport {
+    pub source: String,
+    pub tasks_imported: u64,
+    pub dependencies_imported: u64,
+    pub already_imported: bool,
+}
+
+/// Semantically migrate the old task queue into the vendor task domain.
+/// This mapping belongs to orchestration, not storage: it owns task states and dependency edges.
+pub fn import_legacy_tasks(
+    destination: &Database,
+    source: &Path,
+) -> Result<LegacyTaskImportReport> {
+    anyhow::ensure!(source.is_file(), "legacy database does not exist: {}", source.display());
+    anyhow::ensure!(
+        destination.path.as_path() != Path::new(":memory:"),
+        "legacy task import requires a persistent destination database"
+    );
+    let source = source.canonicalize()?;
+    if destination.path.exists() {
+        let target = destination.path.canonicalize()?;
+        anyhow::ensure!(source != target, "source and destination databases must differ");
+    }
+    let source_key = source.to_string_lossy().into_owned();
+
+    destination.with(|connection| {
+        connection.execute(
+            "ATTACH DATABASE ?1 AS aflyx_legacy_tasks",
+            params![source_key],
+        )?;
+        Ok(())
+    })?;
+
+    let imported = destination.immediate(|connection| {
+        connection.execute_batch(
+            "CREATE TABLE IF NOT EXISTS aflyx_legacy_domain_imports (
+                source_path TEXT NOT NULL,
+                domain TEXT NOT NULL,
+                imported_at_ms INTEGER NOT NULL,
+                primary_count INTEGER NOT NULL,
+                relation_count INTEGER NOT NULL,
+                PRIMARY KEY(source_path, domain)
+            )",
+        )?;
+        let previous = connection
+            .query_row(
+                "SELECT primary_count, relation_count
+                 FROM aflyx_legacy_domain_imports
+                 WHERE source_path = ?1 AND domain = 'tasks'",
+                params![source_key],
+                |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
+            )
+            .optional()?;
+        if let Some((tasks, dependencies)) = previous {
+            return Ok(LegacyTaskImportReport {
+                source: source_key.clone(),
+                tasks_imported: tasks.max(0) as u64,
+                dependencies_imported: dependencies.max(0) as u64,
+                already_imported: true,
+            });
+        }
+
+        let has_tasks: bool = connection.query_row(
+            "SELECT EXISTS(
+                SELECT 1 FROM aflyx_legacy_tasks.sqlite_master
+                WHERE type = 'table' AND name = 'tasks'
+            )",
+            [],
+            |row| row.get(0),
+        )?;
+        if !has_tasks {
+            connection.execute(
+                "INSERT INTO aflyx_legacy_domain_imports
+                 (source_path, domain, imported_at_ms, primary_count, relation_count)
+                 VALUES (?1, 'tasks', ?2, 0, 0)",
+                params![source_key, aflyx_schema::id::now_ms() as i64],
+            )?;
+            return Ok(LegacyTaskImportReport {
+                source: source_key.clone(),
+                tasks_imported: 0,
+                dependencies_imported: 0,
+                already_imported: false,
+            });
+        }
+
+        let unsupported: i64 = connection.query_row(
+            "SELECT COUNT(*) FROM aflyx_legacy_tasks.tasks
+             WHERE state NOT IN ('queued', 'pending', 'running', 'succeeded', 'done', 'failed', 'cancelled')",
+            [],
+            |row| row.get(0),
+        )?;
+        anyhow::ensure!(
+            unsupported == 0,
+            "legacy task import found {unsupported} unsupported task states"
+        );
+
+        connection.execute_batch(
+            "INSERT INTO aflyx_task
+             (id, project_id, title, description, state, priority, worker_id, attempts,
+              max_attempts, budget_usd, output, error, lease_until, next_run_at,
+              time_created, time_updated)
+             SELECT id, project_id, title, description,
+                    CASE state
+                      WHEN 'queued' THEN 'pending'
+                      WHEN 'succeeded' THEN 'done'
+                      ELSE state
+                    END,
+                    priority, worker_id, attempts, max_attempts, budget_usd,
+                    output, error,
+                    CASE WHEN lease_until IS NULL THEN NULL ELSE lease_until * 1000 END,
+                    next_run_at * 1000,
+                    created_at * 1000,
+                    updated_at * 1000
+             FROM aflyx_legacy_tasks.tasks",
+        )?;
+
+        let has_dependencies: bool = connection.query_row(
+            "SELECT EXISTS(
+                SELECT 1 FROM aflyx_legacy_tasks.sqlite_master
+                WHERE type = 'table' AND name = 'task_dependencies'
+            )",
+            [],
+            |row| row.get(0),
+        )?;
+        if has_dependencies {
+            connection.execute_batch(
+                "INSERT INTO aflyx_task_dependency (task_id, depends_on)
+                 SELECT task_id, depends_on
+                 FROM aflyx_legacy_tasks.task_dependencies",
+            )?;
+        }
+
+        let tasks: i64 = connection.query_row(
+            "SELECT COUNT(*) FROM aflyx_legacy_tasks.tasks",
+            [],
+            |row| row.get(0),
+        )?;
+        let dependencies: i64 = if has_dependencies {
+            connection.query_row(
+                "SELECT COUNT(*) FROM aflyx_legacy_tasks.task_dependencies",
+                [],
+                |row| row.get(0),
+            )?
+        } else {
+            0
+        };
+        connection.execute(
+            "INSERT INTO aflyx_legacy_domain_imports
+             (source_path, domain, imported_at_ms, primary_count, relation_count)
+             VALUES (?1, 'tasks', ?2, ?3, ?4)",
+            params![source_key, aflyx_schema::id::now_ms() as i64, tasks, dependencies],
+        )?;
+
+        Ok(LegacyTaskImportReport {
+            source: source_key.clone(),
+            tasks_imported: tasks.max(0) as u64,
+            dependencies_imported: dependencies.max(0) as u64,
+            already_imported: false,
+        })
+    });
+
+    let detached = destination.with(|connection| {
+        connection.execute_batch("DETACH DATABASE aflyx_legacy_tasks")?;
+        Ok(())
+    });
+    match (imported, detached) {
+        (Ok(report), Ok(())) => Ok(report),
+        (Err(error), _) => Err(error),
+        (Ok(_), Err(error)) => Err(error.into()),
+    }
+}
+
+#[cfg(test)]
+mod legacy_task_tests {
+    use super::*;
+
+    #[test]
+    fn imports_legacy_tasks_into_vendor_schema_preserving_ids_and_relations() {
+        let directory = tempfile::tempdir().unwrap();
+        let source = directory.path().join("legacy-tasks.sqlite");
+        let destination_path = directory.path().join("vendor-tasks.sqlite");
+        let source_db = rusqlite::Connection::open(&source).unwrap();
+        source_db.execute_batch(
+            "CREATE TABLE tasks(
+                id TEXT PRIMARY KEY, project_id TEXT NOT NULL, title TEXT NOT NULL,
+                description TEXT NOT NULL, state TEXT NOT NULL, priority INTEGER NOT NULL,
+                worker_id TEXT, attempts INTEGER NOT NULL, max_attempts INTEGER NOT NULL,
+                budget_usd REAL NOT NULL, output TEXT, error TEXT, lease_until INTEGER,
+                next_run_at INTEGER NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+             );
+             CREATE TABLE task_dependencies(
+                task_id TEXT NOT NULL, depends_on TEXT NOT NULL,
+                PRIMARY KEY(task_id, depends_on)
+             );
+             INSERT INTO tasks VALUES
+                ('legacy-1','project','parent','desc','succeeded',4,NULL,1,3,2.5,'done',NULL,NULL,0,100,120),
+                ('legacy-2','project','child','desc','queued',3,NULL,0,2,5.0,NULL,NULL,NULL,0,110,130);
+             INSERT INTO task_dependencies VALUES ('legacy-2','legacy-1');",
+        ).unwrap();
+        drop(source_db);
+
+        let destination = Database::open(&destination_path, directory.path()).unwrap();
+        let first = import_legacy_tasks(&destination, &source).unwrap();
+        assert_eq!(first.tasks_imported, 2);
+        assert_eq!(first.dependencies_imported, 1);
+        assert!(!first.already_imported);
+
+        let parent: (String, i64, f64) = destination.with(|connection| {
+            connection.query_row(
+                "SELECT state, time_created, budget_usd FROM aflyx_task WHERE id='legacy-1'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+        }).unwrap();
+        assert_eq!(parent, ("done".to_string(), 100_000, 2.5));
+
+        let dependency: String = destination.with(|connection| {
+            connection.query_row(
+                "SELECT depends_on FROM aflyx_task_dependency WHERE task_id='legacy-2'",
+                [],
+                |row| row.get(0),
+            )
+        }).unwrap();
+        assert_eq!(dependency, "legacy-1");
+
+        let second = import_legacy_tasks(&destination, &source).unwrap();
+        assert!(second.already_imported);
+        assert_eq!(second.tasks_imported, 2);
+
+        let original = rusqlite::Connection::open(&source).unwrap();
+        let count: i64 = original.query_row("SELECT COUNT(*) FROM tasks", [], |row| row.get(0)).unwrap();
+        assert_eq!(count, 2);
+    }
+}
