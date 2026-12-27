@@ -45,7 +45,7 @@ pub async fn legacy(global: &Global, input: &Input) -> anyhow::Result<i32> {
         "events": {
             "imported": report.events.events_imported,
             "alreadyImported": report.events.already_imported,
-            "aggregate": "aflyx:legacy-events",
+            "aggregate": "aflyx:global-events",
             "sessionProjection": false
         },
         "pendingDomains": ["automations", "credentials", "configuration", "security"]
