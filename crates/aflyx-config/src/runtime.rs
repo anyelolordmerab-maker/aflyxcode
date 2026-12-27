@@ -592,7 +592,7 @@ pub fn migrate_legacy_file(source: &Path, destination: &Path) -> anyhow::Result<
 fn write_private_atomic(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
     let parent = path.parent().context("config destination has no parent directory")?;
     fs::create_dir_all(parent)?;
-    let temporary = parent.join(format!(".aflyx-config-migrate-{}.tmp", std::process::id()));
+    let temporary = parent.join(format!(".aflyx-config-migrate-{}-{}.tmp", std::process::id(), uuid::Uuid::new_v4()));
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -648,13 +648,19 @@ pub fn load_global(config_dir: &Path) -> anyhow::Result<Option<AflyxRuntime>> {
     let mut settings: Option<AflyxRuntime> = None;
     for name in crate::discovery::NAMES {
         let path = config_dir.join(name);
-        if let Some(crate::schema::Entry::Document { info, .. }) = crate::load::load_file(&path)? {
-            if let Some(extension) = info.aflyx {
-                settings = Some(match settings {
-                    Some(current) => current.overlay(extension),
-                    None => extension,
-                });
+        match crate::load::load_file(&path)? {
+            Some(crate::schema::Entry::Document { info, .. }) => {
+                if let Some(extension) = info.aflyx {
+                    settings = Some(match settings {
+                        Some(current) => current.overlay(extension),
+                        None => extension,
+                    });
+                }
             }
+            None if path.exists() => {
+                bail!("global vendor config exists but could not be parsed: {}", path.display());
+            }
+            None => {}
         }
     }
     Ok(settings)
