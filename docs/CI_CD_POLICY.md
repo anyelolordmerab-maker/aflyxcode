@@ -58,7 +58,7 @@ dispositivo Android/Termux físico ARM64/Bionic.
 
 ## Concurrencia, cancelación y coste
 
-- Las validaciones autorizadas se serializan con una cola explícita.
+- Las validaciones autorizadas se serializan con una única cola pendiente (queue: single); una ejecución activa no se cancela.
 - `cancel-in-progress: false`: una ejecución activa no se cancela por otra
   solicitud.
 - Se mantienen permisos mínimos `contents: read`.
