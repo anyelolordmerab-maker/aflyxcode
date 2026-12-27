@@ -1,60 +1,124 @@
 name: termux-tests
-
+# Compila SOLO el ejecutable de producto aflyx para Android/Bionic.
+# QEMU es opcional y no se presenta como prueba en un teléfono físico.
 on:
   workflow_dispatch:
-  schedule:
-    - cron: "0 6 * * *"
-  workflow_run:
-    workflows: ["verify"]
-    types: [completed]
-    branches: [integration3]
-
-# Sin cancel-in-progress: una ejecución qemu completa calienta la caché;
-# cancelarla a mitad la deja siempre fría.
-concurrency:
-  group: termux-tests
-  cancel-in-progress: false
-
+    inputs:
+      ref:
+        description: "Rama o SHA que se compilará"
+        required: false
+        default: ""
+        type: string
+      run_qemu:
+        description: "Ejecutar además la suite auxiliar en rootfs Termux emulado con QEMU"
+        required: true
+        default: false
+        type: boolean
 permissions:
   contents: read
-
+concurrency:
+  group: termux-validation-${{ inputs.ref || github.ref }}
+  cancel-in-progress: false
+  queue: max
 jobs:
-  termux-qemu:
-    name: termux aarch64 (tests con qemu)
-    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
+  build-product:
+    name: build AflyxCode product (aarch64 / Bionic)
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
-
-      # La compilación es nativa en el host (x86_64) apuntando al target
-      # aarch64-linux-android. Antes se compilaba TODO dentro del rootfs
-      # emulado: 5-15x más lento. Aquí qemu sólo EJECUTA los binarios.
+          ref: ${{ inputs.ref || github.ref }}
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android
       - uses: Swatinem/rust-cache@v2
         with:
-          key: termux-cross-tests
-      - name: Compilar la suite para aarch64/bionic en el host
+          shared-key: termux-product-aarch64
+          cache-workspace-crates: true
+          cache-on-failure: true
+      - name: Configure Android NDK linker
+        shell: bash
+        run: |
+          set -euo pipefail
+          NDK="${ANDROID_NDK_LATEST_HOME:-$(ls -d /usr/local/lib/android/sdk/ndk/* 2>/dev/null | sort -V | tail -1)}"
+          test -n "$NDK" || { echo "::error::Android NDK not found"; exit 1; }
+          TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          CLANG="$TOOLCHAIN/aarch64-linux-android24-clang"
+          test -x "$CLANG" || { echo "::error::NDK clang not found"; exit 1; }
+          {
+            echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$CLANG"
+            echo "CC_aarch64_linux_android=$CLANG"
+            echo "CXX_aarch64_linux_android=${CLANG}++"
+            echo "AR_aarch64_linux_android=$TOOLCHAIN/llvm-ar"
+          } >> "$GITHUB_ENV"
+      - name: Build only the AflyxCode product executable
+        run: cargo build --release --locked --bin aflyx --target aarch64-linux-android
+      - name: Verify Android ELF and package artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          BIN="target/aarch64-linux-android/release/aflyx"
+          test -s "$BIN" || { echo "::error::Missing product binary"; exit 1; }
+          file "$BIN"
+          file "$BIN" | grep -Eq 'ELF 64-bit.*ARM aarch64'
+          readelf -l "$BIN" | grep -F '/system/bin/linker64'
+          mkdir -p dist/aflyx-termux-aarch64
+          install -m 755 "$BIN" dist/aflyx-termux-aarch64/aflyx
+          {
+            echo "repository=${GITHUB_REPOSITORY}"
+            echo "commit=${GITHUB_SHA}"
+            echo "target=aarch64-linux-android"
+            echo "android_api=24"
+            rustc --version
+            cargo --version
+          } > dist/aflyx-termux-aarch64/BUILD-INFO.txt
+          (
+            cd dist/aflyx-termux-aarch64
+            sha256sum aflyx > SHA256SUMS
+            sha256sum -c SHA256SUMS
+          )
+      - uses: actions/upload-artifact@v7
+        with:
+          name: aflyx-product-termux-aarch64
+          path: dist/aflyx-termux-aarch64/*
+          if-no-files-found: error
+          retention-days: 7
+
+  qemu:
+    name: auxiliary Termux rootfs tests (QEMU; emulated)
+    if: ${{ inputs.run_qemu }}
+    needs: build-product
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: termux-qemu-tests
+          cache-workspace-crates: true
+          cache-on-failure: true
+      - name: Compile Android/Bionic test executables on the host
         shell: bash
         env:
           CARGO_TARGET_DIR: target/aarch64-linux-android
         run: |
           set -euo pipefail
           NDK="${ANDROID_NDK_LATEST_HOME:-$(ls -d /usr/local/lib/android/sdk/ndk/* 2>/dev/null | sort -V | tail -1)}"
-          test -n "$NDK" || { echo "::error::NDK de Android no encontrado"; exit 1; }
+          test -n "$NDK" || { echo "::error::Android NDK not found"; exit 1; }
           TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
           CLANG="$TOOLCHAIN/aarch64-linux-android24-clang"
-          test -x "$CLANG" || { echo "::error::clang del NDK no encontrado"; exit 1; }
+          test -x "$CLANG" || { echo "::error::NDK clang not found"; exit 1; }
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CLANG"
           export CC_aarch64_linux_android="$CLANG"
           export CXX_aarch64_linux_android="${CLANG}++"
           export AR_aarch64_linux_android="$TOOLCHAIN/llvm-ar"
-          cargo test --locked --all-targets --target aarch64-linux-android --no-run \
-            --message-format=json | tee /tmp/cargo-test-messages.json
+          cargo test --locked --workspace --all-targets --target aarch64-linux-android --no-run --message-format=json | tee /tmp/cargo-test-messages.json
           python3 - <<'PY'
           import json
           from pathlib import Path
@@ -71,14 +135,27 @@ jobs:
           with open('.testbins', 'w') as out:
               for exe in sorted(set(bins)):
                   out.write(str(Path(exe).resolve().relative_to(root)) + '\n')
-          print(f'{len(set(bins))} binarios de test compilados')
+          print(f'{len(set(bins))} test executables compiled')
           PY
-          test -s .testbins || { echo "::error::no se generaron binarios de test"; exit 1; }
-
-      - name: Registrar emulador qemu en binfmt
+          test -s .testbins || { echo "::error::No test executables were generated"; exit 1; }
+      - name: Register QEMU binfmt
         run: docker run --rm --privileged aptman/qus -s -- -p aarch64 arm
+      - name: Provide deterministic Android getprop shim for the emulator
+        shell: bash
+        run: |
+          cat > "$RUNNER_TEMP/termux-getprop" <<'SH'
+          #!/bin/sh
+          case "${1:-}" in
+            ro.build.version.sdk) echo 35 ;;
+            ro.build.version.release) echo 15 ;;
+            ro.product.cpu.abi) echo arm64-v8a ;;
+            ro.product.model) echo GitHub-QEMU-Termux ;;
+            *) exit 0 ;;
+          esac
+          SH
+          chmod 755 "$RUNNER_TEMP/termux-getprop"
 
-      - name: Ejecutar los tests dentro del rootfs Termux
+      - name: Run tests in emulated Termux rootfs
         shell: bash
         run: |
           set -euo pipefail
@@ -88,13 +165,13 @@ jobs:
             --platform linux/arm64 \
             -v "$PWD:/work" \
             -v "$PWD:/home/runner/work/aflyxcode/aflyxcode" \
+            -v "$RUNNER_TEMP/termux-getprop:/data/data/com.termux/files/usr/opt/aosp/bin/getprop:ro" \
             -v "$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot:/ndk-sysroot:ro" \
             -w /home/runner/work/aflyxcode/aflyxcode \
             -e LD_LIBRARY_PATH=/data/data/com.termux/files/usr/lib \
             -e PREFIX=/data/data/com.termux/files/usr \
             termux/termux-docker:aarch64 bash -lc '
               set -euo pipefail
-              # Los binarios enlazados con el NDK piden /system/bin/linker64.
               mkdir -p /system/bin /system/lib64
               LINKER="$(find /ndk-sysroot/usr/lib/aarch64-linux-android -name linker64 -print -quit)"
               if [ -n "$LINKER" ]; then
@@ -111,5 +188,5 @@ jobs:
                 echo "==> $bin"
                 "/work/$bin" --test-threads=1
               done < /work/.testbins
-              echo "OK: $total binarios de test ejecutados en Termux/aarch64"
+              echo "OK: $total test executables ran in emulated Termux/aarch64"
             '

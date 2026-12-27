@@ -6,8 +6,8 @@ automatizaciones. Está pensado para funcionar igual en escritorio y en Android/
 
 ## Binarios
 
-- `aflyx`: interfaz completa de línea de comandos y TUI interactiva.
-- `aflyxd`: daemon/servidor local de AflyxCode con API HTTP, workflows y automatizaciones.
+- aflyx: interfaz completa de línea de comandos y TUI interactiva.
+- aflyxd: componente daemon/servidor que permanece separado durante la migración del vendor; no se fusiona dentro del ejecutable de producto aflyx.
 
 ## Capacidades principales
 
@@ -30,32 +30,32 @@ cargo test --all-targets
 cargo build --release --bins
 ```
 
+La política de CI y la validación física en Termux están descritas en
+[CI y validación real en Termux](docs/CI_AND_TERMUX_VALIDATION.md).
+
 ## Uso rápido
 
 ```bash
 # TUI interactiva
 aflyx
-
 # Ayuda de la CLI
 aflyx --help
-
 # Verificar entorno del daemon
 aflyxd doctor
-
 # Levantar el servidor local de AflyxCode
 aflyx serve
 ```
 
-En Termux, instala los binarios compilados para `aarch64-linux-android` y colócalos
-en `$PREFIX/bin` o en un directorio bajo `$HOME`; no es necesario root.
+En Termux, instala los binarios compilados para aarch64-linux-android y colócalos
+en $PREFIX/bin o en un directorio bajo $HOME; no es necesario root.
 
 ## Datos y configuración
 
-AflyxCode usa su propio espacio de configuración y datos (`AFLYX_CONFIG_DIR`,
-`~/.config/aflyx`, `~/.local/share/aflyx`). Los tokens y credenciales no deben
+AflyxCode usa su propio espacio de configuración y datos (AFLYX_CONFIG_DIR,
+~/.config/aflyx, ~/.local/share/aflyx). Los tokens y credenciales no deben
 incluirse en el repositorio.
 
 ## Licencia
 
 MIT. Incluye componentes de terceros bajo licencias permisivas; consulta
-`THIRD_PARTY_NOTICES.md` y la carpeta `licenses/`.
+THIRD_PARTY_NOTICES.md y la carpeta licenses/.

@@ -1,117 +1,54 @@
 name: verify
-
+# Validación deliberada: nunca por cada push ni evento de PR.
 on:
-  pull_request:
   workflow_dispatch:
     inputs:
       ref:
-        description: "Rama o SHA a verificar (lanzar antes el workflow `preflight`)"
-        required: true
-        default: integration3
-
+        description: "Rama o SHA que se validará"
+        required: false
+        default: ""
+        type: string
 permissions:
   contents: read
-
 concurrency:
-  group: verify-${{ github.ref }}
-  cancel-in-progress: true
-
+  group: verify-${{ inputs.ref || github.ref }}
+  cancel-in-progress: false
+  queue: max
 env:
   CARGO_INCREMENTAL: "0"
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
   CARGO_PROFILE_DEV_CODEGEN_UNITS: "256"
   CARGO_PROFILE_TEST_CODEGEN_UNITS: "256"
-
+  CARGO_TERM_COLOR: always
 jobs:
   tests:
-    name: test (${{ matrix.name }})
+    name: ${{ matrix.group }}
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: orchestration
-            package: aflyx-orchestration
-            build: cargo test --locked -p aflyx-orchestration --lib --no-run
-            test: timeout -k 5s 180s cargo test --locked -p aflyx-orchestration --lib
-          - name: sandbox2
-            package: aflyx-sandbox
-            build: cargo test --locked -p aflyx-sandbox --lib --no-run
-            test: timeout -k 5s 180s cargo test --locked -p aflyx-sandbox --lib
-          - name: core
-            package: aflyx-core
-            build: cargo test --locked -p aflyx-core --lib --no-run
-            test: timeout -k 5s 180s cargo test --locked -p aflyx-core --lib project_context
-          - name: lsp
-            package: aflyx-lsp
-            build: cargo test --locked -p aflyx-lsp --lib --test lsp_flow --no-run
-            test: timeout -k 5s 180s cargo test --locked -p aflyx-lsp --lib --test lsp_flow
-          - name: mcp
-            package: aflyx-mcp
-            build: cargo test --locked -p aflyx-mcp --lib --test stdio --no-run
-            test: timeout -k 5s 180s cargo test --locked -p aflyx-mcp --lib --test stdio
-          - name: server
-            package: aflyx-server
-            build: cargo test --locked -p aflyx-server --test stream --test orchestration --test lsp --no-run
-            test: timeout -k 5s 180s cargo test --locked -p aflyx-server --test stream --test orchestration --test lsp
-          - name: backend
-            package: aflyx-backend
-            build: cargo test --locked -p aflyx-backend --test client_mcp --test credential_events --test v2_2_5 --test workflows --no-run
-            test: timeout -k 5s 180s cargo test --locked -p aflyx-backend --test client_mcp --test credential_events --test v2_2_5 --test workflows
-          - name: cli
-            package: aflyx-cli
-            build: cargo test --locked -p aflyx-cli --test security --test lsp --test golden --test review --no-run
-            test: timeout -k 5s 180s cargo test --locked -p aflyx-cli --test security --test lsp --test golden --test review
-          - name: review
-            package: aflyx-review
-            build: cargo test --locked -p aflyx-review --no-run
-            test: timeout -k 5s 120s cargo test --locked -p aflyx-review
-          - name: tui
-            package: aflyx-tui
-            build: cargo test --locked -p aflyx-tui --lib --no-run
-            test: timeout -k 5s 120s cargo test --locked -p aflyx-tui --lib home_
-          - name: orchestration2
-            package: aflyx-cli
-            build: cargo test --locked -p aflyx-cli --test orchestration --no-run
-            test: timeout -k 5s 180s cargo test --locked -p aflyx-cli --test orchestration
-          - name: visual-workflows
-            package: aflyx-tui
-            build: cargo test --locked -p aflyx-tui --lib --no-run
-            test: |
-              timeout -k 5s 120s cargo test --locked -p aflyx-tui --lib orchestration_tests
-              timeout -k 5s 120s cargo test --locked -p aflyx-tui --lib workflow_canvas
-              timeout -k 5s 120s cargo test --locked -p aflyx-tui --lib policy_editor
-          - name: binaries
-            package: workspace
-            build: cargo build --locked --workspace --bins
-            test: echo "binaries compiled"
+        group: [core, runtime, interfaces, binaries]
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref || github.ref }}
-
       - uses: dtolnay/rust-toolchain@stable
-
+        with:
+          components: rustfmt
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: aflyx-rust
-          # Un solo job guarda la caché de dependencias; aunque los tests
-          # fallen, las dependencias compiladas ya sirven a la siguiente corrida.
-          save-if: ${{ matrix.name == 'server' }}
+          shared-key: verify-${{ matrix.group }}
+          cache-workspace-crates: true
           cache-on-failure: true
-
       - name: Fast linker (mold)
         shell: bash
-        # Va después de rust-cache para no alterar la clave compartida.
         run: |
           set -euo pipefail
           if ! command -v mold >/dev/null 2>&1; then
-            sudo apt-get install -y -qq mold || {
-              sudo apt-get update -qq
-              sudo apt-get install -y -qq mold
-            }
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq mold
           fi
           sudo ln -sf "$(command -v mold)" /usr/local/bin/ld.mold
           cat > "$RUNNER_TEMP/mold-cc" <<'EOF'
@@ -120,15 +57,6 @@ jobs:
           EOF
           chmod +x "$RUNNER_TEMP/mold-cc"
           echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=$RUNNER_TEMP/mold-cc" >> "$GITHUB_ENV"
-
-      - name: Build test binaries
+      - name: Ejecutar grupo de validación
         shell: bash
-        run: |
-          set -euo pipefail
-          ${{ matrix.build }}
-
-      - name: Run tests
-        shell: bash
-        run: |
-          set -euo pipefail
-          ${{ matrix.test }}
+        run: bash .github/scripts/verify-group.sh "${{ matrix.group }}"

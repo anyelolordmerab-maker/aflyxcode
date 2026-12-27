@@ -1,57 +1,43 @@
 name: preflight
-
-# Gate rápido (sin código máquina, solo checks): lista TODOS los errores de
-# compilación estáticos y de tests que harían fallar verify antes de lanzarlo.
+# Análisis estático y cargo check: ejecución explícita, nunca por push automático.
 on:
   workflow_dispatch:
     inputs:
       ref:
-        description: Ref a verificar
+        description: "Rama o SHA que se analizará"
         required: false
-        default: integration3
+        default: ""
         type: string
-  push:
-    branches:
-      - 'integration**'
-
 permissions:
   contents: read
-
 concurrency:
-  group: preflight-${{ github.ref }}
-  cancel-in-progress: true
-
+  group: preflight-${{ inputs.ref || github.ref }}
+  cancel-in-progress: false
+  queue: max
 env:
   CARGO_INCREMENTAL: "0"
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
   CARGO_PROFILE_DEV_CODEGEN_UNITS: "256"
   CARGO_PROFILE_TEST_CODEGEN_UNITS: "256"
-
 jobs:
   preflight:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref || github.ref }}
-
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
-
       - uses: Swatinem/rust-cache@v2
         with:
-          # Reutiliza la caché de dependencias de verify, pero no la guarda:
-          # preflight solo genera metadata (check) y no debe envenenar la caché
-          # que usan los jobs de tests para enlazar.
-          shared-key: aflyx-rust
-          save-if: "false"
-
+          shared-key: aflyx-preflight
+          cache-workspace-crates: true
+          cache-on-failure: true
       - name: Formato
         run: cargo fmt --all --check
-
       - name: Preflight estático y cargo check
         shell: bash
         run: bash .github/scripts/preflight.sh
