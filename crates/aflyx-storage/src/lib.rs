@@ -6,6 +6,7 @@ pub mod codemode_repl;
 pub mod db;
 pub mod failure;
 pub mod kv;
+pub mod legacy_import;
 pub mod migrate;
 pub mod projector;
 pub mod session;
