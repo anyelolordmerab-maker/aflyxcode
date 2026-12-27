@@ -103,6 +103,9 @@ impl aflyx_server::NativeBackend for Engine {
     }
 
     fn publish_event(&self, kind: &str, data: serde_json::Value) {
+        if let Err(error) = aflyx_orchestration::events::append(&self.app.db, kind, &data) {
+            tracing::warn!(kind, error = %error, "failed to persist global domain event");
+        }
         self.app.bus.publish(kind, data, None);
     }
 
