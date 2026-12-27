@@ -3,23 +3,28 @@ name: preflight
 # Gate rápido (sin código máquina, solo checks): lista TODOS los errores de
 # compilación estáticos y de tests que harían fallar verify antes de lanzarlo.
 on:
+  # Gate manual: no se ejecuta automáticamente por pushes a ramas integration*.
   workflow_dispatch:
     inputs:
+      confirm:
+        description: "Confirmo que autorizo ejecutar preflight y consumir minutos de Actions."
+        type: boolean
+        required: true
+        default: false
       ref:
         description: Ref a verificar
-        required: false
+        required: true
         default: integration3
         type: string
-  push:
-    branches:
-      - 'integration**'
 
 permissions:
   contents: read
 
+# Una validación activa no se cancela; las autorizadas esperan en cola.
 concurrency:
-  group: preflight-${{ github.ref }}
-  cancel-in-progress: true
+  group: preflight-authorized
+  queue: max
+  cancel-in-progress: false
 
 env:
   CARGO_INCREMENTAL: "0"
@@ -30,6 +35,7 @@ env:
 
 jobs:
   preflight:
+    if: ${{ inputs.confirm == true }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:

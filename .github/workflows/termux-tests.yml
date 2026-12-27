@@ -1,18 +1,24 @@
 name: termux-tests
 
 on:
+  # QEMU/Termux consume muchos minutos: exclusivamente bajo autorización manual.
   workflow_dispatch:
-  schedule:
-    - cron: "0 6 * * *"
-  workflow_run:
-    workflows: ["verify"]
-    types: [completed]
-    branches: [integration3]
+    inputs:
+      confirm:
+        description: "Confirmo que autorizo la suite QEMU Termux/aarch64 (hasta 90 min)."
+        type: boolean
+        required: true
+        default: false
+      ref:
+        description: "Rama o SHA exacto que se probará."
+        type: string
+        required: true
+        default: integration3
 
-# Sin cancel-in-progress: una ejecución qemu completa calienta la caché;
-# cancelarla a mitad la deja siempre fría.
+# Una suite Termux activa no se cancela y las siguientes autorizadas esperan.
 concurrency:
-  group: termux-tests
+  group: termux-tests-authorized
+  queue: max
   cancel-in-progress: false
 
 permissions:
@@ -21,13 +27,13 @@ permissions:
 jobs:
   termux-qemu:
     name: termux aarch64 (tests con qemu)
-    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
+    if: ${{ inputs.confirm == true }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ inputs.ref || github.sha }}
 
       # La compilación es nativa en el host (x86_64) apuntando al target
       # aarch64-linux-android. Antes se compilaba TODO dentro del rootfs

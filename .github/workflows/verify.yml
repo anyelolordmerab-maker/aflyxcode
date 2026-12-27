@@ -1,20 +1,28 @@
 name: verify
 
 on:
-  pull_request:
+  # No se ejecuta por abrir/sincronizar PR ni por push.
   workflow_dispatch:
     inputs:
+      confirm:
+        description: "Confirmo que autorizo consumir minutos de Actions para la suite completa."
+        type: boolean
+        required: true
+        default: false
       ref:
-        description: "Rama o SHA a verificar (lanzar antes el workflow `preflight`)"
+        description: "Rama o SHA exacto que se verificará."
+        type: string
         required: true
         default: integration3
 
 permissions:
   contents: read
 
+# Serializa validaciones y conserva las pendientes; nunca cancela una en curso.
 concurrency:
-  group: verify-${{ github.ref }}
-  cancel-in-progress: true
+  group: verify-authorized
+  queue: max
+  cancel-in-progress: false
 
 env:
   CARGO_INCREMENTAL: "0"
@@ -25,6 +33,7 @@ env:
 
 jobs:
   tests:
+    if: ${{ inputs.confirm == true }}
     name: test (${{ matrix.name }})
     runs-on: ubuntu-latest
     timeout-minutes: 12
@@ -62,24 +71,19 @@ jobs:
             test: timeout -k 5s 180s cargo test --locked -p aflyx-backend --test client_mcp --test credential_events --test v2_2_5 --test workflows
           - name: cli
             package: aflyx-cli
-            build: cargo test --locked -p aflyx-cli --test security --test lsp --test golden --test review --no-run
-            test: timeout -k 5s 180s cargo test --locked -p aflyx-cli --test security --test lsp --test golden --test review
+            # Agrupa todos los targets de CLI en un runner y reutiliza target/.
+            build: cargo test --locked -p aflyx-cli --test security --test lsp --test golden --test review --test orchestration --no-run
+            test: timeout -k 5s 180s cargo test --locked -p aflyx-cli --test security --test lsp --test golden --test review && timeout -k 5s 180s cargo test --locked -p aflyx-cli --test orchestration
           - name: review
             package: aflyx-review
             build: cargo test --locked -p aflyx-review --no-run
             test: timeout -k 5s 120s cargo test --locked -p aflyx-review
           - name: tui
             package: aflyx-tui
-            build: cargo test --locked -p aflyx-tui --lib --no-run
-            test: timeout -k 5s 120s cargo test --locked -p aflyx-tui --lib home_
-          - name: orchestration2
-            package: aflyx-cli
-            build: cargo test --locked -p aflyx-cli --test orchestration --no-run
-            test: timeout -k 5s 180s cargo test --locked -p aflyx-cli --test orchestration
-          - name: visual-workflows
-            package: aflyx-tui
+            # Un solo harness compilado; ejecuta todos los filtros previos.
             build: cargo test --locked -p aflyx-tui --lib --no-run
             test: |
+              timeout -k 5s 120s cargo test --locked -p aflyx-tui --lib home_
               timeout -k 5s 120s cargo test --locked -p aflyx-tui --lib orchestration_tests
               timeout -k 5s 120s cargo test --locked -p aflyx-tui --lib workflow_canvas
               timeout -k 5s 120s cargo test --locked -p aflyx-tui --lib policy_editor
@@ -96,10 +100,9 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: aflyx-rust
-          # Un solo job guarda la caché de dependencias; aunque los tests
-          # fallen, las dependencias compiladas ya sirven a la siguiente corrida.
-          save-if: ${{ matrix.name == 'server' }}
+          # Cada shard conserva su propio target/ y evita una caché común parcial.
+          shared-key: aflyx-rust-${{ matrix.name }}
+          save-if: true
           cache-on-failure: true
 
       - name: Fast linker (mold)

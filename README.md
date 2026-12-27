@@ -49,6 +49,12 @@ aflyx serve
 En Termux, instala los binarios compilados para `aarch64-linux-android` y colócalos
 en `$PREFIX/bin` o en un directorio bajo `$HOME`; no es necesario root.
 
+## CI/CD y validaciones
+
+La política de ejecución y los procedimientos de autorización, caché y optimización
+están documentados en [docs/CI_CD_POLICY.md](docs/CI_CD_POLICY.md). Las suites de
+desarrollo y Termux no se ejecutan automáticamente por cada push o pull request.
+
 ## Datos y configuración
 
 AflyxCode usa su propio espacio de configuración y datos (`AFLYX_CONFIG_DIR`,
