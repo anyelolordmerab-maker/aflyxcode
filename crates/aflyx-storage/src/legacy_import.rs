@@ -92,9 +92,9 @@ pub fn import_legacy_database(
 
         let mut total_rows = 0u64;
         for table in &tables {
-            let escaped = table.replace('"', """");
+            let escaped = table.replace('"', "\"\"");
             let archived = format!("aflyx_legacy_{table}");
-            let archived_escaped = archived.replace('"', """");
+            let archived_escaped = archived.replace('"', "\"\"");
             let exists: bool = connection.query_row(
                 "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
                 params![archived],
