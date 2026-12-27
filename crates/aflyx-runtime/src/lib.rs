@@ -81,7 +81,7 @@ pub async fn serve(
         {
             let token = std::env::var(variable)
                 .map_err(|_| anyhow::anyhow!("{variable} is required by the migrated server config"))?;
-            anyhow::ensure!(token.len() >= 32, "{variable} must contain at least 32 characters");
+            anyhow::ensure!(token.len() >= 32 && token.bytes().all(|byte| byte.is_ascii_graphic()), "{variable} must contain at least 32 printable characters");
             options.password = Some(token);
         }
         if options.cwd.is_none()
