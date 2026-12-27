@@ -60,7 +60,7 @@ fn manual() -> bool {
 
 /// The loop re-reads the table at least this often, so clock jumps and missed doorbells are caught.
 pub const MAX_SLEEP: i64 = 30_000;
-const DEFAULT_AUTOMATION_RUNTIME_MS: u64 = 600_000;
+const DEFAULT_AUTOMATION_RUNTIME_MS: u64 = 30_000;
 pub const LEADER_KEY: &str = "automation:leader";
 pub const LEADER_TTL: i64 = 2 * MAX_SLEEP;
 /// How long a due automation waits before its location's flag is read again, while automations are off there.
