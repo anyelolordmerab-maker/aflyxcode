@@ -25,7 +25,8 @@ pub struct LegacyImportReport {
 ///
 /// The operation is atomic in the destination database and idempotent by canonical source path.
 /// Existing destination tables are never overwritten. The original database remains untouched.
-/// Row values and source schema definitions are archived; indexes, triggers and constraints are not\n/// recreated on archive tables. A later domain migration must map rows into vendor tables explicitly.
+/// Row values and source schema definitions are archived; indexes, triggers and constraints are not
+/// recreated on archive tables. A later domain migration must map rows into vendor tables explicitly.
 pub fn import_legacy_database(
     destination: &Database,
     source: &Path,
@@ -194,7 +195,17 @@ mod tests {
                 )
             })
             .unwrap();
-        assert_eq!(archived, "preserve me");\n        let schema_sql: String = destination\n            .with(|connection| {\n                connection.query_row(\n                    "SELECT sql FROM aflyx_legacy_schema WHERE name='tasks'",\n                    [],\n                    |row| row.get(0),\n                )\n            })\n            .unwrap();\n        assert!(schema_sql.contains("CREATE TABLE tasks"));
+        assert_eq!(archived, "preserve me");
+        let schema_sql: String = destination
+            .with(|connection| {
+                connection.query_row(
+                    "SELECT sql FROM aflyx_legacy_schema WHERE name='tasks'",
+                    [],
+                    |row| row.get(0),
+                )
+            })
+            .unwrap();
+        assert!(schema_sql.contains("CREATE TABLE tasks"));
 
         let second = import_legacy_database(&destination, &source).unwrap();
         assert!(second.already_imported);
