@@ -23,9 +23,9 @@ pub const TIMEOUT_MS: u64 = 30_000;
 const MAX_OUTPUT_BYTES: usize = 32 * 1024;
 
 /// `CODE_LIMITS`: 30 s and 32 KB of output; no tool call cap since 2.4.1 (#65236).
-pub fn code_limits() -> ExecutionLimits {
+pub fn code_limits(timeout_ms: u64) -> ExecutionLimits {
     ExecutionLimits {
-        timeout_ms: Some(TIMEOUT_MS as f64),
+        timeout_ms: Some(timeout_ms as f64),
         max_tool_calls: None,
         max_output_bytes: Some(MAX_OUTPUT_BYTES as f64),
     }
@@ -502,7 +502,7 @@ pub async fn run(
     .await
     {
         Ok(outcome) => outcome,
-        Err(_) => Ok(Outcome::failed(format!("Timed out after {TIMEOUT_MS}ms"))),
+        Err(_) => Ok(Outcome::failed(format!("Timed out after {}ms", automations.max_runtime_ms()))),
     }
 }
 
@@ -606,7 +606,7 @@ async fn run_once(
             &paths,
             globals,
             &rules,
-            code_limits(),
+            code_limits(automations.max_runtime_ms()),
         ),
     )
     .await;
