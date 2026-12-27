@@ -175,6 +175,7 @@ dependencies = [
  "aflyx-persistent-pty",
  "aflyx-plugin",
  "aflyx-review",
+ "aflyx-runtime",
  "aflyx-sandbox",
  "aflyx-schema",
  "aflyx-server",
@@ -524,6 +525,18 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+]
+
+[[package]]
+name = "aflyx-runtime"
+version = "2.4.6"
+dependencies = [
+ "aflyx-backend",
+ "aflyx-core",
+ "aflyx-server",
+ "aflyx-storage",
+ "aflyx-util",
+ "anyhow",
 ]
 
 [[package]]
