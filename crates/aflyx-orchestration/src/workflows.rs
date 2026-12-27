@@ -1235,6 +1235,28 @@ actions:
     }
 
     #[test]
+    fn workflow_bundle_import_is_atomic_and_requires_fresh_approval() {
+        let db = Database::memory().unwrap();
+        let invalid = "name: bad\ntrigger: {type: manual}\nactions: []".to_string();
+        assert!(import_workflow_specs(
+            &db,
+            &[(SPEC.to_string(), String::new()), (invalid, String::new())],
+        ).is_err());
+        assert!(list_workflows(&db).unwrap().is_empty());
+
+        let ids = import_workflow_specs(
+            &db,
+            &[(SPEC.to_string(), String::new())],
+        ).unwrap();
+        assert_eq!(ids.len(), 1);
+        let workflow = get_workflow(&db, &ids[0]).unwrap().unwrap();
+        assert!(!workflow.approved);
+        assert!(!workflow.enabled);
+        assert_eq!(workflow.revision, 1);
+        assert_eq!(list_workflow_versions(&db, &workflow.id, 10).unwrap().len(), 1);
+    }
+
+    #[test]
     fn validation_approval_and_schedule_are_durable() {
         let db = Database::memory().unwrap();
         assert!(
