@@ -606,7 +606,7 @@ pub fn convert_legacy_toml(
             mcp_servers_migrated: config.mcp_servers.len(),
             enabled_provider: enabled_provider.map(|provider| provider.name.clone()),
             warnings: vec![
-                "MCP exact tool allowlists, automation execution allowlists, daily budgets and auto_commit are preserved in the Aflyx extension; their enforcement adapters remain part of B0.3.".into()
+                "MCP exact tool allowlists, daily budgets and auto_commit are preserved in the Aflyx extension; their enforcement adapters remain part of B0.3.".into()
             ],
         },
     ))
