@@ -158,8 +158,7 @@ async fn run_plain(
             _ = wait_for_signal() => {}
         }
         server.shutdown().await;
-        rt.app.plugins.shutdown().await;
-        rt.app.model_transport.shutdown().await;
+        runtime::shutdown(&rt).await;
         return Ok(0);
     }
     crate::term::write_stdout(&format!("server listening on {url}\n"));
