@@ -4,10 +4,11 @@
 //! The command is approved once at creation, while the user is present, with the same requests the shell tool would
 //! make for it (`ShellPermissions.requests` with `once`: nothing is saved as a pattern, and a command whose
 //! subcommands the scanner finds no resource for is asked as itself). Runs never recheck permissions; pause or
-//! delete the automation to stop them. A run starts the command with no timeout and advances the automation as soon
+//! delete the automation to stop them. A run starts the command with the configured runtime cap and advances the automation as soon
 //! as it launches, so the next slot or event can start before it exits; when it exits, its exit code and output tail
 //! become the automation's last output (`Exit code: N\n...`), unless a newer run or a pause got there first.
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -17,6 +18,7 @@ use aflyx_schema::types::SessionInfo;
 use aflyx_tools::file_access::{self, Kind};
 use aflyx_tools::host::ShellInvocation;
 use aflyx_tools::shell::{parse, select};
+use aflyx_tools::shell::scan::{self, Dialect, ScanOutcome};
 
 use super::{AutomationError, Automations, Invocation, matches_author};
 use crate::permission::AssertInput;
@@ -228,7 +230,79 @@ impl Started {
 
 /// `AutomationShell.start`: starts the stored command in `directory`, under the session's environment and the
 /// `shell.create.before` hooks, which can set the environment while the command, its working directory and shell
-/// stay fixed, with no timeout. Approved once at creation; runs intentionally don't recheck permissions.
+fn validate_automation_executables(
+    command: &str,
+    shell: &str,
+    allowed_executables: &[String],
+    allowed_termux_commands: &[String],
+) -> Result<(), String> {
+    const BUILTINS: &[&str] = &[
+        "cd", "pwd", "echo", "printf", "test", "[", "true", "false", ":", "exit",
+        "export", "unset", "set",
+    ];
+    let mut allowed: HashSet<&str> = allowed_executables.iter()
+        .chain(allowed_termux_commands.iter())
+        .map(String::as_str)
+        .collect();
+    let shell_name = Path::new(shell).file_name().and_then(|value| value.to_str()).unwrap_or(shell);
+    let outcome = if shell_name.to_ascii_lowercase().contains("powershell")
+        || shell_name.to_ascii_lowercase().contains("pwsh")
+    {
+        scan::scan_powershell(command)
+    } else {
+        let dialect = match shell_name.to_ascii_lowercase().as_str() {
+            "zsh" => Dialect::Zsh,
+            "sh" | "dash" => Dialect::Posix,
+            _ => Dialect::Bash,
+        };
+        scan::scan(command, dialect)
+    };
+    let commands = match outcome {
+        ScanOutcome::Scanned(commands) => commands,
+        ScanOutcome::Opaque(reason) => {
+            return Err(format!("automation shell command is not statically verifiable: {}", reason.as_str()));
+        }
+    };
+    for command in commands {
+        let executable = command.words.iter().find(|word| {
+            !word.split_once('=').is_some_and(|(name, _)| {
+                !name.is_empty() && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+            })
+        });
+        let Some(executable) = executable else { continue };
+        let name = Path::new(executable)
+            .file_name()
+            .and_then(|value| value.to_str())
+            .unwrap_or(executable);
+        if BUILTINS.contains(&name) || allowed.remove(name) {
+            continue;
+        }
+        if allowed_executables.iter().any(|value| value == name)
+            || allowed_termux_commands.iter().any(|value| value == name)
+        {
+            continue;
+        }
+        return Err(format!("automation executable is not allowlisted: {name}"));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod executable_allowlist_tests {
+    use super::*;
+
+    #[test]
+    fn automation_shell_allowlist_checks_every_command() {
+        let allowed = vec!["cargo".to_string(), "git".to_string()];
+        let termux = vec!["termux-setup-storage".to_string()];
+        assert!(validate_automation_executables("cd /tmp && cargo test && git status", "bash", &allowed, &termux).is_ok());
+        assert!(validate_automation_executables("cargo test && rm -rf /", "bash", &allowed, &termux).is_err());
+        assert!(validate_automation_executables("termux-setup-storage", "bash", &allowed, &termux).is_ok());
+        assert!(validate_automation_executables("$(curl https://example.com)", "bash", &allowed, &termux).is_err());
+    }
+}
+
+/// stay fixed. Approved once at creation; runs intentionally do not recheck permissions.
 pub async fn start(
     automations: &Automations,
     owner: &SessionInfo,
@@ -272,6 +346,21 @@ pub async fn start(
     invocation.cwd = directory.to_string();
     invocation.shell = program;
     invocation.timeout = automations.max_runtime_ms();
+    if let Some(automation) = app
+        .runtime_settings
+        .as_ref()
+        .and_then(|settings| settings.automation.as_ref())
+    {
+        if automation.allowed_executables.is_some() || automation.allowed_termux_commands.is_some() {
+            validate_automation_executables(
+                &invocation.command,
+                &invocation.shell,
+                automation.allowed_executables.as_deref().unwrap_or_default(),
+                automation.allowed_termux_commands.as_deref().unwrap_or_default(),
+            )
+            .map_err(AutomationError::Other)?;
+        }
+    }
     let mut metadata = Map::new();
     metadata.insert("sessionID".into(), json!(owner.id));
     let placement = aflyx_tools::shell::daemon::Placement {
