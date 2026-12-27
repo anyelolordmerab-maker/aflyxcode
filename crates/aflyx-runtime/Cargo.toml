@@ -11,6 +11,7 @@ aflyx-storage = { path = "../aflyx-storage" }
 aflyx-core = { path = "../aflyx-core" }
 aflyx-server = { path = "../aflyx-server" }
 aflyx-backend = { path = "../aflyx-backend" }
+aflyx-orchestration = { path = "../aflyx-orchestration" }
 anyhow.workspace = true
 
 [lints]
