@@ -61,3 +61,39 @@ pub async fn shutdown(runtime: &Runtime) {
     runtime.app.plugins.shutdown().await;
     runtime.app.model_transport.shutdown().await;
 }
+
+
+/// Result of an explicit, non-destructive migration from the old AflyxCode SQLite store.
+/// This report intentionally lists only domains whose semantic mappings are implemented.
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct LegacyDomainImportReport {
+    pub archive: aflyx_storage::legacy_import::LegacyImportReport,
+    pub tasks: aflyx_orchestration::legacy_import::LegacyTaskImportReport,
+    pub workflows: aflyx_orchestration::legacy_import::LegacyWorkflowImportReport,
+    pub memories: aflyx_orchestration::legacy_import::LegacyMemoryImportReport,
+}
+
+/// Import the legacy SQLite database into this runtime's canonical vendor database.
+///
+/// This is deliberately explicit: runtime construction never imports or mutates legacy data.
+/// The raw snapshot is archived first; semantic domain migrations then run transactionally and
+/// idempotently per domain. The original source file is never changed or deleted. If a later
+/// domain fails, rerunning this operation safely skips domains already committed.
+pub fn import_legacy_domains(
+    runtime: &Runtime,
+    source: &std::path::Path,
+) -> anyhow::Result<LegacyDomainImportReport> {
+    let destination = &runtime.app.db;
+    let archive = aflyx_storage::legacy_import::import_legacy_database(destination, source)?;
+    let tasks = aflyx_orchestration::legacy_import::import_legacy_tasks(destination, source)?;
+    let workflows =
+        aflyx_orchestration::legacy_import::import_legacy_workflows(destination, source)?;
+    let memories =
+        aflyx_orchestration::legacy_import::import_legacy_memories(destination, source)?;
+    Ok(LegacyDomainImportReport {
+        archive,
+        tasks,
+        workflows,
+        memories,
+    })
+}
