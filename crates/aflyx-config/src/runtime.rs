@@ -699,6 +699,9 @@ pub fn load_global(config_dir: &Path) -> anyhow::Result<Option<AflyxRuntime>> {
                     });
                 }
             }
+            Some(crate::schema::Entry::Directory { .. }) => {
+                bail!("global config path is a directory: {}", path.display());
+            }
             None if path.exists() => {
                 bail!("global vendor config exists but could not be parsed: {}", path.display());
             }
