@@ -76,7 +76,7 @@ pub async fn serve(
             options.hostname = address.ip().to_string();
             options.port = Some(address.port());
         }
-        if options.password.is_none()
+        if options.password.as_deref().is_none_or(str::is_empty)
             && let Some(variable) = settings.server.as_ref().and_then(|value| value.api_token_env.as_deref())
         {
             let token = std::env::var(variable)
