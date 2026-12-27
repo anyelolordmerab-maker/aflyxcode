@@ -150,7 +150,7 @@ jobs:
                   bins.append(exe)
           root = Path.cwd().resolve()
           unique = sorted(set(bins))
-          Path('.testbins').write_text(''.join(str(Path(p).resolve().relative_to(root)) + '\\n' for p in unique))
+          Path('.testbins').write_text(''.join(str(Path(p).resolve().relative_to(root)) + chr(10) for p in unique))
           print(f'{len(unique)} test binaries compiled for aarch64-linux-android')
           PY
           test -s .testbins || { echo "::error::No test binaries were produced"; exit 1; }
