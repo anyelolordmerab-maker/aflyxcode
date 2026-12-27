@@ -31,6 +31,42 @@ pub struct EventPage {
     pub next_cursor: i64,
 }
 
+fn sensitive_key(key: &str) -> bool {
+    let normalized = key
+        .chars()
+        .filter(|character| *character != '_' && *character != '-')
+        .flat_map(char::to_lowercase)
+        .collect::<String>();
+    matches!(
+        normalized.as_str(),
+        "password" | "token" | "secret" | "apikey" | "authorization"
+            | "credential" | "privatekey" | "accesskey" | "refreshkey"
+    )
+}
+
+fn redact_sensitive(value: &Value) -> Value {
+    match value {
+        Value::Object(object) => {
+            let mut redacted = serde_json::Map::with_capacity(object.len());
+            for (key, value) in object {
+                redacted.insert(
+                    key.clone(),
+                    if sensitive_key(key) {
+                        Value::String("[redacted]".to_string())
+                    } else {
+                        redact_sensitive(value)
+                    },
+                );
+            }
+            Value::Object(redacted)
+        }
+        Value::Array(values) => {
+            Value::Array(values.iter().map(redact_sensitive).collect())
+        }
+        _ => value.clone(),
+    }
+}
+
 /// Append a global domain event to the vendor event store. The operation and sequence allocation
 /// are atomic; callers may treat a post-commit journal error as best-effort when the domain state
 /// has already committed.
@@ -41,7 +77,8 @@ pub fn append(db: &Database, kind: &str, payload: &Value) -> Result<i64> {
             && !kind.chars().any(char::is_control),
         "domain event kind is invalid"
     );
-    let payload_json = serde_json::to_string(payload)?;
+    let safe_payload = redact_sensitive(payload);
+    let payload_json = serde_json::to_string(&safe_payload)?;
     anyhow::ensure!(
         payload_json.len() <= MAX_PAYLOAD && !payload_json.contains('\0'),
         "domain event payload exceeds the event safety limit"
@@ -49,7 +86,7 @@ pub fn append(db: &Database, kind: &str, payload: &Value) -> Result<i64> {
     let timestamp_ms = aflyx_schema::id::now_ms() as i64;
     let data = serde_json::json!({
         "timestampMs": timestamp_ms,
-        "payload": payload
+        "payload": safe_payload
     })
     .to_string();
     let id = aflyx_schema::id::event();
@@ -134,6 +171,25 @@ pub fn list_since(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn persisted_events_redact_secret_material_recursively() {
+        let db = Database::memory().unwrap();
+        append(
+            &db,
+            "credential.updated",
+            &serde_json::json!({
+                "token": "secret-value",
+                "nested": { "api_key": "private-value", "name": "safe" }
+            }),
+        )
+        .unwrap();
+        let page = list_since(&db, 0, 10, None).unwrap();
+        let payload: Value = serde_json::from_str(&page.events[0].payload).unwrap();
+        assert_eq!(payload["token"], "[redacted]");
+        assert_eq!(payload["nested"]["api_key"], "[redacted]");
+        assert_eq!(payload["nested"]["name"], "safe");
+    }
 
     #[test]
     fn global_event_cursor_advances_across_filtered_pages() {
