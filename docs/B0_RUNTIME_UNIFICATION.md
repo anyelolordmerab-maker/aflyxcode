@@ -28,7 +28,7 @@ Asegurar que CLI, TUI, servidor, agentes, herramientas y dominios AflyxCode usen
 6. aflyx-storage::legacy_import conserva un snapshot atómico e idempotente de las tablas antiguas en aflyx_legacy_* y el SQL de esquema; el fichero de origen no se modifica.
 7. aflyx-orchestration::legacy_import migra semánticamente tareas, dependencias, workflows/runs y memorias hacia los dominios vendor; las importaciones son transaccionales e idempotentes por origen/dominio.
 8. La memoria conserva IDs, scopes, contenido, fuente, confianza, expiración, supersesión, olvido y fechas (segundos → milisegundos); se reconstruyen embeddings fallback para memorias activas. La validación antigua exigía consentimiento explícito al escribir; el esquema viejo no guardaba una columna de consentimiento independiente.
-9. El historial global de eventos se importa al aggregate vendor aflyx:legacy-events preservando ID, cursor/seq, tipo, payload bruto y timestamp original. No se decodifica como SessionEvent ni se proyecta en sesiones.
+9. El historial global de eventos se importa al aggregate vendor aflyx:global-events preservando ID, cursor/seq, tipo, payload bruto y timestamp original. No se decodifica como SessionEvent ni se proyecta en sesiones.
 10. aflyx-runtime ofrece import_legacy_domains y la CLI expone aflyx migrate legacy <source>; la operación es explícita, offline y no se ejecuta al arrancar. La CLI informa los dominios pendientes.
 
 ## Importante: archivo histórico no equivale a migración semántica
@@ -52,7 +52,7 @@ No se permite que el arranque importe datos de forma silenciosa. La migración d
 - Resolver el path canónico de base de datos para que la CLI, servidor y extensiones abran el mismo archivo mediante aflyx_storage::Database.
 - Inventariar las tablas legacy y sus consumidores; el snapshot aflyx_legacy_* es una salvaguarda, no el destino definitivo.
 - Mapear entidades por dominio con transacciones y preservación de IDs, relaciones, estados, eventos, tiempos y blobs. Tareas, workflows/runs, memorias y el journal global de eventos ya tienen importadores semánticos; automatizaciones, credenciales, configuración, seguridad, chat/sesiones y blobs siguen pendientes.
-- Reconciliar eventos y sesiones legacy con el modelo vendor event-sourced; el journal global ya se conserva bajo aflyx:legacy-events, separado de los aggregates de sesión. Falta el adaptador de lectura/SSE y la emisión de eventos operativos actuales sobre el bus vendor; no se fabrican SessionEvent.
+- Reconciliar eventos y sesiones legacy con el modelo vendor event-sourced; el journal global ya se conserva bajo aflyx:global-events, separado de los aggregates de sesión. Falta el adaptador de lectura/SSE y la emisión de eventos operativos actuales sobre el bus vendor; no se fabrican SessionEvent.
 - Verificar migración por conteos, claves foráneas, hashes/bytes de blobs, relaciones y muestras de lectura.
 - Mantener rollback hacia la base anterior hasta aceptación explícita.
 
@@ -112,7 +112,7 @@ La auditoría de rutas compara primero el comportamiento legacy con el contrato 
 | API antigua | Capacidad vendor que debe gobernar | Tratamiento |
 |---|---|---|
 | /v1/mcp/servers, /v1/mcp/{name}/tools, /v1/mcp/{name}/call | /api/mcp, /api/experimental/mcp/{server} y aflyx-mcp | Reutilizar el manager y credenciales vendor; no conservar McpManager legacy. |
-| /v1/events, /v1/events/stream, /v1/event | /api/event, bus de App y SSE vendor | Histórico importado como aggregate global aislado; falta adaptar replay/cursor/SSE y eventos operativos en vivo al bus. No son SessionEvent. |
+| /v1/events, /v1/events/stream, /v1/event | /api/event, bus de App y SSE vendor | Histórico importado al aggregate global vendor; /v1/events y SSE ya leen ese journal, y publish_event persiste los eventos operativos antes de difundirlos por el bus. No son SessionEvent. |
 | /v1/status, /v1/capabilities | /api/info, config y estado del server | Respuesta de compatibilidad calculada desde App/Engine; no publicar inventario ficticio. |
 | /v1/security/policy | /api/permission/*, aflyx-server::auth, security y aflyx-sandbox | Una sola política; el bearer/scopes legacy no es autoridad final. |
 | /v1/chat, /v1/chat/stream, /v1/chat/completions | /api/session/{id}/prompt, /api/session/{id}/message, runner, bus y provider catalog | Adaptar mensajes/streaming al runner; no conservar ModelRouter ni agent_loop duplicados. |
@@ -146,7 +146,7 @@ La auditoría de rutas compara primero el comportamiento legacy con el contrato 
 - /v1/local/workflows usaba local_automation::WorkflowSpec; los adaptadores actuales convierten el JSON legacy a la especificación vendor, validan con WorkflowSpec::parse y usan la misma tabla aflyx_local_workflow. El importador semántico preserva IDs, aprobaciones, estado de trigger, runs y crea la versión vendor inicial. Las acciones no aceptadas por el parser vendor bloquean la migración en vez de perderse.
 - El antiguo Orchestrator guardaba tareas en tablas tasks/task_dependencies; ya existe un importador semántico hacia aflyx_task que preserva IDs, dependencias, presupuesto, leases, estados y fechas. La importación se detiene ante colisiones o estados desconocidos.
 - El antiguo /v1/memory ya tiene importador semántico hacia aflyx-orchestration::memory. Se preservan IDs, scope, fuente, confianza, expiración, supersesión, olvido y fechas; las filas fuera de los límites vendor abortan sin truncarse. El consentimiento antiguo era una validación de escritura, no un campo persistido; no se inventa una marca histórica.
-- El journal global antiguo ya se importa a event/event_sequence bajo el aggregate aflyx:legacy-events, con cursor=rowid, ID, tipo, payload bruto y timestamp preservados. Falta el adaptador de lectura/replay/SSE y un contrato de publicación de eventos no-session en el bus. No se mezclan con eventos de sesión ni con sus proyecciones.
+- El journal global antiguo ya se importa a event/event_sequence bajo el aggregate aflyx:global-events, con cursor=rowid, ID, tipo, payload bruto y timestamp preservados. El journal global, el adaptador de lectura/replay/SSE y la persistencia de publish_event ya comparten event/event_sequence; queda cerrar la matriz de permisos de lectura/publicación y comprobar el comportamiento de reconexión. No se mezclan con eventos de sesión ni con sus proyecciones.
 - Las rutas de MCP, chat, LSP, plugins, skills y workspace no se deben implementar de nuevo: falta mover los consumidores legacy al servicio vendor y mantener adaptadores wire-format donde sea necesario.
 - La matriz anterior es un mapa de destino, no una declaración de paridad funcional. Cada endpoint se cierra con trazado de inputs, outputs, errores, permisos, efectos y persistencia.
 
@@ -170,8 +170,8 @@ La auditoría de rutas compara primero el comportamiento legacy con el contrato 
 - Añadido import_legacy_memories en aflyx-orchestration::legacy_import. Valida todo el conjunto antes de insertar, rechaza límites incompatibles sin truncar y escribe en aflyx_memory/aflyx_memory_hash dentro de una transacción.
 - Preserva IDs, scope/scope_id, kind, contenido, source, confidence, created_at, expires_at, superseded_by y forgotten_at. Convierte segundos a milisegundos y reconstruye embeddings hash-v1 solo para memorias activas.
 - La tabla legacy no persistía user_consented; la API antigua exigía consentimiento explícito antes de save_memory. Se conserva source sin inventar una columna o evidencia que no existía.
-- Añadido import_legacy_events: importa events a event/event_sequence con aggregate_id aflyx:legacy-events. El cursor legacy rowid se conserva como seq; id, kind, payload bruto y timestamp seconds/ms quedan preservados.
-- Los eventos globales no se convierten en SessionEvent, no activan proyecciones de sesión y no se mezclan con historial de sesiones. Esto evita corromper el modelo event-sourced del vendor.
+- Añadido import_legacy_events: importa events a event/event_sequence con aggregate_id aflyx:global-events. El cursor legacy rowid se conserva como seq; id, kind, payload bruto y timestamp seconds/ms quedan preservados.
+- Los eventos globales no se convierten en SessionEvent ni activan proyecciones de sesión. El backend persiste publish_event en el mismo event/event_sequence y lo difunde por App.bus; /v1/events y SSE son adaptadores con cursor global. Esto evita corromper el modelo event-sourced de sesiones.
 - Añadido aflyx-runtime::import_legacy_domains y el comando explícito offline aflyx migrate legacy <source>. Primero archiva el origen y luego importa tareas, workflows, memorias y eventos; cada dominio tiene registro idempotente y transacción propia. Si una fase falla, se puede reintentar sin duplicar dominios ya confirmados.
 - La operación no se ejecuta al construir Runtime ni al iniciar el servidor; el archivo origen permanece intacto.
 - Pruebas unitarias de memoria y eventos escritas, no ejecutadas. No se han ejecutado builds, tests, CI ni workflows.
