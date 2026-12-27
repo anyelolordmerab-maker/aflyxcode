@@ -2260,6 +2260,9 @@ pub struct Info {
     pub providers: Option<IndexMap<String, Provider>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub experimental: Option<Experimental>,
+    /// Aflyx process-level runtime extension; vendor-native fields remain in their upstream locations.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub aflyx: Option<crate::runtime::AflyxRuntime>,
 }
 
 impl Decode for Info {
@@ -2297,6 +2300,7 @@ impl Decode for Info {
             warming: opt(o, "warming")?,
             providers: opt(o, "providers")?,
             experimental: opt(o, "experimental")?,
+            aflyx: opt(o, "aflyx")?,
         })
     }
 }
