@@ -288,6 +288,9 @@ pub struct LegacyConfigMigrationReport {
     pub providers_migrated: usize,
     pub mcp_servers_migrated: usize,
     pub enabled_provider: Option<String>,
+    pub migrated_fields: Vec<String>,
+    pub transformed_fields: Vec<String>,
+    pub pending_fields: Vec<String>,
     pub warnings: Vec<String>,
 }
 
@@ -620,8 +623,41 @@ pub fn convert_legacy_toml(
             providers_migrated: config.providers.len(),
             mcp_servers_migrated: config.mcp_servers.len(),
             enabled_provider: enabled_provider.map(|provider| provider.name.clone()),
+            migrated_fields: vec![
+                "server.bind".into(),
+                "server.api_token_env".into(),
+                "storage.database".into(),
+                "workspace.root".into(),
+                "automation.tick_seconds".into(),
+                "automation.allowed_executables".into(),
+                "automation.allowed_termux_commands".into(),
+                "automation.max_runtime_seconds".into(),
+                "budgets.daily_usd".into(),
+                "providers".into(),
+                "mcp_servers".into(),
+                "tools.allow_write".into(),
+                "tools.allow_shell".into(),
+                "tools.max_steps".into(),
+                "tools.allowed_domains".into(),
+                "tools.auto_commit".into(),
+            ],
+            transformed_fields: vec![
+                "providers.kind -> vendor package".into(),
+                "providers.priority -> default model + aflyx.provider_priority".into(),
+                "providers.pricing_source -> aflyx.provider_pricing_source".into(),
+                "mcp_servers.pass_env -> vendor environment placeholders".into(),
+                "mcp_servers.bearer_token_env -> Authorization header placeholder".into(),
+                "tools.allowed_domains -> webfetch deny-by-default permission rules".into(),
+                "tools.allow_write/allow_shell -> vendor allow/ask rules".into(),
+            ],
+            pending_fields: vec![
+                "budgets.daily_usd: persisted; enforcement pending".into(),
+                "tools.auto_commit: persisted; enforcement pending".into(),
+                "mcp_servers.allowed_tools: persisted; enforcement pending".into(),
+            ],
             warnings: vec![
-                "MCP exact tool allowlists, daily budgets and auto_commit are preserved in the Aflyx extension; their enforcement adapters remain part of B0.3. Scheduler polling is capped at the vendor 30-second lease ceiling.".into()
+                "Daily budget, auto_commit and MCP per-tool allowlists are preserved but not yet enforced.".into(),
+                "Scheduler polling is capped at the vendor 30-second lease ceiling.".into(),
             ],
         },
     ))
