@@ -29,6 +29,8 @@ pub struct AflyxRuntime {
     pub mcp: Option<McpSettings>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub provider_priority: Option<IndexMap<String, i32>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provider_pricing_source: Option<IndexMap<String, String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -125,4 +127,488 @@ mod tests {
         let encoded = serde_json::to_value(decoded).unwrap();
         assert_eq!(encoded, value);
     }
+}
+
+
+// ---------------------------------------------------------------------------------------------
+// One-time migration from the retired aflyx.toml process configuration.
+// ---------------------------------------------------------------------------------------------
+
+use anyhow::{Context, bail};
+use std::collections::{BTreeSet, HashMap};
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+struct LegacyConfig {
+    server: LegacyServer,
+    storage: LegacyStorage,
+    workspace: LegacyWorkspace,
+    automation: LegacyAutomation,
+    budgets: LegacyBudget,
+    providers: Vec<LegacyProvider>,
+    mcp_servers: Vec<LegacyMcpServer>,
+    tools: LegacyTools,
+}
+
+impl Default for LegacyConfig {
+    fn default() -> Self {
+        Self {
+            server: LegacyServer::default(),
+            storage: LegacyStorage::default(),
+            workspace: LegacyWorkspace::default(),
+            automation: LegacyAutomation::default(),
+            budgets: LegacyBudget::default(),
+            providers: Vec::new(),
+            mcp_servers: Vec::new(),
+            tools: LegacyTools::default(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+struct LegacyServer {
+    bind: String,
+    api_token_env: String,
+}
+impl Default for LegacyServer {
+    fn default() -> Self {
+        Self { bind: "127.0.0.1:8787".into(), api_token_env: "AFLYX_API_TOKEN".into() }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+struct LegacyStorage { database: PathBuf }
+impl Default for LegacyStorage {
+    fn default() -> Self { Self { database: PathBuf::from("./.aflyx/aflyx.sqlite3") } }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+struct LegacyWorkspace { root: PathBuf }
+impl Default for LegacyWorkspace {
+    fn default() -> Self { Self { root: PathBuf::from(".") } }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+struct LegacyAutomation {
+    tick_seconds: u64,
+    allowed_executables: Vec<String>,
+    allowed_termux_commands: Vec<String>,
+    max_runtime_seconds: u64,
+}
+impl Default for LegacyAutomation {
+    fn default() -> Self {
+        Self {
+            tick_seconds: 5,
+            allowed_executables: ["cargo","git","node","npm","bun","python3"].into_iter().map(str::to_string).collect(),
+            allowed_termux_commands: Vec::new(),
+            max_runtime_seconds: 900,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(default)]
+struct LegacyBudget { daily_usd: f64 }
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+struct LegacyTools {
+    allow_write: bool,
+    allow_shell: bool,
+    max_steps: usize,
+    allowed_domains: Vec<String>,
+    auto_commit: bool,
+}
+impl Default for LegacyTools {
+    fn default() -> Self {
+        Self { allow_write: false, allow_shell: false, max_steps: 16, allowed_domains: Vec::new(), auto_commit: false }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+struct LegacyProvider {
+    name: String,
+    kind: String,
+    base_url: String,
+    api_key_env: String,
+    model: String,
+    pricing_mode: String,
+    pricing_source: String,
+    priority: i32,
+    enabled: bool,
+    input_usd_per_million: f64,
+    output_usd_per_million: f64,
+}
+impl Default for LegacyProvider {
+    fn default() -> Self {
+        Self {
+            name: String::new(), kind: "openai_compatible".into(), base_url: String::new(),
+            api_key_env: String::new(), model: String::new(), pricing_mode: "unknown".into(),
+            pricing_source: String::new(), priority: 0, enabled: false,
+            input_usd_per_million: 0.0, output_usd_per_million: 0.0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+struct LegacyMcpServer {
+    name: String,
+    transport: String,
+    enabled: bool,
+    command: Option<PathBuf>,
+    args: Vec<String>,
+    pass_env: Vec<String>,
+    allowed_tools: Vec<String>,
+    url: Option<String>,
+    bearer_token_env: Option<String>,
+}
+impl Default for LegacyMcpServer {
+    fn default() -> Self {
+        Self {
+            name: String::new(), transport: "stdio".into(), enabled: false, command: None,
+            args: Vec::new(), pass_env: Vec::new(), allowed_tools: Vec::new(),
+            url: None, bearer_token_env: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LegacyConfigMigrationReport {
+    pub destination: PathBuf,
+    pub providers_migrated: usize,
+    pub mcp_servers_migrated: usize,
+    pub enabled_provider: Option<String>,
+    pub warnings: Vec<String>,
+}
+
+fn valid_env_name(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 128
+        && value.bytes().all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit() || byte == b'_')
+}
+
+fn loopback_host(host: &str) -> bool {
+    let host = host.strip_prefix('[').and_then(|value| value.strip_suffix(']')).unwrap_or(host);
+    host.eq_ignore_ascii_case("localhost")
+        || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
+}
+
+fn validate_secure_url(value: &str, label: &str, allow_query: bool) -> anyhow::Result<()> {
+    let url = url::Url::parse(value).with_context(|| format!("{label} URL is invalid"))?;
+    let host = url.host_str().unwrap_or_default();
+    anyhow::ensure!(
+        url.scheme() == "https" || (url.scheme() == "http" && loopback_host(host)),
+        "{label} URL must use HTTPS except loopback"
+    );
+    anyhow::ensure!(
+        url.username().is_empty() && url.password().is_none() && url.fragment().is_none(),
+        "{label} URL cannot contain credentials or fragments"
+    );
+    anyhow::ensure!(allow_query || url.query().is_none(), "{label} URL cannot contain query parameters");
+    Ok(())
+}
+
+fn resolve_legacy_path(path: PathBuf, base: &Path) -> PathBuf {
+    if path.is_absolute() { path } else { base.join(path) }
+}
+
+fn validate_legacy(config: &LegacyConfig, env: &HashMap<String, String>) -> anyhow::Result<()> {
+    let address: SocketAddr = config.server.bind.parse().context("server.bind must be a socket address")?;
+    anyhow::ensure!(address.ip().is_loopback(), "non-loopback bind is disabled; use a separately authenticated TLS gateway");
+    anyhow::ensure!(valid_env_name(&config.server.api_token_env), "server.api_token_env is invalid");
+    anyhow::ensure!(
+        env.get(&config.server.api_token_env).map(String::as_str)
+            .or_else(|| std::env::var(&config.server.api_token_env).ok().as_deref())
+            .is_some_and(|token| token.len() >= 32),
+        "{} must be configured with at least 32 characters",
+        config.server.api_token_env
+    );
+    anyhow::ensure!(config.automation.tick_seconds > 0 && config.automation.max_runtime_seconds > 0, "automation timing values must be positive");
+    anyhow::ensure!(config.automation.tick_seconds <= 86_400 && config.automation.max_runtime_seconds <= 86_400, "automation tick/runtime cannot exceed one day");
+    anyhow::ensure!(config.budgets.daily_usd.is_finite() && config.budgets.daily_usd >= 0.0, "budgets.daily_usd must be finite and non-negative");
+    anyhow::ensure!(config.tools.max_steps > 0 && config.tools.max_steps <= 10_000, "tools.max_steps must be between 1 and 10000");
+    anyhow::ensure!(config.mcp_servers.len() <= 16, "at most 16 MCP servers may be configured");
+
+    let mut provider_names = BTreeSet::new();
+    for provider in &config.providers {
+        anyhow::ensure!(
+            !provider.name.is_empty() && provider.name.len() <= 64
+                && provider.name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_'),
+            "provider names must be 1..=64 portable ASCII characters"
+        );
+        anyhow::ensure!(provider_names.insert(provider.name.clone()), "duplicate provider name: {}", provider.name);
+        anyhow::ensure!(matches!(provider.kind.as_str(), "openai_compatible" | "anthropic" | "gemini"), "provider {} has unsupported kind {}", provider.name, provider.kind);
+        anyhow::ensure!(valid_env_name(&provider.api_key_env), "provider {} api_key_env is invalid", provider.name);
+        anyhow::ensure!(!provider.model.trim().is_empty(), "provider {} requires a model", provider.name);
+        anyhow::ensure!(provider.input_usd_per_million.is_finite() && provider.output_usd_per_million.is_finite()
+            && provider.input_usd_per_million >= 0.0 && provider.output_usd_per_million >= 0.0,
+            "provider {} prices must be finite and non-negative", provider.name);
+        if provider.enabled {
+            anyhow::ensure!(!provider.base_url.is_empty(), "enabled provider {} requires base_url", provider.name);
+            validate_secure_url(&provider.base_url, &format!("provider {}", provider.name), true)?;
+            match provider.pricing_mode.as_str() {
+                "known" if provider.input_usd_per_million > 0.0 || provider.output_usd_per_million > 0.0 => {}
+                "free" if provider.input_usd_per_million == 0.0 && provider.output_usd_per_million == 0.0 => {}
+                "unknown" => bail!("provider {} has unknown pricing; set known rates or explicitly mark genuinely free", provider.name),
+                _ => bail!("provider {} pricing_mode and token rates are inconsistent", provider.name),
+            }
+        }
+    }
+
+    let mut mcp_names = BTreeSet::new();
+    for server in &config.mcp_servers {
+        anyhow::ensure!(
+            !server.name.is_empty() && server.name.len() <= 64
+                && server.name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_'),
+            "MCP server names must be 1..=64 portable ASCII characters"
+        );
+        anyhow::ensure!(mcp_names.insert(server.name.clone()), "duplicate MCP server name: {}", server.name);
+        anyhow::ensure!(matches!(server.transport.as_str(), "stdio" | "streamable_http"), "MCP server {} has unsupported transport", server.name);
+        anyhow::ensure!(server.allowed_tools.len() <= 128
+            && server.allowed_tools.iter().all(|tool| !tool.trim().is_empty() && tool.len() <= 128 && !tool.contains('*')),
+            "MCP allowed_tools for {} must be exact names and at most 128 entries", server.name);
+        anyhow::ensure!(server.pass_env.len() <= 32 && server.pass_env.iter().all(|name| valid_env_name(name)),
+            "MCP pass_env for {} contains invalid names or exceeds 32 entries", server.name);
+        if let Some(name) = &server.bearer_token_env {
+            anyhow::ensure!(valid_env_name(name), "MCP bearer_token_env for {} is invalid", server.name);
+        }
+        if server.transport == "stdio" {
+            let command = server.command.as_ref().context("stdio MCP server requires an absolute command")?;
+            anyhow::ensure!(command.is_absolute(), "MCP stdio command for {} must be absolute", server.name);
+            anyhow::ensure!(server.args.len() <= 64 && server.args.iter().all(|arg| arg.len() <= 4096), "MCP args for {} exceed bounds", server.name);
+            anyhow::ensure!(server.url.is_none() && server.bearer_token_env.is_none(), "stdio MCP server {} cannot define HTTP fields", server.name);
+            if server.enabled {
+                let resolved = fs::canonicalize(command).with_context(|| format!("resolving MCP executable for {}", server.name))?;
+                anyhow::ensure!(resolved.is_file(), "MCP command for {} is not a regular file", server.name);
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    anyhow::ensure!(fs::metadata(&resolved)?.permissions().mode() & 0o111 != 0, "MCP command for {} is not executable", server.name);
+                }
+            }
+        } else {
+            anyhow::ensure!(server.command.is_none() && server.args.is_empty() && server.pass_env.is_empty(),
+                "HTTP MCP server {} cannot define stdio fields", server.name);
+            let url = server.url.as_deref().context("HTTP MCP server requires url")?;
+            validate_secure_url(url, &format!("MCP server {}", server.name), false)?;
+        }
+    }
+    for domain in &config.tools.allowed_domains {
+        anyhow::ensure!(!domain.trim().is_empty() && domain.len() <= 253
+            && !domain.chars().any(char::is_whitespace)
+            && !domain.contains('/') && !domain.contains('*'),
+            "tools.allowed_domains contains an invalid domain");
+    }
+    Ok(())
+}
+
+fn provider_package(kind: &str) -> &'static str {
+    match kind {
+        "openai_compatible" => "@ai-sdk/openai-compatible",
+        "anthropic" => "@ai-sdk/anthropic",
+        "gemini" => "@ai-sdk/google",
+        _ => unreachable!("provider kind validated"),
+    }
+}
+
+/// Convert the legacy TOML into one vendor Info document without writing files.
+/// Existing secrets are never read into the document; only environment variable names are retained.
+pub fn convert_legacy_toml(
+    raw: &str,
+    source: &Path,
+    env: &HashMap<String, String>,
+) -> anyhow::Result<(Value, LegacyConfigMigrationReport)> {
+    let mut config: LegacyConfig = toml::from_str(raw).context("parsing legacy Aflyx TOML")?;
+    if let Some(value) = env.get("AFLYX_BIND") { config.server.bind = value.clone(); }
+    if let Some(value) = env.get("AFLYX_DATABASE") { config.storage.database = value.into(); }
+    if let Some(value) = env.get("AFLYX_WORKSPACE") { config.workspace.root = value.into(); }
+
+    let parent = source.parent().filter(|path| !path.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let base = fs::canonicalize(parent).unwrap_or(std::env::current_dir()?);
+    config.storage.database = resolve_legacy_path(config.storage.database, &base);
+    config.workspace.root = resolve_legacy_path(config.workspace.root, &base);
+    anyhow::ensure!(config.workspace.root.is_absolute() && config.workspace.root.is_dir(),
+        "workspace.root must resolve to an existing absolute directory");
+    validate_legacy(&config, env)?;
+
+    let mut root = serde_json::Map::new();
+    let mut providers = serde_json::Map::new();
+    let mut provider_priority = IndexMap::new();
+    let mut provider_pricing_source = IndexMap::new();
+    for provider in &config.providers {
+        let mut model = serde_json::Map::new();
+        model.insert("name".into(), Value::String(provider.model.clone()));
+        model.insert("disabled".into(), Value::Bool(!provider.enabled));
+        if provider.pricing_mode == "known" || provider.pricing_mode == "free" {
+            model.insert("cost".into(), serde_json::json!({
+                "input": provider.input_usd_per_million,
+                "output": provider.output_usd_per_million
+            }));
+        }
+        let mut models = serde_json::Map::new();
+        models.insert(provider.model.clone(), Value::Object(model));
+        providers.insert(provider.name.clone(), serde_json::json!({
+            "name": provider.name,
+            "env": [provider.api_key_env],
+            "package": provider_package(&provider.kind),
+            "settings": { "baseURL": provider.base_url },
+            "models": models
+        }));
+        provider_priority.insert(provider.name.clone(), provider.priority);
+        if !provider.pricing_source.is_empty() {
+            provider_pricing_source.insert(provider.name.clone(), provider.pricing_source.clone());
+        }
+    }
+    if !providers.is_empty() {
+        root.insert("providers".into(), Value::Object(providers));
+    }
+    let enabled_provider = config.providers.iter().enumerate()
+        .filter(|(_, provider)| provider.enabled)
+        .min_by_key(|(index, provider)| (provider.priority, *index))
+        .map(|(_, provider)| provider);
+    if let Some(provider) = enabled_provider {
+        root.insert("model".into(), serde_json::json!({
+            "providerID": provider.name,
+            "model": provider.model
+        }));
+    }
+
+    let mut mcp_servers = serde_json::Map::new();
+    let mut allowed_tools = IndexMap::new();
+    for server in &config.mcp_servers {
+        allowed_tools.insert(server.name.clone(), server.allowed_tools.clone());
+        let value = if server.transport == "stdio" {
+            let mut command = vec![server.command.as_ref().unwrap().to_string_lossy().into_owned()];
+            command.extend(server.args.clone());
+            let environment: serde_json::Map<String, Value> = server.pass_env.iter()
+                .map(|name| (name.clone(), Value::String(format!("{{env:{name}}}"))))
+                .collect();
+            serde_json::json!({
+                "type": "local",
+                "command": command,
+                "cwd": config.workspace.root.to_string_lossy(),
+                "environment": environment,
+                "disabled": !server.enabled
+            })
+        } else {
+            let mut headers = serde_json::Map::new();
+            if let Some(name) = &server.bearer_token_env {
+                headers.insert("Authorization".into(), Value::String(format!("Bearer {{env:{name}}}")));
+            }
+            serde_json::json!({
+                "type": "remote",
+                "url": server.url,
+                "headers": headers,
+                "disabled": !server.enabled
+            })
+        };
+        mcp_servers.insert(server.name.clone(), value);
+    }
+    if !mcp_servers.is_empty() {
+        root.insert("mcp".into(), serde_json::json!({ "servers": mcp_servers }));
+    }
+
+    root.insert("automations".into(), Value::Bool(true));
+    root.insert("permissions".into(), serde_json::json!([
+        { "action": "edit", "resource": "*", "effect": if config.tools.allow_write { "allow" } else { "ask" } },
+        { "action": "shell", "resource": "*", "effect": if config.tools.allow_shell { "allow" } else { "ask" } }
+    ]));
+
+    let extension = AflyxRuntime {
+        server: Some(ServerSettings {
+            bind: Some(config.server.bind.clone()),
+            api_token_env: Some(config.server.api_token_env.clone()),
+        }),
+        storage: Some(StorageSettings { database: Some(config.storage.database.clone()) }),
+        workspace: Some(WorkspaceSettings { root: Some(config.workspace.root.clone()) }),
+        automation: Some(AutomationSettings {
+            tick_seconds: Some(config.automation.tick_seconds),
+            allowed_executables: Some(config.automation.allowed_executables.clone()),
+            allowed_termux_commands: Some(config.automation.allowed_termux_commands.clone()),
+            max_runtime_seconds: Some(config.automation.max_runtime_seconds),
+        }),
+        budgets: Some(BudgetSettings { daily_usd: Some(config.budgets.daily_usd) }),
+        tools: Some(ToolsSettings {
+            max_steps: Some(config.tools.max_steps),
+            allowed_domains: Some(config.tools.allowed_domains.clone()),
+            auto_commit: Some(config.tools.auto_commit),
+        }),
+        mcp: Some(McpSettings { allowed_tools: Some(allowed_tools) }),
+        provider_priority: Some(provider_priority),
+        provider_pricing_source: Some(provider_pricing_source),
+    };
+    root.insert("aflyx".into(), serde_json::to_value(extension)?);
+
+    let info = crate::schema::Info::from_value(&Value::Object(root.clone()))
+        .context("legacy settings could not be represented by the vendor config schema")?;
+    let document = info.to_value();
+    Ok((
+        document,
+        LegacyConfigMigrationReport {
+            destination: PathBuf::new(),
+            providers_migrated: config.providers.len(),
+            mcp_servers_migrated: config.mcp_servers.len(),
+            enabled_provider: enabled_provider.map(|provider| provider.name.clone()),
+            warnings: vec![
+                "MCP exact tool allowlists, automation execution allowlists, daily budgets, tools.max_steps, allowed_domains and auto_commit are preserved in the Aflyx extension; enforcement adapters remain part of B0.3.".into()
+            ],
+        },
+    ))
+}
+
+/// Atomically create the canonical global vendor config from a legacy TOML file.
+/// Existing vendor config is never overwritten; the source TOML remains untouched.
+pub fn migrate_legacy_file(source: &Path, destination: &Path) -> anyhow::Result<LegacyConfigMigrationReport> {
+    anyhow::ensure!(source.is_file(), "legacy config does not exist: {}", source.display());
+    let json_config = destination.with_file_name("aflyx.json");
+    anyhow::ensure!(
+        !destination.exists() && !json_config.exists(),
+        "vendor config already exists; refusing to overwrite or shadow it: {}",
+        destination.parent().unwrap_or(Path::new(".")).display()
+    );
+    let raw = fs::read_to_string(source).with_context(|| format!("reading {}", source.display()))?;
+    let env: HashMap<String, String> = std::env::vars().collect();
+    let (document, mut report) = convert_legacy_toml(&raw, source, &env)?;
+    let bytes = serde_json::to_vec_pretty(&document)?;
+    write_private_atomic(destination, &bytes)?;
+    report.destination = destination.to_path_buf();
+    Ok(report)
+}
+
+fn write_private_atomic(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
+    let parent = path.parent().context("config destination has no parent directory")?;
+    fs::create_dir_all(parent)?;
+    let temporary = parent.join(format!(".aflyx-config-migrate-{}.tmp", std::process::id()));
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let result = (|| -> anyhow::Result<()> {
+        let mut file = options.open(&temporary)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&temporary, path)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+        }
+        Ok(())
+    })();
+    if result.is_err() { let _ = fs::remove_file(&temporary); }
+    result
 }
