@@ -71,6 +71,7 @@ pub struct LegacyDomainImportReport {
     pub tasks: aflyx_orchestration::legacy_import::LegacyTaskImportReport,
     pub workflows: aflyx_orchestration::legacy_import::LegacyWorkflowImportReport,
     pub memories: aflyx_orchestration::legacy_import::LegacyMemoryImportReport,
+    pub events: aflyx_orchestration::legacy_import::LegacyEventImportReport,
 }
 
 /// Import the legacy SQLite database into this runtime's canonical vendor database.
@@ -90,10 +91,12 @@ pub fn import_legacy_domains(
         aflyx_orchestration::legacy_import::import_legacy_workflows(destination, source)?;
     let memories =
         aflyx_orchestration::legacy_import::import_legacy_memories(destination, source)?;
+    let events = aflyx_orchestration::legacy_import::import_legacy_events(destination, source)?;
     Ok(LegacyDomainImportReport {
         archive,
         tasks,
         workflows,
         memories,
+        events,
     })
 }
