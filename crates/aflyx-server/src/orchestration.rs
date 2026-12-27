@@ -119,6 +119,15 @@ fn parse_body(body: &Bytes) -> Result<Value, Response> {
 pub(crate) fn routes() -> Vec<(&'static str, MethodRouter<Arc<App>>)> {
     vec![
         ("/api/workflow", get(list_workflows).post(create_workflow)),
+        // Legacy local-workflow contract backed by the vendor workflow domain and database.
+        ("/v1/local/workflows", get(legacy_list_workflows).post(legacy_create_workflow)),
+        ("/v1/local/workflows/validate", post(legacy_validate_workflow)),
+        ("/v1/local/workflows/export", get(legacy_export_workflows)),
+        ("/v1/local/workflows/import", post(legacy_import_workflows)),
+        ("/v1/local/workflows/{id}/runs", get(legacy_workflow_runs)),
+        ("/v1/local/workflows/{id}/approve", post(legacy_approve_workflow)),
+        ("/v1/local/workflows/{id}/disable", post(legacy_disable_workflow)),
+        ("/v1/local/workflows/{id}/run", post(start_workflow_run)),
         ("/api/workflow/validate", post(validate_workflow)),
         ("/api/workflow/export", get(export_workflows)),
         ("/api/workflow/import", post(import_workflows)),
@@ -203,6 +212,180 @@ pub(crate) fn routes() -> Vec<(&'static str, MethodRouter<Arc<App>>)> {
         ("/api/webhook/{path}/{token}", post(receive_webhook)),
         ("/api/memory/hybrid", post(search_memory_hybrid)),
     ]
+}
+
+fn legacy_workflow_json(workflow: &aflyx_orchestration::workflows::Workflow) -> Value {
+    let spec = serde_yaml::from_str::<Value>(&workflow.spec)
+        .unwrap_or_else(|_| Value::String(workflow.spec.clone()));
+    json!({
+        "id": workflow.id,
+        "spec": spec,
+        "approved": workflow.approved,
+        "enabled": workflow.enabled,
+        "next_run_at": workflow.next_run_at / 1000,
+        "trigger_state": workflow.trigger_state,
+        "created_at": workflow.time_created / 1000,
+        "updated_at": workflow.time_updated / 1000,
+    })
+}
+
+async fn legacy_list_workflows(State(app): State<Arc<App>>) -> Response {
+    match aflyx_orchestration::workflows::list_workflows(&app.db) {
+        Ok(rows) => Json(json!({
+            "workflows": rows.iter().map(legacy_workflow_json).collect::<Vec<_>>()
+        })).into_response(),
+        Err(e) => domain_or_internal(e),
+    }
+}
+
+async fn legacy_create_workflow(State(app): State<Arc<App>>, body: Bytes) -> Response {
+    let body = match parse_body(&body) {
+        Ok(body) => body,
+        Err(response) => return response,
+    };
+    let spec = match serde_json::to_string(&body) {
+        Ok(spec) => spec,
+        Err(e) => return internal(e),
+    };
+    let parsed = match WorkflowSpec::parse(&spec) {
+        Ok(parsed) => parsed,
+        Err(e) => return bad(&e),
+    };
+    match aflyx_orchestration::workflows::create_workflow(
+        &app.db,
+        &spec,
+        false,
+        &app.meta.cwd,
+    ) {
+        Ok(workflow) => (
+            StatusCode::CREATED,
+            Json(json!({
+                "id": workflow.id,
+                "state": "pending_approval",
+                "actions": parsed.actions.len(),
+            })),
+        ).into_response(),
+        Err(e) => domain_or_internal(e),
+    }
+}
+
+async fn legacy_validate_workflow(body: Bytes) -> Response {
+    let body = match parse_body(&body) {
+        Ok(body) => body,
+        Err(response) => return response,
+    };
+    match serde_json::to_string(&body)
+        .map_err(anyhow::Error::from)
+        .and_then(|spec| WorkflowSpec::parse(&spec).map_err(anyhow::Error::msg))
+    {
+        Ok(parsed) => Json(json!({
+            "valid": true,
+            "will_be_created_as": "pending_approval",
+            "approval_required": true,
+            "actions": parsed.actions.len(),
+            "trigger": parsed.trigger,
+        })).into_response(),
+        Err(e) => Json(json!({"valid":false,"error":e.to_string()}))
+            .into_response(),
+    }
+}
+
+async fn legacy_workflow_runs(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+) -> Response {
+    match aflyx_orchestration::workflows::list_runs(&app.db, &id, 50) {
+        Ok(rows) => {
+            let runs: Vec<Value> = rows.into_iter().map(|mut run| {
+                run.started_at /= 1000;
+                run.finished_at = run.finished_at.map(|time| time / 1000);
+                serde_json::to_value(run).unwrap_or(Value::Null)
+            }).collect();
+            Json(json!({"workflow_id":id,"runs":runs})).into_response()
+        }
+        Err(e) => domain_or_internal(e),
+    }
+}
+
+async fn legacy_approve_workflow(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+) -> Response {
+    match aflyx_orchestration::workflows::approve_and_enable_workflow(&app.db, &id) {
+        Ok(true) => Json(json!({"id":id,"approved":true,"enabled":true})).into_response(),
+        Ok(false) => error(StatusCode::NOT_FOUND, "workflow not found"),
+        Err(e) => domain_or_internal(e),
+    }
+}
+
+async fn legacy_disable_workflow(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+) -> Response {
+    match aflyx_orchestration::workflows::set_workflow_enabled(&app.db, &id, false) {
+        Ok(true) => Json(json!({"id":id,"enabled":false})).into_response(),
+        Ok(false) => error(StatusCode::NOT_FOUND, "workflow not found"),
+        Err(e) => domain_or_internal(e),
+    }
+}
+
+async fn legacy_export_workflows(State(app): State<Arc<App>>) -> Response {
+    let rows = match aflyx_orchestration::workflows::list_workflows(&app.db) {
+        Ok(rows) => rows,
+        Err(e) => return domain_or_internal(e),
+    };
+    let workflows: Vec<Value> = rows.into_iter()
+        .filter_map(|workflow| serde_yaml::from_str::<Value>(&workflow.spec).ok())
+        .collect();
+    let bundle = json!({"version":1,"workflows":workflows});
+    match serde_yaml::to_string(&bundle) {
+        Ok(yaml) => Json(json!({"yaml":yaml})).into_response(),
+        Err(e) => internal(e),
+    }
+}
+
+async fn legacy_import_workflows(
+    State(app): State<Arc<App>>,
+    body: Bytes,
+) -> Response {
+    let body = match parse_body(&body) {
+        Ok(body) => body,
+        Err(response) => return response,
+    };
+    let Some(yaml) = body.get("yaml").and_then(Value::as_str) else {
+        return bad("yaml is required");
+    };
+    let bundle: serde_yaml::Value = match serde_yaml::from_str(yaml) {
+        Ok(bundle) => bundle,
+        Err(e) => return bad(&format!("invalid workflow YAML: {e}")),
+    };
+    let Some(mapping) = bundle.as_mapping() else {
+        return bad("workflow bundle must be an object");
+    };
+    let version = mapping.get(serde_yaml::Value::String("version".into()))
+        .and_then(serde_yaml::Value::as_u64);
+    if version != Some(1) {
+        return bad("unsupported workflow bundle version");
+    }
+    let Some(items) = mapping.get(serde_yaml::Value::String("workflows".into()))
+        .and_then(serde_yaml::Value::as_sequence) else {
+        return bad("workflows must be an array");
+    };
+    let mut prepared = Vec::with_capacity(items.len());
+    for item in items {
+        let spec = match serde_json::to_string(item) {
+            Ok(spec) => spec,
+            Err(e) => return bad(&format!("invalid workflow entry: {e}")),
+        };
+        if let Err(e) = WorkflowSpec::parse(&spec) {
+            return bad(&format!("invalid workflow entry: {e}"));
+        }
+        prepared.push((spec, app.meta.cwd.clone()));
+    }
+    match aflyx_orchestration::workflows::import_workflow_specs(&app.db, &prepared) {
+        Ok(ids) => Json(json!({"imported":ids})).into_response(),
+        Err(e) => domain_or_internal(e),
+    }
 }
 
 async fn list_workflows(State(app): State<Arc<App>>) -> Response {
