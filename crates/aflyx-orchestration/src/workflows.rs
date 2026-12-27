@@ -3,7 +3,7 @@
 
 use aflyx_storage::Database;
 use anyhow::Result;
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -98,6 +98,212 @@ fn scheduled_at(spec: &WorkflowSpec, enabled: bool, approved: bool, now_ms: i64)
     spec.next_run_at(now_ms)
         .map(|next| next.unwrap_or(0))
         .map_err(error::invalid)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LegacyWorkflowImportReport {
+    pub source: String,
+    pub workflows_imported: u64,
+    pub runs_imported: u64,
+    pub already_imported: bool,
+}
+
+/// Import legacy local workflows and run history into the vendor-owned tables. Specs must pass
+/// the vendor WorkflowSpec validator before any rows are committed. IDs and approval state are
+/// preserved; legacy second-based timestamps are converted to milliseconds.
+pub fn import_legacy_workflows(
+    db: &Database,
+    source: &std::path::Path,
+) -> Result<LegacyWorkflowImportReport> {
+    anyhow::ensure!(source.is_file(), "legacy database does not exist: {}", source.display());
+    anyhow::ensure!(
+        db.path.as_path() != std::path::Path::new(":memory:"),
+        "legacy workflow import requires a persistent destination database"
+    );
+    let source = source.canonicalize()?;
+    if db.path.exists() {
+        let target = db.path.canonicalize()?;
+        anyhow::ensure!(source != target, "source and destination databases must differ");
+    }
+    let source_key = source.to_string_lossy().into_owned();
+    db.with(|connection| {
+        connection.execute(
+            "ATTACH DATABASE ?1 AS aflyx_legacy_source",
+            params![source_key],
+        )?;
+        Ok(())
+    })?;
+
+    let imported = db.immediate(|connection| {
+        connection.execute_batch(
+            "CREATE TABLE IF NOT EXISTS aflyx_legacy_domain_imports (
+                source_path TEXT NOT NULL,
+                domain TEXT NOT NULL,
+                imported_at_ms INTEGER NOT NULL,
+                primary_count INTEGER NOT NULL,
+                relation_count INTEGER NOT NULL,
+                PRIMARY KEY(source_path, domain)
+            )",
+        )?;
+        let previous = connection
+            .query_row(
+                "SELECT primary_count, relation_count
+                 FROM aflyx_legacy_domain_imports
+                 WHERE source_path = ?1 AND domain = 'workflows'",
+                params![source_key],
+                |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
+            )
+            .optional()?;
+        if let Some((workflows, runs)) = previous {
+            return Ok(LegacyWorkflowImportReport {
+                source: source_key.clone(),
+                workflows_imported: workflows.max(0) as u64,
+                runs_imported: runs.max(0) as u64,
+                already_imported: true,
+            });
+        }
+
+        let has_workflows: bool = connection.query_row(
+            "SELECT EXISTS(
+                SELECT 1 FROM aflyx_legacy_source.sqlite_master
+                WHERE type = 'table' AND name = 'local_workflows'
+            )",
+            [],
+            |row| row.get(0),
+        )?;
+        if !has_workflows {
+            connection.execute(
+                "INSERT INTO aflyx_legacy_domain_imports
+                 (source_path, domain, imported_at_ms, primary_count, relation_count)
+                 VALUES (?1, 'workflows', ?2, 0, 0)",
+                params![source_key, aflyx_storage::db::now_ms()],
+            )?;
+            return Ok(LegacyWorkflowImportReport {
+                source: source_key.clone(),
+                workflows_imported: 0,
+                runs_imported: 0,
+                already_imported: false,
+            });
+        }
+
+        let legacy_workflows = {
+            let mut statement = connection.prepare(
+                "SELECT id, spec, approved, enabled, next_run_at, trigger_state, created_at, updated_at
+                 FROM aflyx_legacy_source.local_workflows ORDER BY id",
+            )?;
+            let rows = statement.query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, i64>(2)?,
+                    row.get::<_, i64>(3)?,
+                    row.get::<_, i64>(4)?,
+                    row.get::<_, Option<String>>(5)?,
+                    row.get::<_, i64>(6)?,
+                    row.get::<_, i64>(7)?,
+                ))
+            })?;
+            rows.collect::<rusqlite::Result<Vec<_>>>()?
+        };
+
+        for (id, spec, approved, enabled, next_run_at, trigger_state, created_at, updated_at)
+            in &legacy_workflows
+        {
+            let parsed = WorkflowSpec::parse(spec).map_err(|error| {
+                anyhow::anyhow!("legacy workflow {id} cannot be migrated by vendor validator: {error}")
+            })?;
+            let graph_json = graph_json_for(&parsed);
+            let secret_refs = secret_refs_for(&parsed);
+            let created_ms = created_at.saturating_mul(1000);
+            let updated_ms = updated_at.saturating_mul(1000);
+            connection.execute(
+                "INSERT INTO aflyx_local_workflow
+                 (id, spec, approved, enabled, next_run_at, trigger_state, time_created,
+                  time_updated, directory, revision, graph_json, approved_revision, secret_refs)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, '', 1, ?9, ?10, ?11)",
+                params![
+                    id,
+                    spec,
+                    approved,
+                    enabled,
+                    next_run_at.saturating_mul(1000),
+                    trigger_state,
+                    created_ms,
+                    updated_ms,
+                    graph_json,
+                    if *approved != 0 { 1 } else { 0 },
+                    secret_refs
+                ],
+            )?;
+            crate::runs::insert_version_tx(
+                connection,
+                id,
+                1,
+                spec,
+                &secret_refs,
+                &graph_json,
+                created_ms,
+            )?;
+        }
+
+        let has_runs: bool = connection.query_row(
+            "SELECT EXISTS(
+                SELECT 1 FROM aflyx_legacy_source.sqlite_master
+                WHERE type = 'table' AND name = 'local_workflow_runs'
+            )",
+            [],
+            |row| row.get(0),
+        )?;
+        if has_runs {
+            connection.execute_batch(
+                "INSERT INTO aflyx_local_workflow_run
+                 (id, workflow_id, started_at, finished_at, success, result_json, error)
+                 SELECT id, workflow_id, started_at * 1000,
+                        CASE WHEN finished_at IS NULL THEN NULL ELSE finished_at * 1000 END,
+                        success, result_json, error
+                 FROM aflyx_legacy_source.local_workflow_runs",
+            )?;
+        }
+
+        let runs: i64 = if has_runs {
+            connection.query_row(
+                "SELECT COUNT(*) FROM aflyx_legacy_source.local_workflow_runs",
+                [],
+                |row| row.get(0),
+            )?
+        } else {
+            0
+        };
+        connection.execute(
+            "INSERT INTO aflyx_legacy_domain_imports
+             (source_path, domain, imported_at_ms, primary_count, relation_count)
+             VALUES (?1, 'workflows', ?2, ?3, ?4)",
+            params![
+                source_key,
+                aflyx_storage::db::now_ms(),
+                legacy_workflows.len() as i64,
+                runs
+            ],
+        )?;
+
+        Ok(LegacyWorkflowImportReport {
+            source: source_key.clone(),
+            workflows_imported: legacy_workflows.len() as u64,
+            runs_imported: runs.max(0) as u64,
+            already_imported: false,
+        })
+    });
+
+    let detached = db.with(|connection| {
+        connection.execute_batch("DETACH DATABASE aflyx_legacy_source")?;
+        Ok(())
+    });
+
+    match (imported, detached) {
+        (Ok(report), Ok(())) => Ok(report),
+        (Err(error), _) => Err(error),
+        (Ok(_), Err(error)) => Err(error.into()),
+    }
 }
 
 pub fn list_workflows(db: &Database) -> Result<Vec<Workflow>> {
