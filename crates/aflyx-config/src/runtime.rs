@@ -606,7 +606,7 @@ pub fn convert_legacy_toml(
             mcp_servers_migrated: config.mcp_servers.len(),
             enabled_provider: enabled_provider.map(|provider| provider.name.clone()),
             warnings: vec![
-                "MCP exact tool allowlists, automation execution allowlists, daily budgets, tools.max_steps, allowed_domains and auto_commit are preserved in the Aflyx extension; enforcement adapters remain part of B0.3.".into()
+                "MCP exact tool allowlists, automation execution allowlists, daily budgets and auto_commit are preserved in the Aflyx extension; their enforcement adapters remain part of B0.3.".into()
             ],
         },
     ))
@@ -776,6 +776,14 @@ allowed_tools = ["read_file"]
         assert_eq!(document["providers"]["openai-compatible"]["env"][0], "TEST_API_KEY");
         assert_eq!(document["mcp"]["servers"]["filesystem"]["type"], "local");
         assert_eq!(document["permissions"][0]["effect"], "ask");
+        assert!(document["permissions"].as_array().unwrap().iter().any(|rule| {
+            rule["action"] == "webfetch" && rule["resource"] == "*" && rule["effect"] == "deny"
+        }));
+        assert!(document["permissions"].as_array().unwrap().iter().any(|rule| {
+            rule["action"] == "webfetch"
+                && rule["resource"] == "https://example.com/*"
+                && rule["effect"] == "allow"
+        }));
         assert_eq!(document["aflyx"]["server"]["api_token_env"], "AFLYX_API_TOKEN");
         assert_eq!(document["aflyx"]["mcp"]["allowed_tools"]["filesystem"][0], "read_file");
         assert_eq!(document["aflyx"]["budgets"]["daily_usd"], 12.5);
