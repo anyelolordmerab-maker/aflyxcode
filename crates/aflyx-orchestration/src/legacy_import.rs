@@ -688,6 +688,22 @@ pub fn import_legacy_events(
         }
 
         let aggregate = crate::events::AGGREGATE_ID;
+        let existing_events: i64 = connection.query_row(
+            "SELECT COUNT(*) FROM event WHERE aggregate_id = ?1",
+            params![aggregate],
+            |row| row.get(0),
+        )?;
+        let existing_sequence: Option<i64> = connection
+            .query_row(
+                "SELECT seq FROM event_sequence WHERE aggregate_id = ?1",
+                params![aggregate],
+                |row| row.get(0),
+            )
+            .optional()?;
+        anyhow::ensure!(
+            existing_events == 0 && existing_sequence.is_none(),
+            "legacy events must be imported before new global domain events are published"
+        );
         if let Some((max_cursor,)) = legacy.last().map(|(cursor, _, _, _, _)| (*cursor,)) {
             connection.execute(
                 "INSERT INTO event_sequence (aggregate_id,seq,owner_id)
