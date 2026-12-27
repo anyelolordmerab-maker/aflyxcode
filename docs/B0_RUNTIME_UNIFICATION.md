@@ -192,3 +192,15 @@ La auditoría de rutas compara primero el comportamiento legacy con el contrato 
 - La migración de configuración es explícita y separada de la migración de SQLite.
 - Integración ya conectada: automation tick/max_runtime y allowlists de ejecutables (también en shell dentro de Code Mode), tools.max_steps y allowed_domains. Pendiente: enforcement de daily budget, auto_commit y MCP per-tool allowed_tools. Se preservan ya, pero la migración no afirma paridad hasta conectar esos controles.
 - Pruebas de conversión, round-trip y carga global añadidas; no ejecutadas. No se han ejecutado builds, tests, CI ni workflows.
+
+
+## Control de CI durante B0
+
+- `.github/workflows/preflight.yml`: solo `workflow_dispatch`; sin trigger por push.
+- `.github/workflows/verify.yml`: solo `workflow_dispatch` y `workflow_call`; es la única validación consolidada. Ejecuta formato/preflight, Clippy, matriz de tests, release build + CLI smoke y Termux ARM64/Bionic como workflow reutilizable.
+- `.github/workflows/build.yml`: alias manual/reutilizable que delega en `verify.yml`; sin push ni pull_request.
+- `.github/workflows/termux-tests.yml`: reusable/manual; sin schedule ni workflow_run. No cancela una ejecución QEMU en curso.
+- `release.yml` conserva el trigger de tags `v*`; no participa en los cambios ordinarios.
+- No se ejecutó ningún workflow, build ni test al editar estos archivos.
+- Límite pendiente: el `master` protegido todavía conserva el build automático y el schedule diario de Termux. No se modificó `master` ni ninguna rama protegida. Esos triggers solo desaparecerán cuando la política manual llegue al default branch o se cambie la configuración de Actions con autorización.
+- Las modificaciones están en la rama de continuación; no se adelantó todavía la cabeza del PR #4 para evitar provocar una ejecución automática durante B0.
