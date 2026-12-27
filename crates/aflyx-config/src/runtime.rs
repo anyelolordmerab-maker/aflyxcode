@@ -658,3 +658,102 @@ pub fn load_global(config_dir: &Path) -> anyhow::Result<Option<AflyxRuntime>> {
     }
     Ok(settings)
 }
+
+
+#[cfg(test)]
+mod migration_tests {
+    use super::*;
+
+    #[test]
+    fn legacy_toml_maps_into_vendor_fields_and_preserves_aflyx_extension() {
+        let directory = tempfile::tempdir().unwrap();
+        let source = directory.path().join("aflyx.toml");
+        let raw = r#"
+[server]
+bind = "127.0.0.1:8787"
+api_token_env = "AFLYX_API_TOKEN"
+
+[storage]
+database = ".aflyx/aflyx.sqlite3"
+
+[workspace]
+root = "."
+
+[automation]
+tick_seconds = 5
+allowed_executables = ["cargo", "git"]
+allowed_termux_commands = []
+max_runtime_seconds = 900
+
+[budgets]
+daily_usd = 12.5
+
+[tools]
+allow_write = false
+allow_shell = false
+max_steps = 16
+allowed_domains = ["example.com"]
+auto_commit = false
+
+[[providers]]
+name = "openai-compatible"
+kind = "openai_compatible"
+base_url = "https://api.example.com/v1"
+api_key_env = "TEST_API_KEY"
+model = "test-model"
+pricing_mode = "known"
+pricing_source = "test-catalog"
+priority = 10
+enabled = true
+input_usd_per_million = 1.0
+output_usd_per_million = 2.0
+
+[[mcp_servers]]
+name = "filesystem"
+transport = "stdio"
+enabled = false
+command = "/bin/echo"
+args = ["ready"]
+pass_env = ["HOME"]
+allowed_tools = ["read_file"]
+"#;
+        let env = HashMap::from([("AFLYX_API_TOKEN".to_string(), "a".repeat(40))]);
+        let (document, report) =
+            convert_legacy_toml(raw, &source, &env).expect("legacy config should migrate");
+        assert_eq!(report.providers_migrated, 1);
+        assert_eq!(report.mcp_servers_migrated, 1);
+        assert_eq!(report.enabled_provider.as_deref(), Some("openai-compatible"));
+        assert_eq!(document["model"]["providerID"], "openai-compatible");
+        assert_eq!(document["providers"]["openai-compatible"]["env"][0], "TEST_API_KEY");
+        assert_eq!(document["mcp"]["servers"]["filesystem"]["type"], "local");
+        assert_eq!(document["permissions"][0]["effect"], "ask");
+        assert_eq!(document["aflyx"]["server"]["api_token_env"], "AFLYX_API_TOKEN");
+        assert_eq!(document["aflyx"]["mcp"]["allowed_tools"]["filesystem"][0], "read_file");
+        assert_eq!(document["aflyx"]["budgets"]["daily_usd"], 12.5);
+    }
+
+    #[test]
+    fn global_runtime_loader_reads_only_global_config_and_preserves_extension() {
+        let directory = tempfile::tempdir().unwrap();
+        let config = directory.path().join("aflyx.jsonc");
+        fs::write(
+            &config,
+            r#"{
+                "aflyx": {
+                    "server": { "bind": "127.0.0.1:8787" },
+                    "storage": { "database": "/tmp/aflyx.sqlite3" }
+                }
+            }"#,
+        )
+        .unwrap();
+        let loaded = load_global(directory.path()).unwrap().unwrap();
+        assert_eq!(
+            loaded.server.and_then(|value| value.bind).as_deref(),
+            Some("127.0.0.1:8787")
+        );
+        assert_eq!(
+            loaded.storage.and_then(|value| value.database).as_deref(),
+            Some(Path::new("/tmp/aflyx.sqlite3"))
+        );
+    }
+}
