@@ -1,0 +1,28 @@
+name: build
+
+# Compatibility entry point only: all checks live in the single consolidated verify workflow.
+# Deliberately no push, pull_request, schedule or workflow_run triggers.
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Branch or commit to validate
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch or commit to validate
+        required: true
+        default: work/b0-runtime-unification-2026-12-27
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  consolidated-verify:
+    name: consolidated verify
+    uses: ./.github/workflows/verify.yml
+    with:
+      ref: ${{ inputs.ref || github.sha }}
