@@ -145,7 +145,7 @@ pub fn list_all_tasks(db: &Database, state: Option<&str>) -> Result<Vec<Task>> {
         let mut stmt = c.prepare(&format!(
             "SELECT {TASK_COLS} FROM aflyx_task \
              WHERE (?1 IS NULL OR state = ?1) \
-             ORDER BY priority DESC, time_created ASC, id ASC"
+             ORDER BY time_created DESC, id DESC LIMIT 200"
         ))?;
         let rows = stmt.query_map(params![state], task_from_row)?;
         rows.collect::<rusqlite::Result<Vec<_>>>()
