@@ -9,6 +9,15 @@ automatizaciones. Está pensado para funcionar igual en escritorio y en Android/
 - `aflyx`: interfaz completa de línea de comandos y TUI interactiva.
 - `aflyxd`: daemon/servidor local de AflyxCode con API HTTP, workflows y automatizaciones.
 
+## Especificación y plan de implementación
+
+- [Especificación maestra](docs/MASTER_SPECIFICATION.md)
+- [Roadmap y criterios de aceptación](docs/IMPLEMENTATION_ROADMAP.md)
+- [Investigación competitiva](docs/COMPETITIVE_RESEARCH.md)
+- [Inventario de integración y procedencia](docs/INTEGRATION_INVENTORY.md)
+
+La especificación distingue objetivos aprobados de capacidades implementadas y verificadas. La compatibilidad con OpenCode 2.4.3, el binario único y la superioridad comparativa son objetivos pendientes de aceptación, no afirmaciones de estado actual. La identidad del producto es AflyxCode; las marcas de terceros se conservan únicamente para identificar sus servicios, proveedores y componentes.
+
 ## Capacidades principales
 
 - TUI completa con temas, edición, historial, búsqueda, diálogos, atajos y vista de sesiones.
@@ -21,6 +30,8 @@ automatizaciones. Está pensado para funcionar igual en escritorio y en Android/
 - Build nativo multiplataforma, incluido Termux/aarch64.
 
 ## Compilar y verificar
+
+Los comandos siguientes describen la validación disponible en el repositorio; su ejecución no implica que todos los targets estén ya verificados.
 
 ```bash
 cargo fmt --all -- --check
