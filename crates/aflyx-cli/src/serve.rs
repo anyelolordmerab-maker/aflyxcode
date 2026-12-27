@@ -167,8 +167,7 @@ async fn run_plain(
     }
     wait_for_signal().await;
     server.shutdown().await;
-    rt.app.plugins.shutdown().await;
-    rt.app.model_transport.shutdown().await;
+    runtime::shutdown(&rt).await;
     Ok(0)
 }
 
@@ -331,8 +330,7 @@ async fn run_service(
         let _ = tokio::time::timeout(Duration::from_secs(3), task).await;
     }
     server.shutdown().await;
-    rt.app.plugins.shutdown().await;
-    rt.app.model_transport.shutdown().await;
+    runtime::shutdown(&rt).await;
     aflyx_server::service::remove_registration_if_owned(&file, &registration);
     Ok(0)
 }
