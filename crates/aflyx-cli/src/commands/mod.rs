@@ -4,6 +4,7 @@ pub(crate) mod auth;
 pub mod lsp;
 pub mod machine;
 pub mod mcp;
+pub mod migration;
 pub mod orchestration;
 pub mod plugin;
 pub mod review;
@@ -69,6 +70,7 @@ pub async fn dispatch(global: &Global, inv: &Invocation) -> anyhow::Result<i32> 
         "stats" => stats::run(global, input).await,
         "acp" => crate::acp::run(global, input).await,
         "upgrade" => upgrade::upgrade(global, input).await,
+        "migrate legacy" => migration::legacy(global, input).await,
         "uninstall" => upgrade::uninstall(global, input).await,
         "debug paths" => debug_paths(global, input),
         "debug config" => debug_config(global).await,
