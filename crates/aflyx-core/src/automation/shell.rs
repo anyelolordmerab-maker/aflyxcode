@@ -271,7 +271,7 @@ pub async fn start(
     invocation.command = command.to_string();
     invocation.cwd = directory.to_string();
     invocation.shell = program;
-    invocation.timeout = 0;
+    invocation.timeout = automations.max_runtime_ms();
     let mut metadata = Map::new();
     metadata.insert("sessionID".into(), json!(owner.id));
     let placement = aflyx_tools::shell::daemon::Placement {
