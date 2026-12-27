@@ -628,7 +628,12 @@ async fn create_workflow(State(app): State<Arc<App>>, Json(body): Json<Value>) -
         Err(None) => return bad("directory does not exist"),
     };
     match aflyx_orchestration::workflows::create_workflow(&app.db, spec, enabled, &directory) {
-        Ok(w) => ok(json!(w)),
+        Ok(workflow) => {
+            app.backend.publish_event("workflow.created", json!({
+                "id": workflow.id, "revision": workflow.revision, "enabled": workflow.enabled,
+            }));
+            ok(json!(workflow))
+        }
         Err(e) => domain_or_internal(e),
     }
 }
@@ -718,8 +723,7 @@ async fn update_workflow(
     Json(body): Json<Value>,
 ) -> Response {
     let db = &app.db;
-    if body.get("spec").is_none() && body.get("approved").is_none() && body.get("enabled").is_none()
-    {
+    if body.get("spec").is_none() && body.get("approved").is_none() && body.get("enabled").is_none() {
         return bad("no updatable fields (spec, approved, enabled)");
     }
     let spec = match optional_str(&body, "spec") {
@@ -756,7 +760,13 @@ async fn update_workflow(
         }
     }
     match aflyx_orchestration::workflows::get_workflow(db, &id) {
-        Ok(Some(w)) => ok(json!(w)),
+        Ok(Some(workflow)) => {
+            app.backend.publish_event("workflow.updated", json!({
+                "id": workflow.id, "revision": workflow.revision,
+                "approved": workflow.approved, "enabled": workflow.enabled,
+            }));
+            ok(json!(workflow))
+        }
         Ok(None) => error(StatusCode::NOT_FOUND, "workflow not found"),
         Err(e) => domain_or_internal(e),
     }
@@ -764,7 +774,10 @@ async fn update_workflow(
 
 async fn delete_workflow(State(app): State<Arc<App>>, Path(id): Path<String>) -> Response {
     match aflyx_orchestration::workflows::delete_workflow(&app.db, &id) {
-        Ok(true) => ok(json!({ "deleted": true })),
+        Ok(true) => {
+            app.backend.publish_event("workflow.deleted", json!({ "id": id }));
+            ok(json!({ "deleted": true }))
+        }
         Ok(false) => error(StatusCode::NOT_FOUND, "workflow not found"),
         Err(e) => domain_or_internal(e),
     }
@@ -793,9 +806,12 @@ async fn finish_workflow_run(
     }
     match aflyx_orchestration::workflows::finish_run(&app.db, &id, success, result, error_text) {
         Ok(true) => {
-            app.backend.publish_event("task.completed", json!({ "id": id }));
+            app.backend.publish_event(
+                if success { "workflow.run.succeeded" } else { "workflow.run.failed" },
+                json!({ "id": id, "success": success }),
+            );
             ok(json!({ "updated": true }))
-        },
+        }
         Ok(false) => error(StatusCode::CONFLICT, "workflow run is already finished"),
         Err(e) => domain_or_internal(e),
     }
