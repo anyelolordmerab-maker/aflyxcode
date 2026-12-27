@@ -2315,13 +2315,18 @@ impl Engine {
             self.precompute(&loaded, false)
                 .await
                 .map_err(DrainError::Failed)?;
-            let configured_steps = loaded.sel.agent.steps.or_else(|| {
-                self.app
-                    .runtime_settings
-                    .as_ref()
-                    .and_then(|settings| settings.tools.as_ref())
-                    .and_then(|tools| tools.max_steps)
-            });
+            let global_step_limit = self
+                .app
+                .runtime_settings
+                .as_ref()
+                .and_then(|settings| settings.tools.as_ref())
+                .and_then(|tools| tools.max_steps);
+            let configured_steps = match (loaded.sel.agent.steps, global_step_limit) {
+                (Some(agent), Some(global)) => Some(agent.min(global)),
+                (Some(agent), None) => Some(agent),
+                (None, Some(global)) => Some(global),
+                (None, None) => None,
+            };
             let step_limit = configured_steps.is_some_and(|limit| step >= limit);
             let (mut request, _) = self.request(&loaded, step_limit);
             let shaped = self
