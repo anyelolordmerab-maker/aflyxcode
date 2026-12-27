@@ -66,8 +66,8 @@ pub async fn legacy_config(global: &Global, input: &Input) -> anyhow::Result<i32
     let destination = global.config.join("aflyx.jsonc");
     let report = aflyx_config::runtime::migrate_legacy_file(source_path, &destination)?;
     let output = serde_json::json!({
-        "source": source_path,
-        "destination": report.destination,
+        "source": source_path.display().to_string(),
+        "destination": report.destination.display().to_string(),
         "providersMigrated": report.providers_migrated,
         "mcpServersMigrated": report.mcp_servers_migrated,
         "enabledProvider": report.enabled_provider,
