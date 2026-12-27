@@ -65,14 +65,14 @@ pub fn import_legacy_database(
             .query_row(
                 "SELECT table_count, row_count FROM aflyx_legacy_imports WHERE source_path = ?1",
                 params![source_key],
-                |row| Ok((row.get::<_, usize>(0)?, row.get::<_, u64>(1)?)),
+                |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
             )
             .optional()?;
         if let Some((table_count, row_count)) = previous {
             return Ok(LegacyImportReport {
                 source: source_key.clone(),
-                table_count,
-                row_count,
+                table_count: table_count.max(0) as usize,
+                row_count: row_count.max(0) as u64,
                 already_imported: true,
             });
         }
@@ -100,7 +100,7 @@ pub fn import_legacy_database(
             let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
             rows.collect::<rusqlite::Result<Vec<_>>>()?
         };
-        let mut total_rows = 0u64;
+        let mut total_rows = 0i64;
         for table in &tables {
             let escaped = table.replace('"', "\"\"");
             let archived = format!("aflyx_legacy_{table}");
@@ -119,7 +119,7 @@ pub fn import_legacy_database(
                 "CREATE TABLE \"{archived_escaped}\" AS
                  SELECT * FROM {ATTACH_ALIAS}.\"{escaped}\""
             ))?;
-            let count: u64 = connection.query_row(
+            let count: i64 = connection.query_row(
                 &format!("SELECT COUNT(*) FROM \"{archived_escaped}\""),
                 [],
                 |row| row.get(0),
@@ -134,7 +134,7 @@ pub fn import_legacy_database(
             params![
                 source_key,
                 crate::db::now_ms(),
-                tables.len(),
+                tables.len() as i64,
                 total_rows
             ],
         )?;
@@ -142,7 +142,7 @@ pub fn import_legacy_database(
         Ok(LegacyImportReport {
             source: source_key.clone(),
             table_count: tables.len(),
-            row_count: total_rows,
+            row_count: total_rows.max(0) as u64,
             already_imported: false,
         })
     });
