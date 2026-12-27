@@ -411,6 +411,18 @@ fn validate_legacy(config: &LegacyConfig, env: &HashMap<String, String>) -> anyh
             && !domain.chars().any(char::is_whitespace)
             && !domain.contains('/') && !domain.contains('*'),
             "tools.allowed_domains contains an invalid domain");
+        let parsed = url::Url::parse(&format!("https://{domain}"))
+            .context("tools.allowed_domains contains an invalid host")?;
+        anyhow::ensure!(
+            parsed.host_str().is_some()
+                && parsed.username().is_empty()
+                && parsed.password().is_none()
+                && parsed.port().is_none()
+                && parsed.path() == "/"
+                && parsed.query().is_none()
+                && parsed.fragment().is_none(),
+            "tools.allowed_domains entries must be hostnames without ports or paths"
+        );
     }
     Ok(())
 }
@@ -523,10 +535,40 @@ pub fn convert_legacy_toml(
     }
 
     root.insert("automations".into(), Value::Bool(true));
-    root.insert("permissions".into(), serde_json::json!([
-        { "action": "edit", "resource": "*", "effect": if config.tools.allow_write { "allow" } else { "ask" } },
-        { "action": "shell", "resource": "*", "effect": if config.tools.allow_shell { "allow" } else { "ask" } }
-    ]));
+    let mut permission_rules = vec![
+        serde_json::json!({
+            "action": "edit",
+            "resource": "*",
+            "effect": if config.tools.allow_write { "allow" } else { "ask" }
+        }),
+        serde_json::json!({
+            "action": "shell",
+            "resource": "*",
+            "effect": if config.tools.allow_shell { "allow" } else { "ask" }
+        }),
+    ];
+    if !config.tools.allowed_domains.is_empty() {
+        // A non-empty legacy allowlist becomes an explicit webfetch deny-by-default policy.
+        permission_rules.push(serde_json::json!({
+            "action": "webfetch", "resource": "*", "effect": "deny"
+        }));
+        let mut origins = BTreeSet::new();
+        for domain in &config.tools.allowed_domains {
+            let https = url::Url::parse(&format!("https://{domain}"))?;
+            let http = url::Url::parse(&format!("http://{domain}"))?;
+            origins.insert(https.origin().ascii_serialization());
+            origins.insert(http.origin().ascii_serialization());
+        }
+        for origin in origins {
+            permission_rules.push(serde_json::json!({
+                "action": "webfetch", "resource": origin, "effect": "allow"
+            }));
+            permission_rules.push(serde_json::json!({
+                "action": "webfetch", "resource": format!("{origin}/*"), "effect": "allow"
+            }));
+        }
+    }
+    root.insert("permissions".into(), Value::Array(permission_rules));
 
     let extension = AflyxRuntime {
         server: Some(ServerSettings {
