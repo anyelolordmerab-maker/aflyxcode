@@ -213,3 +213,72 @@ pub fn import_legacy_workflows(
         (Ok(_), Err(error)) => Err(error.into()),
     }
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn imports_legacy_workflows_and_runs_into_vendor_domain_idempotently() {
+        let directory = tempfile::tempdir().unwrap();
+        let source = directory.path().join("legacy-workflows.sqlite");
+        let destination_path = directory.path().join("vendor.sqlite");
+        let source_db = rusqlite::Connection::open(&source).unwrap();
+        source_db.execute_batch(
+            "CREATE TABLE local_workflows(
+                id TEXT PRIMARY KEY, spec TEXT NOT NULL, approved INTEGER NOT NULL,
+                enabled INTEGER NOT NULL, next_run_at INTEGER NOT NULL, trigger_state TEXT,
+                created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+             );
+             CREATE TABLE local_workflow_runs(
+                id TEXT PRIMARY KEY, workflow_id TEXT NOT NULL, started_at INTEGER NOT NULL,
+                finished_at INTEGER, success INTEGER, result_json TEXT, error TEXT
+             );",
+        ).unwrap();
+        source_db.execute(
+            "INSERT INTO local_workflows VALUES (?1,?2,1,0,0,NULL,100,120)",
+            params![
+                "legacy-workflow",
+                r#"{"name":"legacy","trigger":{"type":"manual"},"actions":[{"kind":"delay","milliseconds":1}],"max_runtime_seconds":30,"enabled":false}"#
+            ],
+        ).unwrap();
+        source_db.execute(
+            "INSERT INTO local_workflow_runs VALUES ('legacy-run','legacy-workflow',110,115,1,'{}',NULL)",
+            [],
+        ).unwrap();
+        drop(source_db);
+
+        let destination = Database::open(&destination_path, directory.path()).unwrap();
+        let first = import_legacy_workflows(&destination, &source).unwrap();
+        assert_eq!(first.workflows_imported, 1);
+        assert_eq!(first.runs_imported, 1);
+        assert!(!first.already_imported);
+
+        let migrated: (String, i64, i64) = destination.with(|connection| {
+            connection.query_row(
+                "SELECT id,time_created,time_updated FROM aflyx_local_workflow WHERE id='legacy-workflow'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+        }).unwrap();
+        assert_eq!(migrated, ("legacy-workflow".to_string(), 100_000, 120_000));
+
+        let version_count: i64 = destination.with(|connection| {
+            connection.query_row(
+                "SELECT COUNT(*) FROM aflyx_workflow_version WHERE workflow_id='legacy-workflow'",
+                [],
+                |row| row.get(0),
+            )
+        }).unwrap();
+        assert_eq!(version_count, 1);
+
+        let second = import_legacy_workflows(&destination, &source).unwrap();
+        assert!(second.already_imported);
+        assert_eq!(second.workflows_imported, 1);
+
+        let original = rusqlite::Connection::open(&source).unwrap();
+        let count: i64 = original.query_row("SELECT COUNT(*) FROM local_workflows", [], |row| row.get(0)).unwrap();
+        assert_eq!(count, 1);
+    }
+}
