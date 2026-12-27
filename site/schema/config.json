@@ -9,8 +9,22 @@
       "type": "string"
     },
     "model": {
-      "type": "string",
-      "description": "Default provider/model, for example opencode/gpt-5.2."
+      "type": [
+        "string",
+        "object"
+      ],
+      "description": "Default model reference or {providerID, model} selection.",
+      "properties": {
+        "providerID": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "variant": {
+          "type": "string"
+        }
+      }
     },
     "small_model": {
       "type": "string"
@@ -216,6 +230,43 @@
           }
         }
       }
+    },
+    "providers": {
+      "type": "object",
+      "description": "Provider definitions keyed by provider ID.",
+      "additionalProperties": {
+        "type": "object"
+      }
+    },
+    "permissions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "resource": {
+            "type": "string"
+          },
+          "effect": {
+            "type": "string",
+            "enum": [
+              "allow",
+              "ask",
+              "deny"
+            ]
+          }
+        },
+        "required": [
+          "action",
+          "resource",
+          "effect"
+        ]
+      }
+    },
+    "automations": {
+      "type": "boolean"
     }
   },
   "additionalProperties": true
