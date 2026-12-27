@@ -9,6 +9,13 @@ pub fn build(global: &aflyx_util::Global) -> anyhow::Result<Runtime> {
     aflyx_runtime::build(global)
 }
 
+pub fn build_with_database(
+    global: &aflyx_util::Global,
+    database_path: &std::path::Path,
+) -> anyhow::Result<Runtime> {
+    aflyx_runtime::build_with_database(global, database_path)
+}
+
 /// Bind the canonical HTTP API and return its engine for persistent-PTY handoff.
 pub async fn serve(
     runtime: &Runtime,
