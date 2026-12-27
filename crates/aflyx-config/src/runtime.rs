@@ -332,7 +332,7 @@ fn validate_legacy(config: &LegacyConfig, env: &HashMap<String, String>) -> anyh
         .or_else(|| std::env::var(&config.server.api_token_env).ok())
         .unwrap_or_default();
     anyhow::ensure!(
-        token.len() >= 32,
+        token.len() >= 32 && token.bytes().all(|byte| byte.is_ascii_graphic()),
         "{} must be configured with at least 32 characters",
         config.server.api_token_env
     );
@@ -445,6 +445,7 @@ pub fn convert_legacy_toml(
     validate_legacy(&config, env)?;
 
     let mut root = serde_json::Map::new();
+    root.insert("$schema".into(), Value::String("https://aflyxcode.pages.dev/schema/config.json".into()));
     let mut providers = serde_json::Map::new();
     let mut provider_priority = IndexMap::new();
     let mut provider_pricing_source = IndexMap::new();
