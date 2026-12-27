@@ -933,6 +933,15 @@ fn legacy_task_json(task: &aflyx_orchestration::tasks::Task) -> Value {
         } else if object.get("state").and_then(Value::as_str) == Some("done") {
             object.insert("state".to_string(), json!("succeeded"));
         }
+        object.insert("created_at".to_string(), json!(task.time_created / 1000));
+        object.insert("updated_at".to_string(), json!(task.time_updated / 1000));
+        object.insert(
+            "lease_until".to_string(),
+            task.lease_until.map(|time| json!(time / 1000)).unwrap_or(Value::Null),
+        );
+        object.insert("next_run_at".to_string(), json!(task.next_run_at / 1000));
+        object.remove("time_created");
+        object.remove("time_updated");
     }
     value
 }
