@@ -700,7 +700,7 @@ impl Automations {
             .as_ref()
             .and_then(|settings| settings.automation.as_ref())
             .and_then(|settings| settings.tick_seconds)
-            .map(|seconds| seconds.saturating_mul(1_000).min(MAX_SLEEP as u64) as i64)
+            .map(|seconds| seconds.saturating_mul(1_000).min(86_400_000) as i64)
             .unwrap_or(MAX_SLEEP)
             .max(1_000);
         let max_runtime_ms = app
