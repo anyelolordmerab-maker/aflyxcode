@@ -1020,7 +1020,7 @@ async fn create_task(State(app): State<Arc<App>>, Json(body): Json<Value>) -> Re
         Ok(task) => {
             if let Some(task) = &task {
                 app.backend.publish_event("task.claimed", json!({
-                    "id": task.id, "workerId": task.worker_id,
+                    "id": task.id, "workerId": worker_id,
                 }));
             }
             ok(json!(task))
@@ -1254,7 +1254,7 @@ async fn complete_task(
     };
     match aflyx_orchestration::tasks::complete_task_owned(&app.db, &id, worker_id, output) {
         Ok(true) => {
-            app.backend.publish_event("task.failed", json!({ "id": id, "error": message }));
+            app.backend.publish_event("task.completed", json!({ "id": id }));
             ok(json!({ "updated": true }))
         },
         Ok(false) => error(StatusCode::NOT_FOUND, "task not found"),
@@ -1279,7 +1279,10 @@ async fn fail_task(
         Err(response) => return response,
     };
     match aflyx_orchestration::tasks::fail_task_owned(&app.db, &id, worker_id, message, retry_at) {
-        Ok(true) => ok(json!({ "updated": true })),
+        Ok(true) => {
+            app.backend.publish_event("task.failed", json!({ "id": id, "error": message }));
+            ok(json!({ "updated": true }))
+        },
         Ok(false) => error(StatusCode::NOT_FOUND, "task not found"),
         Err(e) => domain_or_internal(e),
     }
