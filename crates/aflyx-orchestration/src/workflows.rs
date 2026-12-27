@@ -1092,6 +1092,70 @@ actions:
 "#;
 
     #[test]
+    fn imports_legacy_workflows_and_runs_into_vendor_domain() {
+        let directory = tempfile::tempdir().unwrap();
+        let source = directory.path().join("legacy-workflows.sqlite");
+        let destination_path = directory.path().join("vendor-workflows.sqlite");
+        let source_db = rusqlite::Connection::open(&source).unwrap();
+        source_db.execute_batch(
+            "CREATE TABLE local_workflows(
+                id TEXT PRIMARY KEY, spec TEXT NOT NULL, approved INTEGER NOT NULL,
+                enabled INTEGER NOT NULL, next_run_at INTEGER NOT NULL, trigger_state TEXT,
+                created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+             );
+             CREATE TABLE local_workflow_runs(
+                id TEXT PRIMARY KEY, workflow_id TEXT NOT NULL, started_at INTEGER NOT NULL,
+                finished_at INTEGER, success INTEGER, result_json TEXT, error TEXT
+             );",
+        ).unwrap();
+        source_db.execute(
+            "INSERT INTO local_workflows VALUES (?1, ?2, 1, 1, 123, ?3, 100, 110)",
+            rusqlite::params![
+                "legacy-workflow-1",
+                SPEC,
+                r#"{"fingerprint":"legacy"}"#,
+            ],
+        ).unwrap();
+        source_db.execute(
+            "INSERT INTO local_workflow_runs VALUES ('legacy-run-1', 'legacy-workflow-1', 200, 250, 1, '{}', NULL)",
+            [],
+        ).unwrap();
+        drop(source_db);
+
+        let db = aflyx_storage::Database::open(&destination_path, directory.path()).unwrap();
+        let first = import_legacy_workflows(&db, &source).unwrap();
+        assert_eq!(first.workflows_imported, 1);
+        assert_eq!(first.runs_imported, 1);
+        assert!(!first.already_imported);
+
+        let workflow = get_workflow(&db, "legacy-workflow-1").unwrap().unwrap();
+        assert!(workflow.approved && workflow.enabled);
+        assert_eq!(workflow.next_run_at, 123_000);
+        assert_eq!(workflow.time_created, 100_000);
+        assert_eq!(workflow.revision, 1);
+        assert_eq!(workflow.approved_revision, 1);
+        assert_eq!(workflow.trigger_state.as_deref(), Some(r#"{"fingerprint":"legacy"}"#));
+
+        let run = get_run(&db, "legacy-run-1").unwrap().unwrap();
+        assert_eq!(run.started_at, 200_000);
+        assert_eq!(run.finished_at, Some(250_000));
+        assert_eq!(run.success, Some(true));
+
+        let versions: i64 = db.with(|connection| {
+            connection.query_row(
+                "SELECT COUNT(*) FROM aflyx_workflow_version WHERE workflow_id='legacy-workflow-1'",
+                [],
+                |row| row.get(0),
+            )
+        }).unwrap();
+        assert_eq!(versions, 1);
+
+        let second = import_legacy_workflows(&db, &source).unwrap();
+        assert!(second.already_imported);
+        assert_eq!(second.workflows_imported, 1);
+    }
+
+    #[test]
     fn validation_approval_and_schedule_are_durable() {
         let db = Database::memory().unwrap();
         assert!(
