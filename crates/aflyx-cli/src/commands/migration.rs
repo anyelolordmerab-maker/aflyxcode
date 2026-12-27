@@ -42,7 +42,13 @@ pub async fn legacy(global: &Global, input: &Input) -> anyhow::Result<i32> {
             "imported": report.memories.memories_imported,
             "alreadyImported": report.memories.already_imported
         },
-        "pendingDomains": ["events", "automations", "credentials", "configuration", "security"]
+        "events": {
+            "imported": report.events.events_imported,
+            "alreadyImported": report.events.already_imported,
+            "aggregate": "aflyx:legacy-events",
+            "sessionProjection": false
+        },
+        "pendingDomains": ["automations", "credentials", "configuration", "security"]
     });
     write_stdout(&format!("{}{EOL}", pretty(&output)));
     Ok(0)
