@@ -95,3 +95,50 @@ No se permite que el arranque importe datos de forma silenciosa. La migración d
 - No modificar master, integration, integration2, integration3, vendor-baseline, PR #1 ni PR #3.
 - No borrar módulos ni binarios durante B0.
 - No convertir Termux/wrappers/instaladores en el foco de esta fase.
+
+
+## B0.1 — Reutilización de dominios vendor: mapa de rutas y primera migración
+
+### Regla de precedencia aplicada
+
+La auditoría de rutas compara primero el comportamiento legacy con el contrato vendor (assets/openapi.json, aflyx-server::generated::OPS, aflyx-backend::Engine y dominios aflyx-orchestration). Si el vendor ya ofrece la capacidad, no se crea un segundo servicio ni otra tabla. La ruta vieja, cuando deba conservarse, será un adaptador sobre el mismo dominio y la misma Database.
+
+### Correspondencias confirmadas
+
+| API antigua | Capacidad vendor que debe gobernar | Tratamiento |
+|---|---|---|
+| /v1/mcp/servers, /v1/mcp/{name}/tools, /v1/mcp/{name}/call | /api/mcp, /api/experimental/mcp/{server} y aflyx-mcp | Reutilizar el manager y credenciales vendor; no conservar McpManager legacy. |
+| /v1/events, /v1/events/stream, /v1/event | /api/event, bus de App y SSE vendor | Adaptador de protocolo sobre el bus; retirar Store events paralelo. |
+| /v1/status, /v1/capabilities | /api/info, config y estado del server | Respuesta de compatibilidad calculada desde App/Engine; no publicar inventario ficticio. |
+| /v1/security/policy | /api/permission/*, aflyx-server::auth, security y aflyx-sandbox | Una sola política; el bearer/scopes legacy no es autoridad final. |
+| /v1/chat, /v1/chat/stream, /v1/chat/completions | /api/session/{id}/prompt, /api/session/{id}/message, runner, bus y provider catalog | Adaptar mensajes/streaming al runner; no conservar ModelRouter ni agent_loop duplicados. |
+| /v1/tools/code | Code Mode vendor y tool registry | Adaptador sobre la ejecución autorizada vendor; no habilitar shell/write por parámetros del cliente. |
+| /v1/tools/diff, /v1/tools/new, /v1/tools/port, /v1/tools/reverse | /api/session/{id}/diff, /api/fs/*, /api/vcs/*, herramientas y plugins | Reutilizar capacidades existentes; gaps de port/reverse se implementan como tools del runtime, no como server paralelo. |
+| /v1/lsp/query | aflyx-lsp, server LSP y rutas/commands nativos | Reutilizar manager; definir contrato de query equivalente. |
+| /v1/context/plan | contexto vendor (/api/session/{id}/context, context/usage, context/raw) | La planificación de contexto se integra al runtime; no persistir un segundo contexto de sesión. |
+| /v1/memory* | /api/memory*, aflyx-orchestration::memory, DB vendor | Migrar filas y adaptar wire format; no conservar soft-forget legacy como única protección de privacidad. |
+| /v1/extensions/skills, /v1/extensions/plugins | /api/skill, /api/plugin, plugin host vendor | Listado/instalación/ejecución pasan por host, permisos y lifecycle vendor. |
+| /v1/local/workflows* | /api/workflow*, scheduler y aflyx-orchestration | Migrar specs y runs; la sintaxis antigua se convierte solo si la equivalencia de acciones es demostrable. |
+| /v1/automations* | /api/experimental/automation*, aflyx-core::automation | Usar scheduler y estado vendor; no mantener AutomationEngine adicional. |
+| /v1/workspace/* | /api/fs/read/*, /api/fs/list, /api/fs/find, /api/experimental/fs/write, locations | Respetar location, permisos, path validation y límites vendor. |
+| /v1/tasks* | /api/task*, aflyx-orchestration::tasks, aflyx_task | Primera migración implementada abajo: las rutas legacy de tareas escriben/leen exclusivamente tablas vendor. |
+
+### Primera migración ejecutada: tareas
+
+- Añadidos list_all_tasks, create_task_with_options y heartbeat_task en aflyx-orchestration::tasks.
+- La creación acepta proyecto, prioridad, máximo de intentos, presupuesto y dependencias; valida y persiste tarea + dependencias en una sola transacción.
+- El heartbeat extiende el lease únicamente si el worker indicado sigue siendo el propietario de la tarea.
+- Añadidos adaptadores /v1/tasks, /v1/tasks/claim, /v1/tasks/{id}/heartbeat y /v1/tasks/{id}/complete en aflyx-server::orchestration.
+- Los adaptadores usan App.db, aflyx_task, el backend y el bus vendor; no acceden al Store antiguo.
+- La respuesta legacy traduce pending a queued y done a succeeded solo en el límite HTTP; el estado persistido sigue siendo el del dominio vendor.
+- Añadida prueba unitaria para la creación con dependencias/presupuesto, listado global, atomicidad ante dependencia inválida y ownership del heartbeat. La prueba está escrita, no ejecutada.
+
+### Gaps que no se deben ocultar
+
+- /v1/local/workflows usa local_automation::WorkflowSpec, mientras el vendor usa aflyx_orchestration::spec::WorkflowSpec con graph/DAG, versiones, aprobaciones, secretos y ejecución por backend. No son intercambiables por nombre: falta conversor versionado y migración de runs.
+- El antiguo Orchestrator guarda tareas en tablas tasks/task_dependencies; la primera migración ya ofrece nuevos adaptadores vendor, pero aún falta importar las filas históricas y relaciones a aflyx_task sin colisiones ni pérdida de IDs.
+- El antiguo /v1/memory tiene scopes y retención diferentes al memory store vendor; falta mapping por scope, consentimiento, timestamps, referencias y blobs.
+- Los eventos antiguos se guardan en una tabla propia; falta migración a eventos vendor y traducción de cursor/SSE.
+- Las rutas de MCP, chat, LSP, plugins, skills y workspace no se deben implementar de nuevo: falta mover los consumidores legacy al servicio vendor y mantener adaptadores wire-format donde sea necesario.
+- La matriz anterior es un mapa de destino, no una declaración de paridad funcional. Cada endpoint se cierra con trazado de inputs, outputs, errores, permisos, efectos y persistencia.
+
