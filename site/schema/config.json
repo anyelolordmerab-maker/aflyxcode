@@ -105,6 +105,117 @@
     },
     "keybinds": {
       "type": "object"
+    },
+    "aflyx": {
+      "type": "object",
+      "description": "Aflyx process-level settings. Vendor-native providers, MCP servers and permissions remain in their standard top-level fields.",
+      "properties": {
+        "server": {
+          "type": "object",
+          "properties": {
+            "bind": {
+              "type": "string"
+            },
+            "api_token_env": {
+              "type": "string"
+            }
+          }
+        },
+        "storage": {
+          "type": "object",
+          "properties": {
+            "database": {
+              "type": "string"
+            }
+          }
+        },
+        "workspace": {
+          "type": "object",
+          "properties": {
+            "root": {
+              "type": "string"
+            }
+          }
+        },
+        "automation": {
+          "type": "object",
+          "properties": {
+            "tick_seconds": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "allowed_executables": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "allowed_termux_commands": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "max_runtime_seconds": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "budgets": {
+          "type": "object",
+          "properties": {
+            "daily_usd": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        },
+        "tools": {
+          "type": "object",
+          "properties": {
+            "max_steps": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "allowed_domains": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "auto_commit": {
+              "type": "boolean"
+            }
+          }
+        },
+        "mcp": {
+          "type": "object",
+          "properties": {
+            "allowed_tools": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "provider_priority": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer"
+          }
+        },
+        "provider_pricing_source": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
     }
   },
   "additionalProperties": true
