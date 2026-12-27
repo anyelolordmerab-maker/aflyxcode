@@ -49,10 +49,9 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          # Reutiliza la caché de dependencias de verify, pero no la guarda:
-          # preflight solo genera metadata (check) y no debe envenenar la caché
-          # que usan los jobs de tests para enlazar.
-          shared-key: aflyx-rust
+          # Caché propia: verify mantiene una caché por shard. Preflight no
+          # guarda su target de cargo check sobre los artefactos de tests.
+          shared-key: aflyx-rust-preflight
           save-if: "false"
 
       - name: Formato

@@ -59,7 +59,8 @@ No se usa `cancel-in-progress: true` en suites costosas.
 Cada shard utiliza una clave `shared-key` propia y guarda su propio `target/`.
 La configuración anterior compartía una clave entre todos los shards y solo
 permitía guardar al job `server`; eso no conservaba de forma independiente los
-artefactos compilados por los demás shards.
+artefactos compilados por los demás shards. `preflight` tiene una caché separada
+y de solo lectura para no mezclar los artefactos de `cargo check` con los de tests.
 
 La caché acelera ejecuciones posteriores, pero no se considera garantía de
 reproducibilidad ni sustituto de compilación. Se vigilarán tamaño, tasa de hit,
