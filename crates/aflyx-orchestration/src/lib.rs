@@ -6,6 +6,7 @@
 pub mod context;
 pub mod cron;
 pub mod error;
+pub mod events;
 pub mod expr;
 pub mod graph;
 pub mod memory;
