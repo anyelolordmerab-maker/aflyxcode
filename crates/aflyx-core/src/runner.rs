@@ -2315,7 +2315,14 @@ impl Engine {
             self.precompute(&loaded, false)
                 .await
                 .map_err(DrainError::Failed)?;
-            let step_limit = loaded.sel.agent.steps.is_some_and(|s| step >= s);
+            let configured_steps = loaded.sel.agent.steps.or_else(|| {
+                self.app
+                    .runtime_settings
+                    .as_ref()
+                    .and_then(|settings| settings.tools.as_ref())
+                    .and_then(|tools| tools.max_steps)
+            });
+            let step_limit = configured_steps.is_some_and(|limit| step >= limit);
             let (mut request, _) = self.request(&loaded, step_limit);
             let shaped = self
                 .shape_primary(&loaded, &mut request)
