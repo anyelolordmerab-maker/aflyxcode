@@ -39,9 +39,17 @@ fn sensitive_key(key: &str) -> bool {
         .collect::<String>();
     matches!(
         normalized.as_str(),
-        "password" | "token" | "secret" | "apikey" | "authorization"
-            | "credential" | "privatekey" | "accesskey" | "refreshkey"
-    )
+        "password" | "passwordhash" | "token" | "apitoken" | "authtoken"
+            | "accesstoken" | "refreshtoken" | "sessiontoken" | "bearertoken"
+            | "secret" | "clientsecret" | "apikey" | "authorization"
+            | "credential" | "credentials" | "privatekey" | "signingkey"
+            | "accesskey" | "refreshkey" | "cookie"
+    ) || normalized.ends_with("token")
+        || normalized.ends_with("secret")
+        || normalized.ends_with("password")
+        || normalized.ends_with("apikey")
+        || normalized.ends_with("privatekey")
+        || normalized.ends_with("credential")
 }
 
 fn redact_sensitive(value: &Value) -> Value {
