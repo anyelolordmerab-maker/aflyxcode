@@ -564,3 +564,225 @@ mod legacy_memory_tests {
         assert_eq!(count, 4);
     }
 }
+
+
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LegacyEventImportReport {
+    pub source: String,
+    pub events_imported: u64,
+    pub already_imported: bool,
+}
+
+/// Preserve the old global event journal in the vendor event table under its own aggregate.
+/// These are not session events: they are deliberately not decoded as SessionEvent or projected
+/// into session state. Original IDs, rowid cursors, type, raw payload and timestamps are retained.
+pub fn import_legacy_events(
+    destination: &Database,
+    source: &Path,
+) -> Result<LegacyEventImportReport> {
+    anyhow::ensure!(source.is_file(), "legacy database does not exist: {}", source.display());
+    anyhow::ensure!(
+        destination.path.as_path() != Path::new(":memory:"),
+        "legacy event import requires a persistent destination database"
+    );
+    let source = source.canonicalize()?;
+    if destination.path.exists() {
+        let target = destination.path.canonicalize()?;
+        anyhow::ensure!(source != target, "source and destination databases must differ");
+    }
+    let source_key = source.to_string_lossy().into_owned();
+
+    destination.with(|connection| {
+        connection.execute(
+            "ATTACH DATABASE ?1 AS aflyx_legacy_events",
+            params![source_key],
+        )?;
+        Ok(())
+    })?;
+
+    let imported = destination.immediate(|connection| {
+        connection.execute_batch(
+            "CREATE TABLE IF NOT EXISTS aflyx_legacy_domain_imports (
+                source_path TEXT NOT NULL,
+                domain TEXT NOT NULL,
+                imported_at_ms INTEGER NOT NULL,
+                primary_count INTEGER NOT NULL,
+                relation_count INTEGER NOT NULL,
+                PRIMARY KEY(source_path, domain)
+            )",
+        )?;
+        let previous = connection
+            .query_row(
+                "SELECT primary_count FROM aflyx_legacy_domain_imports
+                 WHERE source_path = ?1 AND domain = 'events'",
+                params![source_key],
+                |row| row.get::<_, i64>(0),
+            )
+            .optional()?;
+        if let Some(events) = previous {
+            return Ok(LegacyEventImportReport {
+                source: source_key.clone(),
+                events_imported: events.max(0) as u64,
+                already_imported: true,
+            });
+        }
+
+        let exists: bool = connection.query_row(
+            "SELECT EXISTS(
+                SELECT 1 FROM aflyx_legacy_events.sqlite_master
+                WHERE type = 'table' AND name = 'events'
+            )",
+            [],
+            |row| row.get(0),
+        )?;
+        if !exists {
+            connection.execute(
+                "INSERT INTO aflyx_legacy_domain_imports
+                 (source_path,domain,imported_at_ms,primary_count,relation_count)
+                 VALUES (?1,'events',?2,0,0)",
+                params![source_key, aflyx_schema::id::now_ms() as i64],
+            )?;
+            return Ok(LegacyEventImportReport {
+                source: source_key.clone(),
+                events_imported: 0,
+                already_imported: false,
+            });
+        }
+
+        let legacy = {
+            let mut statement = connection.prepare(
+                "SELECT rowid,id,ts,kind,payload
+                 FROM aflyx_legacy_events.events ORDER BY rowid",
+            )?;
+            let rows = statement.query_map([], |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, i64>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, String>(4)?,
+                ))
+            })?;
+            rows.collect::<rusqlite::Result<Vec<_>>>()?
+        };
+
+        for (cursor, id, timestamp, kind, payload) in &legacy {
+            anyhow::ensure!(
+                *cursor > 0
+                    && !id.trim().is_empty()
+                    && id.len() <= 200
+                    && !id.chars().any(char::is_control),
+                "legacy event at cursor {cursor} has an invalid id"
+            );
+            anyhow::ensure!(
+                !kind.trim().is_empty()
+                    && kind.len() <= 200
+                    && !kind.chars().any(char::is_control),
+                "legacy event {id} has an invalid type"
+            );
+            anyhow::ensure!(
+                payload.len() <= 8 * 1024 * 1024 && !payload.contains('\0'),
+                "legacy event {id} payload exceeds the migration safety limit"
+            );
+        }
+
+        let aggregate = "aflyx:legacy-events";
+        if let Some((max_cursor,)) = legacy.last().map(|(cursor, _, _, _, _)| (*cursor,)) {
+            connection.execute(
+                "INSERT INTO event_sequence (aggregate_id,seq,owner_id)
+                 VALUES (?1,?2,NULL)
+                 ON CONFLICT(aggregate_id) DO UPDATE SET seq=max(seq,excluded.seq)",
+                params![aggregate, max_cursor],
+            )?;
+        }
+
+        for (cursor, id, timestamp, kind, payload) in &legacy {
+            let data = serde_json::json!({
+                "legacyTimestampSeconds": timestamp,
+                "legacyTimestampMs": timestamp.saturating_mul(1000),
+                "legacyPayload": payload
+            });
+            connection.execute(
+                "INSERT INTO event (id,aggregate_id,seq,type,data)
+                 VALUES (?1,?2,?3,?4,?5)",
+                params![id, aggregate, cursor, kind, data.to_string()],
+            )?;
+        }
+
+        let count = legacy.len() as i64;
+        connection.execute(
+            "INSERT INTO aflyx_legacy_domain_imports
+             (source_path,domain,imported_at_ms,primary_count,relation_count)
+             VALUES (?1,'events',?2,?3,0)",
+            params![source_key, aflyx_schema::id::now_ms() as i64, count],
+        )?;
+        Ok(LegacyEventImportReport {
+            source: source_key.clone(),
+            events_imported: count.max(0) as u64,
+            already_imported: false,
+        })
+    });
+
+    let detached = destination.with(|connection| {
+        connection.execute_batch("DETACH DATABASE aflyx_legacy_events")?;
+        Ok(())
+    });
+    match (imported, detached) {
+        (Ok(report), Ok(())) => Ok(report),
+        (Err(error), _) => Err(error),
+        (Ok(_), Err(error)) => Err(error.into()),
+    }
+}
+
+#[cfg(test)]
+mod legacy_event_tests {
+    use super::*;
+
+    #[test]
+    fn imports_global_events_as_non_session_vendor_aggregate() {
+        let directory = tempfile::tempdir().unwrap();
+        let source = directory.path().join("legacy-events.sqlite");
+        let destination_path = directory.path().join("vendor-events.sqlite");
+        let source_db = rusqlite::Connection::open(&source).unwrap();
+        source_db.execute_batch(
+            "CREATE TABLE events(
+                id TEXT PRIMARY KEY, ts INTEGER NOT NULL, kind TEXT NOT NULL, payload TEXT NOT NULL
+             );
+             INSERT INTO events VALUES
+                ('event-1',100,'memory.created','mem-1'),
+                ('event-2',110,'task.created','task-1');",
+        ).unwrap();
+        drop(source_db);
+
+        let destination = Database::open(&destination_path, directory.path()).unwrap();
+        let first = import_legacy_events(&destination, &source).unwrap();
+        assert_eq!(first.events_imported, 2);
+        assert!(!first.already_imported);
+
+        let rows: Vec<(String, i64, String, String)> = destination.with(|connection| {
+            let mut statement = connection.prepare(
+                "SELECT aggregate_id,seq,type,data FROM event ORDER BY seq",
+            )?;
+            let rows = statement.query_map([], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+            })?;
+            rows.collect()
+        }).unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].0, "aflyx:legacy-events");
+        assert_eq!(rows[0].1, 1);
+        assert_eq!(rows[0].2, "memory.created");
+        let data: serde_json::Value = serde_json::from_str(&rows[0].3).unwrap();
+        assert_eq!(data["legacyTimestampSeconds"], 100);
+        assert_eq!(data["legacyPayload"], "mem-1");
+
+        let second = import_legacy_events(&destination, &source).unwrap();
+        assert!(second.already_imported);
+        assert_eq!(second.events_imported, 2);
+
+        let original = rusqlite::Connection::open(&source).unwrap();
+        let count: i64 = original.query_row("SELECT COUNT(*) FROM events", [], |row| row.get(0)).unwrap();
+        assert_eq!(count, 2);
+    }
+}
