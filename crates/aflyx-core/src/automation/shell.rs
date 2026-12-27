@@ -230,16 +230,17 @@ impl Started {
 
 /// `AutomationShell.start`: starts the stored command in `directory`, under the session's environment and the
 /// `shell.create.before` hooks, which can set the environment while the command, its working directory and shell
-fn validate_automation_executables(
+const AUTOMATION_BUILTINS: &[&str] = &[
+    "cd", "pwd", "echo", "printf", "test", "[", "true", "false", ":", "exit",
+    "export", "unset", "set",
+];
+
+pub(super) fn validate_automation_executables(
     command: &str,
     shell: &str,
     allowed_executables: &[String],
     allowed_termux_commands: &[String],
 ) -> Result<(), String> {
-    const BUILTINS: &[&str] = &[
-        "cd", "pwd", "echo", "printf", "test", "[", "true", "false", ":", "exit",
-        "export", "unset", "set",
-    ];
     let allowed: HashSet<&str> = allowed_executables.iter()
         .chain(allowed_termux_commands.iter())
         .map(String::as_str)
@@ -274,7 +275,7 @@ fn validate_automation_executables(
             .file_name()
             .and_then(|value| value.to_str())
             .unwrap_or(executable);
-        if BUILTINS.contains(&name) || allowed.contains(name) {
+        if AUTOMATION_BUILTINS.contains(&name) || allowed.contains(name) {
             continue;
         }
         if allowed_executables.iter().any(|value| value == name)
@@ -285,6 +286,38 @@ fn validate_automation_executables(
         return Err(format!("automation executable is not allowlisted: {name}"));
     }
     Ok(())
+}
+
+pub(super) fn automation_shell_patterns(
+    allowed_executables: &[String],
+    allowed_termux_commands: &[String],
+) -> Vec<String> {
+    let mut names: HashSet<String> = AUTOMATION_BUILTINS.iter().map(|name| (*name).to_string()).collect();
+    names.extend(allowed_executables.iter().cloned());
+    names.extend(allowed_termux_commands.iter().cloned());
+    let mut patterns = Vec::with_capacity(names.len() * 4);
+    for name in names {
+        patterns.push(name.clone());
+        patterns.push(format!("{name} *"));
+        patterns.push(format!("*/{name}"));
+        patterns.push(format!("*/{name} *"));
+    }
+    patterns
+}
+
+pub(super) fn automation_resource_allowed(
+    resource: &str,
+    shell: &str,
+    allowed_executables: &[String],
+    allowed_termux_commands: &[String],
+) -> bool {
+    validate_automation_executables(
+        resource,
+        shell,
+        allowed_executables,
+        allowed_termux_commands,
+    )
+    .is_ok()
 }
 
 #[cfg(test)]
