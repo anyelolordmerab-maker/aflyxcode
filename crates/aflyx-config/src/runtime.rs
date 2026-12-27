@@ -338,6 +338,21 @@ fn validate_legacy(config: &LegacyConfig, env: &HashMap<String, String>) -> anyh
     );
     anyhow::ensure!(config.automation.tick_seconds > 0 && config.automation.max_runtime_seconds > 0, "automation timing values must be positive");
     anyhow::ensure!(config.automation.tick_seconds <= 86_400 && config.automation.max_runtime_seconds <= 86_400, "automation tick/runtime cannot exceed one day");
+    for (label, values) in [
+        ("automation.allowed_executables", &config.automation.allowed_executables),
+        ("automation.allowed_termux_commands", &config.automation.allowed_termux_commands),
+    ] {
+        anyhow::ensure!(values.len() <= 128, "{label} exceeds 128 entries");
+        let mut names = BTreeSet::new();
+        for name in values {
+            anyhow::ensure!(
+                !name.is_empty() && name.len() <= 128
+                    && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.' | b'+')),
+                "{label} contains an unsafe executable name"
+            );
+            anyhow::ensure!(names.insert(name), "{label} contains duplicate entry {name}");
+        }
+    }
     anyhow::ensure!(config.budgets.daily_usd.is_finite() && config.budgets.daily_usd >= 0.0, "budgets.daily_usd must be finite and non-negative");
     anyhow::ensure!(config.tools.max_steps > 0 && config.tools.max_steps <= 10_000, "tools.max_steps must be between 1 and 10000");
     anyhow::ensure!(config.mcp_servers.len() <= 16, "at most 16 MCP servers may be configured");
