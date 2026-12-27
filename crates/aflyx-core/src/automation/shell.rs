@@ -8,7 +8,7 @@
 //! as it launches, so the next slot or event can start before it exits; when it exits, its exit code and output tail
 //! become the automation's last output (`Exit code: N\n...`), unless a newer run or a pause got there first.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -292,7 +292,7 @@ pub(super) fn automation_shell_patterns(
     allowed_executables: &[String],
     allowed_termux_commands: &[String],
 ) -> Vec<String> {
-    let mut names: HashSet<String> = AUTOMATION_BUILTINS.iter().map(|name| (*name).to_string()).collect();
+    let mut names: BTreeSet<String> = AUTOMATION_BUILTINS.iter().map(|name| (*name).to_string()).collect();
     names.extend(allowed_executables.iter().cloned());
     names.extend(allowed_termux_commands.iter().cloned());
     let mut patterns = Vec::with_capacity(names.len() * 4);
