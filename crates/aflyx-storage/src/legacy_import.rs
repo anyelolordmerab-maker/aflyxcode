@@ -1,7 +1,7 @@
-//! Lossless, non-destructive snapshot import for the pre-vendor AflyxCode SQLite store.
+//! Row-preserving, non-destructive snapshot import for the pre-vendor AflyxCode SQLite store.
 //!
 //! The legacy schema is not structurally compatible with the vendor schema. This importer therefore
-//! preserves every user table as an isolated `aflyx_legacy_*` archive table in the canonical database.
+//! preserves every user table as an isolated `aflyx_legacy_*` archive table and records the source schema SQL in the canonical database.
 //! It deliberately does not pretend that archived rows are already mapped to vendor domain records.
 //! The source database is never modified or deleted.
 
@@ -77,19 +77,29 @@ pub fn import_legacy_database(
             });
         }
 
+        let schema_exists: bool = connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='aflyx_legacy_schema')",
+            [],
+            |row| row.get(0),
+        )?;
+        anyhow::ensure!(!schema_exists, "refusing to overwrite legacy schema archive");
+        connection.execute_batch(
+            "CREATE TABLE aflyx_legacy_schema AS
+             SELECT type, name, tbl_name, sql
+             FROM aflyx_legacy_source.sqlite_master
+             WHERE name NOT LIKE 'sqlite_%'
+             ORDER BY type, name",
+        )?;
+
         let tables = {
             let mut statement = connection.prepare(
                 "SELECT name FROM aflyx_legacy_source.sqlite_master
-                 WHERE type = 'table'
-                   AND name NOT LIKE 'sqlite_%'
-                   AND name NOT LIKE '__drizzle%'
+                 WHERE type = 'table' AND name NOT LIKE 'sqlite_%'
                  ORDER BY name",
             )?;
-            statement
-                .query_map([], |row| row.get::<_, String>(0))?
-                .collect::<rusqlite::Result<Vec<_>>>()?
+            let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
+            rows.collect::<rusqlite::Result<Vec<_>>>()?
         };
-
         let mut total_rows = 0u64;
         for table in &tables {
             let escaped = table.replace('"', "\"\"");
