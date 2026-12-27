@@ -133,7 +133,8 @@
             "api_token_env": {
               "type": "string"
             }
-          }
+          },
+          "additionalProperties": false
         },
         "storage": {
           "type": "object",
@@ -141,7 +142,8 @@
             "database": {
               "type": "string"
             }
-          }
+          },
+          "additionalProperties": false
         },
         "workspace": {
           "type": "object",
@@ -149,7 +151,8 @@
             "root": {
               "type": "string"
             }
-          }
+          },
+          "additionalProperties": false
         },
         "automation": {
           "type": "object",
@@ -174,7 +177,8 @@
               "type": "integer",
               "minimum": 1
             }
-          }
+          },
+          "additionalProperties": false
         },
         "budgets": {
           "type": "object",
@@ -183,7 +187,8 @@
               "type": "number",
               "minimum": 0
             }
-          }
+          },
+          "additionalProperties": false
         },
         "tools": {
           "type": "object",
@@ -201,7 +206,8 @@
             "auto_commit": {
               "type": "boolean"
             }
-          }
+          },
+          "additionalProperties": false
         },
         "mcp": {
           "type": "object",
@@ -215,7 +221,8 @@
                 }
               }
             }
-          }
+          },
+          "additionalProperties": false
         },
         "provider_priority": {
           "type": "object",
@@ -229,7 +236,8 @@
             "type": "string"
           }
         }
-      }
+      },
+      "additionalProperties": false
     },
     "providers": {
       "type": "object",
