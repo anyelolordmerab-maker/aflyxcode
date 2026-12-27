@@ -496,7 +496,7 @@ pub async fn run(
         return Err(AutomationError::DirectoryNotFound(directory.to_string()));
     }
     match tokio::time::timeout(
-        Duration::from_millis(TIMEOUT_MS),
+        Duration::from_millis(automations.max_runtime_ms()),
         run_once(automations, session, action, input, directory),
     )
     .await
