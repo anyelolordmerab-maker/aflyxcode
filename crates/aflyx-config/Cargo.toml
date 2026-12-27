@@ -23,6 +23,7 @@ url.workspace = true
 async-trait.workspace = true
 uuid = { version = "1", features = ["v4"] }
 serde_yaml = "0.9"
+toml.workspace = true
 
 [lints]
 workspace = true
