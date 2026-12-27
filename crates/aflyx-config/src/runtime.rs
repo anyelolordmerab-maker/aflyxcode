@@ -826,6 +826,9 @@ allowed_tools = ["read_file"]
         assert_eq!(report.providers_migrated, 1);
         assert_eq!(report.mcp_servers_migrated, 1);
         assert_eq!(report.enabled_provider.as_deref(), Some("openai-compatible"));
+        assert!(report.migrated_fields.iter().any(|field| field == "server.bind"));
+        assert!(report.transformed_fields.iter().any(|field| field.starts_with("tools.allowed_domains")));
+        assert!(report.pending_fields.iter().any(|field| field.starts_with("budgets.daily_usd")));
         assert_eq!(document["model"]["providerID"], "openai-compatible");
         assert_eq!(document["providers"]["openai-compatible"]["env"][0], "TEST_API_KEY");
         assert_eq!(document["mcp"]["servers"]["filesystem"]["type"], "local");
@@ -846,9 +849,10 @@ allowed_tools = ["read_file"]
     #[test]
     fn global_runtime_loader_reads_only_global_config_and_preserves_extension() {
         let directory = tempfile::tempdir().unwrap();
-        let config = directory.path().join("aflyx.jsonc");
+        let json_config = directory.path().join("aflyx.json");
+        let jsonc_config = directory.path().join("aflyx.jsonc");
         fs::write(
-            &config,
+            &json_config,
             r#"{
                 "aflyx": {
                     "server": { "bind": "127.0.0.1:8787" },
@@ -857,14 +861,57 @@ allowed_tools = ["read_file"]
             }"#,
         )
         .unwrap();
+        fs::write(
+            &jsonc_config,
+            r#"{
+                "aflyx": {
+                    "server": { "api_token_env": "AFLYX_API_TOKEN" },
+                    "tools": { "max_steps": 42 }
+                }
+            }"#,
+        )
+        .unwrap();
         let loaded = load_global(directory.path()).unwrap().unwrap();
         assert_eq!(
-            loaded.server.and_then(|value| value.bind).as_deref(),
+            loaded.server.as_ref().and_then(|value| value.bind.as_deref()),
             Some("127.0.0.1:8787")
+        );
+        assert_eq!(
+            loaded.server.and_then(|value| value.api_token_env).as_deref(),
+            Some("AFLYX_API_TOKEN")
         );
         assert_eq!(
             loaded.storage.and_then(|value| value.database).as_deref(),
             Some(Path::new("/tmp/aflyx.sqlite3"))
         );
+        assert_eq!(loaded.tools.and_then(|value| value.max_steps), Some(42));
+
+
+    #[test]
+    fn legacy_parser_rejects_unknown_keys_instead_of_dropping_them() {
+        let directory = tempfile::tempdir().unwrap();
+        let source = directory.path().join("aflyx.toml");
+        let raw = r#"
+[server]
+bind = "127.0.0.1:8787"
+api_token_env = "AFLYX_API_TOKEN"
+unexpected_security_mode = "permissive"
+"#;
+        let env = HashMap::from([("AFLYX_API_TOKEN".to_string(), "a".repeat(40))]);
+        assert!(convert_legacy_toml(raw, &source, &env).is_err());
+    }
+
+    #[test]
+    fn migrated_config_file_is_private() {
+        let directory = tempfile::tempdir().unwrap();
+        let destination = directory.path().join("aflyx.jsonc");
+        write_private_atomic(&destination, br#"{"aflyx":{}}"#).unwrap();
+        assert_eq!(fs::read(&destination).unwrap(), br#"{"aflyx":{}}"#);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(fs::metadata(&destination).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+    }
     }
 }
