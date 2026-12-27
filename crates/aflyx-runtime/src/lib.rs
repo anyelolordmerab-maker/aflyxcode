@@ -65,7 +65,7 @@ pub async fn shutdown(runtime: &Runtime) {
 
 /// Result of an explicit, non-destructive migration from the old AflyxCode SQLite store.
 /// This report intentionally lists only domains whose semantic mappings are implemented.
-#[derive(Clone, Debug, serde::Serialize)]
+#[derive(Clone, Debug)]
 pub struct LegacyDomainImportReport {
     pub archive: aflyx_storage::legacy_import::LegacyImportReport,
     pub tasks: aflyx_orchestration::legacy_import::LegacyTaskImportReport,
