@@ -553,10 +553,47 @@ async fn run_once(
     ]);
     // Unattended rules come after the configured ones and the last match wins, so restate every scoped rule after
     // the grant: the approval stands in for the catch-all `*` only, and a scoped `ask` still needs a person.
-    let unattended: Vec<PermissionRule> = actions
-        .iter()
-        .flat_map(|item| std::iter::once(allow(item, "*")).chain(scoped_rules(&rules, item)))
-        .collect();
+    let automation_settings = app
+        .runtime_settings
+        .as_ref()
+        .and_then(|settings| settings.automation.as_ref());
+    let restrict_shell = automation_settings.is_some_and(|settings| {
+        settings.allowed_executables.is_some() || settings.allowed_termux_commands.is_some()
+    });
+    let shell_program = aflyx_tools::shell::select::resolve(
+        aflyx_tools::shell::select::Priority::Compat,
+        env.shell.as_deref(),
+        Some(&env.bin),
+    );
+    let mut unattended: Vec<PermissionRule> = Vec::new();
+    for item in &actions {
+        if item == "shell" && restrict_shell {
+            let settings = automation_settings.expect("checked above");
+            let allowed_executables = settings.allowed_executables.as_deref().unwrap_or_default();
+            let allowed_termux_commands = settings.allowed_termux_commands.as_deref().unwrap_or_default();
+            for pattern in super::shell::automation_shell_patterns(
+                allowed_executables,
+                allowed_termux_commands,
+            ) {
+                unattended.push(allow("shell", &pattern));
+            }
+            for rule in scoped_rules(&rules, item) {
+                if rule.effect != Effect::Allow
+                    || super::shell::automation_resource_allowed(
+                        &rule.resource,
+                        &shell_program,
+                        allowed_executables,
+                        allowed_termux_commands,
+                    )
+                {
+                    unattended.push(rule);
+                }
+            }
+        } else {
+            unattended.push(allow(item, "*"));
+            unattended.extend(scoped_rules(&rules, item));
+        }
+    }
 
     // A deny added to config after creation still wins.
     let not_denied = crate::permission::unattended(unattended.clone(), async {
