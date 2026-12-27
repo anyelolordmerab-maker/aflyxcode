@@ -326,10 +326,13 @@ fn validate_legacy(config: &LegacyConfig, env: &HashMap<String, String>) -> anyh
     let address: SocketAddr = config.server.bind.parse().context("server.bind must be a socket address")?;
     anyhow::ensure!(address.ip().is_loopback(), "non-loopback bind is disabled; use a separately authenticated TLS gateway");
     anyhow::ensure!(valid_env_name(&config.server.api_token_env), "server.api_token_env is invalid");
+    let token = env
+        .get(&config.server.api_token_env)
+        .cloned()
+        .or_else(|| std::env::var(&config.server.api_token_env).ok())
+        .unwrap_or_default();
     anyhow::ensure!(
-        env.get(&config.server.api_token_env).map(String::as_str)
-            .or_else(|| std::env::var(&config.server.api_token_env).ok().as_deref())
-            .is_some_and(|token| token.len() >= 32),
+        token.len() >= 32,
         "{} must be configured with at least 32 characters",
         config.server.api_token_env
     );
