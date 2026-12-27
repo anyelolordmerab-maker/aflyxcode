@@ -640,6 +640,40 @@ mod tests {
     }
 
     #[test]
+    fn legacy_task_adapter_uses_vendor_rows_dependencies_budget_and_heartbeat() {
+        let db = Database::memory().unwrap();
+        let dependency = create_task(&db, "project", "dependency", "", 0, 3).unwrap();
+        let task = create_task_with_options(
+            &db,
+            "project",
+            "legacy task",
+            "description",
+            7,
+            4,
+            12.5,
+            std::slice::from_ref(&dependency.id),
+        )
+        .unwrap();
+        assert_eq!(task.budget_usd, 12.5);
+        assert_eq!(dependencies(&db, &task.id).unwrap(), vec![dependency.id.clone()]);
+        assert_eq!(list_all_tasks(&db, None).unwrap().len(), 2);
+
+        assert!(create_task_with_options(
+            &db, "project", "invalid", "", 0, 3, 0.0, &["missing".to_string()]
+        ).is_err());
+        assert_eq!(list_all_tasks(&db, None).unwrap().len(), 2);
+
+        // Complete the prerequisite so the dependent task becomes claimable.
+        claim_next_task(&db, "worker", 60_000).unwrap().unwrap();
+        complete_task(&db, &dependency.id, Some("done")).unwrap();
+        let claimed = claim_next_task(&db, "worker", 60_000).unwrap().unwrap();
+        assert_eq!(claimed.id, task.id);
+        assert!(!heartbeat_task(&db, &task.id, "other-worker", 90_000).unwrap());
+        assert!(heartbeat_task(&db, &task.id, "worker", 90_000).unwrap());
+        assert!(get_task(&db, &task.id).unwrap().unwrap().lease_until.unwrap() > now());
+    }
+
+    #[test]
     fn fail_with_retry_redelivers_until_max_attempts() {
         let db = Database::memory().unwrap();
         let task = create_task(&db, "p", "retry", "", 0, 1).unwrap();
