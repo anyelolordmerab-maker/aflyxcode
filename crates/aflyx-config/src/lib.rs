@@ -15,6 +15,7 @@ pub mod markdown;
 pub mod normalize;
 pub mod policy;
 pub mod redact;
+pub mod runtime;
 pub mod schema;
 pub mod sources;
 pub mod template;
