@@ -543,6 +543,34 @@ pub fn approve_workflow(db: &Database, id: &str, approved: bool) -> Result<bool>
     })
 }
 
+/// Legacy approval semantics: approving a workflow also enables it. Both changes and the
+/// resulting schedule are committed atomically in the vendor workflow row.
+pub fn approve_and_enable_workflow(db: &Database, id: &str) -> Result<bool> {
+    let ts = now();
+    db.immediate(|c| {
+        let row: Option<(String, i64)> = c
+            .query_row(
+                "SELECT spec, revision FROM aflyx_local_workflow WHERE id = ?1",
+                params![id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let Some((source, revision)) = row else {
+            return Ok(false);
+        };
+        let spec = invalid_spec(&source)?;
+        let next_run_at = scheduled_at(&spec, true, true, ts)?;
+        let changed = c.execute(
+            "UPDATE aflyx_local_workflow
+             SET approved = 1, enabled = 1, approved_revision = ?2,
+                 next_run_at = ?3, trigger_state = NULL, time_updated = ?4
+             WHERE id = ?1",
+            params![id, revision, next_run_at, ts],
+        )?;
+        Ok(changed > 0)
+    })
+}
+
 pub fn set_workflow_enabled(db: &Database, id: &str, enabled: bool) -> Result<bool> {
     let ts = now();
     db.immediate(|c| {
