@@ -362,12 +362,12 @@ async fn legacy_import_workflows(
     let Some(mapping) = bundle.as_mapping() else {
         return bad("workflow bundle must be an object");
     };
-    let version = mapping.get(serde_yaml::Value::String("version".into()))
+    let version = mapping.get(&serde_yaml::Value::String("version".into()))
         .and_then(serde_yaml::Value::as_u64);
     if version != Some(1) {
         return bad("unsupported workflow bundle version");
     }
-    let Some(items) = mapping.get(serde_yaml::Value::String("workflows".into()))
+    let Some(items) = mapping.get(&serde_yaml::Value::String("workflows".into()))
         .and_then(serde_yaml::Value::as_sequence) else {
         return bad("workflows must be an array");
     };
