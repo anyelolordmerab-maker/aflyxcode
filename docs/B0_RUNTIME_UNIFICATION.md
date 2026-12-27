@@ -146,3 +146,16 @@ La auditoría de rutas compara primero el comportamiento legacy con el contrato 
 - Las rutas de MCP, chat, LSP, plugins, skills y workspace no se deben implementar de nuevo: falta mover los consumidores legacy al servicio vendor y mantener adaptadores wire-format donde sea necesario.
 - La matriz anterior es un mapa de destino, no una declaración de paridad funcional. Cada endpoint se cierra con trazado de inputs, outputs, errores, permisos, efectos y persistencia.
 
+
+
+## B0.2 — Migración semántica de workflows
+
+- La base antigua no usa tablas workflows/workflow_runs: su esquema real es local_workflows y local_workflow_runs. El importador refleja esos nombres y sus columnas reales.
+- El importador vive en aflyx-orchestration, no en aflyx-storage, porque la validación de WorkflowSpec, las versiones y la persistencia pertenecen al dominio AflyxCode que se ejecuta sobre Database vendor.
+- Cada spec se vuelve a validar contra el contrato actual antes de escribir. Una acción o trigger no soportado aborta la transacción completa; no se transforma silenciosamente.
+- Se preservan IDs, estado de aprobación, enabled, trigger_state, next_run_at, spec original e historial de runs. Los timestamps legacy en segundos se convierten a milisegundos.
+- Se crea la revisión 1 en aflyx_workflow_version mediante la función interna del dominio. No se inventan versiones anteriores que el sistema antiguo no almacenaba.
+- La importación es transaccional e idempotente por ruta canónica de origen y dominio; el archivo origen permanece intacto.
+- Se añadió una prueba de migración que comprueba IDs, fechas, versión, historial, idempotencia y conservación del origen. No se ha ejecutado.
+- Esto migra definiciones e historial, no declara equivalencia de ejecución. La ejecución futura debe seguir el scheduler/backend vendor, con revisión y aprobación aplicadas por el runtime actual.
+
