@@ -1026,12 +1026,7 @@ async fn create_task(State(app): State<Arc<App>>, Json(body): Json<Value>) -> Re
         Err(response) => return response,
     };
     match aflyx_orchestration::tasks::create_task(
-        &app.db,
-        project_id,
-        title,
-        description,
-        priority,
-        max_attempts,
+        &app.db, project_id, title, description, priority, max_attempts,
     ) {
         Ok(task) => {
             app.backend.publish_event("task.created", json!({
@@ -1042,7 +1037,6 @@ async fn create_task(State(app): State<Arc<App>>, Json(body): Json<Value>) -> Re
         Err(e) => domain_or_internal(e),
     }
 }
-
 fn legacy_task_json(task: &aflyx_orchestration::tasks::Task) -> Value {
     let mut value = serde_json::to_value(task).unwrap_or(Value::Null);
     if let Some(object) = value.as_object_mut() {
