@@ -190,5 +190,5 @@ La auditoría de rutas compara primero el comportamiento legacy con el contrato 
 - El token antiguo se mantiene como variable de entorno, nunca se copia su valor al JSON. El servidor vendor acepta Bearer como compatibilidad junto a Basic/auth_token/session. El bind migrado sigue limitado a loopback.
 - Añadido aflyx migrate legacy-config <source>. La conversión valida rutas, token, precios, providers, MCP y límites; crea aflyx.jsonc con escritura atómica y permisos 0600; no sobrescribe aflyx.json/aflyx.jsonc existentes y no modifica el TOML original.
 - La migración de configuración es explícita y separada de la migración de SQLite.
-- Pendiente de integración operativa: aplicar automation allowlists/max_runtime/tick, daily budget, tools.max_steps/auto_commit y MCP per-tool allowed_tools en los ejecutores vendor. Se preservan ya, pero la migración no afirma paridad hasta conectar esos controles.
+- Integración ya conectada: automation tick/max_runtime y allowlists de ejecutables (también en shell dentro de Code Mode), tools.max_steps y allowed_domains. Pendiente: enforcement de daily budget, auto_commit y MCP per-tool allowed_tools. Se preservan ya, pero la migración no afirma paridad hasta conectar esos controles.
 - Pruebas de conversión, round-trip y carga global añadidas; no ejecutadas. No se han ejecutado builds, tests, CI ni workflows.
