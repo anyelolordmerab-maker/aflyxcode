@@ -53,3 +53,26 @@ pub async fn legacy(global: &Global, input: &Input) -> anyhow::Result<i32> {
     write_stdout(&format!("{}{EOL}", pretty(&output)));
     Ok(0)
 }
+
+
+/// Convert the old process TOML into the canonical vendor config. This is a separate, explicit
+/// operation from database migration; it never edits or deletes the source TOML.
+pub async fn legacy_config(global: &Global, input: &Input) -> anyhow::Result<i32> {
+    let source = input
+        .str("source")
+        .filter(|value| !value.trim().is_empty())
+        .ok_or_else(|| anyhow::anyhow!("legacy config path is required"))?;
+    let source_path = Path::new(&source);
+    let destination = global.config.join("aflyx.jsonc");
+    let report = aflyx_config::runtime::migrate_legacy_file(source_path, &destination)?;
+    let output = serde_json::json!({
+        "source": source_path,
+        "destination": report.destination,
+        "providersMigrated": report.providers_migrated,
+        "mcpServersMigrated": report.mcp_servers_migrated,
+        "enabledProvider": report.enabled_provider,
+        "warnings": report.warnings
+    });
+    write_stdout(&format!("{}{EOL}", pretty(&output)));
+    Ok(0)
+}
