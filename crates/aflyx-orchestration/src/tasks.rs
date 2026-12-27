@@ -136,6 +136,115 @@ pub fn create_task(
     Ok(task)
 }
 
+/// Lists tasks across projects for the compatibility adapter.
+pub fn list_all_tasks(db: &Database, state: Option<&str>) -> Result<Vec<Task>> {
+    if let Some(state) = state {
+        validate_state(state)?;
+    }
+    db.with(|c| {
+        let mut stmt = c.prepare(&format!(
+            "SELECT {TASK_COLS} FROM aflyx_task \
+             WHERE (?1 IS NULL OR state = ?1) \
+             ORDER BY priority DESC, time_created ASC, id ASC"
+        ))?;
+        let rows = stmt.query_map(params![state], task_from_row)?;
+        rows.collect::<rusqlite::Result<Vec<_>>>()
+    })
+    .map_err(Into::into)
+}
+
+/// Legacy-compatible task creation, persisted in the vendor task tables in one transaction.
+pub fn create_task_with_options(
+    db: &Database,
+    project_id: &str,
+    title: &str,
+    description: &str,
+    priority: i64,
+    max_attempts: i64,
+    budget_usd: f64,
+    depends_on: &[String],
+) -> Result<Task> {
+    validate_text(project_id, "project_id", 200, false)?;
+    validate_text(title, "title", MAX_TITLE, false)?;
+    validate_text(description, "description", MAX_DESCRIPTION, true)?;
+    if !(-1_000_000..=1_000_000).contains(&priority) {
+        return Err(error::invalid("priority must be between -1000000 and 1000000"));
+    }
+    if !(1..=100).contains(&max_attempts) {
+        return Err(error::invalid("max_attempts must be between 1 and 100"));
+    }
+    if !budget_usd.is_finite() || budget_usd < 0.0 {
+        return Err(error::invalid("budget_usd must be finite and non-negative"));
+    }
+    if depends_on.len() > 100 {
+        return Err(error::invalid("a task may have at most 100 dependencies"));
+    }
+    let mut unique = std::collections::HashSet::new();
+    for dependency in depends_on {
+        validate_text(dependency, "depends_on", 200, false)?;
+        if !unique.insert(dependency) {
+            return Err(error::invalid(format!("duplicate dependency: {dependency}")));
+        }
+    }
+
+    let id = aflyx_schema::id::ascending("tsk");
+    let ts = now();
+    db.immediate(|c| {
+        for dependency in depends_on {
+            let exists: Option<i64> = c
+                .query_row(
+                    "SELECT 1 FROM aflyx_task WHERE id = ?1",
+                    params![dependency],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            if exists.is_none() {
+                return Err(error::not_found(format!("dependency task not found: {dependency}")));
+            }
+        }
+        c.execute(
+            "INSERT INTO aflyx_task \
+             (id, project_id, title, description, state, priority, worker_id, attempts, max_attempts, \
+              budget_usd, output, error, lease_until, next_run_at, time_created, time_updated) \
+             VALUES (?1, ?2, ?3, ?4, 'pending', ?5, NULL, 0, ?6, ?7, NULL, NULL, NULL, 0, ?8, ?8)",
+            params![id, project_id, title, description, priority, max_attempts, budget_usd, ts],
+        )?;
+        for dependency in depends_on {
+            c.execute(
+                "INSERT INTO aflyx_task_dependency (task_id, depends_on) VALUES (?1, ?2)",
+                params![id, dependency],
+            )?;
+        }
+        c.query_row(
+            &format!("SELECT {TASK_COLS} FROM aflyx_task WHERE id = ?1"),
+            params![id],
+            task_from_row,
+        )
+    })
+    .map_err(Into::into)
+}
+
+/// Extend a running task's lease only for its current owner.
+pub fn heartbeat_task(db: &Database, id: &str, worker_id: &str, lease_ms: i64) -> Result<bool> {
+    validate_text(id, "task id", 200, false)?;
+    validate_text(worker_id, "worker_id", 200, false)?;
+    if !(MIN_LEASE_MS..=MAX_LEASE_MS).contains(&lease_ms) {
+        return Err(error::invalid(format!(
+            "lease_ms must be between {MIN_LEASE_MS} and {MAX_LEASE_MS}"
+        )));
+    }
+    let ts = now();
+    db.with(|c| {
+        let changed = c.execute(
+            "UPDATE aflyx_task SET lease_until = ?3, time_updated = ?4 \
+             WHERE id = ?1 AND state = 'running' AND worker_id = ?2",
+            params![id, worker_id, ts.saturating_add(lease_ms), ts],
+        )?;
+        Ok(changed > 0)
+    })
+    .map_err(Into::into)
+}
+
 pub fn get_task(db: &Database, id: &str) -> Result<Option<Task>> {
     validate_text(id, "task id", 200, false)?;
     db.with(|c| {
