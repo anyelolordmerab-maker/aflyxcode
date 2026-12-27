@@ -9,6 +9,7 @@ pub mod error;
 pub mod expr;
 pub mod graph;
 pub mod memory;
+pub mod legacy_import;
 pub mod runs;
 pub mod secrets;
 pub mod spec;
