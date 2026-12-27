@@ -508,7 +508,7 @@ pub fn convert_legacy_toml(
     }
     let enabled_provider = config.providers.iter().enumerate()
         .filter(|(_, provider)| provider.enabled)
-        .min_by_key(|(index, provider)| (provider.priority, *index))
+        .max_by_key(|(index, provider)| (provider.priority, *index))
         .map(|(_, provider)| provider);
     if let Some(provider) = enabled_provider {
         root.insert("model".into(), serde_json::json!({
