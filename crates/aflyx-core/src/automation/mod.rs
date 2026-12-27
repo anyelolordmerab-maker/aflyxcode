@@ -60,6 +60,7 @@ fn manual() -> bool {
 
 /// The loop re-reads the table at least this often, so clock jumps and missed doorbells are caught.
 pub const MAX_SLEEP: i64 = 30_000;
+const DEFAULT_AUTOMATION_RUNTIME_MS: u64 = 600_000;
 pub const LEADER_KEY: &str = "automation:leader";
 pub const LEADER_TTL: i64 = 2 * MAX_SLEEP;
 /// How long a due automation waits before its location's flag is read again, while automations are off there.
@@ -644,6 +645,8 @@ pub struct Automations {
     /// Shell and code runs in progress in this process, by automation (`inflight`, 2.4.6, #68521). Counted, because a
     /// timer slot can start before the previous command exits.
     inflight: Arc<Mutex<HashMap<String, usize>>>,
+    max_sleep_ms: i64,
+    max_runtime_ms: u64,
 }
 
 /// One run counted in [`Automations::inflight`] until dropped (`running(id, effect)`'s release).
@@ -692,6 +695,22 @@ impl Automations {
     }
 
     pub fn with_clock(app: &Arc<crate::app::App>, clock: Clock) -> Arc<Automations> {
+        let max_sleep_ms = app
+            .runtime_settings
+            .as_ref()
+            .and_then(|settings| settings.automation.as_ref())
+            .and_then(|settings| settings.tick_seconds)
+            .map(|seconds| seconds.saturating_mul(1_000).min(MAX_SLEEP as u64) as i64)
+            .unwrap_or(MAX_SLEEP)
+            .max(1_000);
+        let max_runtime_ms = app
+            .runtime_settings
+            .as_ref()
+            .and_then(|settings| settings.automation.as_ref())
+            .and_then(|settings| settings.max_runtime_seconds)
+            .map(|seconds| seconds.saturating_mul(1_000))
+            .unwrap_or(DEFAULT_AUTOMATION_RUNTIME_MS)
+            .clamp(1_000, 86_400_000);
         Arc::new_cyclic(|this| Automations {
             db: app.db.clone(),
             app: Arc::downgrade(app),
@@ -704,6 +723,8 @@ impl Automations {
             watches: Mutex::new(HashMap::new()),
             this: this.clone(),
             inflight: Arc::default(),
+            max_sleep_ms,
+            max_runtime_ms,
         })
     }
 
@@ -731,6 +752,10 @@ impl Automations {
 
     pub fn clock(&self) -> &Clock {
         &self.clock
+    }
+
+    pub(crate) fn max_runtime_ms(&self) -> u64 {
+        self.max_runtime_ms
     }
 
     /// This process's lease owner id.
@@ -1662,8 +1687,8 @@ impl Automations {
             .ok()
             .flatten();
         match at {
-            None => MAX_SLEEP,
-            Some(at) => (at - self.clock.now()).clamp(0, MAX_SLEEP),
+            None => self.max_sleep_ms,
+            Some(at) => (at - self.clock.now()).clamp(0, self.max_sleep_ms),
         }
     }
 
@@ -1771,7 +1796,7 @@ impl Automations {
             if leading {
                 self.release_leader();
             }
-            self.doorbell.wait(MAX_SLEEP).await;
+            self.doorbell.wait(self.max_sleep_ms).await;
             return Ok(());
         }
         let now = self.clock.now();
@@ -1855,7 +1880,7 @@ impl Automations {
             };
             if let Some(error) = failed {
                 tracing::error!(error = %error, "automation scheduler failed");
-                tokio::time::sleep(Duration::from_millis(MAX_SLEEP as u64)).await;
+                tokio::time::sleep(Duration::from_millis(self.max_sleep_ms as u64)).await;
             }
         }
     }
