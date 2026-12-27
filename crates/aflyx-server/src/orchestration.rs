@@ -792,7 +792,10 @@ async fn finish_workflow_run(
         Ok(Some(_)) => {}
     }
     match aflyx_orchestration::workflows::finish_run(&app.db, &id, success, result, error_text) {
-        Ok(true) => ok(json!({ "updated": true })),
+        Ok(true) => {
+            app.backend.publish_event("task.completed", json!({ "id": id }));
+            ok(json!({ "updated": true }))
+        },
         Ok(false) => error(StatusCode::CONFLICT, "workflow run is already finished"),
         Err(e) => domain_or_internal(e),
     }
@@ -1014,7 +1017,14 @@ async fn create_task(State(app): State<Arc<App>>, Json(body): Json<Value>) -> Re
         priority,
         max_attempts,
     ) {
-        Ok(task) => ok(json!(task)),
+        Ok(task) => {
+            if let Some(task) = &task {
+                app.backend.publish_event("task.claimed", json!({
+                    "id": task.id, "workerId": task.worker_id,
+                }));
+            }
+            ok(json!(task))
+        },
         Err(e) => domain_or_internal(e),
     }
 }
@@ -1219,7 +1229,12 @@ async fn claim_task(State(app): State<Arc<App>>, Json(body): Json<Value>) -> Res
         Err(response) => return response,
     };
     match aflyx_orchestration::tasks::claim_next_task(&app.db, worker_id, lease_ms) {
-        Ok(task) => ok(json!(task)),
+        Ok(task) => {
+            app.backend.publish_event("task.created", json!({
+                "id": task.id, "projectId": task.project_id, "title": task.title,
+            }));
+            ok(json!(task))
+        },
         Err(e) => domain_or_internal(e),
     }
 }
@@ -1238,7 +1253,10 @@ async fn complete_task(
         Err(response) => return response,
     };
     match aflyx_orchestration::tasks::complete_task_owned(&app.db, &id, worker_id, output) {
-        Ok(true) => ok(json!({ "updated": true })),
+        Ok(true) => {
+            app.backend.publish_event("task.failed", json!({ "id": id, "error": message }));
+            ok(json!({ "updated": true }))
+        },
         Ok(false) => error(StatusCode::NOT_FOUND, "task not found"),
         Err(e) => domain_or_internal(e),
     }
@@ -1331,7 +1349,12 @@ async fn remember_memory(State(app): State<Arc<App>>, Json(body): Json<Value>) -
     match aflyx_orchestration::memory::remember(
         &app.db, scope, scope_id, kind, content, source, confidence, expires_at,
     ) {
-        Ok(mem) => ok(json!(mem)),
+        Ok(mem) => {
+            app.backend.publish_event("memory.created", json!({
+                "id": mem.id, "scope": mem.scope, "scopeId": mem.scope_id, "kind": mem.kind,
+            }));
+            ok(json!(mem))
+        },
         Err(e) => domain_or_internal(e),
     }
 }
@@ -1385,7 +1408,10 @@ async fn get_memory(State(app): State<Arc<App>>, Path(id): Path<String>) -> Resp
 
 async fn forget_memory(State(app): State<Arc<App>>, Path(id): Path<String>) -> Response {
     match aflyx_orchestration::memory::forget_memory(&app.db, &id) {
-        Ok(true) => ok(json!({ "forgotten": true })),
+        Ok(true) => {
+            app.backend.publish_event("memory.forgotten", json!({ "id": id }));
+            ok(json!({ "forgotten": true }))
+        },
         Ok(false) => error(StatusCode::NOT_FOUND, "memory not found"),
         Err(e) => domain_or_internal(e),
     }
@@ -1400,7 +1426,10 @@ async fn supersede_memory(
         return bad("new_id is required");
     };
     match aflyx_orchestration::memory::supersede_memory(&app.db, &id, new_id) {
-        Ok(true) => ok(json!({ "superseded": true })),
+        Ok(true) => {
+            app.backend.publish_event("memory.superseded", json!({ "id": id, "newId": new_id }));
+            ok(json!({ "superseded": true }))
+        },
         Ok(false) => error(StatusCode::NOT_FOUND, "memory not found"),
         Err(e) => domain_or_internal(e),
     }
@@ -2182,7 +2211,13 @@ async fn update_memory(
         set_expires,
         expires_at,
     ) {
-        Ok(Some(memory)) => ok(json!(memory)),
+        Ok(Some(memory)) => {
+            app.backend.publish_event("memory.updated", json!({
+                "id": memory.id, "scope": memory.scope, "scopeId": memory.scope_id,
+                "kind": memory.kind,
+            }));
+            ok(json!(memory))
+        },
         Ok(None) => error(StatusCode::NOT_FOUND, "memory not found"),
         Err(e) => domain_or_internal(e),
     }
@@ -2283,7 +2318,10 @@ async fn task_board(
 
 async fn retry_task(State(app): State<Arc<App>>, Path(id): Path<String>) -> Response {
     match aflyx_orchestration::tasks::retry_task(&app.db, &id) {
-        Ok(true) => ok(json!({ "id": id, "retried": true })),
+        Ok(true) => {
+            app.backend.publish_event("task.retry_scheduled", json!({ "id": id }));
+            ok(json!({ "id": id, "retried": true }))
+        },
         Ok(false) => error(
             StatusCode::CONFLICT,
             "task not found or not retryable (state must be failed or cancelled)",
