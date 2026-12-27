@@ -71,6 +71,9 @@ pub async fn legacy_config(global: &Global, input: &Input) -> anyhow::Result<i32
         "providersMigrated": report.providers_migrated,
         "mcpServersMigrated": report.mcp_servers_migrated,
         "enabledProvider": report.enabled_provider,
+        "migratedFields": report.migrated_fields,
+        "transformedFields": report.transformed_fields,
+        "pendingFields": report.pending_fields,
         "warnings": report.warnings
     });
     write_stdout(&format!("{}{EOL}", pretty(&output)));
