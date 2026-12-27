@@ -1,16 +1,17 @@
 name: verify
 
+# Único punto de entrada para validación completa. Nunca corre por push, PR,
+# schedule ni workflow_run: requiere despacho manual y confirmación afirmativa.
 on:
-  # No se ejecuta por abrir/sincronizar PR ni por push.
   workflow_dispatch:
     inputs:
       confirm:
-        description: "Confirmo que autorizo consumir minutos de Actions para la suite completa."
+        description: "Autorizo una única validación completa y el consumo de minutos de Actions."
         type: boolean
         required: true
         default: false
       ref:
-        description: "Rama o SHA exacto que se verificará."
+        description: "Rama o SHA exacto que se validará; preferir un SHA inmutable."
         type: string
         required: true
         default: integration3
@@ -18,9 +19,8 @@ on:
 permissions:
   contents: read
 
-# Serializa validaciones y conserva las pendientes; nunca cancela una en curso.
 concurrency:
-  group: verify-authorized
+  group: aflyx-verify-authorized
   queue: max
   cancel-in-progress: false
 
@@ -29,109 +29,179 @@ env:
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
   CARGO_PROFILE_DEV_CODEGEN_UNITS: "256"
-  CARGO_PROFILE_TEST_CODEGEN_UNITS: "256"
+  CARGO_PROFILE_TEST_CODEGEN_UNITS: "256
 
 jobs:
-  tests:
+  quality:
     if: ${{ inputs.confirm == true }}
-    name: test (${{ matrix.name }})
+    name: calidad completa (fmt, check, clippy, tests y binarios)
     runs-on: ubuntu-latest
-    timeout-minutes: 12
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: orchestration
-            package: aflyx-orchestration
-            build: cargo test --locked -p aflyx-orchestration --lib --no-run
-            test: timeout -k 5s 180s cargo test --locked -p aflyx-orchestration --lib
-          - name: sandbox2
-            package: aflyx-sandbox
-            build: cargo test --locked -p aflyx-sandbox --lib --no-run
-            test: timeout -k 5s 180s cargo test --locked -p aflyx-sandbox --lib
-          - name: core
-            package: aflyx-core
-            build: cargo test --locked -p aflyx-core --lib --no-run
-            test: timeout -k 5s 180s cargo test --locked -p aflyx-core --lib project_context
-          - name: lsp
-            package: aflyx-lsp
-            build: cargo test --locked -p aflyx-lsp --lib --test lsp_flow --no-run
-            test: timeout -k 5s 180s cargo test --locked -p aflyx-lsp --lib --test lsp_flow
-          - name: mcp
-            package: aflyx-mcp
-            build: cargo test --locked -p aflyx-mcp --lib --test stdio --no-run
-            test: timeout -k 5s 180s cargo test --locked -p aflyx-mcp --lib --test stdio
-          - name: server
-            package: aflyx-server
-            build: cargo test --locked -p aflyx-server --test stream --test orchestration --test lsp --no-run
-            test: timeout -k 5s 180s cargo test --locked -p aflyx-server --test stream --test orchestration --test lsp
-          - name: backend
-            package: aflyx-backend
-            build: cargo test --locked -p aflyx-backend --test client_mcp --test credential_events --test v2_2_5 --test workflows --no-run
-            test: timeout -k 5s 180s cargo test --locked -p aflyx-backend --test client_mcp --test credential_events --test v2_2_5 --test workflows
-          - name: cli
-            package: aflyx-cli
-            # Agrupa todos los targets de CLI en un runner y reutiliza target/.
-            build: cargo test --locked -p aflyx-cli --test security --test lsp --test golden --test review --test orchestration --no-run
-            test: timeout -k 5s 180s cargo test --locked -p aflyx-cli --test security --test lsp --test golden --test review && timeout -k 5s 180s cargo test --locked -p aflyx-cli --test orchestration
-          - name: review
-            package: aflyx-review
-            build: cargo test --locked -p aflyx-review --no-run
-            test: timeout -k 5s 120s cargo test --locked -p aflyx-review
-          - name: tui
-            package: aflyx-tui
-            # Un solo harness compilado; ejecuta todos los filtros previos.
-            build: cargo test --locked -p aflyx-tui --lib --no-run
-            test: |
-              timeout -k 5s 120s cargo test --locked -p aflyx-tui --lib home_
-              timeout -k 5s 120s cargo test --locked -p aflyx-tui --lib orchestration_tests
-              timeout -k 5s 120s cargo test --locked -p aflyx-tui --lib workflow_canvas
-              timeout -k 5s 120s cargo test --locked -p aflyx-tui --lib policy_editor
-          - name: binaries
-            package: workspace
-            build: cargo build --locked --workspace --bins
-            test: echo "binaries compiled"
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.ref || github.ref }}
+          ref: ${{ inputs.ref }}
 
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
 
       - uses: Swatinem/rust-cache@v2
         with:
-          # Cada shard conserva su propio target/ y evita una caché común parcial.
-          shared-key: aflyx-rust-${{ matrix.name }}
+          shared-key: aflyx-final-quality
           save-if: true
           cache-on-failure: true
 
-      - name: Fast linker (mold)
+      - id: fmt
+        name: Formato completo
+        continue-on-error: true
+        run: cargo fmt --all --check
+
+      - id: check
+        name: Análisis estático y cargo check de workspace
+        continue-on-error: true
         shell: bash
-        # Va después de rust-cache para no alterar la clave compartida.
+        run: bash .github/scripts/preflight.sh
+
+      - id: clippy
+        name: Clippy completo sin warnings
+        continue-on-error: true
+        run: cargo clippy --workspace --all-targets --locked --keep-going --message-format=short -- -D warnings
+
+      - id: tests
+        name: Suite completa de tests del workspace
+        continue-on-error: true
+        run: cargo test --workspace --all-targets --locked --no-fail-fast
+
+      - id: bins
+        name: Compilación de todos los binarios
+        continue-on-error: true
+        run: cargo build --workspace --bins --locked
+
+      - name: Veredicto consolidado de calidad
+        if: always()
+        shell: bash
+        env:
+          FMT: ${{ steps.fmt.outcome }}
+          CHECK: ${{ steps.check.outcome }}
+          CLIPPY: ${{ steps.clippy.outcome }}
+          TESTS: ${{ steps.tests.outcome }}
+          BINS: ${{ steps.bins.outcome }}
         run: |
-          set -euo pipefail
-          if ! command -v mold >/dev/null 2>&1; then
-            sudo apt-get install -y -qq mold || {
-              sudo apt-get update -qq
-              sudo apt-get install -y -qq mold
-            }
+          failed=0
+          for pair in "fmt:$FMT" "check:$CHECK" "clippy:$CLIPPY" "tests:$TESTS" "bins:$BINS"; do
+            name="${pair%%:*}"
+            outcome="${pair#*:}"
+            echo "- $name: $outcome" | tee -a "$GITHUB_STEP_SUMMARY"
+            if [ "$outcome" != success ]; then failed=1; fi
+          done
+          if [ "$failed" -ne 0 ]; then
+            echo "::error::La validación de calidad encontró uno o más fallos."
+            exit 1
           fi
-          sudo ln -sf "$(command -v mold)" /usr/local/bin/ld.mold
-          cat > "$RUNNER_TEMP/mold-cc" <<'EOF'
-          #!/bin/sh
-          exec /usr/bin/cc -fuse-ld=mold "$@"
-          EOF
-          chmod +x "$RUNNER_TEMP/mold-cc"
-          echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=$RUNNER_TEMP/mold-cc" >> "$GITHUB_ENV"
 
-      - name: Build test binaries
+  termux:
+    if: ${{ inputs.confirm == true }}
+    name: Android ARM64 / Bionic / Termux (QEMU)
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: aflyx-termux-final-aarch64
+          save-if: true
+          cache-on-failure: true
+
+      - name: Compilar los harness de tests para Bionic
+        shell: bash
+        env:
+          CARGO_TARGET_DIR: target/aarch64-linux-android
+        run: |
+          set -euo pipefail
+          NDK="${ANDROID_NDK_LATEST_HOME:-$(ls -d /usr/local/lib/android/sdk/ndk/* 2>/dev/null | sort -V | tail -1)}"
+          test -n "$NDK" || { echo "::error::NDK de Android no encontrado"; exit 1; }
+          TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          CLANG="$TOOLCHAIN/aarch64-linux-android24-clang"
+          test -x "$CLANG" || { echo "::error::clang del NDK no encontrado"; exit 1; }
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CLANG"
+          export CC_aarch64_linux_android="$CLANG"
+          export CXX_aarch64_linux_android="${CLANG}++"
+          export AR_aarch64_linux_android="$TOOLCHAIN/llvm-ar"
+          cargo test --locked --workspace --all-targets --target aarch64-linux-android --no-run --message-format=json | tee /tmp/aflyx-termux-test-messages.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          bins = []
+          for line in Path('/tmp/aflyx-termux-test-messages.json').read_text().splitlines():
+              try:
+                  msg = json.loads(line)
+              except json.JSONDecodeError:
+                  continue
+              exe = msg.get('executable')
+              if msg.get('profile', {}).get('test') and exe:
+                  bins.append(exe)
+          root = Path.cwd().resolve()
+          unique = sorted(set(bins))
+          Path('.testbins').write_text(''.join(str(Path(p).resolve().relative_to(root)) + '\\n' for p in unique))
+          print(f'{len(unique)} test binaries compiled for aarch64-linux-android')
+          PY
+          test -s .testbins || { echo "::error::No test binaries were produced"; exit 1; }
+
+      - name: Registrar QEMU para ARM64
+        run: docker run --rm --privileged aptman/qus -s -- -p aarch64 arm
+
+      - name: Ejecutar tests dentro del rootfs Termux
         shell: bash
         run: |
           set -euo pipefail
-          ${{ matrix.build }}
+          chmod -R a+rwX "$PWD"
+          NDK="${ANDROID_NDK_LATEST_HOME:-$(ls -d /usr/local/lib/android/sdk/ndk/* 2>/dev/null | sort -V | tail -1)}"
+          docker run --rm --privileged --security-opt seccomp:unconfined \
+            --platform linux/arm64 \
+            -v "$PWD:/work" \
+            -v "$PWD:/home/runner/work/aflyxcode/aflyxcode" \
+            -v "$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot:/ndk-sysroot:ro" \
+            -w /home/runner/work/aflyxcode/aflyxcode \
+            -e LD_LIBRARY_PATH=/data/data/com.termux/files/usr/lib \
+            -e PREFIX=/data/data/com.termux/files/usr \
+            termux/termux-docker:aarch64 bash -lc '
+              set -euo pipefail
+              mkdir -p /system/bin /system/lib64
+              LINKER="$(find /ndk-sysroot/usr/lib/aarch64-linux-android -name linker64 -print -quit)"
+              if [ -n "$LINKER" ]; then
+                cp "$LINKER" /system/bin/linker64
+                chmod +x /system/bin/linker64
+              fi
+              LIBC="$(find /ndk-sysroot/usr/lib/aarch64-linux-android -name libc.so -print -quit)"
+              if [ -n "$LIBC" ]; then cp "$LIBC" /system/lib64/libc.so; fi
+              total=0
+              while read -r bin; do
+                total=$((total+1))
+                echo "==> $bin"
+                "/work/$bin" --test-threads=1
+              done < /work/.testbins
+              echo "OK: $total test binaries executed in Termux/aarch64"
+            '
 
-      - name: Run tests
-        shell: bash
+  final-gate:
+    if: always() && inputs.confirm == true
+    needs: [quality, termux]
+    name: resultado único de la validación
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fallar si algún bloque no terminó correctamente
+        env:
+          QUALITY: ${{ needs.quality.result }}
+          TERMUX: ${{ needs.termux.result }}
         run: |
-          set -euo pipefail
-          ${{ matrix.test }}
+          echo "quality: $QUALITY" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "termux: $TERMUX" | tee -a "$GITHUB_STEP_SUMMARY"
+          test "$QUALITY" = success && test "$TERMUX" = success
