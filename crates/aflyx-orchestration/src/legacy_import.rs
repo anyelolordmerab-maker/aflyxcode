@@ -687,7 +687,7 @@ pub fn import_legacy_events(
             );
         }
 
-        let aggregate = "aflyx:legacy-events";
+        let aggregate = crate::events::AGGREGATE_ID;
         if let Some((max_cursor,)) = legacy.last().map(|(cursor, _, _, _, _)| (*cursor,)) {
             connection.execute(
                 "INSERT INTO event_sequence (aggregate_id,seq,owner_id)
@@ -770,7 +770,7 @@ mod legacy_event_tests {
             rows.collect()
         }).unwrap();
         assert_eq!(rows.len(), 2);
-        assert_eq!(rows[0].0, "aflyx:legacy-events");
+        assert_eq!(rows[0].0, crate::events::AGGREGATE_ID);
         assert_eq!(rows[0].1, 1);
         assert_eq!(rows[0].2, "memory.created");
         let data: serde_json::Value = serde_json::from_str(&rows[0].3).unwrap();
