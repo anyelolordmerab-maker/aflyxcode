@@ -26,7 +26,7 @@ Asegurar que CLI, TUI, servidor, agentes, herramientas y dominios AflyxCode usen
 4. Apagado de plugins y transporte de modelos centralizado en aflyx_runtime::shutdown.
 5. aflyx-cli delega build, serve y shutdown en aflyx-runtime.
 6. aflyx-storage::legacy_import conserva un snapshot atómico e idempotente de las tablas antiguas en aflyx_legacy_* y el SQL de esquema; el fichero de origen no se modifica.
-7. aflyx-orchestration::legacy_import migra semánticamente tareas, dependencias, workflows/runs y memorias hacia los dominios vendor; las importaciones son transaccionales e idempotentes por origen/dominio.
+7. aflyx-orchestration::legacy_import migra semánticamente tareas/dependencias, workflows/runs, memorias y eventos hacia los dominios vendor; el crate aflyx-storage conserva solo el snapshot bruto, sin apropiarse de reglas de dominio. Las importaciones son transaccionales e idempotentes por origen/dominio.
 8. La memoria conserva IDs, scopes, contenido, fuente, confianza, expiración, supersesión, olvido y fechas (segundos → milisegundos); se reconstruyen embeddings fallback para memorias activas. La validación antigua exigía consentimiento explícito al escribir; el esquema viejo no guardaba una columna de consentimiento independiente.
 9. El historial global de eventos se importa al aggregate vendor aflyx:global-events preservando ID, cursor/seq, tipo, payload bruto y timestamp original. No se decodifica como SessionEvent ni se proyecta en sesiones.
 10. aflyx-runtime ofrece import_legacy_domains y la CLI expone aflyx migrate legacy <source>; la operación es explícita, offline y no se ejecuta al arrancar. La CLI informa los dominios pendientes.
@@ -167,6 +167,7 @@ La auditoría de rutas compara primero el comportamiento legacy con el contrato 
 
 ## B0.2 — Migración semántica de memoria y journal de eventos
 
+- El importador semántico de tareas se movió desde aflyx-storage::legacy_import a aflyx-orchestration::legacy_import: la capa storage solo archiva el origen y orchestration gobierna estados, dependencias y reglas de dominio.
 - Añadido import_legacy_memories en aflyx-orchestration::legacy_import. Valida todo el conjunto antes de insertar, rechaza límites incompatibles sin truncar y escribe en aflyx_memory/aflyx_memory_hash dentro de una transacción.
 - Preserva IDs, scope/scope_id, kind, contenido, source, confidence, created_at, expires_at, superseded_by y forgotten_at. Convierte segundos a milisegundos y reconstruye embeddings hash-v1 solo para memorias activas.
 - La tabla legacy no persistía user_consented; la API antigua exigía consentimiento explícito antes de save_memory. Se conserva source sin inventar una columna o evidencia que no existía.
