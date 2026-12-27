@@ -11,7 +11,7 @@ use crate::decode::Decode;
 use serde_json::Value;
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct AflyxRuntime {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub server: Option<ServerSettings>,
@@ -34,7 +34,7 @@ pub struct AflyxRuntime {
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct ServerSettings {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bind: Option<String>,
@@ -44,21 +44,21 @@ pub struct ServerSettings {
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct StorageSettings {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub database: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct WorkspaceSettings {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub root: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct AutomationSettings {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tick_seconds: Option<u64>,
@@ -71,14 +71,14 @@ pub struct AutomationSettings {
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct BudgetSettings {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub daily_usd: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct ToolsSettings {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_steps: Option<usize>,
@@ -89,7 +89,7 @@ pub struct ToolsSettings {
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct McpSettings {
     /// Legacy exact tool allowlists are retained until the vendor permission adapter enforces them.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -142,7 +142,7 @@ use std::net::SocketAddr;
 use std::path::Path;
 
 #[derive(Debug, Clone, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 struct LegacyConfig {
     server: LegacyServer,
     storage: LegacyStorage,
@@ -170,7 +170,7 @@ impl Default for LegacyConfig {
 }
 
 #[derive(Debug, Clone, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 struct LegacyServer {
     bind: String,
     api_token_env: String,
@@ -182,21 +182,21 @@ impl Default for LegacyServer {
 }
 
 #[derive(Debug, Clone, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 struct LegacyStorage { database: PathBuf }
 impl Default for LegacyStorage {
     fn default() -> Self { Self { database: PathBuf::from("./.aflyx/aflyx.sqlite3") } }
 }
 
 #[derive(Debug, Clone, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 struct LegacyWorkspace { root: PathBuf }
 impl Default for LegacyWorkspace {
     fn default() -> Self { Self { root: PathBuf::from(".") } }
 }
 
 #[derive(Debug, Clone, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 struct LegacyAutomation {
     tick_seconds: u64,
     allowed_executables: Vec<String>,
@@ -215,11 +215,11 @@ impl Default for LegacyAutomation {
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 struct LegacyBudget { daily_usd: f64 }
 
 #[derive(Debug, Clone, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 struct LegacyTools {
     allow_write: bool,
     allow_shell: bool,
@@ -234,7 +234,7 @@ impl Default for LegacyTools {
 }
 
 #[derive(Debug, Clone, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 struct LegacyProvider {
     name: String,
     kind: String,
@@ -260,7 +260,7 @@ impl Default for LegacyProvider {
 }
 
 #[derive(Debug, Clone, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 struct LegacyMcpServer {
     name: String,
     transport: String,
