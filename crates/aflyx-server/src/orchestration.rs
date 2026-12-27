@@ -138,6 +138,11 @@ pub(crate) fn routes() -> Vec<(&'static str, MethodRouter<Arc<App>>)> {
         ),
         ("/api/workflow-run/{id}", get(get_workflow_run)),
         ("/api/task", get(list_tasks).post(create_task)),
+        // Temporary wire-compatibility routes; all handlers use aflyx_task and the vendor Database.
+        ("/v1/tasks", get(legacy_list_tasks).post(legacy_create_task)),
+        ("/v1/tasks/claim", post(legacy_claim_task)),
+        ("/v1/tasks/{id}/heartbeat", post(legacy_heartbeat_task)),
+        ("/v1/tasks/{id}/complete", post(legacy_complete_task)),
         ("/api/task/claim", post(claim_task)),
         ("/api/task/board", get(task_board)),
         ("/api/task/{id}", get(get_task)),
@@ -733,6 +738,180 @@ async fn create_task(State(app): State<Arc<App>>, Json(body): Json<Value>) -> Re
         max_attempts,
     ) {
         Ok(task) => ok(json!(task)),
+        Err(e) => domain_or_internal(e),
+    }
+}
+
+fn legacy_task_json(task: &aflyx_orchestration::tasks::Task) -> Value {
+    let mut value = serde_json::to_value(task).unwrap_or(Value::Null);
+    if let Some(object) = value.as_object_mut() {
+        if object.get("state").and_then(Value::as_str) == Some("pending") {
+            object.insert("state".to_string(), json!("queued"));
+        } else if object.get("state").and_then(Value::as_str) == Some("done") {
+            object.insert("state".to_string(), json!("succeeded"));
+        }
+    }
+    value
+}
+
+async fn legacy_list_tasks(
+    State(app): State<Arc<App>>,
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
+    let state = query.get("state").map(String::as_str).map(|state| match state {
+        "queued" => "pending",
+        "succeeded" => "done",
+        other => other,
+    });
+    let rows = if let Some(project_id) = query.get("project_id") {
+        aflyx_orchestration::tasks::list_tasks(&app.db, project_id, state)
+    } else {
+        aflyx_orchestration::tasks::list_all_tasks(&app.db, state)
+    };
+    match rows {
+        Ok(tasks) => Json(json!({
+            "tasks": tasks.iter().map(legacy_task_json).collect::<Vec<_>>()
+        })).into_response(),
+        Err(e) => domain_or_internal(e),
+    }
+}
+
+async fn legacy_create_task(State(app): State<Arc<App>>, body: Bytes) -> Response {
+    let body = match parse_body(&body) {
+        Ok(body) => body,
+        Err(response) => return response,
+    };
+    let Some(title) = body.get("title").and_then(Value::as_str) else {
+        return bad("title is required");
+    };
+    let description = match optional_str(&body, "description") {
+        Ok(value) => value.unwrap_or(""),
+        Err(response) => return response,
+    };
+    let project_id = body.get("project_id").and_then(Value::as_str)
+        .filter(|value| !value.trim().is_empty()).unwrap_or("default");
+    let priority = match optional_i64(&body, "priority") {
+        Ok(value) => value.unwrap_or(0),
+        Err(response) => return response,
+    };
+    let max_attempts = match optional_i64(&body, "max_attempts") {
+        Ok(value) => value.unwrap_or(3),
+        Err(response) => return response,
+    };
+    let budget_usd = match optional_f64(&body, "budget_usd") {
+        Ok(value) => value.unwrap_or(0.0),
+        Err(response) => return response,
+    };
+    let depends_on = match body.get("depends_on") {
+        None => Vec::new(),
+        Some(Value::Array(values)) => {
+            let mut out = Vec::with_capacity(values.len());
+            for value in values {
+                let Some(value) = value.as_str() else {
+                    return bad("depends_on entries must be strings");
+                };
+                out.push(value.to_string());
+            }
+            out
+        }
+        Some(_) => return bad("depends_on must be an array"),
+    };
+    match aflyx_orchestration::tasks::create_task_with_options(
+        &app.db, project_id, title, description, priority, max_attempts, budget_usd, &depends_on,
+    ) {
+        Ok(task) => {
+            app.backend.publish_event("task.created", json!({
+                "id": task.id, "projectId": task.project_id, "title": task.title,
+            }));
+            (
+                StatusCode::CREATED,
+                Json(json!({"id":task.id,"state":"queued"})),
+            ).into_response()
+        }
+        Err(e) => domain_or_internal(e),
+    }
+}
+
+async fn legacy_claim_task(State(app): State<Arc<App>>, body: Bytes) -> Response {
+    let body = match parse_body(&body) {
+        Ok(body) => body,
+        Err(response) => return response,
+    };
+    let Some(worker_id) = body.get("worker_id").and_then(Value::as_str) else {
+        return bad("worker_id is required");
+    };
+    match aflyx_orchestration::tasks::claim_next_task(&app.db, worker_id, 90_000) {
+        Ok(task) => {
+            if let Some(task) = task {
+                app.backend.publish_event("task.claimed", json!({
+                    "id": task.id, "workerId": worker_id,
+                }));
+                Json(json!({"task":legacy_task_json(&task)})).into_response()
+            } else {
+                Json(json!({"task":Value::Null})).into_response()
+            }
+        }
+        Err(e) => domain_or_internal(e),
+    }
+}
+
+async fn legacy_heartbeat_task(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+    body: Bytes,
+) -> Response {
+    let body = match parse_body(&body) {
+        Ok(body) => body,
+        Err(response) => return response,
+    };
+    let Some(worker_id) = body.get("worker_id").and_then(Value::as_str) else {
+        return bad("worker_id is required");
+    };
+    match aflyx_orchestration::tasks::heartbeat_task(&app.db, &id, worker_id, 90_000) {
+        Ok(true) => Json(json!({"id":id,"lease_extended":true})).into_response(),
+        Ok(false) => error(StatusCode::CONFLICT, "worker does not own active task lease"),
+        Err(e) => domain_or_internal(e),
+    }
+}
+
+async fn legacy_complete_task(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+    body: Bytes,
+) -> Response {
+    let body = match parse_body(&body) {
+        Ok(body) => body,
+        Err(response) => return response,
+    };
+    let Some(worker_id) = body.get("worker_id").and_then(Value::as_str) else {
+        return bad("worker_id is required");
+    };
+    let success = match optional_bool(&body, "success") {
+        Ok(value) => value.unwrap_or(true),
+        Err(response) => return response,
+    };
+    let output = match optional_str(&body, "output") {
+        Ok(value) => value.unwrap_or(""),
+        Err(response) => return response,
+    };
+    let result = if success {
+        aflyx_orchestration::tasks::complete_task_owned(&app.db, &id, Some(worker_id), Some(output))
+    } else {
+        let message = match optional_str(&body, "error") {
+            Ok(value) => value.unwrap_or("task failed"),
+            Err(response) => return response,
+        };
+        aflyx_orchestration::tasks::fail_task_owned(&app.db, &id, Some(worker_id), message, None)
+    };
+    match result {
+        Ok(true) => {
+            app.backend.publish_event(
+                if success { "task.completed" } else { "task.failed" },
+                json!({"id":id,"workerId":worker_id}),
+            );
+            Json(json!({"id":id,"accepted":true})).into_response()
+        }
+        Ok(false) => error(StatusCode::NOT_FOUND, "task not found"),
         Err(e) => domain_or_internal(e),
     }
 }
