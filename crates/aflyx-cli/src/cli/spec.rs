@@ -412,6 +412,22 @@ pub fn root() -> Cmd {
     };
     root.subcommands = vec![
         upgrade,
+        group(
+            "migrate",
+            "Migrate legacy AflyxCode data into the canonical vendor database",
+            vec![
+                cmd(
+                    "legacy",
+                    "Archive and semantically import a legacy AflyxCode SQLite database",
+                    vec![arg(
+                        "source",
+                        "source",
+                        "Path to the original legacy SQLite database (never modified)",
+                        ArgMode::Required,
+                    )],
+                ),
+            ],
+        ),
         cmd(
             "uninstall",
             "Uninstall AflyxCode, keeping session data, configuration, and state",
