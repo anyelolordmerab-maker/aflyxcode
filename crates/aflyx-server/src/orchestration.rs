@@ -14,11 +14,102 @@ use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
+use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
 use axum::routing::{MethodRouter, get, patch, post};
 use chrono::Utc;
+use futures::stream::{self, StreamExt};
+use std::convert::Infallible;
+use std::time::Duration;
+use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::app::App;
+
+
+#[derive(Debug, Default, Deserialize)]
+struct LegacyEventQuery {
+    after: Option<i64>,
+    limit: Option<u32>,
+    kind: Option<String>,
+}
+
+/// Compatibility page over the canonical vendor event aggregate. The route is protected by the
+/// server's process authentication gate; the old Store journal is no longer queried.
+async fn legacy_event_feed(
+    State(app): State<Arc<App>>,
+    Query(query): Query<LegacyEventQuery>,
+) -> Response {
+    match aflyx_orchestration::events::list_since(
+        &app.db,
+        query.after.unwrap_or(0),
+        query.limit.unwrap_or(100),
+        query.kind.as_deref(),
+    ) {
+        Ok(page) => (
+            StatusCode::OK,
+            Json(json!({
+                "events": page.events,
+                "next_cursor": page.next_cursor
+            })),
+        )
+            .into_response(),
+        Err(error) => internal(error),
+    }
+}
+
+/// Resumable SSE adapter for the old /v1 event feed. Filtering advances the cursor even when a
+/// scanned page has no matching event, avoiding a busy loop on irrelevant event kinds.
+async fn legacy_event_stream(
+    State(app): State<Arc<App>>,
+    headers: axum::http::HeaderMap,
+    Query(query): Query<LegacyEventQuery>,
+) -> Response {
+    let initial = headers
+        .get("last-event-id")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.trim().parse::<i64>().ok())
+        .or(query.after)
+        .unwrap_or(0)
+        .max(0);
+    let kind = query.kind;
+    let db = app.db.clone();
+    let ready = SseEvent::default()
+        .event("ready")
+        .json_data(json!({ "cursor": initial, "replay": true }))
+        .unwrap_or_else(|_| SseEvent::default().event("ready").data("{}"));
+    let stream = stream::once(async move { Ok::<_, Infallible>(ready) }).chain(
+        stream::unfold((db, initial, kind), |(db, mut after, kind)| async move {
+            loop {
+                match aflyx_orchestration::events::list_since(
+                    &db,
+                    after,
+                    100,
+                    kind.as_deref(),
+                ) {
+                    Ok(page) if !page.events.is_empty() => {
+                        let next = page.next_cursor;
+                        let event = SseEvent::default()
+                            .id(next.to_string())
+                            .json_data(json!({ "events": page.events, "cursor": next }))
+                            .unwrap_or_else(|_| SseEvent::default().data("{\"events\":[]}"));
+                        return Some((Ok::<_, Infallible>(event), (db, next, kind)));
+                    }
+                    Ok(page) if page.next_cursor > after => {
+                        after = page.next_cursor;
+                    }
+                    Ok(_) => tokio::time::sleep(Duration::from_millis(300)).await,
+                    Err(error) => {
+                        tracing::warn!(error = %error, "legacy event stream read failed");
+                        tokio::time::sleep(Duration::from_millis(300)).await;
+                    }
+                }
+            }
+        }),
+    );
+    Sse::new(stream)
+        .keep_alive(KeepAlive::new().interval(Duration::from_secs(15)))
+        .into_response()
+}
 
 fn ok(data: Value) -> Response {
     (StatusCode::OK, Json(json!({ "data": data }))).into_response()
@@ -119,6 +210,9 @@ fn parse_body(body: &Bytes) -> Result<Value, Response> {
 pub(crate) fn routes() -> Vec<(&'static str, MethodRouter<Arc<App>>)> {
     vec![
         ("/api/workflow", get(list_workflows).post(create_workflow)),
+        ("/v1/events", get(legacy_event_feed)),
+        ("/v1/events/stream", get(legacy_event_stream)),
+        ("/v1/event", get(legacy_event_stream)),
         // Legacy local-workflow contract backed by the vendor workflow domain and database.
         ("/v1/local/workflows", get(legacy_list_workflows).post(legacy_create_workflow)),
         ("/v1/local/workflows/validate", post(legacy_validate_workflow)),
