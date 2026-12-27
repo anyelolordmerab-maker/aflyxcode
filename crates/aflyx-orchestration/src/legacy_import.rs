@@ -282,3 +282,285 @@ mod tests {
         assert_eq!(count, 1);
     }
 }
+
+
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LegacyMemoryImportReport {
+    pub source: String,
+    pub memories_imported: u64,
+    pub already_imported: bool,
+}
+
+/// Migrate legacy memory rows into the vendor-backed Aflyx memory domain.
+///
+/// The old API only persisted records after explicit-consent validation. The old schema did not
+/// persist a separate consent column, so the original source/kind/content are retained verbatim.
+/// Legacy timestamps are Unix seconds; vendor timestamps are milliseconds. IDs, scope, expiry,
+/// supersession and forgotten state are preserved. The source database is never modified.
+pub fn import_legacy_memories(
+    destination: &Database,
+    source: &Path,
+) -> Result<LegacyMemoryImportReport> {
+    anyhow::ensure!(source.is_file(), "legacy database does not exist: {}", source.display());
+    anyhow::ensure!(
+        destination.path.as_path() != Path::new(":memory:"),
+        "legacy memory import requires a persistent destination database"
+    );
+    let source = source.canonicalize()?;
+    if destination.path.exists() {
+        let target = destination.path.canonicalize()?;
+        anyhow::ensure!(source != target, "source and destination databases must differ");
+    }
+    let source_key = source.to_string_lossy().into_owned();
+
+    destination.with(|connection| {
+        connection.execute(
+            "ATTACH DATABASE ?1 AS aflyx_legacy_memories",
+            params![source_key],
+        )?;
+        Ok(())
+    })?;
+
+    let imported = destination.immediate(|connection| {
+        connection.execute_batch(
+            "CREATE TABLE IF NOT EXISTS aflyx_legacy_domain_imports (
+                source_path TEXT NOT NULL,
+                domain TEXT NOT NULL,
+                imported_at_ms INTEGER NOT NULL,
+                primary_count INTEGER NOT NULL,
+                relation_count INTEGER NOT NULL,
+                PRIMARY KEY(source_path, domain)
+            )",
+        )?;
+        let previous = connection
+            .query_row(
+                "SELECT primary_count FROM aflyx_legacy_domain_imports
+                 WHERE source_path = ?1 AND domain = 'memories'",
+                params![source_key],
+                |row| row.get::<_, i64>(0),
+            )
+            .optional()?;
+        if let Some(memories) = previous {
+            return Ok(LegacyMemoryImportReport {
+                source: source_key.clone(),
+                memories_imported: memories.max(0) as u64,
+                already_imported: true,
+            });
+        }
+
+        let exists: bool = connection.query_row(
+            "SELECT EXISTS(
+                SELECT 1 FROM aflyx_legacy_memories.sqlite_master
+                WHERE type = 'table' AND name = 'memories'
+            )",
+            [],
+            |row| row.get(0),
+        )?;
+        if !exists {
+            connection.execute(
+                "INSERT INTO aflyx_legacy_domain_imports
+                 (source_path, domain, imported_at_ms, primary_count, relation_count)
+                 VALUES (?1, 'memories', ?2, 0, 0)",
+                params![source_key, aflyx_schema::id::now_ms() as i64],
+            )?;
+            return Ok(LegacyMemoryImportReport {
+                source: source_key.clone(),
+                memories_imported: 0,
+                already_imported: false,
+            });
+        }
+
+        let legacy = {
+            let mut statement = connection.prepare(
+                "SELECT id, scope, scope_id, kind, content, source, confidence,
+                        created_at, expires_at, superseded_by, forgotten_at
+                 FROM aflyx_legacy_memories.memories ORDER BY id",
+            )?;
+            let rows = statement.query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, String>(4)?,
+                    row.get::<_, String>(5)?,
+                    row.get::<_, f64>(6)?,
+                    row.get::<_, i64>(7)?,
+                    row.get::<_, Option<i64>>(8)?,
+                    row.get::<_, Option<String>>(9)?,
+                    row.get::<_, Option<i64>>(10)?,
+                ))
+            })?;
+            rows.collect::<rusqlite::Result<Vec<_>>>()?
+        };
+
+        // Validate the entire source set before inserting anything. A record that cannot be
+        // represented by the vendor contract blocks this domain migration instead of truncating it.
+        for (id, scope, scope_id, kind, content, source, confidence, _, _, _, _) in &legacy {
+            for (value, label, max) in [
+                (id, "memory id", 200usize),
+                (scope, "memory scope", 64usize),
+                (scope_id, "memory scope_id", 200usize),
+                (kind, "memory kind", 64usize),
+                (source, "memory source", 64usize),
+            ] {
+                anyhow::ensure!(
+                    !value.trim().is_empty()
+                        && value.len() <= max
+                        && !value.chars().any(char::is_control),
+                    "legacy {label} for record {id} cannot be represented without loss"
+                );
+            }
+            anyhow::ensure!(
+                !content.trim().is_empty() && content.len() <= 1_000_000 && !content.contains('\0'),
+                "legacy memory content for record {id} violates the vendor content contract"
+            );
+            anyhow::ensure!(
+                confidence.is_finite() && (0.0..=1.0).contains(confidence),
+                "legacy memory confidence for record {id} is invalid"
+            );
+        }
+
+        for (id, scope, scope_id, kind, content, source, confidence, created, expires, superseded, forgotten) in &legacy {
+            let created_ms = created.saturating_mul(1000);
+            let expires_ms = expires.map(|value| value.saturating_mul(1000));
+            let forgotten_ms = forgotten.map(|value| value.saturating_mul(1000));
+            let hash = crate::memory::content_hash(content);
+            let active = forgotten_ms.is_none() && superseded.is_none();
+            let encoded = if active {
+                let vector = crate::vector::fallback_embedding(content);
+                Some(crate::vector::encode_vector(&vector).map_err(anyhow::Error::msg)?)
+            } else {
+                None
+            };
+            let model = if active { crate::vector::FALLBACK_MODEL } else { "" };
+            connection.execute(
+                "INSERT INTO aflyx_memory
+                 (id,scope,scope_id,kind,content,source,confidence,time_created,expires_at,
+                  superseded_by,forgotten_at,content_hash,embedding,embedding_model)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
+                params![
+                    id, scope, scope_id, kind, content, source, confidence, created_ms,
+                    expires_ms, superseded, forgotten_ms, hash, encoded, model
+                ],
+            )?;
+            if let Some(embedding) = encoded {
+                let dimension = (embedding.len() / 4) as i64;
+                connection.execute(
+                    "INSERT INTO aflyx_memory_hash
+                     (memory_id,model,content_hash,dim,embedding,updated_at)
+                     VALUES (?1,?2,?3,?4,?5,?6)",
+                    params![
+                        id,
+                        crate::vector::FALLBACK_MODEL,
+                        hash,
+                        dimension,
+                        embedding,
+                        created_ms
+                    ],
+                )?;
+            }
+        }
+
+        let count = legacy.len() as i64;
+        connection.execute(
+            "INSERT INTO aflyx_legacy_domain_imports
+             (source_path,domain,imported_at_ms,primary_count,relation_count)
+             VALUES (?1,'memories',?2,?3,0)",
+            params![source_key, aflyx_schema::id::now_ms() as i64, count],
+        )?;
+        Ok(LegacyMemoryImportReport {
+            source: source_key.clone(),
+            memories_imported: count.max(0) as u64,
+            already_imported: false,
+        })
+    });
+
+    let detached = destination.with(|connection| {
+        connection.execute_batch("DETACH DATABASE aflyx_legacy_memories")?;
+        Ok(())
+    });
+    match (imported, detached) {
+        (Ok(report), Ok(())) => Ok(report),
+        (Err(error), _) => Err(error),
+        (Ok(_), Err(error)) => Err(error.into()),
+    }
+}
+
+
+#[cfg(test)]
+mod legacy_memory_tests {
+    use super::*;
+
+    #[test]
+    fn imports_legacy_memories_preserving_identity_lifecycle_and_timestamps() {
+        let directory = tempfile::tempdir().unwrap();
+        let source = directory.path().join("legacy-memory.sqlite");
+        let destination_path = directory.path().join("vendor-memory.sqlite");
+        let source_db = rusqlite::Connection::open(&source).unwrap();
+        source_db.execute_batch(
+            "CREATE TABLE memories(
+                id TEXT PRIMARY KEY, scope TEXT NOT NULL, scope_id TEXT NOT NULL,
+                kind TEXT NOT NULL, content TEXT NOT NULL, source TEXT NOT NULL,
+                confidence REAL NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER,
+                superseded_by TEXT, forgotten_at INTEGER
+             );
+             INSERT INTO memories VALUES
+                ('mem-active','project','repo','decision','keep rust','user_explicit',0.9,100,200,NULL,NULL),
+                ('mem-old','project','repo','decision','old choice','user_explicit',0.8,90,NULL,'mem-new',NULL),
+                ('mem-new','project','repo','decision','new choice','user_explicit',1.0,110,NULL,NULL,NULL),
+                ('mem-forgotten','project','repo','decision','[forgotten]','user_explicit',0.7,80,NULL,NULL,120);",
+        ).unwrap();
+        drop(source_db);
+
+        let destination = Database::open(&destination_path, directory.path()).unwrap();
+        let first = import_legacy_memories(&destination, &source).unwrap();
+        assert_eq!(first.memories_imported, 4);
+        assert!(!first.already_imported);
+
+        let active: (String, i64, Option<i64>, String) = destination.with(|connection| {
+            connection.query_row(
+                "SELECT id,time_created,expires_at,source FROM aflyx_memory WHERE id='mem-active'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+        }).unwrap();
+        assert_eq!(active, ("mem-active".into(), 100_000, Some(200_000), "user_explicit".into()));
+
+        let old: (Option<String>, Option<i64>) = destination.with(|connection| {
+            connection.query_row(
+                "SELECT superseded_by,forgotten_at FROM aflyx_memory WHERE id='mem-old'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+        }).unwrap();
+        assert_eq!(old, (Some("mem-new".into()), None));
+
+        let forgotten: Option<i64> = destination.with(|connection| {
+            connection.query_row(
+                "SELECT forgotten_at FROM aflyx_memory WHERE id='mem-forgotten'",
+                [],
+                |row| row.get(0),
+            )
+        }).unwrap();
+        assert_eq!(forgotten, Some(120_000));
+
+        let indexed: i64 = destination.with(|connection| {
+            connection.query_row(
+                "SELECT COUNT(*) FROM aflyx_memory_hash",
+                [],
+                |row| row.get(0),
+            )
+        }).unwrap();
+        assert_eq!(indexed, 2);
+
+        let second = import_legacy_memories(&destination, &source).unwrap();
+        assert!(second.already_imported);
+        assert_eq!(second.memories_imported, 4);
+
+        let original = rusqlite::Connection::open(&source).unwrap();
+        let count: i64 = original.query_row("SELECT COUNT(*) FROM memories", [], |row| row.get(0)).unwrap();
+        assert_eq!(count, 4);
+    }
+}
