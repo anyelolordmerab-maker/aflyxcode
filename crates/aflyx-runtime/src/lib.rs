@@ -17,12 +17,21 @@ pub struct Runtime {
 
 /// Open the channel database and construct the core runtime + session runner.
 pub fn build(global: &Global) -> anyhow::Result<Runtime> {
+    build_with_database(
+        global,
+        &global.database(aflyx_util::version::CHANNEL),
+    )
+}
+
+/// Construct the same runtime using an explicitly selected database path. This is the migration
+/// seam for legacy configuration: callers must validate and authorize the path before invoking it.
+pub fn build_with_database(
+    global: &Global,
+    database_path: &std::path::Path,
+) -> anyhow::Result<Runtime> {
     // The certificate store is read while the database opens; HTTP clients need it preloaded.
     aflyx_util::http::preload();
-    let db = aflyx_storage::Database::open(
-        &global.database(aflyx_util::version::CHANNEL),
-        &global.data,
-    )?;
+    let db = aflyx_storage::Database::open(database_path, &global.data)?;
     let app = App::new(global.clone(), db, aflyx_util::version::VERSION);
     let services = aflyx_core::services::default_services(&app);
     let runner = aflyx_core::runner::Engine::new(app.clone(), &services);
