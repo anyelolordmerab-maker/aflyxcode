@@ -96,3 +96,38 @@ Para cada crate, módulo o archivo crítico:
 - No declarar compatibilidad total por presencia de un JSON de contrato.
 - No cambiar versión o identidad legal antes de auditar procedencia/licencias.
 - No ejecutar builds, tests, benchmarks ni workflows durante la implementación.
+
+## 8. Trazado estático adicional de rutas de ejecución
+
+Inspección estática de archivos seleccionados en el mismo commit base (no se ejecutó el código):
+
+- `crates/aflyx/src/main.rs` define la entrada del binario `aflyxd`, carga una configuración propia y enruta `Serve` a `crate::server::serve`. El árbol de módulos incluye `agent_loop`, `agent_tools`, `orchestrator`, `router`, `store`, `workspace`, `sandbox`, `mcp`, etc.
+- `crates/aflyx/src/aflyx_main.rs` define la entrada `aflyx`; contiene su propio árbol de módulos y enruta buena parte de los comandos a `aflyx_cli::main_with_argv`, manteniendo una ruta local para determinados comandos y TUI.
+- `crates/aflyx-cli/src/runtime.rs` construye `aflyx_core::App`, `aflyx_core::runner::Engine` y abre el backend mediante `aflyx_backend::start`.
+- `crates/aflyx-cli/src/serve.rs` administra modos foreground/service/stdio y llama al runtime modular anterior.
+- `crates/aflyx/src/server.rs` usa otro conjunto de tipos de la raíz (`Config`, `Store`, `ModelRouter`, `AutomationEngine`, `Workspace`, `Orchestrator`) y expone una ruta de servidor propia.
+- `crates/aflyx/src/agent_loop.rs` contiene un bucle de agente con tool calls; `crates/aflyx-core/src/runner.rs` contiene el runner modular de sesiones. Esto constituye una posible doble ruta de ejecución que debe trazarse; no se declara duplicación incorrecta hasta determinar consumidores, paridad y procedencia.
+- `crates/aflyx-server` declara su propio crate de servidor HTTP, API generada, router, auth, SSE, PTY y Web UI. `crates/aflyx-backend` conecta ese servidor con `aflyx_core::App` y su runner.
+- `crates/aflyx-orchestration/src/lib.rs` se describe como dominio propio sobre almacenamiento/backend del vendor y declara compartir la base SQLite y migraciones; esa intención debe verificarse en las implementaciones y rutas de inicialización.
+- `crates/aflyx-core/src/codemode_bun.rs` implementa un subconjunto de APIs del objeto Bun dentro del runtime Rust. La existencia de esta compatibilidad no demuestra por sí misma que el binario requiera un runtime externo Bun; se debe revisar el ciclo completo y sus dependencias antes de afirmar independencia.
+
+### Interpretación y acción requerida
+
+La base contiene una arquitectura modular extensa, pero también rutas de servidor, CLI y ejecución en el paquete raíz. Antes de consolidar el binario único, hay que construir una matriz de comandos → entrypoint → runtime → backend → base de datos → agente/tool loop → persistencia. No fusionar ni eliminar estas rutas hasta demostrar qué se usa, qué está heredado y qué aporta cada una.
+
+## 9. Hallazgos de compatibilidad y versión
+
+- El manifiesto raíz declara paquete `aflyx` versión `2.4.6` y dos binarios. La versión del paquete no acredita paridad con ninguna versión concreta del producto de referencia.
+- `contracts/compat-2.4.3.json` contiene 159 paths y 195 operaciones HTTP según el análisis estructural del JSON. Su `info.title` es `opencode HttpApi`, `info.version` es `0.0.1` y la descripción dice que cubre una superficie experimental seleccionada. Por tanto, su nombre y conteo no bastan para afirmar cobertura completa de OpenCode 2.4.3.
+- Existen pruebas con nombres de compatibilidad de distintas versiones, incluyendo 2.4.3, 2.4.5 y 2.4.6. Su presencia indica intención/cobertura declarada, no que se hayan ejecutado en esta auditoría.
+- La autenticación del servidor modular contiene compatibilidad con el parámetro de consulta `auth_token` además de Authorization Basic y cookies de sesión. El uso de credenciales en query puede filtrarlas en logs, historiales, proxies o URLs; revisar la necesidad de compatibilidad, limitar su uso y preferir encabezados seguros sin romper contratos sin análisis.
+
+## 10. Próximas acciones de auditoría
+
+1. Construir mapa de entrypoints, comandos y rutas de ejecución para `aflyxd`, `aflyx` y la librería `aflyx-cli`.
+2. Trazar las dos rutas de agente y las implementaciones de permisos antes de elegir una autoridad.
+3. Revisar inicialización de bases de datos, migraciones y nombres/rutas de datos en cada entrypoint.
+4. Comparar `assets/openapi.json`, `contracts/compat-2.4.3.json`, operaciones generadas y handlers reales.
+5. Verificar procedencia exacta del código y del contrato, incluidos hashes upstream.
+6. Inspeccionar dependencias de Code Mode y herramientas de ejecución para determinar si Bun/Node es opcional, emulado o requerido en algún camino.
+7. Solo después, diseñar la integración del binario único y los cambios de código correspondientes.
