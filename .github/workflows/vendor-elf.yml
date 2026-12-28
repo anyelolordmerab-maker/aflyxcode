@@ -24,6 +24,7 @@ env:
 
 jobs:
   build:
+    if: github.event.pull_request.head.ref == 'work/b0-runtime-unification-2026-12-27'
     name: Build vendor CLI baseline ELF (Android ARM64/Bionic)
     runs-on: ubuntu-latest
     timeout-minutes: 45
