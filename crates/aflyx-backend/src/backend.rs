@@ -2259,7 +2259,7 @@ impl Backend for Engine {
         req: FsListRequest,
     ) -> Result<Vec<FileSystemEntry>, ApiError> {
         let loc = self.locations.get(&ctx.location.directory).await?;
-        crate::fs::list(&loc.key, req.path.as_deref())?
+        crate::fs::list(&loc, &loc.key, req.path.as_deref())?
             .into_iter()
             .map(from_json)
             .collect()
