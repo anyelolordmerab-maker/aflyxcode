@@ -25,6 +25,7 @@ use crate::tool::{
 };
 
 pub const DEFAULT_TIMEOUT_MS: u64 = 2 * 60 * 1_000;
+pub const MAX_STDIN_BYTES: usize = 1024 * 1024;
 /// How long a call the user interrupted waits for its stopped command to exit before settling with the output so
 /// far (`INTERRUPT_WAIT`).
 pub const INTERRUPT_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
