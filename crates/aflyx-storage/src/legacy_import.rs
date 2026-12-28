@@ -366,6 +366,10 @@ pub struct LegacySessionInspectionReport {
     pub malformed_form_json: u64,
     pub malformed_permission_json: u64,
     pub malformed_environment_json: u64,
+    /// Extra rows that make a session metadata key ambiguous (same session_id + key).
+    pub duplicate_metadata_entries: u64,
+    /// Extra rows that make a session instruction key ambiguous (same session_id + key).
+    pub duplicate_instruction_entries: u64,
 }
 
 /// Inspect legacy session data without changing either database.
@@ -462,6 +466,20 @@ pub fn inspect_legacy_sessions(
             );
             Ok(connection.query_row(&sql, [], |row| row.get::<_, i64>(0))?.max(0) as u64)
         };
+        let duplicate_session_keys = |table: &str| -> rusqlite::Result<u64> {
+            if !has_table(table)? {
+                return Ok(0);
+            }
+            let sql = format!(
+                "SELECT COALESCE(SUM(entry_count - 1), 0) FROM (
+                    SELECT COUNT(*) AS entry_count
+                    FROM aflyx_legacy_source.\"{table}\"
+                    GROUP BY session_id, key
+                    HAVING COUNT(*) > 1
+                )"
+            );
+            Ok(connection.query_row(&sql, [], |row| row.get::<_, i64>(0))?.max(0) as u64)
+        };
         let malformed_json = |table: &str, column: &str| -> rusqlite::Result<u64> {
             if !has_table(table)? {
                 return Ok(0);
@@ -505,6 +523,8 @@ pub fn inspect_legacy_sessions(
             malformed_form_json: malformed_json("session_forms", "payload")?,
             malformed_permission_json: malformed_json("session_permissions", "payload")?,
             malformed_environment_json: malformed_json("session_environment", "value")?,
+            duplicate_metadata_entries: duplicate_session_keys("session_meta")?,
+            duplicate_instruction_entries: duplicate_session_keys("session_instructions")?,
         })
     });
 
@@ -541,7 +561,7 @@ mod tests {
              CREATE TABLE session_environment(session_id TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL);
              INSERT INTO sessions VALUES ('s1', 10, 20), ('s2', 30, 40);
              INSERT INTO messages VALUES ('m1','s1','user','hello',11), ('m2','s1','assistant','hi',12), ('m3','missing','tool','{}',13), ('m4','s2','other','x',14);
-             INSERT INTO session_meta VALUES ('s1','cwd','/workspace',20);
+             INSERT INTO session_meta VALUES ('s1','cwd','/workspace',20), ('s1','cwd','/other-workspace',21);
              INSERT INTO session_inbox VALUES ('i1','s1','pending','{}',20);
              INSERT INTO session_forms VALUES ('f1','s1','open','{}',20);
              INSERT INTO session_permissions VALUES ('p1','s1','pending','{}',20);
@@ -550,7 +570,7 @@ mod tests {
              INSERT INTO session_inbox VALUES ('i-orphan','missing','pending','not-json',21);
              INSERT INTO session_forms VALUES ('f-orphan','missing','open','not-json',21);
              INSERT INTO session_permissions VALUES ('p-orphan','missing','pending','not-json',21);
-             INSERT INTO session_instructions VALUES ('missing','orphan','x',21);",
+             INSERT INTO session_instructions VALUES ('missing','orphan','x',21), ('s1','system','Second instruction',22);",
         ).unwrap();
         drop(source_db);
 
@@ -565,11 +585,13 @@ mod tests {
         assert_eq!(report.unknown_role_messages, 1);
         assert_eq!(report.sessions_with_location_hint, 1);
         assert_eq!(report.sessions_without_location_hint, 1);
-        assert_eq!(report.metadata_rows, 1);
+        assert_eq!(report.metadata_rows, 2);
+        assert_eq!(report.duplicate_metadata_entries, 1);
         assert_eq!(report.inbox_rows, 2);
         assert_eq!(report.form_rows, 2);
         assert_eq!(report.permission_rows, 2);
-        assert_eq!(report.instruction_rows, 2);
+        assert_eq!(report.instruction_rows, 3);
+        assert_eq!(report.duplicate_instruction_entries, 1);
         assert_eq!(report.environment_rows, 2);
         assert_eq!(report.orphan_inbox_rows, 1);
         assert_eq!(report.orphan_form_rows, 1);
