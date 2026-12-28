@@ -170,3 +170,8 @@ Los importadores deben documentar si escriben por SQL directo o por los servicio
 ## Estado
 
 B0 permanece abierto. Este documento añade hallazgos de código y criterios de implementación; no afirma que las tareas estén implementadas ni validadas. No se han ejecutado builds, tests, benchmarks, CI ni workflows.
+
+
+## Actualización de implementación — lectura estable de archivos SCL
+
+En `crates/aflyx-plugin/src/skill_capabilities.rs` se sustituyó la lectura por pathname durante el hash por `read_skill_file_stable`. La función valida que la ruta sea un archivo regular no symlink, abre el handle, compara identidad del objeto antes y después, confirma confinamiento canónico, limita bytes y lee desde el handle ya abierto. Se comprueba de nuevo identidad, tamaño y mtime al terminar. Se añadió una prueba unitaria de lectura regular y rechazo de symlink. Esta prueba no se ha ejecutado. La enumeración descriptor-relative de directorios y la revalidación inmediatamente antes de ejecutar el handler siguen pendientes.
