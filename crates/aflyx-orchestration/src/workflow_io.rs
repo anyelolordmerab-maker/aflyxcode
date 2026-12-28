@@ -112,7 +112,7 @@ pub fn import_yaml(
             imported.push(previous_id.clone());
             continue;
         }
-        let created = create_workflow(db, &serialized, false, directory)?;
+        let created = create_workflow(db, &serialized, false, &directory)?;
         known.insert(key, created.id.clone());
         imported.push(created.id);
     }
