@@ -420,3 +420,15 @@ La lectura de hooks.rs, skill_layer.rs, mcp_auth.rs, pairing.rs, agent_pool.rs, 
 ### 12. Cobertura de inventario y verificación
 
 El inventario recursivo de crates/aflyx/src contiene 73 archivos Rust. La matriz B0_LEGACY_CAPABILITY_AUDIT.md ahora tiene 73 filas, sin archivos omitidos ni filas duplicadas (incluye aflyx_main.rs y tools/mod.rs). El dispatcher ext_compat tiene 96 brazos de ruta en el match principal; se añadieron además las rutas auxiliares de dashboard y contract_extra al inventario. La matriz clasifica destino vendor, extensión nativa o no-port, pero cada handler de las rutas aún requiere revisión de semántica y permisos antes de retirarlo.
+
+
+### Actualización de implementación — leases durables de workflows (28-12-2026)
+
+- Se añadió la migración `20261228000000_aflyx_workflow_run_lease`: una fila única por workflow, vinculada al run y con estados `created`, `running` y `waiting_approval`.
+- `start_run()` crea run y lease en una transacción SQLite `BEGIN IMMEDIATE`; otro proceso no puede iniciar un segundo run del mismo workflow mientras el lease esté vigente.
+- El dispatcher HTTP/MCP reclama el lease con una transición atómica; dos dispatches concurrentes del mismo run no pueden ejecutar a la vez. Mientras ejecuta, renueva heartbeat cada 20 segundos.
+- La espera de aprobación cambia el lease a `waiting_approval`, que no expira automáticamente; al reanudar, el dispatcher vuelve a reclamarlo. `finish_run()` cierra run y libera lease en la misma transacción.
+- Un lease `created/running` sin heartbeat durante 120 segundos se recupera al siguiente intento de inicio: el run abandonado queda registrado como fallido y se libera el lease. No se expiran aprobaciones pendientes.
+- El scheduler ya delega la ejecución al dispatcher canónico, en vez de ejecutar por un camino separado sin heartbeat/approval handoff.
+- Se añadieron pruebas unitarias para exclusión, persistencia durante aprobación y recuperación de lease abandonado. **No se han ejecutado**; requieren la validación consolidada final.
+
