@@ -115,6 +115,21 @@ pub struct SkillCapabilities {
     pub manifest: CapabilityManifest,
 }
 
+impl SkillCapabilities {
+    /// Revalidates the complete package immediately before a capability is registered or executed.
+    /// A successful load is not a permanent authorization to run mutable files from disk.
+    pub fn verify_current(&self) -> Result<(), ApiError> {
+        let current = content_hash(&self.root)?;
+        if constant_time_eq(current.as_bytes(), self.content_hash.as_bytes()) {
+            Ok(())
+        } else {
+            Err(ApiError::new(
+                "skill package changed after capability validation",
+            ))
+        }
+    }
+}
+
 #[derive(Deserialize)]
 struct SkillFrontmatter {
     #[serde(default)]
@@ -784,8 +799,10 @@ mod tests {
         assert_eq!(first.manifest.tools.len(), 1);
         assert_eq!(first.manifest.tools[0].args, "json-stdin");
         std::fs::write(root.join("handlers/read.sh"), "printf changed").unwrap();
+        assert!(first.verify_current().is_err());
         let second = load(root, &instruction, "demo").unwrap().unwrap();
         assert_ne!(first.content_hash, second.content_hash);
+        assert!(second.verify_current().is_ok());
     }
 
     #[test]
