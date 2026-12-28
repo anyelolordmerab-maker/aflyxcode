@@ -262,3 +262,143 @@ La corrección debe añadirse al dominio canónico de workflows y compartirse po
 Se encontró que signature_payload() eliminaba cualquier línea que empezara por signature: o public_key: en todo el Markdown, no solo en el YAML frontmatter. Eso permitía que contenido del cuerpo con esas etiquetas quedara fuera de la firma. Ahora solo se excluyen las dos claves de nivel superior dentro del frontmatter; el delimitador de cierre y todo el cuerpo permanecen firmados. Se añadió una prueba de regresión; no se ejecutó.
 
 La clave pública sigue siendo autocontenida en el propio manifiesto. Ed25519 prueba integridad respecto de esa clave, no identidad del publicador ni pertenencia a un editor de confianza. La decisión de confianza sigue dependiendo del hash exacto aprobado por el usuario y de scopes exactos.
+
+
+## 10. Inventario endpoint por endpoint de ext_compat
+
+La revisión estática del dispatcher encuentra 96 brazos de ruta en el match principal, además de rutas auxiliares registradas y un puente dinámico contract_extra(). Este inventario fija el alcance; no significa que cada ruta tenga paridad vendor.
+
+### Rutas del dispatcher (método y patrón exactos)
+
+- L78: (Method::GET, ["sessions", id, "status"]) => {
+- L111: (Method::POST, ["sessions", id, "read"]) => {
+- L118: (Method::POST, ["sessions", id, "unread"]) => {
+- L125: (Method::POST, ["sessions", "archive-all"]) => {
+- L141: (Method::POST, ["sessions", id, "side"]) => {
+- L169: (Method::GET, ["sessions", id, "sides"]) => {
+- L176: (Method::POST, ["sessions", id, "resume"]) => {
+- L186: (Method::GET, ["sessions", id, "timeline"]) => {
+- L223: (Method::GET, ["sessions", id, "reminders"]) => {
+- L230: (Method::PUT, ["sessions", id, "reminders"]) => {
+- L246: (Method::GET, ["sessions", id, "compaction"]) => {
+- L251: (Method::POST, ["sessions", id, "compaction", "preview"]) => {
+- L317: (Method::GET, ["sessions", id, "references"]) => {
+- L322: (Method::POST, ["sessions", id, "references"]) => {
+- L354: (Method::POST, ["sessions", "import"]) => {
+- L397: (Method::GET, ["sessions", id, "instructions"]) => {
+- L426: (Method::GET, ["connectors"]) => {
+- L429: (Method::POST, ["connectors"]) => {
+- L490: (Method::DELETE, ["connectors", name]) => {
+- L495: (Method::GET, ["connectors", name, "accounts"]) => {
+- L500: (Method::POST, ["connectors", name, "auth"]) => {
+- L503: (Method::POST, ["oauth", attempt, "complete"]) => {
+- L506: (Method::DELETE, ["oauth", attempt]) => {
+- L510: (Method::POST, ["connectors", "import"]) => {
+- L600: (Method::GET, ["connectors", name, "tools"]) => {
+- L609: (Method::GET, ["marketplace", "plugins"]) => {
+- L624: (Method::GET, ["marketplace", "sources"]) => {
+- L627: (Method::POST, ["marketplace", "sources"]) => {
+- L663: (Method::POST, ["marketplace", "install"]) => {
+- L735: (Method::DELETE, ["marketplace", "plugins", name]) => {
+- L753: (Method::POST, ["mcp", "oauth", "start"]) => {
+- L806: (Method::POST, ["mcp", "oauth", "complete"]) => {
+- L825: (Method::POST, ["webhooks", name]) => {
+- L847: (Method::POST, ["channels", name, "send"]) => {
+- L862: (Method::GET, ["backends", name]) => {
+- L874: (Method::GET, ["updater", "check"]) => {
+- L885: (Method::POST, ["licenses", "sign"]) => {
+- L900: (Method::POST, ["licenses", "verify"]) => {
+- L920: (Method::POST, ["billing", "invoice"]) => {
+- L956: (Method::POST, ["billing", "qvapay", "charge"]) => {
+- L991: (Method::GET, ["billing", "balance"]) => {
+- L1005: (Method::POST, ["billing", "callback"]) => {
+- L1014: (Method::POST, ["billing", "charge"]) => {
+- L1034: (Method::GET, ["billing", "charge", id]) => {
+- L1046: (Method::POST, ["marketplace", "commission"]) => {
+- L1060: (Method::GET, ["marketplace", "trust"]) => {
+- L1067: (Method::POST, ["secrets", "fetch"]) => {
+- L1096: (Method::POST, ["telemetry", "flush"]) => {
+- L1110: (Method::GET, ["memory", "profile"]) => {
+- L1118: (Method::GET, ["context", "files"]) => {
+- L1127: (Method::GET, ["metrics", "insights"]) => match state.store.metrics_snapshot() {
+- L1131: (Method::GET, ["mcp", "trust", "check"]) => {
+- L1143: (Method::DELETE, ["mcp", "trust", name]) => {
+- L1160: (Method::GET, ["mcp", "trust"]) => {
+- L1170: (Method::GET, ["remote"]) => {
+- L1178: (Method::POST, ["remote", "pair"]) => {
+- L1205: (Method::DELETE, ["remote", "devices", id]) => {
+- L1210: (Method::GET, ["remote", "auth"]) => data(json!({
+- L1218: (Method::POST, ["voice", "transcribe"]) => voice_transcribe(&state, &payload).await,
+- L1219: (Method::POST, ["voice", "speech"]) => voice_speech(&state, &payload).await,
+- L1222: (Method::GET, ["im", "bots"]) => data(Value::Array(global_prefix(&state, "ext:im:"))),
+- L1223: (Method::POST, ["im", "bots"]) => {
+- L1292: (Method::POST, ["im", "send"]) => im_send(&state, &payload).await,
+- L1295: (Method::GET, ["search"]) => {
+- L1305: (Method::GET, ["code-review", "prs"]) => code_review_list(&state, &query).await,
+- L1306: (Method::POST, ["code-review", "prs", number, "comments"]) => {
+- L1312: (Method::GET, ["worktrees"]) => match list_worktrees(&state) {
+- L1316: (Method::POST, ["worktrees"]) => create_worktree(&state, &payload),
+- L1317: (Method::DELETE, ["worktrees", name]) => remove_worktree(&state, &pct(name)),
+- L1318: (Method::POST, ["worktrees", name, action]) => {
+- L1321: (Method::GET, ["changes"]) => match changes(&state) {
+- L1327: (Method::GET, ["agents"]) => {
+- L1348: (Method::POST, ["v1", "chat", "completions"]) => {
+- L1478: (Method::POST, ["agents", "moa"]) => {
+- L1526: (Method::POST, ["agents", "team"]) => {
+- L1580: (Method::POST, ["agents", "arena"]) => {
+- L1632: (Method::POST, ["goals"]) => {
+- L1673: (Method::POST, ["workflows", "author"]) => {
+- L1693: (Method::POST, ["agents", name, "message"]) => {
+- L1713: (Method::POST, ["fs", "write-bytes"]) => {
+- L1732: (Method::POST, ["tools", "apply-patch"]) => apply_patch(&state, &payload),
+- L1733: (Method::GET, ["fs", "glob"]) | (Method::POST, ["fs", "glob"]) => {
+- L1742: (Method::GET, ["fs", "grep"]) | (Method::POST, ["fs", "grep"]) => {
+- L1753: (Method::POST, ["automations", id, "observations"]) => {
+- L1769: (Method::GET, ["automations", id, "observations"]) => {
+- L1773: (Method::GET, ["automations", "recommendations"]) => data(recommendations(&state)),
+- L1774: (Method::GET, ["settings", "models"]) => {
+- L1780: (Method::PUT, ["settings", "models"]) => {
+- L1790: (Method::POST, ["settings", "api-keys"]) => set_api_key(&state, &payload),
+- L1791: (Method::GET, ["credentials"]) => data(crate::credentials::list_masked()),
+- L1792: (Method::POST, ["credentials"]) => set_api_key(&state, &payload),
+- L1793: (Method::POST, ["credentials", "import"]) => {
+- L1800: (Method::DELETE, ["credentials", provider]) => {
+- L1808: (Method::GET, ["skills", "curator"]) => data(curate_roots(&skill_roots(&state), false)),
+- L1809: (Method::POST, ["skills", "curator"]) => {
+- L1816: (Method::POST, ["skills", "learn"]) => {
+
+### Rutas adicionales fuera del match principal
+
+- GET /dashboard y GET /dashboard/ws: dashboard y metadatos websocket legacy.
+- /api/integration/* y /api/experimental/integration/*: OAuth/well-known y conexión de integraciones por contract_extra().
+- /api/experimental/push*, /api/experimental/space*, /api/experimental/machine* y /api/experimental/browser*: operaciones experimentales delegadas por contract_extra().
+- POST /v1/chat/completions: completions legacy atendidas por el dispatcher de extensiones, no por el endpoint de sesión vendor.
+
+### Clasificación de migración por dominio
+
+| Dominio | Autoridad vendor que debe evaluarse | Disposición |
+|---|---|---|
+| Sesiones, unread/archive, sides, timeline, reminders, compaction, references, import e instructions | App.sessions, SessionEvent/Message, SessionSearch, Inbox, Instructions y APIs de sesión | Portar semántica y persistencia a servicios de sesión; no copiar metadatos a KV genérico si existe un dominio tipado. |
+| Connectors, accounts, auth, OAuth y tools | Integrations, CredentialStore, MCP manager y OAuth de aflyx-mcp | Reutilizar credenciales y flujo OAuth vendor; eliminar el almacenamiento global ext:* y los callbacks OAuth legacy. |
+| Marketplace sources/install/remove y plugins | aflyx-plugin npm/Bun, PluginHost, plugin.list/add/check/update/remove | Portar solo importación comunitaria y fuentes que no existan; instalación y lifecycle bajo PluginHost. Nunca ejecutar git/npm desde el router legacy sin aprobación. |
+| MCP trust y tools | Permission vendor, identidad de servidor y hash de contrato | Reemplazar trust global legacy por permisos vendor ligados a sesión/Location y contrato. |
+| Webhooks, workflow author/run y event triggers | aflyx-orchestration, workflow_dispatch y workflow scheduler | Unificar en el dispatcher canónico; agregar lock durable por workflow a manual/webhook/retry y preservar checkpoints de aprobación. |
+| Agents, MOA/team/arena, agent message y goals | Agents, subagent Tool, Runner, Coordinator y Goals | Portar como orquestación sobre Engine; no conservar AgentPool/ModelRouter ni loops paralelos. |
+| Filesystem, patch, glob/grep, worktrees y changes | aflyx-backend NativeBackend, ShellService, Sandbox y aflyx-git | Reutilizar Location, descriptor-safe FS, permisos y sandbox; no aceptar rutas o comandos directos desde ext_compat. |
+| Automations observations/recommendations | aflyx-core::automation, AutomationStore y eventos vendor | Portar observaciones/recomendaciones a las tablas y eventos de Automations; el scheduler ya tiene lease de líder. |
+| Models, API keys y credentials | Catalog/Models, CredentialStore e Integration APIs | Eliminar auth.json legacy; mover secretos al Vault cifrado compartido (hoy vendor credential.value también está en claro). |
+| Memory profile, context files, search y metrics | HomeMemory, ProjectContext, SessionSearch y métricas vendor | Portar solo proyecciones útiles; no mantener perfiles ni índices paralelos. |
+| Voice transcribe/speech, IM bots/send, remote pairing/devices | No se encontró equivalencia directa suficiente en los dominios inspeccionados | Candidatos a extensión nativa, sujetos a threat model, consentimiento, credenciales y decisión de producto. No copiar el pairing custom ni exponer tokens en KV. |
+| Backends, updater, licenses, billing, commission y telemetry | No se encontró autoridad vendor equivalente en este dominio | No-port temporal: requieren decisión comercial/legal, política de privacidad, modelo de licencia y revisión de seguridad antes de diseñar una extensión. |
+| Skills curator/learn | Skills vendor, skill discovery y SCL | Portar la curación como flujo de revisión explícita; aprendizaje debe crear artefactos en workspace, nunca ejecutar instrucciones no confiables automáticamente. |
+
+### Orden de migración recomendado
+
+1. Retirar o aislar inmediatamente la superficie ext_compat del servidor de producto; mientras exista, tratarla como API legacy local con riesgo elevado.
+2. Migrar primero sesiones, connectors/credentials, MCP trust, filesystem y workflow dispatch porque afectan autoridad de datos, secretos y ejecución.
+3. Migrar agentes, worktrees, automations, memory/context y skills mediante servicios vendor.
+4. Decidir de forma explícita si voice, IM y remote-device tienen valor de producto y diseñar sus permisos desde cero; no portar implementaciones custom solo por paridad superficial.
+5. Mantener billing/licensing/telemetry fuera de B0 hasta que exista una decisión comercial/legal documentada.
+6. Cuando no queden consumidores de las rutas legacy, eliminar ext_compat, contract_extra, su Store y su servidor; no convertirlos en un segundo NativeBackend.
+
+La matriz debe ampliarse con evidencia de cada handler y pruebas negativas por ruta antes de migrar una operación. La presencia de un endpoint vendor con nombre parecido no demuestra equivalencia semántica ni autorización correcta.
