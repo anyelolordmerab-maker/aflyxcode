@@ -2,6 +2,12 @@ name: elf-functional-audit
 
 # Solo ejecución manual: no consume minutos durante pushes ni sincronizaciones de PR.
 on:
+  # Único disparo automático: señal explícita de que B0 está listo para revisión.
+  # Los pushes y synchronize del PR no consumen minutos.
+  pull_request:
+    types: [ready_for_review]
+    branches:
+      - integration3
   workflow_dispatch:
     inputs:
       ref:
@@ -31,6 +37,7 @@ env:
 
 jobs:
   audit:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.pull_request.head.ref == 'work/b0-runtime-unification-2026-12-27' }}
     name: Host suites + exact Android ELF + Termux/Bionic/QEMU
     runs-on: ubuntu-latest
     timeout-minutes: 150
@@ -38,7 +45,7 @@ jobs:
       - name: Checkout audited ref
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref }}
+          ref: ${{ inputs.ref || github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 1
 
       - name: Install stable Rust and Android target
@@ -65,7 +72,7 @@ jobs:
       - name: Record audited revision and start time
         shell: bash
         env:
-          AUDIT_REF: ${{ inputs.ref }}
+          AUDIT_REF: ${{ inputs.ref || github.event.pull_request.head.ref || github.ref }}
         run: |
           set -euo pipefail
           mkdir -p dist
