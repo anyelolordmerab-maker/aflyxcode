@@ -3213,11 +3213,17 @@ impl Backend for Engine {
         let metadata: aflyx_schema::Metadata =
             b.metadata.map(conv).transpose()?.unwrap_or_default();
         // Session environment when the command belongs to a session, else the process environment.
-        let session_env = metadata
+        let session_env = match metadata
             .get("sessionID")
             .and_then(Value::as_str)
-            .filter(|s| s.starts_with("ses"))
-            .and_then(|s| self.app.environments.lock().get(s).cloned());
+            .filter(|session_id| session_id.starts_with("ses"))
+        {
+            Some(session_id) => {
+                self.session(session_id)?;
+                self.environment(session_id)?
+            }
+            None => None,
+        };
         // A command that can't start answers 503 `{service: "shell"}` (2.4.5, #67211), hooks included.
         let unavailable =
             |message: String| ApiError::service_unavailable(message, Some("shell".into()));
