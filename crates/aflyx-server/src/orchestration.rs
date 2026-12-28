@@ -1301,8 +1301,8 @@ async fn legacy_search_memory(
     let limit = match body.get("limit") {
         None => 20,
         Some(value) => match value.as_u64() {
-            Some(value) => value.clamp(1, 200) as u32,
-            None => return bad("limit must be a positive integer"),
+            Some(value) if value > 0 => value.clamp(1, 200) as u32,
+            _ => return bad("limit must be a positive integer"),
         },
     };
     match aflyx_orchestration::memory::search_memories(
