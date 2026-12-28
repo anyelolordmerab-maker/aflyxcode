@@ -142,7 +142,7 @@ Estos son los únicos candidatos que deben seguir recibiendo trabajo antes de de
 5. **Agentes:** medir si Agents/Coordinator/Jobs del vendor cubren parked/resume, mensajes bidireccionales, persistencia y estrategias MoA/arena/team. Si falta, portar estrategias al Coordinator/Runner, no el AgentPool legacy.
 6. **Code Mode Rust reducido:** decidir si la DSL de `tools/codemode.rs` aporta un modo local seguro que el Code Mode vendor no ofrece; si sí, integrar como backend alternativo dentro de `aflyx-codemode`, no como tool runtime separado.
 7. **Rutas API exclusivas:** enumerar cada ruta de `ext_compat.rs` y `api_contract.rs`, mapearla a un servicio vendor y portar solo las operaciones sin equivalente a `aflyx-server`/NativeBackend.
-8. **Filesystem MCP:** autorización por sesión/Location y operaciones descriptor-relative para eliminar TOCTOU; canonicalize/starts_with solo es contención adicional, no el límite de seguridad final.
+8. **Filesystem MCP:** lectura y listado ya usan handles/descriptor y verificación de identidad, con fail-closed en targets no soportados; falta cerrar autorización explícita por sesión/Location y verificar `/proc/self/fd` en dispositivos Android físicos.
 9. **Consumers/data cleanup:** migrar consumidores de memoria/eventos/config/credenciales y sesiones; retirar legacy DB/daemon/CLI/server una vez paridad y migración demostradas.
 10. **Compatibilidad de datos:** formas y permisos históricos que no tienen equivalente durable no se convierten en aprobaciones o forms activos. Se conservan en archivo recuperable con procedencia.
 
