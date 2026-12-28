@@ -88,7 +88,13 @@ impl AflyxMcp {
             Err(error) => return format!("ERROR: {error}"),
         };
         let skills = self.engine.skills(&location).await;
-        let entries = skills.iter().map(aflyx_backend::catalog::skill_json).collect::<Vec<_>>();
+        let entries = skills.iter().map(|skill| serde_json::json!({
+            "id": skill.id,
+            "name": skill.name,
+            "description": skill.description,
+            "autoinvoke": skill.autoinvoke,
+            "path": skill.path.display().to_string(),
+        })).collect::<Vec<_>>();
         serde_json::to_string(&entries).unwrap_or_else(|_| "[]".into())
     }
 
@@ -115,7 +121,16 @@ impl AflyxMcp {
             Err(error) => return format!("ERROR: {error}"),
         };
         let operations = aflyx_core::plugins::operations(&location.location);
-        serde_json::to_string(&operations).unwrap_or_else(|_| "[]".into())
+        let entries = serde_json::to_value(operations).ok()
+            .and_then(|value| value.as_array().cloned())
+            .unwrap_or_default()
+            .into_iter()
+            .map(|operation| serde_json::json!({
+                "type": operation.get("type").cloned().unwrap_or(serde_json::Value::Null),
+                "target": operation.get("target").cloned().unwrap_or(serde_json::Value::Null),
+            }))
+            .collect::<Vec<_>>();
+        serde_json::to_string(&entries).unwrap_or_else(|_| "[]".into())
     }
 
     #[tool(description = "Run a previously approved and enabled workflow through the canonical AflyxCode runtime.")]
