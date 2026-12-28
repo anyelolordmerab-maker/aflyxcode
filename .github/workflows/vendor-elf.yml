@@ -3,9 +3,6 @@ name: vendor-elf
 # Build one vendor-only Android/Bionic ELF on an explicitly named commit.
 # Ordinary branch pushes and PR synchronization do not start builds.
 on:
-  push:
-    branches:
-      - work/b0-runtime-unification-2026-12-27
   pull_request:
     branches:
       - integration3
@@ -27,7 +24,6 @@ env:
 
 jobs:
   build:
-    if: (github.event_name == 'push' && github.event.head_commit.message == 'ci: build vendor ELF once') || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'work/b0-runtime-unification-2026-12-27')
     name: Build AflyxCode vendor-runtime ELF (Android ARM64/Bionic)
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -61,8 +57,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cargo build --locked --release -p aflyx-cli --bin aflyx_cli --target "$TARGET"
-          ELF="target/$TARGET/release/aflyx_cli"
+          cargo build --locked --release -p aflyx-cli --bin aflyx --target "$TARGET"
+          ELF="target/$TARGET/release/aflyx"
           test -s "$ELF"
           file "$ELF"
           readelf -h "$ELF"
