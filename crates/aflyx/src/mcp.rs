@@ -88,13 +88,18 @@ impl AflyxMcp {
             Err(error) => return format!("ERROR: {error}"),
         };
         let skills = self.engine.skills(&location).await;
-        let entries = skills.iter().map(|skill| serde_json::json!({
-            "id": skill.id,
-            "name": skill.name,
-            "description": skill.description,
-            "autoinvoke": skill.autoinvoke,
-            "path": skill.path.display().to_string(),
-        })).collect::<Vec<_>>();
+        let entries = skills
+            .iter()
+            .map(|skill| {
+                serde_json::json!({
+                    "id": skill.id,
+                    "name": skill.name,
+                    "description": skill.description,
+                    "autoinvoke": skill.autoinvoke,
+                    "path": skill.path.display().to_string(),
+                })
+            })
+            .collect::<Vec<_>>();
         serde_json::to_string(&entries).unwrap_or_else(|_| "[]".into())
     }
 
@@ -106,7 +111,10 @@ impl AflyxMcp {
             Ok(location) => location,
             Err(error) => return format!("ERROR: {error}"),
         };
-        self.engine.skills(&location).await.into_iter()
+        self.engine
+            .skills(&location)
+            .await
+            .into_iter()
             .find(|skill| skill.name == input.name)
             .map(|skill| skill.content)
             .unwrap_or_else(|| "ERROR: skill not found".into())
@@ -121,7 +129,8 @@ impl AflyxMcp {
             Err(error) => return format!("ERROR: {error}"),
         };
         let operations = aflyx_core::plugins::operations(&location.location);
-        let entries = serde_json::to_value(operations).ok()
+        let entries = serde_json::to_value(operations)
+            .ok()
             .and_then(|value| value.as_array().cloned())
             .unwrap_or_default()
             .into_iter()
@@ -156,9 +165,17 @@ impl AflyxMcp {
             Err(error) => return format!("ERROR: {error}"),
         };
         match dispatch_created_workflow_run(
-            db, self.engine.as_ref(), &input.workflow_id, &run_id, None, directory,
-        ).await {
-            Ok(result) => serde_json::to_string(&result).unwrap_or_else(|_| format!("run_id={run_id}")),
+            db,
+            self.engine.as_ref(),
+            &input.workflow_id,
+            &run_id,
+            None,
+            directory,
+        )
+        .await
+        {
+            Ok(result) => serde_json::to_string(&result)
+                .unwrap_or_else(|_| format!("run_id={run_id}")),
             Err(error) => format!("ERROR: run_id={run_id}: {error}"),
         }
     }
