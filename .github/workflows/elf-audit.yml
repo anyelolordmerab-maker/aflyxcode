@@ -160,6 +160,7 @@ jobs:
           readelf -l "$ELF" | tee dist/elf-program-headers.txt
           readelf -d "$ELF" | tee dist/elf-dynamic.txt
           readelf -A "$ELF" | tee dist/elf-attributes.txt
+          readelf --version-info "$ELF" | tee dist/elf-version-info.txt
           grep -q 'ELF 64-bit' dist/elf-file.txt
           grep -Eqi 'aarch64' dist/elf-file.txt
           grep -q 'AArch64' dist/elf-header.txt
