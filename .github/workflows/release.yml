@@ -9,9 +9,6 @@ name: release
 # Ver .team/ci-release.md y .team/release-termux.md.
 
 on:
-  push:
-    tags:
-      - 'v*'
   workflow_dispatch:
     inputs:
       publish:
