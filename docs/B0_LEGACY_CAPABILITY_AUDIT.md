@@ -102,7 +102,7 @@ La auditoría es estática; no demuestra que las rutas estén activas en runtime
 | `tui/trajectory.rs` | Visualización de trayectoria/estado del agente. | Vendor events/steps/tool outputs pueden soportar esto; gap UX a evaluar dentro de vendor TUI. |
 | `voice.rs` | Grabación WAV mediante Termux:API. | Capacidad Android específica, no está demostrado que vendor tenga captura local equivalente. Candidato a adaptador Android opt-in; no introducir permiso/micrófono genérico ni bloquear otros targets. |
 | `workflow_authoring.rs` | Extrae JSON de respuesta LLM y valida spec. | Portado a `aflyx-orchestration::authoring`, usando parser/validator canónico. Falta conectar al flujo de creación asistida del CLI/API/agent. |
-| `workflows_io.rs` | Bundle YAML import/export. | CLI vendor ya ofrece `workflow export/import` sobre el dominio canónico; no conservar el Store legacy. |
+| `workflows_io.rs` | Bundle YAML import/export. | Portado a `aflyx-orchestration::workflow_io`: YAML v1 legacy y YAML v2 vendor se importan al dominio canónico; exporta v2 con DAG/vars/secrets. Import deduplica specs, siempre crea deshabilitado y sin aprobación. CLI aliases `workflows-export/import` usan los nuevos endpoints vendor; no conservar el Store legacy. |
 | `workspace.rs` | FS workspace con límites de tamaño y path confinement. | Vendor Location/Filesystem/Permission/Sandbox es autoridad; el MCP legacy usa Location, pero falta completar autorización y protección TOCTOU descriptor-relative. |
 
 ## Inventario detallado de rutas legacy `/api/ext`
@@ -164,3 +164,8 @@ B0 solo puede marcarse completo cuando los gaps anteriores estén resueltos o do
 ## B0.18 — Trust MCP ligado al contrato de herramienta
 
 Cada `McpTool` calcula un SHA-256 estable de servidor, nombre, descripción, input/output schema y flags de ejecución. El hash forma parte del action y resource de `ToolContext::permission`; las decisiones se guardan en el Permission system vendor. Cambiar el contrato cambia la identidad de permiso y fuerza aprobación nueva; no se mantiene un TrustStore legacy separado. El test de regresión cubre estabilidad y cambio del hash, pendiente de ejecución en la validación final.
+
+
+## B0.19 — Bundle YAML sobre WorkflowSpec vendor
+
+Se portó la compatibilidad de YAML sin mantener el antiguo executor/Store. La importación acepta bundles v1 (linear legacy) y v2 (WorkflowSpec vendor), valida cada spec con el validator canónico, normaliza `enabled=false`, deduplica por spec+directory y crea solo workflows deshabilitados/no aprobados. La exportación produce v2 con el spec completo, incluido DAG, variables y referencias a secretos. El CLI vendor ofrece `workflow export-yaml`/`import-yaml`; los aliases antiguos conservan su semántica YAML.
