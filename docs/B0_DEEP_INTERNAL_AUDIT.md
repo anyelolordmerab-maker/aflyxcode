@@ -230,3 +230,12 @@ No se retira aún: primero se deben migrar las rutas y consumidores exclusivos, 
 ### 6. SCL: el hash se vuelve a verificar en el límite de uso
 
 En el HEAD a89700329fa3b5f1f25e432ff35dcd83dad9617a, SkillCapabilities expone verify_current(). Recalcula el hash completo del árbol y compara en tiempo constante contra el hash validado al cargar. La API permite que el futuro adaptador la ejecute antes de registrar y justo antes de ejecutar el handler; la integración todavía no está conectada, por lo que no se debe afirmar que los handlers estén protegidos en runtime.
+
+
+### 7. Vault: el vendor tampoco cifra credenciales ni KV por defecto
+
+La inspección de aflyx-storage/src/kv.rs y aflyx-storage/src/session.rs confirma que session_environment_set() serializa el HashMap como JSON y lo escribe en la tabla KV mediante kv_set(). La base de datos aplica permisos owner-only (0600) y WAL, pero no cifrado de valores.
+
+La misma limitación existe en el almacén canónico de credenciales: aflyx-ai documenta la columna credential.value como JSON persistente y no se encontró una capa de cifrado en CredentialStore. El módulo aflyx-orchestration/src/secrets.rs resuelve referencias a fuentes externas allowlisted (env/file/Bitwarden/1Password/secret-tool); no cifra el KV ni las credenciales locales.
+
+Conclusión: no basta con cifrar solo session_environment ni con cambiar permisos del archivo SQLite. B0 necesita una abstracción Vault compartida por credenciales y valores sensibles, con proveedor de claves seguro por plataforma, cifrado autenticado, rotación/versionado, migración transaccional y comportamiento fail-closed cuando no pueda desbloquearse. Android/Termux requiere una decisión explícita de proveedor de claves; no se debe fingir soporte de Android Keystore usando una clave guardada junto a la base de datos.
