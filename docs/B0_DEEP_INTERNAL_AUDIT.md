@@ -255,3 +255,10 @@ Pero el camino manual queda fuera de esa protección:
 - Los runs suspendidos por aprobación permanecen sin finished_at; cualquier solución debe conservar el bloqueo mientras esperan aprobación y liberarlo en deny/cancel/finish. Los leases de ejecución activa deben renovarse y recuperarse después de un crash sin robar el run de otro proceso vivo.
 
 La corrección debe añadirse al dominio canónico de workflows y compartirse por HTTP, MCP y scheduler. No añadir otro scheduler ni reutilizar el runtime_lock del Store legacy.
+
+
+### 9. SCL: la firma cubría menos contenido del declarado
+
+Se encontró que signature_payload() eliminaba cualquier línea que empezara por signature: o public_key: en todo el Markdown, no solo en el YAML frontmatter. Eso permitía que contenido del cuerpo con esas etiquetas quedara fuera de la firma. Ahora solo se excluyen las dos claves de nivel superior dentro del frontmatter; el delimitador de cierre y todo el cuerpo permanecen firmados. Se añadió una prueba de regresión; no se ejecutó.
+
+La clave pública sigue siendo autocontenida en el propio manifiesto. Ed25519 prueba integridad respecto de esa clave, no identidad del publicador ni pertenencia a un editor de confianza. La decisión de confianza sigue dependiendo del hash exacto aprobado por el usuario y de scopes exactos.
