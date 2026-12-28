@@ -17,6 +17,7 @@ pub mod read;
 pub mod review;
 pub mod shell;
 pub mod skill;
+pub mod skill_capability;
 pub mod subagent;
 pub mod todo;
 pub mod video_generate;
