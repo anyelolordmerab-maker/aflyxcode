@@ -65,7 +65,8 @@ jobs:
           set -euo pipefail
           # Deliberately select only the vendor CLI package. This excludes the
           # legacy root package (aflyx/aflyxd) and its old module tree.
-          cargo build --locked --release -p aflyx-cli --bin aflyx_cli --target "$TARGET"
+          cargo build --release -p aflyx-cli --bin aflyx_cli --target "$TARGET"
+          cp Cargo.lock dist-Cargo.lock.resolved
           ELF="target/$TARGET/release/aflyx_cli"
           test -s "$ELF"
           file "$ELF"
@@ -73,11 +74,12 @@ jobs:
           readelf -l "$ELF" | grep -F '/system/bin/linker64'
           mkdir -p dist
           install -m 0755 "$ELF" dist/aflyx
+          cp dist-Cargo.lock.resolved dist/Cargo.lock.resolved
 
       - name: Upload vendor-integrated Aflyx ELF
         uses: actions/upload-artifact@v4
         with:
           name: aflyx-vendor-integrated-android-arm64-bionic-elf
-          path: dist/aflyx
+          path: dist/
           if-no-files-found: error
           retention-days: 14
