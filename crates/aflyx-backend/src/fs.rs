@@ -140,6 +140,41 @@ fn confined_directory(root: &Path, shown: &str) -> Result<PathBuf, ApiError> {
     Ok(directory)
 }
 
+/// Opens the directory first and enumerates through the stable descriptor path on Linux/Android.
+/// This avoids re-resolving a user-controlled pathname after the confinement check.
+fn read_directory_confined(
+    root: &Path,
+    directory: &Path,
+    shown: &str,
+) -> Result<std::fs::ReadDir, ApiError> {
+    let missing = || ApiError::directory_not_found(shown);
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        use std::os::fd::AsRawFd;
+
+        let handle = std::fs::File::open(directory).map_err(|_| missing())?;
+        if !handle.metadata().map_err(|_| missing())?.is_dir() {
+            return Err(missing());
+        }
+        let descriptor_path = PathBuf::from(format!("/proc/self/fd/{}", handle.as_raw_fd()));
+        let opened_path = aflyx_util::fs::canonicalize(&descriptor_path).map_err(|_| missing())?;
+        if !paths::contains(root, &opened_path) {
+            return Err(missing());
+        }
+        let entries = std::fs::read_dir(&descriptor_path)
+            .map_err(|error| ApiError::defect(error.to_string()))?;
+        drop(handle);
+        Ok(entries)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    {
+        let _ = (root, directory);
+        Err(ApiError::defect(
+            "descriptor-confined MCP directory listing is unavailable on this target",
+        ))
+    }
+}
+
 /// `FileSystem.list`: direct children (files and directories), directories first.
 pub fn list(loc: &Loc, key: &str, input: Option<&str>) -> Result<Vec<Value>, ApiError> {
     let base = Path::new(key);
@@ -152,7 +187,7 @@ pub fn list(loc: &Loc, key: &str, input: Option<&str>) -> Result<Vec<Value>, Api
     if !meta.is_dir() {
         return Err(missing());
     }
-    let read = std::fs::read_dir(&directory).map_err(|e| ApiError::defect(e.to_string()))?;
+    let read = read_directory_confined(&root, &directory, shown)?;
     let mut items: Vec<(String, bool)> = Vec::new();
     for item in read.flatten() {
         let Ok(ft) = item.file_type() else { continue };
@@ -296,6 +331,19 @@ mod confinement_tests {
         std::fs::write(outside.path().join("secret.txt"), "not for MCP").unwrap();
         symlink(outside.path().join("secret.txt"), root.path().join("escape.txt")).unwrap();
         assert!(read_confined_text(root.path(), "escape.txt", 1024).is_err());
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    #[test]
+    fn directory_listing_uses_confined_open_descriptor() {
+        let root = tempdir().unwrap();
+        std::fs::write(root.path().join("inside.txt"), "inside").unwrap();
+        let canonical = aflyx_sandbox::confinement::canonical_workspace(root.path()).unwrap();
+        let entries = read_directory_confined(&canonical, &canonical, ".").unwrap();
+        let names = entries
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect::<Vec<_>>();
+        assert_eq!(names, vec!["inside.txt"]);
     }
 
     #[test]
