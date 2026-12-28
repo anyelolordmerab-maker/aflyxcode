@@ -4,7 +4,8 @@
 //! habilita automáticamente un servidor MCP; la configuración resultante queda deshabilitada
 //! hasta que el usuario revise y autorice explícitamente el servidor y sus herramientas.
 
-use serde_json::Value;
+use aflyx_config::jsonc_edit::{self, ModifyOptions, ParseOptions, Segment};
+use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,15 +60,28 @@ fn valid_name(name: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
 }
 
-fn validate_mcp_spec(name: &str, command: &str, args: &[String]) -> anyhow::Result<()> {
-    if !valid_name(name) {
+fn validate_mcp_spec(
+    plugin_name: &str,
+    server_name: &str,
+    command: &str,
+    args: &[String],
+) -> anyhow::Result<()> {
+    if plugin_name.is_empty()
+        || plugin_name.len() > 128
+        || plugin_name.chars().any(char::is_control)
+    {
+        anyhow::bail!("invalid community plugin name");
+    }
+    if !valid_name(server_name) {
         anyhow::bail!("invalid MCP server name in community plugin manifest");
     }
     if command.trim().is_empty()
         || command.len() > 4096
         || command.chars().any(char::is_control)
     {
-        anyhow::bail!("community plugin command is empty, oversized or contains control characters");
+        anyhow::bail!(
+            "community plugin command is empty, oversized or contains control characters"
+        );
     }
     if args.len() > 128
         || args
@@ -77,6 +91,152 @@ fn validate_mcp_spec(name: &str, command: &str, args: &[String]) -> anyhow::Resu
         anyhow::bail!("community plugin args exceed the import limits");
     }
     Ok(())
+}
+
+fn config_root_for_plugin(plugin_dir: &Path) -> anyhow::Result<PathBuf> {
+    let cwd = std::env::current_dir()?.canonicalize()?;
+    for relative in [".aflyx/plugins", ".opencode/plugin"] {
+        let root = cwd.join(relative);
+        if let Ok(root) = root.canonicalize()
+            && plugin_dir.starts_with(&root)
+        {
+            return Ok(cwd);
+        }
+    }
+    crate::settings::config_dir()
+}
+
+fn resolve_config_path(dir: &Path) -> PathBuf {
+    let candidates = [
+        dir.join("aflyx.json"),
+        dir.join("aflyx.jsonc"),
+        dir.join(".aflyx").join("aflyx.json"),
+        dir.join(".aflyx").join("aflyx.jsonc"),
+    ];
+    candidates
+        .iter()
+        .find(|candidate| candidate.is_file())
+        .cloned()
+        .unwrap_or_else(|| candidates[0].clone())
+}
+
+fn read_config_text(path: &Path) -> anyhow::Result<String> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => Ok(text),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok("{}".to_string()),
+        Err(error) => Err(error.into()),
+    }
+}
+
+fn parse_config_value(text: &str) -> anyhow::Result<Value> {
+    let (value, errors) = jsonc_edit::parse(text, ParseOptions::default());
+    if !errors.is_empty() {
+        anyhow::bail!("invalid Aflyx JSONC configuration: {errors:?}");
+    }
+    value.ok_or_else(|| anyhow::anyhow!("Aflyx configuration has no JSON value"))
+}
+
+fn mcp_server_value(
+    plugin_name: &str,
+    command: &str,
+    args: &[String],
+) -> Value {
+    let mut argv = Vec::with_capacity(args.len() + 1);
+    argv.push(command.to_string());
+    argv.extend(args.iter().cloned());
+    json!({
+        "type": "local",
+        "command": argv,
+        "disabled": true,
+        "aflyxCommunityPlugin": plugin_name
+    })
+}
+
+fn write_mcp_server(
+    config: &Path,
+    plugin_name: &str,
+    server_name: &str,
+    command: &str,
+    args: &[String],
+    replace: bool,
+) -> anyhow::Result<()> {
+    validate_mcp_spec(plugin_name, server_name, command, args)?;
+    let text = read_config_text(config)?;
+    let current = parse_config_value(&text)?;
+    let existing = current
+        .get("mcp")
+        .and_then(|value| value.get("servers"))
+        .and_then(|value| value.get(server_name));
+    match existing {
+        Some(existing) if !replace => {
+            anyhow::bail!("MCP server {server_name} is already configured");
+        }
+        Some(existing)
+            if existing
+                .get("aflyxCommunityPlugin")
+                .and_then(Value::as_str)
+                != Some(plugin_name) =>
+        {
+            anyhow::bail!(
+                "refusing to overwrite MCP server {server_name}: it is not owned by this community plugin"
+            );
+        }
+        None if replace => {
+            anyhow::bail!("MCP server {server_name} is not registered by this community plugin");
+        }
+        _ => {}
+    }
+    let entry = mcp_server_value(plugin_name, command, args);
+    let segments = [
+        Segment::Key("mcp".into()),
+        Segment::Key("servers".into()),
+        Segment::Key(server_name.to_string()),
+    ];
+    let updated = jsonc_edit::apply_modify(
+        &text,
+        &segments,
+        Some(&entry),
+        &ModifyOptions::formatted(),
+    )
+    .map_err(anyhow::Error::msg)?;
+    if let Some(parent) = config.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(config, updated)?;
+    Ok(())
+}
+
+fn remove_mcp_server(config: &Path, plugin_name: &str, server_name: &str) -> anyhow::Result<bool> {
+    let text = read_config_text(config)?;
+    let current = parse_config_value(&text)?;
+    let existing = current
+        .get("mcp")
+        .and_then(|value| value.get("servers"))
+        .and_then(|value| value.get(server_name));
+    let Some(existing) = existing else {
+        return Ok(false);
+    };
+    if existing
+        .get("aflyxCommunityPlugin")
+        .and_then(Value::as_str)
+        != Some(plugin_name)
+    {
+        return Ok(false);
+    }
+    let segments = [
+        Segment::Key("mcp".into()),
+        Segment::Key("servers".into()),
+        Segment::Key(server_name.to_string()),
+    ];
+    let updated = jsonc_edit::apply_modify(
+        &text,
+        &segments,
+        None,
+        &ModifyOptions::formatted(),
+    )
+    .map_err(anyhow::Error::msg)?;
+    std::fs::write(config, updated)?;
+    Ok(true)
 }
 
 /// Nombres declarados en aflyx.json del proyecto (plugins de comunidad).
@@ -214,7 +374,7 @@ pub fn translate(name: &str, manifest: &Value, dir: &Path) -> Translation {
             }
             Some(_) => return disabled(name, dir, "MCP args debe ser un array de strings"),
         };
-        if validate_mcp_spec(server_name, &command, &args).is_err() {
+        if validate_mcp_spec(name, server_name, &command, &args).is_err() {
             return disabled(name, dir, "MCP command/name/args no pasa la validación de importación");
         }
         return Translation::Mcp {
@@ -244,6 +404,8 @@ pub fn translate(name: &str, manifest: &Value, dir: &Path) -> Translation {
                 && handler.len() <= 64 * 1024
                 && !handler.ends_with(".js")
                 && !handler.ends_with(".ts")
+                && !handler.ends_with(".mjs")
+                && !handler.ends_with(".cjs")
             {
                 return Translation::Skill {
                     name: command_name.to_string(),
@@ -266,75 +428,8 @@ pub fn translate(name: &str, manifest: &Value, dir: &Path) -> Translation {
     disabled(name, dir, "no declara MCP ni comandos traducibles")
 }
 
-fn load_config_document(path: &Path) -> anyhow::Result<toml_edit::DocumentMut> {
-    let text = match std::fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(error) => return Err(error.into()),
-    };
-    Ok(text.parse::<toml_edit::DocumentMut>()?)
-}
-
-fn save_config_document(path: &Path, document: &toml_edit::DocumentMut) -> anyhow::Result<()> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    std::fs::write(path, document.to_string())?;
-    Ok(())
-}
-
-fn write_mcp_server(
-    config: &Path,
-    name: &str,
-    command: &str,
-    args: &[String],
-    replace: bool,
-) -> anyhow::Result<()> {
-    validate_mcp_spec(name, command, args)?;
-    let mut document = load_config_document(config)?;
-    if document.get("mcp_servers").is_none() {
-        document["mcp_servers"] =
-            toml_edit::Item::ArrayOfTables(toml_edit::ArrayOfTables::new());
-    }
-    let item = document
-        .get_mut("mcp_servers")
-        .ok_or_else(|| anyhow::anyhow!("mcp_servers configuration is unavailable"))?;
-    let servers = item
-        .as_array_of_tables_mut()
-        .ok_or_else(|| anyhow::anyhow!("mcp_servers must be an array of tables"))?;
-
-    let mut encoded_args = toml_edit::Array::new();
-    for arg in args {
-        encoded_args.push(arg.as_str());
-    }
-
-    if let Some(existing) = servers.iter_mut().find(|table| {
-        table.get("name").and_then(|value| value.as_str()) == Some(name)
-    }) {
-        if !replace {
-            anyhow::bail!("MCP server {name} is already registered; use plugins update after reviewing its manifest");
-        }
-        existing["transport"] = toml_edit::value("stdio");
-        existing["command"] = toml_edit::value(command);
-        existing["args"] = toml_edit::value(encoded_args);
-        existing["enabled"] = toml_edit::value(false);
-        existing.remove("allowed_tools");
-        existing.remove("pass_env");
-        existing.remove("bearer_token_env");
-    } else {
-        let mut table = toml_edit::Table::new();
-        table["name"] = toml_edit::value(name);
-        table["transport"] = toml_edit::value("stdio");
-        table["command"] = toml_edit::value(command);
-        table["args"] = toml_edit::value(encoded_args);
-        table["enabled"] = toml_edit::value(false);
-        servers.push(table);
-    }
-    save_config_document(config, &document)
-}
-
 fn write_skill(
-    config_dir: &Path,
+    config_root: &Path,
     name: &str,
     description: &str,
     handler: &str,
@@ -343,7 +438,7 @@ fn write_skill(
     if !valid_name(name) {
         anyhow::bail!("invalid community skill name");
     }
-    let skills_root = config_dir.join("skills");
+    let skills_root = config_root.join("skills");
     std::fs::create_dir_all(&skills_root)?;
     let canonical_skills_root = skills_root.canonicalize()?;
     let skill_dir = skills_root.join(name);
@@ -354,11 +449,13 @@ fn write_skill(
                 anyhow::bail!("refusing to write through a non-directory or symlinked skill path");
             }
             let canonical_skill = skill_dir.canonicalize()?;
-            if !canonical_skill.starts_with(&canonical_skills_root) {
+            if canonical_skill != canonical_skills_root.join(name) {
                 anyhow::bail!("community skill path escaped its configuration root");
             }
             let marker_metadata = std::fs::symlink_metadata(&marker).ok();
-            if !marker_metadata.is_some_and(|metadata| metadata.is_file() && !metadata.file_type().is_symlink()) {
+            if !marker_metadata
+                .is_some_and(|metadata| metadata.is_file() && !metadata.file_type().is_symlink())
+            {
                 anyhow::bail!("refusing to overwrite a skill not created by the community plugin importer");
             }
             if !replace {
@@ -370,7 +467,7 @@ fn write_skill(
         }
         Err(error) => return Err(error.into()),
     }
-    let header = serde_yaml::to_string(&serde_json::json!({
+    let header = serde_yaml::to_string(&json!({
         "name": name,
         "description": description,
     }))?;
@@ -380,37 +477,11 @@ fn write_skill(
     Ok(())
 }
 
-fn remove_mcp_server(config: &Path, name: &str) -> anyhow::Result<bool> {
-    let mut document = load_config_document(config)?;
-    let Some(item) = document.get_mut("mcp_servers") else {
-        return Ok(false);
-    };
-    let servers = item
-        .as_array_of_tables_mut()
-        .ok_or_else(|| anyhow::anyhow!("mcp_servers must be an array of tables"))?;
-    let mut removed = false;
-    for index in (0..servers.len()).rev() {
-        let matches = servers
-            .get(index)
-            .and_then(|table| table.get("name"))
-            .and_then(|value| value.as_str())
-            == Some(name);
-        if matches {
-            servers.remove(index);
-            removed = true;
-        }
-    }
-    if removed {
-        save_config_document(config, &document)?;
-    }
-    Ok(removed)
-}
-
-fn remove_generated_skill(config_dir: &Path, name: &str) -> anyhow::Result<bool> {
+fn remove_generated_skill(config_root: &Path, name: &str) -> anyhow::Result<bool> {
     if !valid_name(name) {
         return Ok(false);
     }
-    let skills_root = config_dir.join("skills");
+    let skills_root = config_root.join("skills");
     let skill_dir = skills_root.join(name);
     let metadata = match std::fs::symlink_metadata(&skill_dir) {
         Ok(metadata) => metadata,
@@ -420,12 +491,14 @@ fn remove_generated_skill(config_dir: &Path, name: &str) -> anyhow::Result<bool>
     if metadata.file_type().is_symlink() || !metadata.is_dir() {
         anyhow::bail!("refusing to remove a non-directory or symlinked skill path");
     }
-    if !skill_dir.join(".aflyx-community-plugin").is_file() {
+    let marker = skill_dir.join(".aflyx-community-plugin");
+    let marker_metadata = std::fs::symlink_metadata(&marker).ok();
+    if !marker_metadata.is_some_and(|metadata| metadata.is_file() && !metadata.file_type().is_symlink()) {
         return Ok(false);
     }
     let canonical_root = skills_root.canonicalize()?;
     let canonical_skill = skill_dir.canonicalize()?;
-    if !canonical_skill.starts_with(&canonical_root) {
+    if canonical_skill != canonical_root.join(name) {
         anyhow::bail!("community skill path escaped its configuration root");
     }
     std::fs::remove_dir_all(canonical_skill)?;
@@ -435,23 +508,23 @@ fn remove_generated_skill(config_dir: &Path, name: &str) -> anyhow::Result<bool>
 fn apply_with_mode(name: &str, replace: bool) -> anyhow::Result<Translation> {
     let (dir, manifest) =
         find_plugin(name).ok_or_else(|| anyhow::anyhow!("plugin no encontrado: {name}"))?;
+    let config_root = config_root_for_plugin(&dir)?;
     let translation = translate(name, &manifest, &dir);
     match &translation {
         Translation::Mcp {
-            name,
+            name: server_name,
             command,
             args,
         } => {
-            let config = crate::settings::config_dir()?.join("aflyx.toml");
-            write_mcp_server(&config, name, command, args, replace)?;
+            let config = resolve_config_path(&config_root);
+            write_mcp_server(&config, name, server_name, command, args, replace)?;
         }
         Translation::Skill {
             name,
             description,
             handler,
         } => {
-            let config_dir = crate::settings::config_dir()?;
-            write_skill(&config_dir, name, description, handler, replace)?;
+            write_skill(&config_root, name, description, handler, replace)?;
         }
         Translation::DisabledJs { .. } => {}
     }
@@ -463,32 +536,54 @@ pub fn apply(name: &str) -> anyhow::Result<Translation> {
     apply_with_mode(name, false)
 }
 
-/// Actualiza una traducción y revoca enabled/allowed_tools/pass_env para requerir nueva revisión.
+/// Actualiza una traducción y mantiene el servidor deshabilitado hasta una nueva revisión.
 pub fn update(name: &str) -> anyhow::Result<Translation> {
     apply_with_mode(name, true)
 }
 
 /// Elimina únicamente registros exactos y skills marcados como creados por este importador.
 pub fn remove(name: &str) -> anyhow::Result<()> {
-    let config_dir = crate::settings::config_dir()?;
+    let found = find_plugin(name);
+    let config_root = match &found {
+        Some((dir, _)) => config_root_for_plugin(dir)?,
+        None => crate::settings::config_dir()?,
+    };
+    let config = resolve_config_path(&config_root);
     let mut server_names = vec![name.to_string()];
     let mut skill_names = vec![name.to_string()];
-    if let Some((dir, manifest)) = find_plugin(name) {
+    if let Some((dir, manifest)) = found {
         match translate(name, &manifest, &dir) {
             Translation::Mcp { name, .. } => server_names.push(name),
             Translation::Skill { name, .. } => skill_names.push(name),
             Translation::DisabledJs { .. } => {}
         }
     }
+    let text = read_config_text(&config)?;
+    let value = parse_config_value(&text)?;
+    if let Some(servers) = value
+        .get("mcp")
+        .and_then(|value| value.get("servers"))
+        .and_then(Value::as_object)
+    {
+        for (server_name, server) in servers {
+            if server
+                .get("aflyxCommunityPlugin")
+                .and_then(Value::as_str)
+                == Some(name)
+            {
+                server_names.push(server_name.clone());
+            }
+        }
+    }
     server_names.sort();
     server_names.dedup();
     for server_name in server_names {
-        let _ = remove_mcp_server(&config_dir.join("aflyx.toml"), &server_name)?;
+        let _ = remove_mcp_server(&config, name, &server_name)?;
     }
     skill_names.sort();
     skill_names.dedup();
     for skill_name in skill_names {
-        let _ = remove_generated_skill(&config_dir, &skill_name)?;
+        let _ = remove_generated_skill(&config_root, &skill_name)?;
     }
     Ok(())
 }
@@ -504,7 +599,7 @@ mod tests {
     #[test]
     fn traduce_mcp_y_comandos_sin_js() {
         let root = temp_root();
-        let mcp = serde_json::json!({"mcpServers": {"demo": {"command": "aflyxd", "args": ["mcp", "serve"]}}});
+        let mcp = json!({"mcpServers": {"demo": {"command": "aflyxd", "args": ["mcp", "serve"]}}});
         assert_eq!(
             translate("demo", &mcp, root.path()),
             Translation::Mcp {
@@ -513,7 +608,7 @@ mod tests {
                 args: vec!["mcp".into(), "serve".into()],
             }
         );
-        let skill = serde_json::json!({"commands": [{"name": "hola", "description": "saluda", "handler": "echo hola"}]});
+        let skill = json!({"commands": [{"name": "hola", "description": "saluda", "handler": "echo hola"}]});
         assert_eq!(
             translate("demo", &skill, root.path()),
             Translation::Skill {
@@ -527,7 +622,7 @@ mod tests {
     #[test]
     fn js_queda_deshabilitado_con_razon() {
         let root = temp_root();
-        let js = serde_json::json!({"main": "index.js"});
+        let js = json!({"main": "index.js"});
         match translate("demo", &js, root.path()) {
             Translation::DisabledJs { name, reason } => {
                 assert_eq!(name, "demo");
@@ -563,67 +658,78 @@ mod tests {
     }
 
     #[test]
-    fn mcp_import_is_disabled_and_toml_values_cannot_inject_tables() {
+    fn mcp_import_is_disabled_and_jsonc_values_cannot_inject_properties() {
         let root = temp_root();
-        let config = root.path().join("aflyx.toml");
-        let args = vec!["--flag".to_string(), "x\"\n[evil]\ny=1".to_string()];
-        write_mcp_server(&config, "demo", "node", &args, false).unwrap();
+        let config = root.path().join("aflyx.jsonc");
+        std::fs::write(&config, "{\n  // preserve this comment\n  \"mcp\": { \"servers\": {} }\n}\n").unwrap();
+        let args = vec!["--flag".to_string(), "x\"\n\"evil\": true".to_string()];
+        write_mcp_server(&config, "demo", "demo", "node", &args, false).unwrap();
         let text = std::fs::read_to_string(&config).unwrap();
-        let document = text.parse::<toml_edit::DocumentMut>().unwrap();
-        let servers = document["mcp_servers"].as_array_of_tables().unwrap();
-        assert_eq!(servers.len(), 1);
-        assert_eq!(servers[0]["enabled"].as_bool(), Some(false));
+        let value = parse_config_value(&text).unwrap();
+        let server = value
+            .get("mcp")
+            .and_then(|value| value.get("servers"))
+            .and_then(|value| value.get("demo"))
+            .unwrap();
+        assert_eq!(server.get("disabled").and_then(Value::as_bool), Some(true));
         assert_eq!(
-            servers[0]["args"].as_array().unwrap().get(1).and_then(|value| value.as_str()),
-            Some("x\"\n[evil]\ny=1")
+            server.get("aflyxCommunityPlugin").and_then(Value::as_str),
+            Some("demo")
         );
-        assert!(document.get("evil").is_none());
+        assert_eq!(
+            server.get("command").and_then(Value::as_array).unwrap()[1].as_str(),
+            Some("--flag")
+        );
+        assert!(text.contains("// preserve this comment"));
     }
 
     #[test]
-    fn update_disables_server_and_revokes_old_grants() {
+    fn update_requires_import_marker_and_keeps_server_disabled() {
         let root = temp_root();
-        let config = root.path().join("aflyx.toml");
+        let config = root.path().join("aflyx.json");
         std::fs::write(
             &config,
-            "[[mcp_servers]]\nname = \"demo\"\ntransport = \"stdio\"\ncommand = \"old\"\nargs = []\nenabled = true\nallowed_tools = [\"danger\"]\npass_env = [\"SECRET\"]\n",
+            r#"{"mcp":{"servers":{"demo":{"type":"local","command":["old"],"disabled":false,"aflyxCommunityPlugin":"demo"}}}}"#,
         )
         .unwrap();
-        write_mcp_server(&config, "demo", "node", &[], true).unwrap();
-        let document = std::fs::read_to_string(&config)
-            .unwrap()
-            .parse::<toml_edit::DocumentMut>()
-            .unwrap();
-        let server = &document["mcp_servers"].as_array_of_tables().unwrap()[0];
-        assert_eq!(server["enabled"].as_bool(), Some(false));
-        assert!(server.get("allowed_tools").is_none());
-        assert!(server.get("pass_env").is_none());
-        assert_eq!(server["command"].as_str(), Some("node"));
+        write_mcp_server(&config, "demo", "demo", "node", &[], true).unwrap();
+        let value = parse_config_value(&std::fs::read_to_string(&config).unwrap()).unwrap();
+        let server = value.pointer("/mcp/servers/demo").unwrap();
+        assert_eq!(server.get("disabled").and_then(Value::as_bool), Some(true));
+        assert_eq!(
+            server.get("command").and_then(Value::as_array).unwrap()[0].as_str(),
+            Some("node")
+        );
+
+        let user_config = root.path().join("user.json");
+        std::fs::write(
+            &user_config,
+            r#"{"mcp":{"servers":{"demo":{"type":"local","command":["user"]}}}}"#,
+        )
+        .unwrap();
+        assert!(write_mcp_server(&user_config, "demo", "demo", "node", &[], true).is_err());
     }
 
     #[test]
-    fn remove_deletes_only_the_exact_mcp_server() {
+    fn remove_deletes_only_the_matching_imported_server() {
         let root = temp_root();
-        let config = root.path().join("aflyx.toml");
+        let config = root.path().join("aflyx.json");
         std::fs::write(
             &config,
-            "[[mcp_servers]]\nname = \"demo\"\ncommand = \"one\"\n\n[[mcp_servers]]\nname = \"other\"\ncommand = \"two\"\n",
+            r#"{"mcp":{"servers":{"demo":{"type":"local","command":["one"],"aflyxCommunityPlugin":"demo"},"other":{"type":"local","command":["two"]}}}}"#,
         )
         .unwrap();
-        assert!(remove_mcp_server(&config, "demo").unwrap());
-        let document = std::fs::read_to_string(&config)
-            .unwrap()
-            .parse::<toml_edit::DocumentMut>()
-            .unwrap();
-        let servers = document["mcp_servers"].as_array_of_tables().unwrap();
-        assert_eq!(servers.len(), 1);
-        assert_eq!(servers[0]["name"].as_str(), Some("other"));
+        assert!(remove_mcp_server(&config, "demo", "demo").unwrap());
+        assert!(!remove_mcp_server(&config, "demo", "other").unwrap());
+        let value = parse_config_value(&std::fs::read_to_string(&config).unwrap()).unwrap();
+        assert!(value.pointer("/mcp/servers/demo").is_none());
+        assert!(value.pointer("/mcp/servers/other").is_some());
     }
 
     #[test]
     fn rejects_multiple_mcp_servers_instead_of_silently_dropping_them() {
         let root = temp_root();
-        let manifest = serde_json::json!({
+        let manifest = json!({
             "mcpServers": {
                 "one": {"command": "node", "args": []},
                 "two": {"command": "python3", "args": []}
