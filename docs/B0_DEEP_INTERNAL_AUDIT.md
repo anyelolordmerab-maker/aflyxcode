@@ -125,16 +125,15 @@ Trabajo requerido:
 Evidencia:
 - `crates/aflyx/src/plugin_bridge.rs` traduce registros community legacy a conceptos MCP/SCL.
 - El vendor ya tiene `PluginHost`, `PluginApi`, `Tool Registry`, Permission y lifecycle.
-- `skill_capabilities::tool_registrations` solo produce metadatos de herramientas; no implementa por sí solo `aflyx_tools::Tool`, no registra handlers en el Registry y no ejecuta código.
-- El propio contrato PR reconoce que SCL aún no está conectado al Tool Registry/Runner.
+- `aflyx-core::runner::register_skill_capability_tools` consume `tool_registrations()` durante la selección de sesión, construye `aflyx_tools::tools::skill_capability::SkillCapabilityTool` y la registra en el `Registry`.
+- `SkillCapabilityTool::execute` revalida el paquete antes de pedir permiso y de nuevo justo antes del dispatch, consulta trust hash+scope, exige `Permission` y delega el handler al tool `shell` vendor; no tiene executor privado.
+- La integración efectiva cubre Tools de skills locales (`origin.is_none()`), no todas las categorías SCL ni todos los orígenes community/plugin. Commands/Resources/Workflows/Hooks/Setup/Dependencies todavía no tienen lifecycle ejecutable integrado.
 
 Trabajo requerido:
-- Definir un adaptador tipado desde `ToolRegistration` a una herramienta vendor real.
-- Resolver handlers solo desde el paquete validado y abrirlos de forma segura.
-- Convertir side-effect a acciones de Permission vendor; el manifiesto nunca puede concederse permisos a sí mismo.
-- Ejecutar exclusivamente por Runner/ShellService/Sandbox vendor con timeout, cancelación, límites de salida y contexto de sesión/Location.
-- Revalidar hash y trust inmediatamente antes de ejecutar.
-- Portar registros community con migración de IDs/config y sin importar código ejecutable automáticamente.
+- Extender el lifecycle solo a categorías necesarias: Commands/Resources/Workflows/Hooks/Setup/Dependencies, con consentimiento explícito para setup y side effects; no ejecutar al descubrir una skill.
+- Definir cómo se validan y registran skills community/plugin sin confiar en el manifiesto del paquete para acreditar publisher identity; usar claves fijadas/allowlist administrada o mantener la firma como prueba de integridad, no de autoría.
+- Verificar actor, Location y scopes por operación; mantener Permission/Sandbox/ShellService vendor como únicas autoridades.
+- Añadir pruebas de integración/negativas para paquete alterado, revocado, permiso denegado, cambio entre aprobación y dispatch, límites/cancelación y aislamiento por Location.
 - Retirar bridge solo cuando CLI, TUI, API, PluginHost y los datos estén migrados.
 
 ## Hallazgos de migración de datos
@@ -161,7 +160,7 @@ Los importadores deben documentar si escriben por SQL directo o por los servicio
 1. **Cerrar el modelo de confianza y secretos**: especificación del vault/KeyProvider, identidad SCL y política de wildcards.
 2. **Resolver la topología MCP**: misma instancia in-process o cliente autenticado; incorporar principal y Permission vendor por herramienta.
 3. **Cerrar TOCTOU SCL**: lectura/hash desde handles y revalidación antes de ejecución.
-4. **Migrar SCL al Registry/Runner**: adaptador real y handlers ejecutados solo bajo el sistema vendor.
+4. **Completar SCL**: Tools locales ya están en Registry/Runner; integrar solo las categorías adicionales que el producto requiera y cerrar publisher trust, lifecycle y pruebas de seguridad.
 5. **Migrar `ext_compat` endpoint por endpoint**: sin Store legacy ni autorización paralela.
 6. **Migrar sesiones y mensajes semánticamente**: inventario completo, mapping, importador idempotente y recuperación.
 7. **Migrar bridge y consumidores CLI/TUI**; retirar `aflyxd` solo tras demostrar paridad de entrypoints, API, datos y lifecycle.
