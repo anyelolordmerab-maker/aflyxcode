@@ -1915,7 +1915,11 @@ mod tests {
         };
         let info = service
             .create_with_stdin(
-                &invocation("IFS= read -r line; printf 'stdin:%s\\n' \"$line\"", dir.path(), 0),
+                &invocation(
+                    "IFS= read -r line; printf 'stdin:%s\\n' \"$line\"",
+                    dir.path(),
+                    0,
+                ),
                 Metadata::new(),
                 &placement,
                 Some("hello from stdin\n"),
