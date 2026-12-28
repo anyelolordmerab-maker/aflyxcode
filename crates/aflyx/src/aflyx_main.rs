@@ -191,3 +191,60 @@ fn main() {
     }
     aflyx_cli::main_with_argv(map_core_args(argv));
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::map_core_args;
+
+    #[test]
+    fn legacy_workflow_aliases_use_the_vendor_cli() {
+        assert_eq!(
+            map_core_args(vec!["workflows".into()]),
+            vec!["workflow", "list"]
+        );
+        assert_eq!(
+            map_core_args(vec!["workflow-create".into(), "build.yaml".into()]),
+            vec!["workflow", "create", "build.yaml"]
+        );
+        assert_eq!(
+            map_core_args(vec!["workflow-validate".into(), "build.yaml".into()]),
+            vec!["workflow", "validate", "build.yaml"]
+        );
+        assert_eq!(
+            map_core_args(vec!["workflow-run".into(), "wf_123".into()]),
+            vec!["workflow", "run", "wf_123"]
+        );
+        assert_eq!(
+            map_core_args(vec!["run-workflow".into(), "wf_123".into()]),
+            vec!["workflow", "run", "wf_123"]
+        );
+        assert_eq!(
+            map_core_args(vec!["disable".into(), "wf_123".into()]),
+            vec!["workflow", "disable", "wf_123"]
+        );
+        assert_eq!(
+            map_core_args(vec!["runs".into(), "wf_123".into()]),
+            vec!["workflow", "runs", "wf_123"]
+        );
+    }
+
+    #[test]
+    fn workflow_alias_mapping_preserves_global_options() {
+        assert_eq!(
+            map_core_args(vec![
+                "--config".into(),
+                "aflyx.toml".into(),
+                "workflow-run".into(),
+                "wf_123".into(),
+            ]),
+            vec![
+                "--config",
+                "aflyx.toml",
+                "workflow",
+                "run",
+                "wf_123",
+            ]
+        );
+    }
+}
