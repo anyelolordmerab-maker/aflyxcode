@@ -158,7 +158,7 @@ async fn run_plain(
             _ = wait_for_signal() => {}
         }
         server.shutdown().await;
-        runtime::shutdown(&rt).await;
+        crate::runtime::shutdown(&rt).await;
         return Ok(0);
     }
     crate::term::write_stdout(&format!("server listening on {url}\n"));
@@ -167,7 +167,7 @@ async fn run_plain(
     }
     wait_for_signal().await;
     server.shutdown().await;
-    runtime::shutdown(&rt).await;
+    crate::runtime::shutdown(&rt).await;
     Ok(0)
 }
 
@@ -330,7 +330,7 @@ async fn run_service(
         let _ = tokio::time::timeout(Duration::from_secs(3), task).await;
     }
     server.shutdown().await;
-    runtime::shutdown(&rt).await;
+    crate::runtime::shutdown(&rt).await;
     aflyx_server::service::remove_registration_if_owned(&file, &registration);
     Ok(0)
 }
