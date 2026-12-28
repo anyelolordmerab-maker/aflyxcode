@@ -491,3 +491,53 @@ La acción prompt vendor usa Session API, target session/subagent, admission, de
 8. Pruebas de aceptación futuras. Reinicio de proceso; sesiones concurrentes; mapa vacío vs ausente; precedence; secret redaction; export/import; plugin hooks; Android sin variables Unix no disponibles; no fuga de env entre sesiones; fallback de shell controlado.
 
 No se ha añadido todavía un servicio de persistencia ni se han migrado variables. Este diseño es un gate de seguridad para la implementación; no afirma que el gap esté resuelto.
+
+### B0.6.3 — Corrección tras inspeccionar el scheduler y executor vendor
+
+La inspección de aflyx-backend corrige dos conclusiones provisionales de B0.6/B0.6.2: el runtime vendor ya incluye scheduler de workflows y polling de cambios de archivo. No hay que implementar un watcher paralelo para recuperar esas funciones.
+
+#### Scheduler nativo Aflyx integrado en el backend vendor
+
+- aflyx-backend::workflow_scheduler::start se inicia desde aflyx_backend::start cuando el servidor se construye con el runner.
+- El scheduler arma triggers startup una vez por proceso y ejecuta tick con intervalo configurable (AFLYX_WORKFLOW_SCHEDULER_MS, mínimo 25 ms).
+- aflyx-orchestration::workflows::claim_due_workflows reclama en transacción los workflows aprobados/habilitados y soporta interval, cron, startup, file_changed, git y drop_folder.
+- Los triggers file_changed, git y drop_folder guardan trigger_state con fingerprints; file_changed mantiene baseline, detecta cambios y programa el siguiente polling. La reclamación se hace en SQLite antes de ejecutar.
+- workflow_scheduler::execute_claimed usa Engine::execute_workflow_native, persiste el run y publica los resultados por el dominio Aflyx.
+- aflyx-backend::file_watch::FileWatch es otro servicio vendor basado en Bus para archivos observados por locations; no debe confundirse con el polling durable de triggers de workflows.
+
+Decisión corregida: reutilizar el scheduler Aflyx que ya está integrado en aflyx-backend; no crear otro watcher ni scheduler. El trabajo pendiente es asegurar que las rutas legacy dejen de iniciar sus loops y que los triggers/datos antiguos se importen al mismo dominio aflyx-orchestration.
+
+#### Executor nativo y límites de seguridad comprobados
+
+- Engine::execute_workflow_native vuelve a cargar el workflow desde la base vendor y exige approved=true y enabled=true en el momento de ejecución.
+- Crea/resuelve la sesión mediante App.sessions, resuelve el workspace canónico y crea Sandbox::for_workspace.
+- Acciones WriteFile, CopyFile, Process y TermuxApi se convierten en invocaciones estructuradas; Process y TermuxApi pasan por Sandbox::wrap_program, que aplica SandboxConfig::allows_program/allowCommands y confina cwd/argumentos. No se convierte directamente el argv en una cadena shell construida por el caller.
+- Las invocaciones se ejecutan mediante runner.execute_workflow_tool, por lo que pasan por el runner y el contrato de herramientas/permisos del vendor; el executor aplica deadline global, timeout por acción cuando está definido, cancelación, limpieza y límites de salida.
+- TermuxApi no tiene todavía un executor Android independiente ni una allowlist semántica de comandos Termux: actualmente es un nombre de acción cuyo command pasa por el allowlist de programas del sandbox. Por tanto, no afirmar paridad completa con el validador/allowlist Termux antiguo; necesita política explícita de plataforma y comprobación de disponibilidad antes de activarse en Android.
+- El flujo de grafo añade ejecución por nodos, checkpoints, cancelación, aprobaciones suspendidas, secretos resueltos por referencias y herramientas del runner.
+
+#### Dos schedulers nativos, dos dominios, un único lifecycle
+
+El backend arranca tanto aflyx_backend::automations::start (Automation vendor: timers, prompts/code/shell y eventos MCP) como aflyx_backend::workflow_scheduler::start (Workflow Aflyx: DAG/acciones, cron/startup/file/git/drop-folder). Esto no es duplicación accidental: son dominios distintos y usan sus respectivos contratos. La regla es un único owner por proceso y una sola base/App/Engine, no forzar ambos dominios a una tabla o scheduler común.
+
+Los loops de aflyxd antiguo siguen siendo una tercera autoridad separada si se arranca ese daemon. No se deben arrancar en el producto AflyxCode final; el daemon/servidor antiguo solo se conserva durante compatibilidad y migración.
+
+### B0.8 — Primer corte de migración de CLI hacia el runtime vendor
+
+Se migraron alias de CLI que tenían correspondencia semántica directa con comandos ya existentes en aflyx-cli::commands::orchestration:
+
+| Alias anterior | Comando vendor nuevo | Estado |
+|---|---|---|
+| workflows | workflow list | Redirigido |
+| workflow-create FILE | workflow create FILE | Redirigido |
+| workflow-validate FILE | workflow validate FILE | Redirigido |
+| workflow-run ID / run-workflow ID | workflow run ID | Redirigido |
+| disable ID | workflow disable ID | Redirigido |
+| runs ID | workflow runs ID | Redirigido |
+| approve ID | Sin redirección todavía | Semántica legacy aprueba y habilita; el CLI vendor separa aprobación y habilitación |
+| workflows-export/import | Sin redirección todavía | Legacy usa YAML; el CLI vendor exporta/importa JSON |
+| events | Sin redirección todavía | El contrato antiguo es un journal de eventos, no el comando vendor workflow emit |
+
+Los alias migrados se traducen en aflyx_main antes de llamar a aflyx_cli::main_with_argv. De ese modo la CLI usa el cliente, conexión, autenticación, /api/workflow y backend vendor; deja de entrar a crates/aflyx/src/cli.rs para esos comandos. Se añadieron pruebas unitarias de traducción y de preservación de --config, pendientes de la validación consolidada autorizada.
+
+Este es un corte parcial y reversible: los comandos que no tienen equivalencia wire/semántica exacta permanecen temporalmente en legacy. No se ha eliminado ningún módulo, endpoint ni tabla.
