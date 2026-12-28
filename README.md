@@ -44,7 +44,7 @@ aflyx debug paths
 aflyx serve
 ```
 
-Para Android/Termux, compila el paquete aflyx-cli para `aarch64-linux-android` y distribuye el ejecutable como `$PREFIX/bin/aflyx`. El build de producto excluye el paquete raíz legacy.
+El build de aceptación Android/Termux se genera con `.github/workflows/elf-audit.yml` para `aarch64-linux-android`; el artefacto empaqueta el binario vendor `aflyx_cli` como `aflyx` y verifica el intérprete Bionic. No distribuyas los binarios del paquete raíz legacy.
 
 ### Seguridad de ejecución y Termux
 
