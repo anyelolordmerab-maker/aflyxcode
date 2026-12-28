@@ -13,6 +13,7 @@ use serde::de::{self, Deserializer};
 use serde::ser::Serializer;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 /// Default `timeout.startup` (`client.ts:34`).
 pub const DEFAULT_STARTUP_TIMEOUT_MS: u64 = 30_000;
@@ -141,6 +142,13 @@ pub struct LocalConfig {
         skip_serializing_if = "Option::is_none"
     )]
     pub community_plugin: Option<String>,
+    /// SHA-256 of the parsed community plugin manifest; included in MCP permission identity.
+    #[serde(
+        default,
+        rename = "aflyxCommunityPluginManifestHash",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub community_plugin_manifest_hash: Option<String>,
 }
 
 /// `Mcp.OAuthConfig` (snake_case keys).
@@ -300,6 +308,47 @@ pub enum ServerConfig {
 }
 
 impl ServerConfig {
+    /// Stable non-secret identity of the configured server, separate from the tool contract.
+    /// Secret environment/header values are deliberately excluded.
+    pub fn permission_identity(&self) -> String {
+        let identity = match self {
+            Self::Local(local) => {
+                let mut environment_keys: Vec<String> = local
+                    .environment
+                    .as_ref()
+                    .map(|environment| environment.keys().cloned().collect())
+                    .unwrap_or_default();
+                environment_keys.sort();
+                serde_json::json!({
+                    "type": "local",
+                    "command": local.command,
+                    "cwd": local.cwd,
+                    "environmentKeys": environment_keys,
+                    "communityPlugin": local.community_plugin,
+                    "communityPluginManifestHash": local.community_plugin_manifest_hash,
+                })
+            }
+            Self::Remote(remote) => {
+                let mut header_names: Vec<String> = remote
+                    .headers
+                    .as_ref()
+                    .map(|headers| headers.keys().cloned().collect())
+                    .unwrap_or_default();
+                header_names.sort();
+                serde_json::json!({
+                    "type": "remote",
+                    "url": remote.url,
+                    "headerNames": header_names,
+                    "oauthDisabled": remote.oauth_disabled(),
+                    "oauthClientId": remote.oauth_config().and_then(|oauth| oauth.client_id.as_deref()),
+                    "oauthScope": remote.oauth_config().and_then(|oauth| oauth.scope.as_deref()),
+                })
+            }
+        };
+        let bytes = serde_json::to_vec(&identity).unwrap_or_default();
+        hex::encode(Sha256::digest(bytes))
+    }
+
     pub fn disabled(&self) -> bool {
         match self {
             Self::Local(c) => c.disabled == Some(true),
@@ -506,6 +555,10 @@ pub fn migrate_v1_server(value: &Value) -> Option<ServerConfig> {
                 pool: None,
                 community_plugin: obj
                     .get("aflyxCommunityPlugin")
+                    .and_then(Value::as_str)
+                    .map(String::from),
+                community_plugin_manifest_hash: obj
+                    .get("aflyxCommunityPluginManifestHash")
                     .and_then(Value::as_str)
                     .map(String::from),
             }))
