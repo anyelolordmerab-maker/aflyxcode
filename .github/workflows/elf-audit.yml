@@ -228,6 +228,11 @@ jobs:
               done
               test -n "$url"
               test -n "$password"
+              no_auth_code=$(curl -sS -o /tmp/aflyx-no-auth.json -w "%{http_code}" "$url/api/info" || true)
+              test "$no_auth_code" = "401"
+              bad_auth_code=$(curl -sS -o /tmp/aflyx-bad-auth.json -w "%{http_code}" \
+                -u "aflyx:deliberately-wrong" "$url/api/info" || true)
+              test "$bad_auth_code" = "401"
               http_code=""
               for attempt in $(seq 1 30); do
                 http_code=$(curl -sS -o /tmp/aflyx-server-info.json -w "%{http_code}" \
@@ -250,7 +255,7 @@ jobs:
               trap - EXIT
               echo "BIONIC_LINKER=PASS"
               echo "CLI_VERSION_HELP_DEBUG_PATHS=PASS"
-              echo "SERVER_START_AUTHENTICATED_INFO_GRACEFUL_SHUTDOWN=PASS"
+              echo "SERVER_START_AUTH_NEGATIVE_AND_POSITIVE_GRACEFUL_SHUTDOWN=PASS"
             ' | tee dist/bionic-cli-smoke.txt
           cp "$RUNNER_TEMP/aflyx-termux-results/"* dist/
           echo "- Bionic/QEMU CLI smoke seconds: $((SECONDS-started))" | tee -a "$GITHUB_STEP_SUMMARY"
