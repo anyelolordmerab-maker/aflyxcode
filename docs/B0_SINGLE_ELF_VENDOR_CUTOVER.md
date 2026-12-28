@@ -42,7 +42,7 @@ Esto es la base correcta, pero no resuelve automáticamente la topología de pro
 6. **Cerrar secretos y seguridad:** cifrar `credential.value` y `session_environment` con un vault AEAD/KeyProvider; cerrar autorización MCP por sesión/Location, lock durable cross-process, allowlist de ejecutables y propagación de `degraded/notes` de Sandbox. No degradar silenciosamente a texto claro o aislamiento ficticio.
 7. **Preservar recursos útiles:** antes de retirar `crates/aflyx`, mover assets, prompts, plantillas, schemas o datos que aún consume el vendor a sus crates canónicos. No borrar el árbol completo a ciegas.
 8. **Adoptar un único target de release:** el binario final debe salir del CLI vendor, tener el nombre de producto `aflyx` y exponer los modos requeridos. El root manifest no debe volver a compilar el dispatcher legacy ni declarar `aflyxd` como segundo producto.
-9. **Validación ELF:** ejecutar una sola validación consolidada sobre el HEAD final: build release del binario único; comprobar que el archivo generado es ELF y que arquitectura/ABI corresponden al target solicitado; ejecutar smoke tests CLI y servicio; comprobar que no quedan símbolos/rutas/depencias de runtime legacy en el producto. Para Android, validar por separado `aarch64-linux-android`/Bionic en dispositivo físico; un ELF glibc de Linux no satisface ese requisito.
+9. **Validación ELF:** ejecutar una sola validación consolidada sobre el HEAD final: build release del binario único; comprobar que el archivo generado es ELF y que arquitectura/ABI corresponden al target solicitado; ejecutar smoke tests CLI y servicio; comprobar que no quedan símbolos/rutas/dependencias de runtime legacy en el producto. Para Android, validar por separado `aarch64-linux-android`/Bionic en dispositivo físico; un ELF glibc de Linux no satisface ese requisito.
 
 ## Secuencia de build y retirada
 
@@ -50,7 +50,8 @@ La petición de build del vendor antes de borrar legacy se interpreta como una *
 
 No se borrará ningún módulo mientras tenga referencias de compilación, comandos activos, rutas API no migradas o datos sin estrategia semántica. La retirada se hace por grupos completos y verificables, no mediante borrado masivo de `crates/aflyx/src`.
 
-## Evidencia pendiente
+## Ejecución automática y evidencia pendiente
 
-En la inspección actual no se ha ejecutado build ni se ha producido un ELF. Los workflows `preflight`, `verify` y `termux-tests` de esta rama están configurados como `workflow_dispatch`; el conector disponible permite leer workflows/runs, pero no ofrece la operación para despachar uno. Por tanto, este documento no afirma que exista un run ni que el binario haya compilado. La ejecución debe hacerse desde GitHub Actions con el ref exacto de esta rama cuando esté disponible la operación de dispatch.
+`.github/workflows/vendor-elf.yml` está configurado para compilar el CLI vendor como ELF Android ARM64/Bionic **automáticamente cuando el PR B0 salga del estado draft y pase a ready for review**. El workflow escucha únicamente el evento `pull_request.ready_for_review`, filtra la rama `work/b0-runtime-unification-2026-12-27` y no se dispara por push ni por cada actualización del PR. Así se evita consumir minutos de Actions durante la implementación.
 
+El PR B0 continúa en draft mientras el bloque no esté completo. Por eso **todavía no se ha ejecutado el workflow ni se ha producido un ELF**. Cuando B0 esté terminado y el PR se marque ready for review, GitHub iniciará automáticamente el build y publicará el artifact `aflyx-vendor-elf-aarch64-linux-android`; no habrá que pulsar `Run workflow`. Esta prueba de línea base no sustituye la validación final consolidada del producto único.
