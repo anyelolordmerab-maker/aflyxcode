@@ -420,6 +420,7 @@ pub fn content_hash(root: &Path) -> Result<String, ApiError> {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ToolRegistration {
     pub name: String,
+    pub tool_name: String,
     pub description: String,
     pub parameters: Value,
     pub handler: String,
@@ -561,6 +562,17 @@ pub fn load(
         if !matches!(tool.runtime.as_str(), "shell" | "python" | "node") {
             return Err(ApiError::new(format!("unsupported runtime for skill tool {}", tool.name)));
         }
+        let runtime_binary = match tool.runtime.as_str() {
+            "shell" => "sh",
+            "python" => "python3",
+            "node" => "node",
+            _ => unreachable!("runtime was validated above"),
+        };
+        if !binary_on_path(runtime_binary) {
+            return Err(ApiError::new(format!(
+                "skill runtime is missing from PATH: {runtime_binary}"
+            )));
+        }
         if tool.args != "json-stdin" {
             return Err(ApiError::new(format!(
                 "unsupported args mode for skill tool {}",
@@ -684,6 +696,45 @@ pub async fn trust(
         json!({"hash":hash.to_ascii_lowercase(),"scopes":scopes,"trusted_at_ms":now_ms()}),
     )
     .await
+}
+
+/// Adds one exact scope without replacing other scopes already trusted for the same content hash.
+pub async fn grant_scope(
+    api: &dyn PluginApi,
+    location: &LocationRef,
+    skill_id: &str,
+    hash: &str,
+    scope: &str,
+) -> Result<(), ApiError> {
+    validate_name(skill_id)?;
+    if hash.len() != 64 || !hash.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(ApiError::new("skill trust requires a SHA-256 content hash"));
+    }
+    if !valid_scope(scope) {
+        return Err(ApiError::new("invalid requested skill capability scope"));
+    }
+    let key = format!("{}trust/{skill_id}", storage_prefix(location));
+    let normalized_hash = hash.to_ascii_lowercase();
+    let mut scopes = match api.storage_get(&key).await? {
+        Some(record)
+            if record.get("hash").and_then(Value::as_str) == Some(normalized_hash.as_str()) =>
+        {
+            record
+                .get("scopes")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .filter(|value| valid_scope(value))
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        }
+        _ => Vec::new(),
+    };
+    if !scopes.iter().any(|existing| existing == scope) {
+        scopes.push(scope.to_string());
+    }
+    trust(api, location, skill_id, hash, scopes).await
 }
 
 /// Returns true only when the stored trust is bound to the exact current content hash.
