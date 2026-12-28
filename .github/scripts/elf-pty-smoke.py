@@ -104,7 +104,7 @@ def main() -> int:
         print("TUI startup did not expose the AflyxCode product identity", file=sys.stderr)
         return 1
     import re
-    visible_brand = re.sub(r"OpenCode\\s+(Zen|Go)", "", text, flags=re.IGNORECASE)
+    visible_brand = re.sub(r"OpenCode\s+(Zen|Go)", "", text, flags=re.IGNORECASE)
     if re.search(r"OpenCode", visible_brand, flags=re.IGNORECASE):
         print("TUI startup exposed unexpected OpenCode product branding", file=sys.stderr)
         return 1
