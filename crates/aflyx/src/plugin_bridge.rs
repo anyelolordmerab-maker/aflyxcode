@@ -860,10 +860,13 @@ mod tests {
                 .and_then(Value::as_str),
             Some("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
         );
+        let command = server.get("command").and_then(Value::as_array).unwrap();
+        assert_eq!(command[1].as_str(), Some("--flag"));
         assert_eq!(
-            server.get("command").and_then(Value::as_array).unwrap()[1].as_str(),
-            Some("--flag")
+            command[2].as_str(),
+            Some("x\"\n\"evil\": true")
         );
+        assert!(value.get("evil").is_none());
         assert!(text.contains("// preserve this comment"));
     }
 
@@ -944,6 +947,26 @@ mod tests {
         let value = parse_config_value(&std::fs::read_to_string(&config).unwrap()).unwrap();
         assert!(value.pointer("/mcp/servers/demo").is_none());
         assert!(value.pointer("/mcp/servers/other").is_some());
+    }
+
+    #[test]
+    fn rejects_mcp_manifest_environment_fields_instead_of_importing_secrets() {
+        let root = temp_root();
+        let manifest = json!({
+            "mcpServers": {
+                "demo": {
+                    "command": "node",
+                    "args": ["server.js"],
+                    "env": {"TOKEN": "must-not-be-imported"}
+                }
+            }
+        });
+        match translate("demo", &manifest, root.path()) {
+            Translation::DisabledJs { reason, .. } => {
+                assert!(reason.contains("opciones adicionales"));
+            }
+            other => panic!("expected disabled import: {other:?}"),
+        }
     }
 
     #[test]
