@@ -239,3 +239,19 @@ La inspección de aflyx-storage/src/kv.rs y aflyx-storage/src/session.rs confirm
 La misma limitación existe en el almacén canónico de credenciales: aflyx-ai documenta la columna credential.value como JSON persistente y no se encontró una capa de cifrado en CredentialStore. El módulo aflyx-orchestration/src/secrets.rs resuelve referencias a fuentes externas allowlisted (env/file/Bitwarden/1Password/secret-tool); no cifra el KV ni las credenciales locales.
 
 Conclusión: no basta con cifrar solo session_environment ni con cambiar permisos del archivo SQLite. B0 necesita una abstracción Vault compartida por credenciales y valores sensibles, con proveedor de claves seguro por plataforma, cifrado autenticado, rotación/versionado, migración transaccional y comportamiento fail-closed cuando no pueda desbloquearse. Android/Termux requiere una decisión explícita de proveedor de claves; no se debe fingir soporte de Android Keystore usando una clave guardada junto a la base de datos.
+
+
+### 8. Workflows: el scheduler sí reclama atómicamente; el disparo manual no
+
+La inspección comparativa evita duplicar una capacidad que ya existe:
+- Automations vendor (aflyx-core/src/automation/mod.rs) elige un líder por base de datos con un lease en KV (TTL 60 s, heartbeat 20 s), renovado y liberado por el loop.
+- Los triggers temporizados de DAG workflows usan claim_due_workflows() dentro de Database::immediate(), avanzan next_run_at y reclaman el slot de forma transaccional entre procesos.
+- Los eventos tienen deduplicación transaccional por workflow + fingerprint/event_id en claim_event_workflows().
+
+Pero el camino manual queda fuera de esa protección:
+- workflows::start_run() solo comprueba que exista el workflow e inserta una fila de ejecución.
+- orchestration.rs llama a start_run() para POST /api/workflow/{id}/run y /v1/local/workflows/{id}/run; también se usa en webhooks, retries y la ruta de disparo por evento.
+- No hay una exclusión durable por workflow compartida entre esos caminos. Dos procesos pueden crear y ejecutar runs manuales concurrentes para el mismo workflow.
+- Los runs suspendidos por aprobación permanecen sin finished_at; cualquier solución debe conservar el bloqueo mientras esperan aprobación y liberarlo en deny/cancel/finish. Los leases de ejecución activa deben renovarse y recuperarse después de un crash sin robar el run de otro proceso vivo.
+
+La corrección debe añadirse al dominio canónico de workflows y compartirse por HTTP, MCP y scheduler. No añadir otro scheduler ni reutilizar el runtime_lock del Store legacy.
