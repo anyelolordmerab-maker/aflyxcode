@@ -119,7 +119,7 @@ async fn main() -> anyhow::Result<()> {
         Command::Serve => server::serve(cfg).await?,
         Command::Mcp => {
             let root = cfg.workspace.root.clone();
-            mcp::serve_stdio(root, cfg.storage.database.clone(), cfg.automation.clone()).await?;
+            mcp::serve_stdio(root).await?;
         }
         Command::Acp => acp_server::serve(cfg.workspace.root.clone())?,
         Command::AcpProbe { command } => acp::probe(command).await?,
