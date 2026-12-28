@@ -356,9 +356,14 @@ pub async fn workflow(global: &Global, input: &Input, sub: &str) -> anyhow::Resu
                 let url = format!("/api/approval{suffix}");
                 print_json(&call(global, input, "GET", &url, None).await?);
             }
-            "approve" | "deny" => {
+            "approval-approve" | "approval-deny" => {
                 let id = required(input.str("id"), "id")?;
-                let url = format!("/api/approval/{}/{}", encode_component(&id), sub);
+                let action = if sub == "approval-approve" {
+                    "approve"
+                } else {
+                    "deny"
+                };
+                let url = format!("/api/approval/{}/{}", encode_component(&id), action);
                 let mut body = serde_json::Map::new();
                 if let Some(reason) = input.str("reason") {
                     body.insert("reason".into(), Value::String(reason));
