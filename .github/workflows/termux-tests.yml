@@ -116,14 +116,23 @@ jobs:
               test -x /system/bin/linker64
               test -s /system/lib64/libc.so
               total=0
+              failed=0
               while IFS= read -r bin; do
                 [ -n "$bin" ] || continue
                 total=$((total+1))
                 echo "==> $bin"
-                "$WORKSPACE_ROOT/$bin" --test-threads=1
+                if "$WORKSPACE_ROOT/$bin" --test-threads=1; then
+                  echo "TEST_BINARY_PASS=$bin"
+                else
+                  status=$?
+                  failed=$((failed+1))
+                  echo "TEST_BINARY_FAIL=$bin exit=$status"
+                fi
               done < "$WORKSPACE_ROOT/.testbins"
               test "$total" -gt 0
-              echo "TERMUX_QEMU_TEST_BINARIES_PASS=$total"
+              echo "TERMUX_QEMU_TEST_BINARIES_TOTAL=$total"
+              echo "TERMUX_QEMU_TEST_BINARIES_FAILED=$failed"
+              test "$failed" -eq 0
             ' 2>&1 | tee termux-qemu-tests.log
           echo "- Termux/QEMU test execution seconds: $((SECONDS-started))" >> "$GITHUB_STEP_SUMMARY"
 
