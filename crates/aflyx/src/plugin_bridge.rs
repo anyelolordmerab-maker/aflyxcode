@@ -185,7 +185,8 @@ fn mcp_manifest_fingerprint(
     Sha256::digest(bytes)
         .iter()
         .map(|byte| format!("{byte:02x}"))
-        .collect::<String>()
+        .collect::<Vec<_>>()
+        .join("")
 }
 
 fn mcp_server_value(
