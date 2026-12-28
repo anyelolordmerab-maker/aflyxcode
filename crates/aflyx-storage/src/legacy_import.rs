@@ -336,10 +336,205 @@ pub fn import_legacy_tasks(
     }
 }
 
+
+/// Read-only inventory of legacy session state before any semantic migration is attempted.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LegacySessionInspectionReport {
+    pub source: String,
+    pub sessions: u64,
+    pub messages: u64,
+    pub orphan_messages: u64,
+    pub user_messages: u64,
+    pub assistant_messages: u64,
+    pub tool_messages: u64,
+    pub system_messages: u64,
+    pub unknown_role_messages: u64,
+    pub sessions_with_location_hint: u64,
+    pub sessions_without_location_hint: u64,
+    pub metadata_rows: u64,
+    pub inbox_rows: u64,
+    pub form_rows: u64,
+    pub permission_rows: u64,
+    pub instruction_rows: u64,
+    pub environment_rows: u64,
+}
+
+/// Inspect legacy session data without changing either database.
+///
+/// Location hints are counted only for explicit metadata keys (directory, cwd,
+/// working_dir, working_directory, project_path); this function does not infer a
+/// session's historical directory from the current process or workspace.
+pub fn inspect_legacy_sessions(
+    destination: &Database,
+    source: &Path,
+) -> anyhow::Result<LegacySessionInspectionReport> {
+    anyhow::ensure!(source.is_file(), "legacy database does not exist: {}", source.display());
+    anyhow::ensure!(
+        destination.path.as_path() != Path::new(":memory:"),
+        "legacy session inspection requires a persistent destination database"
+    );
+    let source = source.canonicalize()?;
+    if destination.path.exists() {
+        let target = destination.path.canonicalize()?;
+        anyhow::ensure!(source != target, "source and destination databases must differ");
+    }
+    let source_key = source.to_string_lossy().into_owned();
+    destination.with(|connection| {
+        connection.execute("ATTACH DATABASE ?1 AS aflyx_legacy_source", params![source_key])?;
+        Ok(())
+    })?;
+
+    let inspected = destination.with(|connection| {
+        let has_table = |table: &str| -> rusqlite::Result<bool> {
+            connection.query_row(
+                "SELECT EXISTS(SELECT 1 FROM aflyx_legacy_source.sqlite_master WHERE type='table' AND name=?1)",
+                [table],
+                |row| row.get(0),
+            )
+        };
+        let count = |table: &str| -> anyhow::Result<u64> {
+            if !has_table(table)? {
+                return Ok(0);
+            }
+            let sql = format!("SELECT COUNT(*) FROM aflyx_legacy_source.\"{table}\"");
+            Ok(connection.query_row(&sql, [], |row| row.get::<_, i64>(0))?.max(0) as u64)
+        };
+
+        let sessions = count("sessions")?;
+        let messages = count("messages")?;
+        let orphan_messages = if has_table("messages")? && has_table("sessions")? {
+            connection.query_row(
+                "SELECT COUNT(*) FROM aflyx_legacy_source.messages m
+                 LEFT JOIN aflyx_legacy_source.sessions s ON s.id = m.session_id
+                 WHERE s.id IS NULL",
+                [],
+                |row| row.get::<_, i64>(0),
+            )?.max(0) as u64
+        } else {
+            messages
+        };
+        let role_count = |role: &str| -> anyhow::Result<u64> {
+            if !has_table("messages")? {
+                return Ok(0);
+            }
+            Ok(connection.query_row(
+                "SELECT COUNT(*) FROM aflyx_legacy_source.messages WHERE lower(role) = ?1",
+                [role],
+                |row| row.get::<_, i64>(0),
+            )?.max(0) as u64)
+        };
+        let user_messages = role_count("user")?;
+        let assistant_messages = role_count("assistant")?;
+        let tool_messages = role_count("tool")?;
+        let system_messages = role_count("system")?;
+        let known_roles = user_messages + assistant_messages + tool_messages + system_messages;
+        let unknown_role_messages = messages.saturating_sub(known_roles);
+        let sessions_with_location_hint = if has_table("sessions")? && has_table("session_meta")? {
+            connection.query_row(
+                "SELECT COUNT(DISTINCT s.id) FROM aflyx_legacy_source.sessions s
+                 JOIN aflyx_legacy_source.session_meta m ON m.session_id = s.id
+                 WHERE lower(m.key) IN ('directory','cwd','working_dir','working_directory','project_path')
+                   AND trim(m.value) <> ''",
+                [],
+                |row| row.get::<_, i64>(0),
+            )?.max(0) as u64
+        } else {
+            0
+        };
+        let auxiliary = |table: &str| count(table);
+        Ok(LegacySessionInspectionReport {
+            source: source_key.clone(),
+            sessions,
+            messages,
+            orphan_messages,
+            user_messages,
+            assistant_messages,
+            tool_messages,
+            system_messages,
+            unknown_role_messages,
+            sessions_with_location_hint,
+            sessions_without_location_hint: sessions.saturating_sub(sessions_with_location_hint),
+            metadata_rows: auxiliary("session_meta")?,
+            inbox_rows: auxiliary("session_inbox")?,
+            form_rows: auxiliary("session_forms")?,
+            permission_rows: auxiliary("session_permissions")?,
+            instruction_rows: auxiliary("session_instructions")?,
+            environment_rows: auxiliary("session_environment")?,
+        })
+    });
+
+    let detached = destination.with(|connection| {
+        connection.execute_batch("DETACH DATABASE aflyx_legacy_source")?;
+        Ok(())
+    });
+    match (inspected, detached) {
+        (Ok(report), Ok(())) => Ok(report),
+        (Err(error), _) => Err(error),
+        (Ok(_), Err(error)) => Err(error.into()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn inspects_legacy_sessions_without_mutating_source_or_destination() {
+        let directory = tempfile::tempdir().unwrap();
+        let source = directory.path().join("legacy-session-inspection.sqlite");
+        let destination_path = directory.path().join("vendor-session-inspection.sqlite");
+        let source_db = rusqlite::Connection::open(&source).unwrap();
+        source_db.execute_batch(
+            "CREATE TABLE sessions(id TEXT PRIMARY KEY, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+             CREATE TABLE messages(id TEXT PRIMARY KEY, session_id TEXT NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL, created_at INTEGER NOT NULL);
+             CREATE TABLE session_meta(session_id TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, updated_at INTEGER NOT NULL);
+             CREATE TABLE session_inbox(id TEXT PRIMARY KEY, session_id TEXT NOT NULL, status TEXT NOT NULL, payload TEXT NOT NULL, created_at INTEGER NOT NULL);
+             CREATE TABLE session_forms(id TEXT PRIMARY KEY, session_id TEXT NOT NULL, status TEXT NOT NULL, payload TEXT NOT NULL, created_at INTEGER NOT NULL);
+             CREATE TABLE session_permissions(id TEXT PRIMARY KEY, session_id TEXT NOT NULL, status TEXT NOT NULL, payload TEXT NOT NULL, created_at INTEGER NOT NULL);
+             CREATE TABLE session_instructions(session_id TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, updated_at INTEGER NOT NULL);
+             CREATE TABLE session_environment(session_id TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL);
+             INSERT INTO sessions VALUES ('s1', 10, 20), ('s2', 30, 40);
+             INSERT INTO messages VALUES ('m1','s1','user','hello',11), ('m2','s1','assistant','hi',12), ('m3','missing','tool','{}',13), ('m4','s2','other','x',14);
+             INSERT INTO session_meta VALUES ('s1','cwd','/workspace',20);
+             INSERT INTO session_inbox VALUES ('i1','s1','pending','{}',20);
+             INSERT INTO session_forms VALUES ('f1','s1','open','{}',20);
+             INSERT INTO session_permissions VALUES ('p1','s1','pending','{}',20);
+             INSERT INTO session_instructions VALUES ('s1','system','Be safe',20);
+             INSERT INTO session_environment VALUES ('s1','{}',20);",
+        ).unwrap();
+        drop(source_db);
+
+        let destination = Database::open(&destination_path, directory.path()).unwrap();
+        let report = inspect_legacy_sessions(&destination, &source).unwrap();
+        assert_eq!(report.sessions, 2);
+        assert_eq!(report.messages, 4);
+        assert_eq!(report.orphan_messages, 1);
+        assert_eq!(report.user_messages, 1);
+        assert_eq!(report.assistant_messages, 1);
+        assert_eq!(report.tool_messages, 1);
+        assert_eq!(report.unknown_role_messages, 1);
+        assert_eq!(report.sessions_with_location_hint, 1);
+        assert_eq!(report.sessions_without_location_hint, 1);
+        assert_eq!(report.metadata_rows, 1);
+        assert_eq!(report.inbox_rows, 1);
+        assert_eq!(report.form_rows, 1);
+        assert_eq!(report.permission_rows, 1);
+        assert_eq!(report.instruction_rows, 1);
+        assert_eq!(report.environment_rows, 1);
+
+        let source_db = rusqlite::Connection::open(&source).unwrap();
+        let remaining: i64 = source_db.query_row("SELECT COUNT(*) FROM messages", [], |row| row.get(0)).unwrap();
+        assert_eq!(remaining, 4);
+        let destination_tables: i64 = destination.with(|connection| {
+            connection.query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name LIKE 'aflyx_legacy_%'",
+                [],
+                |row| row.get(0),
+            ).map_err(Into::into)
+        }).unwrap();
+        assert_eq!(destination_tables, 0);
+    }
 
     #[test]
     fn imports_legacy_tasks_into_vendor_schema_preserving_ids_and_relations() {
