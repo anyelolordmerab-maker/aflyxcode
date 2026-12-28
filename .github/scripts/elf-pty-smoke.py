@@ -105,8 +105,8 @@ def main() -> int:
         return 1
     import re
     visible_brand = re.sub(r"OpenCode\s+(Zen|Go)", "", text, flags=re.IGNORECASE)
-    if re.search(r"OpenCode", visible_brand, flags=re.IGNORECASE):
-        print("TUI startup exposed unexpected OpenCode product branding", file=sys.stderr)
+    if re.search(r"OpenCode|\\bOC\\s*\\|", visible_brand, flags=re.IGNORECASE):
+        print("TUI startup exposed an unexpected legacy vendor title", file=sys.stderr)
         return 1
     print(f"TUI_PTY_STARTUP=PASS bytes={len(output)} resized={resized} navigation_sent={sent_navigation} quit_sent={sent_quit}")
     return 0
