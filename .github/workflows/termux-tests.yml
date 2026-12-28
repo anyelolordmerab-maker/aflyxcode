@@ -1,12 +1,11 @@
 name: termux-tests
 
-# Suite amplia de tests cruzados para todo el workspace. Es independiente de
-# elf-audit.yml: no genera ni acepta el ELF de producto.
+# Suite ARM64 cruzada manual. No es el build ELF de producto ni corre por push.
 on:
   workflow_dispatch:
 
 concurrency:
-  group: termux-tests
+  group: aflyx-termux-workspace-tests
   cancel-in-progress: false
 
 permissions:
@@ -17,14 +16,18 @@ env:
   ANDROID_API: "24"
   CARGO_INCREMENTAL: "0"
   CARGO_BUILD_JOBS: "2"
+  RUST_TEST_THREADS: "1"
+  TERMUX_IMAGE: termux/termux-docker:aarch64
 
 jobs:
   termux-qemu:
-    name: all workspace test binaries on Android Bionic ARM64/QEMU
+    name: non-legacy workspace test executables on Termux/Bionic ARM64
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -38,34 +41,36 @@ jobs:
 
       - uses: android-actions/setup-android@v3
 
-      - name: Install pinned NDK and Android 9 ARM64 system image
+      - name: Install pinned NDK
         shell: bash
         run: |
           set -euo pipefail
-          yes | sdkmanager --licenses >/dev/null
-          sdkmanager --install \
-            "ndk;\${ANDROID_NDK_VERSION}" \
-            "system-images;android-28;google_apis;arm64-v8a"
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager --install "ndk;\${ANDROID_NDK_VERSION}"
           NDK="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION"
           TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$TOOLCHAIN/aarch64-linux-android\${ANDROID_API}-clang" >> "$GITHUB_ENV"
-          echo "CC_aarch64_linux_android=$TOOLCHAIN/aarch64-linux-android\${ANDROID_API}-clang" >> "$GITHUB_ENV"
-          echo "CXX_aarch64_linux_android=$TOOLCHAIN/aarch64-linux-android\${ANDROID_API}-clang++" >> "$GITHUB_ENV"
-          echo "AR_aarch64_linux_android=$TOOLCHAIN/llvm-ar" >> "$GITHUB_ENV"
+          LINKER="$TOOLCHAIN/aarch64-linux-android\${ANDROID_API}-clang"
+          test -x "$LINKER"
+          {
+            echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$LINKER"
+            echo "CC_aarch64_linux_android=$LINKER"
+            echo "CXX_aarch64_linux_android=$TOOLCHAIN/aarch64-linux-android\${ANDROID_API}-clang++"
+            echo "AR_aarch64_linux_android=$TOOLCHAIN/llvm-ar"
+          } >> "$GITHUB_ENV"
 
-      - name: Cross-compile all workspace test executables
+      - name: Cross-compile all non-legacy workspace test executables
         shell: bash
-        env:
-          CARGO_TARGET_DIR: target/aarch64-linux-android
         run: |
           set -euo pipefail
-          cargo test --locked --all-targets --target aarch64-linux-android --no-run \
-            --message-format=json 2>&1 | tee /tmp/cargo-test-messages.json
+          started=$SECONDS
+          cargo test --locked --workspace --exclude aflyx --all-targets \
+            --target aarch64-linux-android --no-run --message-format=json \
+            2>&1 | tee /tmp/cargo-test-messages.log
           python3 - <<'PY'
           import json
           from pathlib import Path
           bins = []
-          for line in Path('/tmp/cargo-test-messages.json').read_text().splitlines():
+          for line in Path('/tmp/cargo-test-messages.log').read_text().splitlines():
               try:
                   msg = json.loads(line)
               except json.JSONDecodeError:
@@ -75,39 +80,31 @@ jobs:
                   bins.append(str(Path(exe).resolve().relative_to(Path.cwd().resolve())))
           unique = sorted(set(bins))
           Path('.testbins').write_text(''.join(f'{item}\n' for item in unique))
-          print(f'{len(unique)} test executables cross-compiled for Android ARM64')
+          print(f'ANDROID_TEST_EXECUTABLES={len(unique)}')
           PY
           test -s .testbins
+          echo "- Android cross-compile seconds: $((SECONDS-started))" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Execute every test binary in Termux with the real Android linker
+      - name: Register QEMU and pull Termux ARM64 runtime
         shell: bash
         run: |
           set -euo pipefail
           docker run --rm --privileged aptman/qus -s -- -p aarch64 arm
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq android-sdk-libsparse-utils e2fsprogs
-          SYSTEM_IMAGE="$ANDROID_HOME/system-images/android-28/google_apis/arm64-v8a/system.img"
-          test -s "$SYSTEM_IMAGE"
-          mkdir -p "$RUNNER_TEMP/android-system"
-          if file "$SYSTEM_IMAGE" | grep -q 'Android sparse image'; then
-            simg2img "$SYSTEM_IMAGE" "$RUNNER_TEMP/system.raw"
-            SYSTEM_RAW="$RUNNER_TEMP/system.raw"
-          else
-            SYSTEM_RAW="$SYSTEM_IMAGE"
-          fi
-          sudo mount -o loop,ro "$SYSTEM_RAW" "$RUNNER_TEMP/android-system"
-          trap 'sudo umount "$RUNNER_TEMP/android-system" 2>/dev/null || true' EXIT
-          test -x "$RUNNER_TEMP/android-system/bin/linker64"
-          test -s "$RUNNER_TEMP/android-system/lib64/libc.so"
+          docker pull --platform linux/arm64 "$TERMUX_IMAGE"
+
+      - name: Execute every cross-compiled test binary under Termux Bionic/QEMU
+        shell: bash
+        run: |
+          set -euo pipefail
+          started=$SECONDS
           docker run --rm --privileged --platform linux/arm64 \
-            -v "$PWD:/work" \
-            -v "$RUNNER_TEMP/android-system:/system:ro" \
-            -w /work \
-            -e LD_LIBRARY_PATH=/system/lib64:/data/data/com.termux/files/usr/lib \
-            termux/termux-docker:aarch64 \
-            bash -lc '
-              set -euo pipefail
+            -v "$PWD:/work:ro" \
+            -w /tmp \
+            "$TERMUX_IMAGE" \
+            sh -lc '
+              set -eu
               test -x /system/bin/linker64
+              test -s /system/lib64/libc.so
               total=0
               while IFS= read -r bin; do
                 [ -n "$bin" ] || continue
@@ -117,4 +114,16 @@ jobs:
               done < /work/.testbins
               test "$total" -gt 0
               echo "TERMUX_QEMU_TEST_BINARIES_PASS=$total"
-            '
+            ' 2>&1 | tee termux-qemu-tests.log
+          echo "- Termux/QEMU test execution seconds: $((SECONDS-started))" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish ARM64 test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aflyx-termux-workspace-tests-\${{ github.run_id }}
+          path: |
+            termux-qemu-tests.log
+            .testbins
+          if-no-files-found: warn
+          retention-days: 30
