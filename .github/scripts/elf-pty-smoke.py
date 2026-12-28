@@ -45,7 +45,7 @@ def main() -> int:
         while time.monotonic() - started < 18:
             elapsed = time.monotonic() - started
             if elapsed >= 2 and not sent_navigation:
-                os.write(fd, b"\\t\\x1b[B")
+                os.write(fd, b"\t\x1b[B")
                 sent_navigation = True
             if elapsed >= 4 and not resized:
                 fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 42, 140, 0, 0))
