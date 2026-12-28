@@ -36,6 +36,17 @@ jobs:
           ref: ${{ inputs.ref }}
           fetch-depth: 1
 
+      - name: Record ARM64 test provenance
+        shell: bash
+        run: |
+          {
+            echo "Commit: $(git rev-parse HEAD)"
+            echo "Rust: $(rustc --version)"
+            echo "Cargo: $(cargo --version)"
+            echo "NDK: $ANDROID_NDK_VERSION"
+            echo "Target: aarch64-linux-android"
+          } | tee termux-test-provenance.txt
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android
@@ -153,6 +164,7 @@ jobs:
           path: |
             termux-qemu-tests.log
             termux-cross-compile.log
+            termux-test-provenance.txt
             .testbins
           if-no-files-found: warn
           retention-days: 30
