@@ -261,7 +261,7 @@ jobs:
                 sleep 0.5
               done
               test "$http_code" = "200"
-              printf 'unauthenticated=%s\\nwrong_password=%s\\nvalid_password=%s\\n' \
+              printf 'unauthenticated=%s\nwrong_password=%s\nvalid_password=%s\n' \
                 "$no_auth_code" "$bad_auth_code" "$http_code" > /results/server-auth-status.txt
               grep -q '"version"' /tmp/aflyx-server-info.json
               cp /tmp/aflyx-server-info.json /results/server-info.json
