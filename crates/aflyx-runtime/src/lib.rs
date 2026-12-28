@@ -42,8 +42,11 @@ pub fn build_with_database(
 ///
 /// This uses the exact App and runner owned by Runtime. It does not open another database,
 /// construct another runner, or start a second server.
-pub fn backend(runtime: &Runtime) -> Arc<aflyx_backend::Engine> {
-    aflyx_backend::build_engine(runtime.app.clone(), Some(runtime.runner.clone()))
+pub async fn backend(runtime: &Runtime) -> Arc<aflyx_backend::Engine> {
+    let engine = aflyx_backend::build_engine(runtime.app.clone(), Some(runtime.runner.clone()));
+    aflyx_backend::initialize(&engine, &aflyx_server::ServerOptions::default()).await;
+    aflyx_backend::start_background_services(&engine);
+    engine
 }
 
 /// Start the canonical server over this runtime. All HTTP/API adapters must be mounted by the
