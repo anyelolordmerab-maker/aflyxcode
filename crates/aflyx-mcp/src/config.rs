@@ -504,6 +504,10 @@ pub fn migrate_v1_server(value: &Value) -> Option<ServerConfig> {
                 timeout,
                 protocol: None,
                 pool: None,
+                community_plugin: obj
+                    .get("aflyxCommunityPlugin")
+                    .and_then(Value::as_str)
+                    .map(String::from),
             }))
         }
         "remote" => {
