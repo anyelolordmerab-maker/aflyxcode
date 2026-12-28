@@ -2,6 +2,8 @@
 
 use std::path::Path;
 
+use sha2::{Digest, Sha256};
+
 use aflyx_schema::ToolContent;
 use async_trait::async_trait;
 use serde_json::{Value, json};
@@ -22,6 +24,23 @@ pub fn namespace(server: &str) -> String {
 /// Permission action / effective name `<namespace>_<tool>`.
 pub fn name(server: &str, tool: &str) -> String {
     format!("{}_{}", namespace(server), normalized_name(tool))
+}
+
+/// Stable fingerprint of the server/tool contract. A changed schema or description
+/// creates a new permission identity, so old broad tool grants cannot silently approve
+/// a changed remote capability.
+fn schema_fingerprint(info: &McpToolInfo) -> String {
+    let contract = json!({
+        "server": &info.server,
+        "name": &info.name,
+        "description": &info.description,
+        "inputSchema": &info.input_schema,
+        "outputSchema": &info.output_schema,
+        "codemode": info.codemode,
+        "idempotent": info.idempotent,
+    });
+    let bytes = serde_json::to_vec(&contract).unwrap_or_default();
+    format!("{:x}", Sha256::digest(bytes))
 }
 
 /// A discovered MCP tool.
@@ -112,13 +131,21 @@ impl Tool for McpTool {
             )
         };
         let args = if input.is_null() { json!({}) } else { input };
-        let metadata = meta(vec![("input", args.clone())]);
+        let fingerprint = schema_fingerprint(&self.info);
+        let permission_action = format!("mcp_tool_{}", &fingerprint[..16]);
+        let resource = format!("mcp-tool-schema:{fingerprint}");
+        let metadata = meta(vec![
+            ("input", args.clone()),
+            ("server", json!(self.info.server)),
+            ("tool", json!(self.info.name)),
+            ("schemaHash", json!(fingerprint)),
+        ]);
         if let Err(error) = ctx
             .host
             .ask_permission(ctx.permission(
-                &full,
-                vec!["*".into()],
-                Some(vec!["*".into()]),
+                &permission_action,
+                vec![resource.clone()],
+                Some(vec![resource]),
                 Some(metadata),
             ))
             .await
@@ -253,6 +280,32 @@ fn node_base64_decode(s: &str) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mcp_schema_fingerprint_is_stable_and_changes_with_contract() {
+        let mut info = McpToolInfo {
+            server: "trusted-server".into(),
+            name: "read_file".into(),
+            description: Some("Read a file".into()),
+            input_schema: Some(json!({
+                "type": "object",
+                "properties": {"path": {"type": "string"}}
+            })),
+            output_schema: None,
+            codemode: true,
+            idempotent: false,
+        };
+        let original = schema_fingerprint(&info);
+        assert_eq!(original, schema_fingerprint(&info));
+        info.input_schema = Some(json!({
+            "type": "object",
+            "properties": {
+                "path": {"type": "string"},
+                "recursive": {"type": "boolean"}
+            }
+        }));
+        assert_ne!(original, schema_fingerprint(&info));
+    }
 
     #[test]
     fn names_and_output() {
