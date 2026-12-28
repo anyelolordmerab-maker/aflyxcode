@@ -104,7 +104,7 @@ fn use_local_cli(argv: &[String]) -> bool {
         return matches!(
             cmd,
             "new" | "port" | "reverse" | "diff" | "settings" | "checkpoint" | "lsp" | "agent"
-                | "skills" | "status" | "capabilities"
+                | "plugins" | "skills" | "status" | "capabilities"
                 | "mcp-tools" | "mcp-call" | "events" | "providers"
                 | "pair" | "completions" | "code" | "post"
         );
@@ -172,7 +172,6 @@ fn map_core_args(mut argv: Vec<String>) -> Vec<String> {
             "approve" => Some(vec!["workflow".to_string(), "approve".to_string()]),
             // The old ACP server only echoed prompts; route the alias to the real vendor ACP adapter.
             "acp-server" => Some(vec!["acp".to_string()]),
-            "plugins" => Some(vec!["plugin".to_string()]),
             "connect" => Some(vec!["auth".to_string(), "login".to_string()]),
             "runs" => Some(vec!["workflow".to_string(), "runs".to_string()]),
             _ => None,
@@ -280,16 +279,12 @@ mod tests {
     }
 
     #[test]
-    fn legacy_plugin_and_auth_commands_use_vendor_cli() {
-        assert_eq!(
-            map_core_args(vec!["plugins".into(), "list".into()]),
-            vec!["plugin".to_string(), "list".to_string()]
-        );
+    fn legacy_connect_alias_and_vendor_auth_use_canonical_cli() {
         assert_eq!(
             map_core_args(vec!["connect".into(), "github".into()]),
             vec!["auth".to_string(), "login".to_string(), "github".to_string()]
         );
-        assert!(!super::use_local_cli(&["plugins".into()]));
+        assert!(super::use_local_cli(&["plugins".into(), "list".into()]));
         assert!(!super::use_local_cli(&["auth".into(), "list".into()]));
     }
 
