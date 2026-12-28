@@ -1,7 +1,7 @@
 name: vendor-elf
 
-# Build one vendor-only Android/Bionic ELF on an explicitly named commit.
-# Ordinary branch pushes and PR synchronization do not start builds.
+# Build one integrated AflyxCode Android/Bionic ELF after B0 is ready.
+# Draft implementation pushes and ordinary PR synchronization do not start builds.
 on:
   pull_request:
     branches:
@@ -24,7 +24,7 @@ env:
 
 jobs:
   build:
-    name: Build AflyxCode vendor-runtime ELF (Android ARM64/Bionic)
+    name: Build integrated AflyxCode ELF (Android ARM64/Bionic)
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -53,7 +53,7 @@ jobs:
           echo "CC_aarch64_linux_android=$TOOLCHAIN/aarch64-linux-android24-clang" >> "$GITHUB_ENV"
           echo "AR_aarch64_linux_android=$TOOLCHAIN/llvm-ar" >> "$GITHUB_ENV"
 
-      - name: Build the vendor-runtime AflyxCode executable (legacy root binaries excluded)
+      - name: Build the integrated AflyxCode product entrypoint (legacy root binaries excluded)
         shell: bash
         run: |
           set -euo pipefail
