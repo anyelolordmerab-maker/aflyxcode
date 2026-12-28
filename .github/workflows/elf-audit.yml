@@ -133,6 +133,7 @@ jobs:
             echo "ANDROID_NDK_HOME=$NDK"
             echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$LINKER"
             echo "CC_aarch64_linux_android=$LINKER"
+            echo "CXX_aarch64_linux_android=$TOOLCHAIN/aarch64-linux-android${ANDROID_API}-clang++"
             echo "AR_aarch64_linux_android=$TOOLCHAIN/llvm-ar"
           } >> "$GITHUB_ENV"
           echo "- Android NDK: $ANDROID_NDK_VERSION (API $ANDROID_API)" | tee -a "$GITHUB_STEP_SUMMARY"
