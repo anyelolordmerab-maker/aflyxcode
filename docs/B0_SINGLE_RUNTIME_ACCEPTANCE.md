@@ -2,6 +2,10 @@
 
 Status: mandatory architecture contract; implementation and acceptance remain in progress.
 
+## 0. Vendor-first contribution rule
+
+The vendor implementation is the product baseline and final authority. Legacy Aflyx code is retained only when it demonstrably improves a vendor capability or contributes a useful capability the vendor does not provide. Improvements are integrated into the vendor subsystem; unique capabilities become native extensions. Code that adds no meaningful improvement or capability is removed after consumer/data migration. No parallel legacy authority, engine, store, scheduler, permission system or permanent fallback is allowed.
+
 ## 1. Non-negotiable invariant
 
 AflyxCode has exactly one runtime architecture: the Rust vendor runtime composed by `aflyx-runtime`.
