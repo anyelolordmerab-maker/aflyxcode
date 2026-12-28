@@ -336,6 +336,8 @@ jobs:
           {
             echo "## Consolidated audit report"
             echo "- Run ID: $GITHUB_RUN_ID"
+            echo "- Run attempt: $GITHUB_RUN_ATTEMPT"
+            echo "- Run attempt: $GITHUB_RUN_ATTEMPT"
             echo "- Audited SHA: $(git rev-parse HEAD 2>/dev/null || echo unavailable)"
             echo "- Total elapsed seconds: $((end-start))"
             echo "- Formatting: ${{ steps.fmt.outcome || 'not-run' }}"
@@ -361,7 +363,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: aflyx-elf-functional-audit-${{ github.run_id }}
+          name: aflyx-elf-functional-audit-${{ github.run_id }}-${{ github.run_attempt }}
           path: dist/
           if-no-files-found: warn
           retention-days: 30
@@ -406,6 +408,6 @@ jobs:
       - name: Publish consolidated result
         uses: actions/upload-artifact@v4
         with:
-          name: aflyx-consolidated-audit-result-${{ github.run_id }}
+          name: aflyx-consolidated-audit-result-${{ github.run_id }}-${{ github.run_attempt }}
           path: final-audit-result.md
           retention-days: 30
