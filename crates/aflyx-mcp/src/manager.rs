@@ -461,6 +461,7 @@ impl Entry {
     /// down, tagged for this server.
     fn tools(&self, name: &str) -> Vec<Tool> {
         let codemode = self.config.codemode();
+        let server_identity = self.config.permission_identity();
         let source = self
             .conn
             .get()
@@ -472,7 +473,9 @@ impl Entry {
         *self.tagged.lock() = Some(listed.clone());
         listed
             .iter()
-            .filter_map(|t| Tool::from_raw(name, codemode, t.clone()))
+            .filter_map(|tool| {
+                Tool::from_raw(name, &server_identity, codemode, tool.clone())
+            })
             .collect()
     }
 
