@@ -221,3 +221,24 @@ La migración semántica de sesiones/mensajes queda bloqueada hasta recibir o de
 - mantener la fuente antigua intacta hasta la aceptación final.
 
 **No se ha añadido todavía un importador de sesiones ni se afirma paridad.** Esta auditoría evita una migración engañosa que asigne ubicaciones arbitrarias o transforme el historial plano en ejecuciones ficticias.
+
+
+
+### B0.5 — Resultado de la segunda pasada de trazabilidad
+
+La inspección de `crates/aflyx/src/api_contract.rs` confirma que el API legacy `POST /api/session` crea una sesión únicamente con un ID; no recibe ni persiste un directorio. El servidor legacy, por su parte, mantiene un único `workspace_root` de configuración para su `Workspace`, herramientas y ejecución. Por ello, el root configurado hoy no demuestra cuál era la ubicación histórica de una sesión si el usuario cambió de workspace entre ejecuciones.
+
+La API vendor ya resuelve la ubicación por petición mediante `request_ref(query, headers, app.meta.cwd)`; `Sessions::create` exige una ubicación absoluta o un padre existente, resuelve el proyecto y emite `session.created`. Esto elimina la necesidad de crear un endpoint paralelo: la compatibilidad debe adaptarse a los contratos vendor y a la ubicación de la petición, no reproducir el store anterior.
+
+La proyección vendor de mensajes exige modelos más ricos que el historial legacy:
+- Vendor `Message::User` necesita ID, timestamp y texto; el historial legacy puede proporcionar esos datos.
+- Vendor `Message::Assistant` requiere agente, modelo y tiempos; el store legacy solo conserva role/content/timestamp.
+- Vendor no tiene un mensaje top-level `tool`: la herramienta vive como `AssistantContent::Tool` con estado, entrada, contenido y tiempos. Legacy `tool_call_id`, `name` y `tool_calls` no prueban ejecución ni resultado.
+- `SessionEvent::MessageContentUpdated` solo actualiza contenido de un mensaje assistant ya existente; no es un importador general de mensajes.
+- La proyección `session_message`/ `session_part` se mantiene mediante el bus y el proyector. Insertar filas SQL manualmente o llamar a `Sessions::prompt` para recrear mensajes históricos alteraría la semántica y podría iniciar ejecuciones.
+
+Por tanto, el importador de sesiones tendrá que ser una operación de migración de snapshot explícita y transaccional, integrada con el mecanismo de proyección vendor, no una secuencia de prompts ni inserciones parciales. Los mensajes que carezcan de agente/modelo/estado de herramienta se conservarán en el archivo legacy y se expondrán como historial importado no ejecutable hasta que exista una representación vendor honesta. La creación de una sesión activa requiere una ubicación histórica verificada o una decisión explícita de asignación al workspace actual.
+
+### Superficie de API ya existente
+
+Las operaciones vendor ya cubren gran parte del contrato de sesión: crear, actualizar, eliminar, fork, prompt, mensajes, contexto, inbox, instrucciones, entorno y permisos. Las rutas legacy equivalentes de `api_contract.rs` no deben duplicarse como segundo servicio. La tarea de integración es mapear cada ruta antigua a su operación vendor, preservar solo el wire shape que clientes antiguos consumen y añadir adaptadores en el router de compatibilidad; las operaciones sin equivalencia exacta deben marcarse como no soportadas o archivadas, nunca simularse.
