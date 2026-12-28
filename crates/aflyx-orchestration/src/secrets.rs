@@ -5,6 +5,10 @@
 //! inyecta en `$secrets.<nombre>`; los valores se redactan de errores y salidas.
 
 use std::collections::BTreeMap;
+use std::io::Read;
+use std::process::{Command, Stdio};
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -13,7 +17,7 @@ use serde_json::Value;
 #[serde(rename_all = "camelCase")]
 pub struct SecretRef {
     pub name: String,
-    /// `env` o `file`.
+    /// `env`, `file`, `bitwarden`, `onepassword` o `secret-tool`.
     pub source: String,
     pub key: String,
 }
@@ -58,9 +62,12 @@ impl SecretRef {
                     ));
                 }
             }
+            "bitwarden" => validate_external_key("bitwarden", &self.key)?,
+            "onepassword" => validate_external_key("onepassword", &self.key)?,
+            "secret-tool" => validate_external_key("secret-tool", &self.key)?,
             other => {
                 return Err(format!(
-                    "secret {:?} has unsupported source {other:?} (use env or file)",
+                    "secret {:?} has unsupported source {other:?}",
                     self.name
                 ));
             }
@@ -116,6 +123,10 @@ pub fn resolve_secrets(
                     .map_err(|e| format!("secret {:?} file: {e}", reference.name))?;
                 content.trim_end_matches(['\r', '\n']).to_string()
             }
+            "bitwarden" | "onepassword" | "secret-tool" => {
+                external_secret(&reference.source, &reference.key)
+                    .map_err(|error| format!("secret {:?}: {error}", reference.name))?
+            }
             _ => unreachable!(),
         };
         if value.is_empty() || value.len() > 64 * 1024 || value.contains('\0') {
@@ -127,6 +138,171 @@ pub fn resolve_secrets(
         out.insert(reference.name.clone(), Value::String(value));
     }
     Ok(out)
+}
+
+const EXTERNAL_SECRET_TTL: Duration = Duration::from_secs(30);
+const EXTERNAL_SECRET_TIMEOUT: Duration = Duration::from_secs(10);
+const EXTERNAL_SECRET_MAX_OUTPUT: usize = 64 * 1024;
+static EXTERNAL_SECRET_CACHE: LazyLock<Mutex<BTreeMap<String, (String, Instant)>>> =
+    LazyLock::new(|| Mutex::new(BTreeMap::new()));
+
+fn validate_external_key(provider: &str, key: &str) -> Result<(), String> {
+    if key.is_empty() || key.len() > 512 || key.contains('\0') || key.chars().any(char::is_control) {
+        return Err(format!("invalid {provider} secret reference"));
+    }
+    let valid = match provider {
+        "bitwarden" => key
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.')),
+        "onepassword" => {
+            key.starts_with("op://")
+                && key[5..].split('/').count() >= 3
+                && key[5..].split('/').all(|part| !part.is_empty() && part != "." && part != "..")
+                && key.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b':' | b'/' | b'-' | b'_' | b'.'))
+        }
+        "secret-tool" => key.split_once('=').is_some_and(|(attribute, value)| {
+            !attribute.is_empty()
+                && !value.is_empty()
+                && attribute.len() <= 64
+                && value.len() <= 256
+                && attribute.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+        }),
+        _ => false,
+    };
+    if valid {
+        Ok(())
+    } else {
+        Err(format!("invalid {provider} secret reference"))
+    }
+}
+
+fn provider_command(provider: &str, key: &str) -> Result<(&'static str, Vec<String>), String> {
+    match provider {
+        "bitwarden" => Ok(("bw", vec!["get".into(), "password".into(), key.into()])),
+        "onepassword" => Ok(("op", vec!["read".into(), key.into()])),
+        "secret-tool" => {
+            let (attribute, value) = key
+                .split_once('=')
+                .ok_or_else(|| "secret-tool reference must be attribute=value".to_string())?;
+            Ok(("secret-tool", vec!["lookup".into(), attribute.into(), value.into()]))
+        }
+        _ => Err("external secret provider is not allowlisted".into()),
+    }
+}
+
+fn read_capped(mut stream: impl Read, limit: usize) -> std::io::Result<(Vec<u8>, bool)> {
+    let mut output = Vec::new();
+    let mut buffer = [0u8; 4096];
+    let mut truncated = false;
+    loop {
+        let count = stream.read(&mut buffer)?;
+        if count == 0 {
+            break;
+        }
+        let remaining = limit.saturating_sub(output.len());
+        let keep = count.min(remaining);
+        output.extend_from_slice(&buffer[..keep]);
+        truncated |= keep < count;
+    }
+    Ok((output, truncated))
+}
+
+/// Executes a fixed, provider-specific argv. No user-controlled shell or executable is accepted.
+fn external_secret(provider: &str, key: &str) -> Result<String, String> {
+    validate_external_key(provider, key)?;
+    let cache_key = format!("{provider}:{key}");
+    if let Some((value, _)) = EXTERNAL_SECRET_CACHE
+        .lock()
+        .map_err(|_| "secret cache is unavailable".to_string())?
+        .get(&cache_key)
+        .filter(|(_, at)| at.elapsed() < EXTERNAL_SECRET_TTL)
+    {
+        return Ok(value.clone());
+    }
+
+    let (binary, args) = provider_command(provider, key)?;
+    let mut command = Command::new(binary);
+    command
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .env_clear();
+    for name in [
+        "PATH",
+        "HOME",
+        "TMPDIR",
+        "XDG_CONFIG_HOME",
+        "DBUS_SESSION_BUS_ADDRESS",
+        "BW_SESSION",
+        "OP_SERVICE_ACCOUNT_TOKEN",
+        "OP_CONNECT_HOST",
+        "OP_CONNECT_TOKEN",
+    ] {
+        if let Some(value) = std::env::var_os(name) {
+            command.env(name, value);
+        }
+    }
+    let mut child = command
+        .spawn()
+        .map_err(|_| format!("{provider} CLI is unavailable or could not start"))?;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| "secret provider stdout unavailable".to_string())?;
+    let stderr = child
+        .stderr
+        .take()
+        .ok_or_else(|| "secret provider stderr unavailable".to_string())?;
+    let stdout_reader = std::thread::spawn(move || read_capped(stdout, EXTERNAL_SECRET_MAX_OUTPUT));
+    let stderr_reader = std::thread::spawn(move || read_capped(stderr, 8 * 1024));
+    let started = Instant::now();
+    let status = loop {
+        match child.try_wait().map_err(|_| "secret provider status unavailable".to_string())? {
+            Some(status) => break status,
+            None if started.elapsed() >= EXTERNAL_SECRET_TIMEOUT => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = stdout_reader.join();
+                let _ = stderr_reader.join();
+                return Err(format!("{provider} CLI timed out"));
+            }
+            None => std::thread::sleep(Duration::from_millis(10)),
+        }
+    };
+    let (output, truncated) = stdout_reader
+        .join()
+        .map_err(|_| "secret provider output reader failed".to_string())?
+        .map_err(|_| "secret provider output could not be read".to_string())?;
+    let _ = stderr_reader
+        .join()
+        .map_err(|_| "secret provider error reader failed".to_string())?
+        .map_err(|_| "secret provider error output could not be read".to_string())?;
+    if !status.success() {
+        return Err(format!("{provider} CLI failed with status {:?}", status.code()));
+    }
+    if truncated {
+        return Err("secret provider output exceeded 64 KiB".into());
+    }
+    let value = String::from_utf8(output)
+        .map_err(|_| "secret provider returned non-UTF-8 data".to_string())?
+        .trim_end_matches(['\r', '\n'])
+        .to_string();
+    if value.is_empty() || value.contains('\0') {
+        return Err("secret provider returned an empty or invalid secret".into());
+    }
+    EXTERNAL_SECRET_CACHE
+        .lock()
+        .map_err(|_| "secret cache is unavailable".to_string())?
+        .insert(cache_key, (value.clone(), Instant::now()));
+    Ok(value)
+}
+
+/// Clears only the in-memory external-provider cache; no secret is written to disk.
+pub fn clear_external_secret_cache() {
+    if let Ok(mut cache) = EXTERNAL_SECRET_CACHE.lock() {
+        cache.clear();
+    }
 }
 
 /// Reemplaza en `text` cualquier valor secreto conocido (longitud >= 4) por `[REDACTED]`.
