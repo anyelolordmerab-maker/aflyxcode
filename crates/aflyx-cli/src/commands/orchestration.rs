@@ -430,6 +430,36 @@ pub async fn workflow(global: &Global, input: &Input, sub: &str) -> anyhow::Resu
                     .map_err(|e| anyhow::anyhow!("invalid import JSON: {e}"))?;
                 print_json(&call(global, input, "POST", "/api/workflow/import", Some(body)).await?);
             }
+            "export-yaml" => {
+                let response =
+                    call(global, input, "GET", "/api/workflow/export-yaml", None).await?;
+                let yaml = response
+                    .get("yaml")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| anyhow::anyhow!("server response omitted YAML bundle"))?;
+                if let Some(file) = input.str("file") {
+                    std::fs::write(&file, yaml)?;
+                    eprintln!("Exported workflow bundle to {file}");
+                } else {
+                    write_stdout(yaml);
+                }
+            }
+            "import-yaml" => {
+                let file = required(input.str("file"), "file")?;
+                let yaml = read_source(&file)?;
+                let directory = input.str("directory").unwrap_or_else(cwd);
+                let body = json!({ "yaml": yaml, "directory": directory });
+                print_json(
+                    &call(
+                        global,
+                        input,
+                        "POST",
+                        "/api/workflow/import-yaml",
+                        Some(body),
+                    )
+                    .await?,
+                );
+            }
             other => anyhow::bail!("unknown workflow subcommand: {other}"),
         }
         Ok::<(), anyhow::Error>(())
