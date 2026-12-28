@@ -1,19 +1,19 @@
 name: vendor-elf
 
-# Build the vendor-backed AflyxCode CLI baseline ELF; this is not the final B0 cutover.
-# Draft implementation pushes and ordinary PR synchronization do not start builds.
+# Build only the vendor-backed CLI and Aflyx improvements already integrated
+# into vendor crates. The legacy root package/entrypoints are never selected.
 on:
-  pull_request:
+  push:
     branches:
-      - integration3
-    types:
-      - ready_for_review
+      - work/b0-runtime-unification-2026-12-27
+    paths:
+      - .github/workflows/vendor-elf.yml
 
 permissions:
   contents: read
 
 concurrency:
-  group: vendor-elf-b0-single-cutover
+  group: aflyx-vendor-integrated-elf
   cancel-in-progress: false
 
 env:
@@ -24,10 +24,9 @@ env:
 
 jobs:
   build:
-    if: github.event.pull_request.head.ref == 'work/b0-runtime-unification-2026-12-27'
-    name: Build vendor CLI baseline ELF (Android ARM64/Bionic)
+    name: Build vendor-integrated Aflyx ELF (Android ARM64/Bionic)
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
         with:
@@ -54,10 +53,12 @@ jobs:
           echo "CC_aarch64_linux_android=$TOOLCHAIN/aarch64-linux-android24-clang" >> "$GITHUB_ENV"
           echo "AR_aarch64_linux_android=$TOOLCHAIN/llvm-ar" >> "$GITHUB_ENV"
 
-      - name: Build the vendor-backed CLI baseline (separate from legacy root binaries)
+      - name: Build the vendor-backed product target
         shell: bash
         run: |
           set -euo pipefail
+          # Deliberately select only the vendor CLI package. This excludes the
+          # legacy root package (aflyx/aflyxd) and its old module tree.
           cargo build --locked --release -p aflyx-cli --bin aflyx_cli --target "$TARGET"
           ELF="target/$TARGET/release/aflyx_cli"
           test -s "$ELF"
@@ -65,12 +66,12 @@ jobs:
           readelf -h "$ELF"
           readelf -l "$ELF" | grep -F '/system/bin/linker64'
           mkdir -p dist
-          cp "$ELF" "dist/aflyx"
+          install -m 0755 "$ELF" dist/aflyx
 
-      - name: Upload vendor CLI baseline ELF
+      - name: Upload vendor-integrated Aflyx ELF
         uses: actions/upload-artifact@v4
         with:
-          name: aflyx-vendor-baseline-android-arm64-bionic-elf
+          name: aflyx-vendor-integrated-android-arm64-bionic-elf
           path: dist/aflyx
           if-no-files-found: error
           retention-days: 14
