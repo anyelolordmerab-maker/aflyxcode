@@ -810,6 +810,7 @@ mod tests {
             Translation::DisabledJs { .. }
         ));
     }
+
     #[test]
     fn imported_skill_removal_requires_matching_plugin_provenance() {
         let root = temp_root();
@@ -818,12 +819,11 @@ mod tests {
         let skill_dir = root.path().join("skills").join("skill-a");
         assert_eq!(
             std::fs::read_to_string(skill_dir.join(".aflyx-community-plugin")).unwrap(),
-            "plugin=plugin-a\\n"
+            "plugin=plugin-a\n"
         );
         assert!(!remove_generated_skill(root.path(), "plugin-b", "skill-a").unwrap());
         assert!(skill_dir.join("SKILL.md").is_file());
         assert!(remove_generated_skill(root.path(), "plugin-a", "skill-a").unwrap());
         assert!(!skill_dir.exists());
     }
-
 }
