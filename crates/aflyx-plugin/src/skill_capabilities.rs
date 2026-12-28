@@ -312,7 +312,7 @@ pub fn namespaced(skill: &str, tool: &str) -> Result<String, ApiError> {
 fn binary_on_path(binary: &str) -> bool {
     if binary.is_empty()
         || binary.contains('/')
-        || binary.contains('\\\\')
+        || binary.contains('\\')
         || binary.contains('\\0')
     {
         return false;
