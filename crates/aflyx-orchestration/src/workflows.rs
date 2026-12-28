@@ -1201,7 +1201,7 @@ pub fn start_run(db: &Database, workflow_id: &str) -> Result<String> {
 pub fn heartbeat_run(db: &Database, workflow_id: &str, run_id: &str) -> Result<bool> {
     let changed = db.with(|c| {
         c.execute(
-            "UPDATE aflyx_workflow_run_lease SET heartbeat_at = ?2
+            "UPDATE aflyx_workflow_run_lease SET heartbeat_at = ?3
              WHERE workflow_id = ?1 AND run_id = ?2 AND state = 'running'",
             params![workflow_id, run_id, now()],
         )
@@ -1213,7 +1213,7 @@ pub fn heartbeat_run(db: &Database, workflow_id: &str, run_id: &str) -> Result<b
 pub fn wait_for_approval(db: &Database, workflow_id: &str, run_id: &str) -> Result<bool> {
     let changed = db.with(|c| {
         c.execute(
-            "UPDATE aflyx_workflow_run_lease SET state = 'waiting_approval', heartbeat_at = ?2
+            "UPDATE aflyx_workflow_run_lease SET state = 'waiting_approval', heartbeat_at = ?3
              WHERE workflow_id = ?1 AND run_id = ?2",
             params![workflow_id, run_id, now()],
         )
@@ -1225,7 +1225,7 @@ pub fn wait_for_approval(db: &Database, workflow_id: &str, run_id: &str) -> Resu
 pub fn resume_run_lease(db: &Database, workflow_id: &str, run_id: &str) -> Result<bool> {
     let changed = db.with(|c| {
         c.execute(
-            "UPDATE aflyx_workflow_run_lease SET state = 'running', heartbeat_at = ?2
+            "UPDATE aflyx_workflow_run_lease SET state = 'running', heartbeat_at = ?3
              WHERE workflow_id = ?1 AND run_id = ?2 AND state IN ('created', 'waiting_approval')",
             params![workflow_id, run_id, now()],
         )
