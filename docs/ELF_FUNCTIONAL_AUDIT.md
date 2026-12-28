@@ -22,7 +22,7 @@ La auditoría es un único job serializado. Tiene dos vías de activación contr
 
 1. **Proveniencia:** fija el SHA real de checkout y registra Rust, Cargo y host.
 2. **Formato:** cargo fmt --all --check.
-3. **Pruebas funcionales host:** una sola invocación cargo test --locked --all-targets para aflyx-cli, aflyx-tui, aflyx-runtime, aflyx-server, aflyx-tools, aflyx-mcp, aflyx-plugin y aflyx-orchestration. Esto incluye los tests de integración existentes de CLI/TUI/runtime/server y las pruebas de ShellService; no sustituye pruebas de dispositivo.
+3. **Pruebas funcionales host:** una sola invocación cargo test --locked --all-targets para aflyx-cli, aflyx-tui, aflyx-runtime, aflyx-server, aflyx-tools, aflyx-mcp, aflyx-plugin y aflyx-orchestration. Esto incluye los tests de integración existentes de CLI/TUI/runtime/server y las pruebas de ShellService, bajo las features por defecto; no equivale a una matriz --all-features ni sustituye pruebas de dispositivo. --no-fail-fast hace que Cargo continúe con los demás targets tras fallos de tests para acumular evidencia.
 4. **Build release Android:** compila únicamente aflyx-cli --bin aflyx_cli para aarch64-linux-android, sin compilar los binarios legacy del workspace.
 5. **Inspección ELF:** exige ELF64, AArch64, PIE/ET_DYN, intérprete Bionic, ausencia de dependencias glibc y calcula SHA-256. Conserva cabeceras ELF y tabla dinámica.
 6. **Runtime Bionic realista:** instala una imagen de sistema Android 9 ARM64, extrae su linker64 y bibliotecas de sistema, registra QEMU/binfmt y monta esos archivos en termux/termux-docker:aarch64. No se finge que el NDK contiene el linker dinámico de Android: el NDK aporta compilador/sysroot; el linker de ejecución procede de la imagen Android.
@@ -35,7 +35,7 @@ La auditoría es un único job serializado. Tiene dos vías de activación contr
 
 Los tests de aflyx-tools ejercitan la implementación vendor de ShellService. La suite existente incluye captura de stdout/stderr, preservación del orden de salida, códigos de salida, timeout, terminación por eliminación, truncamiento de salida, persistencia de captura y orden de eventos de lifecycle. Se añadieron pruebas explícitas para stdin: recepción separada del comando y rechazo previo al spawn cuando supera 1 MiB. El test consolidado de todos los paquetes no-legacy del workspace ejecuta estas pruebas en el host.
 
-Esto no debe confundirse con un test de agente completo contra un proveedor remoto real. Para reproducibilidad, la auditoría no usa credenciales de proveedores ni ejecuta comandos arbitrarios del usuario. La cobertura de permisos, allowlists, sandbox y dispatch se evalúa mediante los tests existentes de crates correspondientes; las limitaciones de aislamiento se mantienen como hallazgos separados.
+Esto no debe confundirse con un test de agente completo contra un proveedor remoto real. Para reproducibilidad, la auditoría no usa credenciales de proveedores ni ejecuta comandos arbitrarios del usuario. La cobertura de permisos, allowlists, sandbox, MCP y dispatch se evalúa mediante los tests existentes de los crates correspondientes y los escenarios mock incluidos en la suite; las limitaciones de aislamiento se mantienen como hallazgos separados. No se afirma que cada combinación de proveedor/modelo o cada flujo de usuario se ejecute en el dispositivo emulado.
 
 ## Optimización de tiempo y minutos
 
