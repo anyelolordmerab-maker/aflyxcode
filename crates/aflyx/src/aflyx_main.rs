@@ -104,8 +104,8 @@ fn use_local_cli(argv: &[String]) -> bool {
         return matches!(
             cmd,
             "new" | "port" | "reverse" | "diff" | "settings" | "checkpoint" | "lsp" | "agent"
-                | "plugins" | "skills" | "status" | "capabilities" | "workflows-export"
-                | "workflows-import" | "approve" | "mcp-tools" | "mcp-call" | "events" | "providers"
+                | "plugins" | "skills" | "status" | "capabilities"
+                | "approve" | "mcp-tools" | "mcp-call" | "events" | "providers"
                 | "connect" | "pair" | "completions" | "code" | "post" | "auth"
         );
     }
@@ -114,8 +114,8 @@ fn use_local_cli(argv: &[String]) -> bool {
     }
     match cmd {
         "new" | "port" | "reverse" | "diff" | "settings" | "checkpoint" | "lsp" | "agent"
-        | "plugins" | "skills" | "status" | "capabilities" | "workflows-export"
-        | "workflows-import" | "approve" | "mcp-tools" | "mcp-call" | "events" | "providers"
+        | "plugins" | "skills" | "status" | "capabilities"
+        | "approve" | "mcp-tools" | "mcp-call" | "events" | "providers"
         | "connect" | "pair" | "completions" | "code" | "post" | "auth" => true,
         "models" | "stats" => argv.iter().any(|a| a == "--json"),
         "tui" => false,
