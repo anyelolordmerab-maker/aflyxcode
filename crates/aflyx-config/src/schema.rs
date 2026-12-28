@@ -2526,12 +2526,13 @@ mod community_plugin_tests {
 
     #[test]
     fn mcp_local_provenance_survives_schema_decode_and_encode() {
+        let manifest_hash = "a".repeat(64);
         let input = serde_json::json!({
             "type": "local",
             "command": ["node", "server.js"],
             "disabled": true,
             "aflyxCommunityPlugin": "demo",
-            "aflyxCommunityPluginManifestHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            "aflyxCommunityPluginManifestHash": manifest_hash.clone()
         });
         let decoded = McpServer::decode(&input).unwrap();
         let McpServer::Local(local) = &decoded else {
@@ -2540,7 +2541,7 @@ mod community_plugin_tests {
         assert_eq!(local.community_plugin.as_deref(), Some("demo"));
         assert_eq!(
             local.community_plugin_manifest_hash.as_deref(),
-            Some("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+            Some(manifest_hash.as_str())
         );
         let output = serde_json::to_value(decoded).unwrap();
         assert_eq!(
