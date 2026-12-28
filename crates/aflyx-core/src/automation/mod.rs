@@ -641,8 +641,8 @@ pub struct Automations {
     watches: Mutex<HashMap<String, tokio::task::JoinHandle<()>>>,
     /// This service, for the shell commands a run leaves running (forked in the service's scope).
     this: Weak<Automations>,
-    /// Shell and code runs in progress in this process, by automation (`inflight`, 2.4.6, #68521). Counted, because a
-    /// timer slot can start before the previous command exits.
+    /// Shell and code runs in progress in this process, by automation (`inflight`, 2.4.6, #68521). Counted for
+    /// status reporting; unattended shell runs are serialized separately.
     inflight: Arc<Mutex<HashMap<String, usize>>>,
     /// Serialize unattended shell commands so a previous process cannot overlap a later automation run.
     shell_lock: Arc<tokio::sync::Mutex<()>>,
@@ -1290,8 +1290,8 @@ impl Automations {
         }
     }
 
-    /// `runShell(row, action, now, event?)`: starts the command and advances the automation on launch; its result is
-    /// recorded when it exits.
+    /// `runShell(row, action, now, event?)`: starts the command, advances on launch, and records the result on exit.
+    /// A runtime lock prevents another unattended shell command from overlapping it.
     async fn run_shell(
         &self,
         row: &Row,
