@@ -254,7 +254,8 @@ impl Started {
 
 /// `AutomationShell.start`: starts the stored command in `directory`, under the session's environment and the
 /// `shell.create.before` hooks, which can set the environment while the command, its working directory and shell
-/// stay fixed, with no timeout. Approved once at creation; runs intentionally don't recheck permissions.
+/// stay fixed. A five-minute timeout is enforced by ShellService. Approved once at creation; runs intentionally
+/// don't recheck permissions.
 pub async fn start(
     automations: &Automations,
     owner: &SessionInfo,
