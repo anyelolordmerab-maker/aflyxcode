@@ -541,3 +541,34 @@ Se migraron alias de CLI que tenían correspondencia semántica directa con coma
 Los alias migrados se traducen en aflyx_main antes de llamar a aflyx_cli::main_with_argv. De ese modo la CLI usa el cliente, conexión, autenticación, /api/workflow y backend vendor; deja de entrar a crates/aflyx/src/cli.rs para esos comandos. Se añadieron pruebas unitarias de traducción y de preservación de --config, pendientes de la validación consolidada autorizada.
 
 Este es un corte parcial y reversible: los comandos que no tienen equivalencia wire/semántica exacta permanecen temporalmente en legacy. No se ha eliminado ningún módulo, endpoint ni tabla.
+
+
+### B0.9 — Auditoría MCP: cliente vendor frente a servidor legacy
+
+#### Evidencia de arquitectura
+
+- `crates/aflyx-mcp` es el cliente MCP del port Rust: expone configuración, conexiones, transporte, OAuth, manager, pool, lifecycle, protocolo y tipos para conectarse a servidores MCP externos.
+- `aflyx-core::App` posee un `McpPool` compartido entre Locations. El backend monta `client_mcp` y la API vendor expone operaciones de gestión/conexión MCP. Esta ruta es MCP **saliente**: AflyxCode actúa como cliente de servidores externos.
+- El servidor MCP entrante legacy está en `crates/aflyx/src/mcp.rs`, implementado con `rmcp` y transporte STDIO. Expone workspace_list, workspace_read, local_workflows_list, skills_list, skill_read, plugins_list y local_workflow_run.
+- El entrypoint legacy `crates/aflyx/src/main.rs` ejecuta `mcp::serve_stdio`; esa función abre `Store::open(&db)`, ejecuta recuperación de workflows antiguos y construye `AflyxMcp` con `RuntimePolicy` propia.
+- El tool `local_workflow_run` lee `local_workflows`, reclama el run mediante `begin_local_workflow_run` y ejecuta `local_automation::execute`. Por tanto, crea una ruta paralela al Workflow Engine integrado: no consulta `aflyx_local_workflow`, no usa `Engine::execute_workflow_native`, no pasa por la aprobación/revalidación del Engine vendor ni comparte el scheduler/lease del backend.
+- El CLI vendor `aflyx mcp` configura y administra servidores MCP externos mediante la API. No equivale al servidor MCP STDIO entrante de la implementación legacy.
+- No se encontró en `aflyx-mcp` un servidor MCP entrante equivalente al adaptador legacy. Reutilizar ese crate como si ofreciera un servidor sería una conclusión incorrecta.
+
+#### Decisión de integración
+
+1. Mantener `aflyx-mcp` como cliente MCP saliente del vendor; no duplicar su manager, pool, OAuth, lifecycle ni transporte.
+2. El servidor MCP entrante debe convertirse en un adaptador de transporte sobre el runtime común. Su composición debe recibir el mismo `App` y el mismo backend `Engine` de la instancia que sirve la API; no debe abrir un segundo `Store`, `Database`, `App`, runner o scheduler.
+3. `workspace_list` y `workspace_read` deben delegar en servicios/filesystem vendor con validación de Location, permisos y sandbox, no conservar una política de paths independiente como autoridad.
+4. `local_workflows_list` debe consultar `aflyx_orchestration::workflows::list_workflows` y presentar el estado de aprobación/habilitación del dominio canónico.
+5. `local_workflow_run` debe invocar el mismo dispatcher/lease y `Engine::execute_workflow_native` usado por el scheduler/API. Debe volver a verificar aprobación, habilitación, directorio y permisos en el momento de ejecutar. No se debe llamar a `local_automation::execute` ni crear un run legacy.
+6. Skills y plugins deben usar discovery/host vendor y respetar los permisos y el lifecycle de plugins. La lectura de instrucciones debe marcar el contenido como no confiable y no permitir que altere la política.
+7. El transporte STDIO debe tener cierre ordenado, límites de entrada/salida, cancelación, errores MCP tipados y logs sin secretos. Si se ofrece un transporte remoto en el futuro, debe permanecer deshabilitado por defecto y protegido por la autenticación/autorización del servidor.
+
+#### Estado real y bloqueo de aceptación
+
+La auditoría está completada, pero la migración del servidor MCP **no está implementada**. No se cambia el comando legacy ni se elimina el tool `local_workflow_run` todavía, porque hacerlo sin un adaptador sobre el mismo Engine perdería funcionalidad o mantendría una segunda autoridad. Tampoco se debe afirmar que B0 está terminado.
+
+Para cerrar esta parte hace falta implementar y cablear el adaptador entrante en la composición de `aflyx-runtime`/`aflyx-backend`, exponer el ciclo de vida STDIO de forma compatible con la instancia runtime y migrar cada tool con su contrato y autorización. Después se podrán retirar `mcp.rs`, `local_automation::execute` y el acceso MCP a las tablas legacy cuando no tengan otros consumidores.
+
+No se ejecutaron builds, tests, benchmarks, CI ni workflows durante esta auditoría.
