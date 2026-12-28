@@ -198,7 +198,7 @@ jobs:
           text = Path("dist/bionic-cli-smoke.txt").read_text(errors="replace")
           text = re.sub(r"OpenCode\s+(Zen|Go)", "", text, flags=re.IGNORECASE)
           if re.search(r"OpenCode|\bOC\s*\|", text, flags=re.IGNORECASE):
-              raise SystemExit("Unexpected OpenCode product branding in CLI output")
+              raise SystemExit("Unexpected legacy vendor branding in CLI output")
           print("CLI_PRODUCT_BRANDING=PASS")
           PY
 
