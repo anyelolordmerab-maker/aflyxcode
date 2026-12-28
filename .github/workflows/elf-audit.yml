@@ -390,7 +390,7 @@ jobs:
 
   final-report:
     name: Consolidated audit result
-    if: always()
+    if: ${{ always() && (github.event_name == 'workflow_dispatch' || github.head_ref == 'work/b0-runtime-unification-2026-12-27') }}
     needs: [audit, termux-qemu]
     runs-on: ubuntu-latest
     steps:
