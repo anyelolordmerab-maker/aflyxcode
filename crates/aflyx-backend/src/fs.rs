@@ -71,7 +71,9 @@ fn confined_directory(root: &Path, shown: &str) -> Result<PathBuf, ApiError> {
 pub fn list(loc: &Loc, key: &str, input: Option<&str>) -> Result<Vec<Value>, ApiError> {
     let base = Path::new(key);
     let shown = input.unwrap_or(".");
-    let root = aflyx_util::fs::canonicalize(base).unwrap_or_else(|_| loc.directory().to_path_buf());
+    let missing = || ApiError::directory_not_found(shown);
+    let root = aflyx_util::fs::canonicalize(base)
+        .unwrap_or_else(|_| loc.directory().to_path_buf());
     let directory = confined_directory(&root, shown)?;
     let meta = std::fs::metadata(&directory).map_err(|_| missing())?;
     if !meta.is_dir() {
