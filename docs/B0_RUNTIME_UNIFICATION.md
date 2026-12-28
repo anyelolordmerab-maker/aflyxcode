@@ -181,3 +181,43 @@ La auditoría de rutas compara primero el comportamiento legacy con el contrato 
 - La operación es transaccional e idempotente por ruta canónica de origen/dominio; los IDs en colisión hacen fallar la migración en vez de sobrescribir eventos vendor.
 - La prueba añadida comprueba orden, ID, tipo, cursor, payload e idempotencia. No se ha ejecutado.
 - No se conectó todavía el endpoint legacy ni SSE a este archivo; no se debe confundir este archivo histórico con el event bus vivo de `App`.
+
+
+
+## B0.5 — Auditoría de sesiones y mensajes legacy (migración aún bloqueada por falta de ubicación)
+
+### Modelo legacy observado
+
+El store anterior define `sessions(id, created_at, updated_at)` y `messages(id, session_id, role, content, created_at)`. La entidad `Message` del runtime antiguo añade `tool_call_id`, `name` y `tool_calls` (id, name, arguments). El store también contiene estado separado por sesión en `session_meta`, `session_inbox`, `session_forms`, `session_permissions`, `session_instructions` y `session_environment`. Los mensajes se indexaban mediante FTS5.
+
+### Autoridad vendor ya disponible
+
+- `aflyx-core::session::Sessions` gobierna creación, lectura, prompt/inbox, rename, metadata, permisos, archive, fork y ciclo de vida.
+- `aflyx-storage::session` proyecta y lee `session_v2`, `session_message`, `session_part`, inbox y estado relacionado.
+- `aflyx-schema::Message` es un union tipado: user, assistant, tool y eventos de sesión; el contenido assistant usa parts tipadas y el tool tiene estados/tiempos.
+- `aflyx-backend::sessions::Engine` expone creación, actualización, eliminación, fork, prompt, historial, contexto, inbox, instrucciones, entorno y permisos.
+- El event bus y el proyector vendor son la autoridad para mutaciones durables; no se deben insertar filas proyectadas a mano ni fabricar eventos de ejecución.
+
+### Gaps semánticos detectados
+
+1. **Ubicación/proyecto:** una sesión legacy solo tiene ID y timestamps. Una sesión vendor requiere `project_id` y `LocationRef.directory` para `session.created`. No existe una ruta de trabajo por sesión en el esquema básico legacy. No se asignará silenciosamente el workspace actual ni una ruta inventada.
+2. **Mensajes:** legacy guarda role/content plano y tool_calls parciales; vendor necesita tipos/parts y semántica de estado. No se convertirán tool calls sin resultado en herramientas completadas ni se inventarán IDs/tiempos/estados.
+3. **Fechas e IDs:** pueden preservarse IDs y timestamps, pero la creación por `Sessions::create` emite eventos y proyecta tiempo actual; la migración debe preservar la cronología sin desincronizar evento y proyección.
+4. **Inbox:** las filas legacy representan mensajes pendientes con estado/payload propios; vendor usa delivery `steer/queue`, locks, admisión y eventos durables. Se necesita una tabla de traducción explícita de estados y un gate para filas que no puedan representarse.
+5. **Forms/permisos:** las tablas legacy guardan solicitudes JSON con estados; vendor ofrece `Forms` y `Permissions` como servicios de interacción y settlement. No basta copiar JSON a una tabla.
+6. **Instructions/environment:** vendor tiene instruction events/entries y un servicio de entorno por sesión; hay que mapear valores, borrados y precedencia, evitando que el entorno legacy sobrescriba el entorno efectivo sin autorización.
+7. **Búsqueda:** el índice FTS5 legacy no se copiará como índice operativo. El vendor tiene búsqueda de sesiones por ubicación/configuración; la reconstrucción debe ejecutarse después de importar mensajes tipados.
+
+### Gate de implementación
+
+La migración semántica de sesiones/mensajes queda bloqueada hasta recibir o derivar de forma verificable un `LocationRef` para cada sesión legacy (o una política explícita para archivar sesiones sin ubicación). La implementación debe entonces:
+
+- validar IDs duplicados y colisiones con `session_v2`;
+- resolver/persistir el proyecto usando el mecanismo vendor;
+- emitir/proyectar eventos durables coherentes con IDs y timestamps originales;
+- convertir cada mensaje a un tipo vendor válido sin perder campos; tool calls incompletos quedan archivados como datos históricos, no como resultados ejecutados;
+- migrar inbox, instructions, environment, forms y permission requests por sus servicios/eventos propios;
+- verificar recuentos, orden, referencias, hashes y muestras de lectura;
+- mantener la fuente antigua intacta hasta la aceptación final.
+
+**No se ha añadido todavía un importador de sesiones ni se afirma paridad.** Esta auditoría evita una migración engañosa que asigne ubicaciones arbitrarias o transforme el historial plano en ejecuciones ficticias.
