@@ -248,12 +248,24 @@ pub async fn start(
         env.shell.as_deref(),
         Some(&env.bin),
     );
-    let mut vars: std::collections::HashMap<String, String> = app
-        .environments
-        .lock()
-        .get(&owner.id)
-        .cloned()
-        .unwrap_or_else(|| std::env::vars().collect());
+    let cached = app.environments.lock().get(&owner.id).cloned();
+    let mut vars: std::collections::HashMap<String, String> = match cached {
+        Some(variables) => variables,
+        None => match app.db.session_environment_get(&owner.id) {
+            Ok(Some(variables)) => {
+                app.environments
+                    .lock()
+                    .insert(owner.id.clone(), variables.clone());
+                variables
+            }
+            Ok(None) => std::env::vars().collect(),
+            Err(error) => {
+                return Err(AutomationError::Other(format!(
+                    "Could not load session environment: {error}"
+                )));
+            }
+        },
+    };
     vars.insert("TERM".into(), "xterm-256color".into());
     vars.insert("AFLYX_TERMINAL".into(), "1".into());
     let mut invocation = ShellInvocation {
