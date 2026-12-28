@@ -26,9 +26,9 @@ pub fn name(server: &str, tool: &str) -> String {
     format!("{}_{}", namespace(server), normalized_name(tool))
 }
 
-/// Stable fingerprint of the server/tool contract. A changed schema or description
-/// creates a new permission identity, so old broad tool grants cannot silently approve
-/// a changed remote capability.
+/// Stable fingerprint of both server configuration identity and the tool contract.
+/// Changing command/URL/plugin manifest, schema or description creates a new permission
+/// identity, so old grants cannot silently approve a changed MCP capability.
 fn schema_fingerprint(info: &McpToolInfo) -> String {
     let contract = json!({
         "server": &info.server,
