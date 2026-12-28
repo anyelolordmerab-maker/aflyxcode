@@ -146,7 +146,9 @@ pub fn frontmatter(text: &str) -> Result<&str, ApiError> {
     let text = text
         .strip_prefix("---\r\n")
         .or_else(|| text.strip_prefix("---\n"))
-        .ok_or_else(|| ApiError::new("skill document must begin with a YAML frontmatter delimiter"))?;
+        .ok_or_else(|| {
+            ApiError::new("skill document must begin with a YAML frontmatter delimiter")
+        })?;
     let end = text
         .split_inclusive('\n')
         .scan(0usize, |offset, line| {
@@ -177,7 +179,8 @@ pub fn signature_payload(text: &str) -> String {
 pub fn verify_signature(text: &str) -> Result<(), ApiError> {
     let yaml = frontmatter(text)?;
     let metadata: SkillFrontmatter =
-        serde_yaml::from_str(yaml).map_err(|error| ApiError::new(format!("invalid skill frontmatter: {error}")))?;
+        serde_yaml::from_str(yaml)
+            .map_err(|error| ApiError::new(format!("invalid skill frontmatter: {error}")))?;
     match (metadata.signature, metadata.public_key) {
         (None, None) => Ok(()),
         (Some(signature), Some(public_key)) => {
@@ -210,17 +213,23 @@ fn validate_name(name: &str) -> Result<(), ApiError> {
         || name.len() > 64
         || !name
             .bytes()
-            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'_' | b'-'))
+            .all(|byte| {
+                byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'_' | b'-')
+            })
     {
         return Err(ApiError::new(format!("invalid skill capability name: {name}")));
     }
     Ok(())
 }
 
-/// Resolves an existing relative path inside a skill directory, rejecting traversal and symlink escapes.
+/// Resolves a relative path inside a skill directory, rejecting traversal and symlink escapes.
 pub fn confined_path(root: &Path, relative: &str) -> Result<PathBuf, ApiError> {
     let relative_path = Path::new(relative);
-    if relative.is_empty() || relative.len() > 1024 || relative.contains('\0') || relative_path.is_absolute() {
+    if relative.is_empty()
+        || relative.len() > 1024
+        || relative.contains('\0')
+        || relative_path.is_absolute()
+    {
         return Err(ApiError::new("skill capability path must be a non-empty relative path"));
     }
     if relative_path.components().any(|component| {
@@ -255,7 +264,8 @@ pub fn content_hash(root: &Path) -> Result<String, ApiError> {
         let entries = std::fs::read_dir(&directory)
             .map_err(|error| ApiError::new(format!("cannot read skill directory: {error}")))?;
         for entry in entries {
-            let entry = entry.map_err(|error| ApiError::new(format!("cannot read skill entry: {error}")))?;
+            let entry = entry
+                .map_err(|error| ApiError::new(format!("cannot read skill entry: {error}")))?;
             let path = entry.path();
             let metadata = std::fs::symlink_metadata(&path)
                 .map_err(|error| ApiError::new(format!("cannot inspect skill entry: {error}")))?;
@@ -339,7 +349,11 @@ fn binary_on_path(binary: &str) -> bool {
 }
 
 /// Loads and validates the capability manifest for a discovered skill directory.
-pub fn load(root: &Path, instruction_file: &Path, skill_id: &str) -> Result<Option<SkillCapabilities>, ApiError> {
+pub fn load(
+    root: &Path,
+    instruction_file: &Path,
+    skill_id: &str,
+ ) -> Result<Option<SkillCapabilities>, ApiError> {
     validate_name(skill_id)?;
     let instruction_file = confined_path(
         root,
@@ -384,7 +398,10 @@ pub fn load(root: &Path, instruction_file: &Path, skill_id: &str) -> Result<Opti
             return Err(ApiError::new(format!("unsupported runtime for skill tool {}", tool.name)));
         }
         if !matches!(tool.args.as_str(), "json-stdin" | "argv") {
-            return Err(ApiError::new(format!("unsupported args mode for skill tool {}", tool.name)));
+            return Err(ApiError::new(format!(
+                "unsupported args mode for skill tool {}",
+                tool.name
+            )));
         }
         if !tool.input_schema.is_object() {
             return Err(ApiError::new(format!("input_schema for {} must be an object", tool.name)));
@@ -394,7 +411,10 @@ pub fn load(root: &Path, instruction_file: &Path, skill_id: &str) -> Result<Opti
         validate_name(&command.name)?;
         confined_path(root, &command.handler)?;
         if command.timeout == 0 || command.timeout > 300 {
-            return Err(ApiError::new(format!("skill command timeout out of range: {}", command.name)));
+            return Err(ApiError::new(format!(
+                "skill command timeout out of range: {}",
+                command.name
+            )));
         }
     }
     for resource in &manifest.resources {
@@ -418,7 +438,9 @@ pub fn load(root: &Path, instruction_file: &Path, skill_id: &str) -> Result<Opti
     for binary in &manifest.dependencies.binaries {
         if binary.is_empty()
             || binary.len() > 128
-            || !binary.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
+            || !binary.bytes().all(|byte| {
+                byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.')
+            })
         {
             return Err(ApiError::new("skill dependency binary name is invalid"));
         }
@@ -433,7 +455,9 @@ pub fn load(root: &Path, instruction_file: &Path, skill_id: &str) -> Result<Opti
     for variable in &manifest.dependencies.env {
         if variable.is_empty()
             || variable.len() > 128
-            || !variable.bytes().all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit() || byte == b'_')
+            || !variable.bytes().all(|byte| {
+                byte.is_ascii_uppercase() || byte.is_ascii_digit() || byte == b'_'
+            })
         {
             return Err(ApiError::new("skill dependency environment name is invalid"));
         }
@@ -461,7 +485,9 @@ fn valid_scope(scope: &str) -> bool {
         && scope.len() <= 128
         && scope
             .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b':' | b'.' | b'_' | b'-' | b'*'))
+            .all(|byte| {
+                byte.is_ascii_alphanumeric() || matches!(byte, b':' | b'.' | b'_' | b'-' | b'*')
+            })
 }
 
 /// Stores explicit trust for one exact skill hash and capability scope set in vendor plugin KV.
@@ -476,7 +502,10 @@ pub async fn trust(
     if hash.len() != 64 || !hash.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Err(ApiError::new("skill trust requires a SHA-256 content hash"));
     }
-    if scopes.is_empty() || scopes.len() > MAX_CAPABILITIES_PER_KIND || scopes.iter().any(|s| !valid_scope(s)) {
+    if scopes.is_empty()
+        || scopes.len() > MAX_CAPABILITIES_PER_KIND
+        || scopes.iter().any(|scope| !valid_scope(scope))
+    {
         return Err(ApiError::new("skill trust requires a bounded, valid capability scope set"));
     }
     let key = format!("{}trust/{skill_id}", storage_prefix(location));
@@ -505,12 +534,16 @@ pub async fn is_trusted(
     };
     let trusted_hash = record.get("hash").and_then(Value::as_str).unwrap_or_default();
     let scopes = record.get("scopes").and_then(Value::as_array);
-    let hash_matches = constant_time_eq(trusted_hash.as_bytes(), hash.to_ascii_lowercase().as_bytes());
+    let hash_matches = constant_time_eq(
+        trusted_hash.as_bytes(),
+        hash.to_ascii_lowercase().as_bytes(),
+    );
     let scope_matches = scopes.is_some_and(|values| {
         values.iter().any(|value| {
             value.as_str().is_some_and(|scope| {
                 scope == "*" || scope == required_scope
-                    || (scope.ends_with(".*") && required_scope.starts_with(&scope[..scope.len() - 1]))
+                    || (scope.ends_with(".*")
+                        && required_scope.starts_with(&scope[..scope.len() - 1]))
             })
         })
     });
@@ -518,7 +551,11 @@ pub async fn is_trusted(
 }
 
 /// Revokes all trust previously granted to one skill in one location.
-pub async fn revoke(api: &dyn PluginApi, location: &LocationRef, skill_id: &str) -> Result<bool, ApiError> {
+pub async fn revoke(
+    api: &dyn PluginApi,
+    location: &LocationRef,
+    skill_id: &str,
+ ) -> Result<bool, ApiError> {
     validate_name(skill_id)?;
     let key = format!("{}trust/{skill_id}", storage_prefix(location));
     let existed = api.storage_get(&key).await?.is_some();
@@ -610,7 +647,8 @@ mod tests {
         assert!(confined_path(&root, "../outside").is_err());
         #[cfg(unix)]
         {
-            std::os::unix::fs::symlink(directory.path().join("outside"), root.join("link")).unwrap();
+            std::os::unix::fs::symlink(directory.path().join("outside"), root.join("link"))
+                .unwrap();
             assert!(content_hash(&root).is_err());
         }
     }
