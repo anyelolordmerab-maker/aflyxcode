@@ -33,7 +33,7 @@ La auditoría es un único job serializado y manual (workflow_dispatch). No se a
 
 ## Qué cubre Shell y ejecución de herramientas
 
-Los tests de aflyx-tools ejercitan la implementación vendor de ShellService. La suite existente incluye captura de stdout/stderr, preservación del orden de salida, códigos de salida, timeout, terminación por eliminación, truncamiento de salida, persistencia de captura y orden de eventos de lifecycle. El test consolidado de todos los targets de ese paquete ejecuta estas pruebas en el host.
+Los tests de aflyx-tools ejercitan la implementación vendor de ShellService. La suite existente incluye captura de stdout/stderr, preservación del orden de salida, códigos de salida, timeout, terminación por eliminación, truncamiento de salida, persistencia de captura y orden de eventos de lifecycle. Se añadieron pruebas explícitas para stdin: recepción separada del comando y rechazo previo al spawn cuando supera 1 MiB. El test consolidado de todos los paquetes no-legacy del workspace ejecuta estas pruebas en el host.
 
 Esto no debe confundirse con un test de agente completo contra un proveedor remoto real. Para reproducibilidad, la auditoría no usa credenciales de proveedores ni ejecuta comandos arbitrarios del usuario. La cobertura de permisos, allowlists, sandbox y dispatch se evalúa mediante los tests existentes de crates correspondientes; las limitaciones de aislamiento se mantienen como hallazgos separados.
 
