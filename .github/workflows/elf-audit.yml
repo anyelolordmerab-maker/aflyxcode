@@ -201,7 +201,7 @@ jobs:
               /audit/aflyx --help 2>&1 | tee /results/cli-help.txt
               /audit/aflyx debug paths 2>&1 | tee /results/cli-debug-paths.txt
               grep -Eiq "aflyx" /results/cli-version.txt
-              grep -Eiq "usage|commands|aflyx" /results/cli-help.txt
+              grep -Eiq "AflyxCode" /results/cli-help.txt
               grep -Eiq "home|data|cache" /results/cli-debug-paths.txt
 
               # Arranque real del servidor vendor, endpoint autenticado y apagado limpio.
