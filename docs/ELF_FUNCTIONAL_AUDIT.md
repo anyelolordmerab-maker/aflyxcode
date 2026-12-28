@@ -1,10 +1,10 @@
 # Auditoría funcional del ELF AflyxCode
 
-Estado: **automatización preparada; ejecución pendiente**. Este documento define qué evidencia genera .github/workflows/elf-audit.yml y qué no se debe inferir de ella.
+Estado: **automatización preparada; ejecución pendiente**. Este documento define la evidencia esperada y los límites de lo que se puede afirmar.
 
-## Objetivo y artefacto auditado
+## Artefacto auditado
 
-La auditoría construye una sola vez el ejecutable vendor-backed:
+La auditoría principal construye una sola vez el ejecutable vendor-backed:
 
 - Paquete Cargo: aflyx-cli.
 - Target binario Cargo: aflyx_cli.
@@ -14,58 +14,70 @@ La auditoría construye una sola vez el ejecutable vendor-backed:
 - API mínima de enlace: 24.
 - Intérprete ELF esperado: /system/bin/linker64 (Bionic).
 
-El paquete raíz legacy (aflyx, aflyxd) no se selecciona. Por eso el resultado demuestra el estado del CLI vendor integrado y las extensiones que ya están conectadas a él; **no demuestra paridad total con todas las funciones del CLI legacy ni que B0 esté cerrado**.
+El paquete raíz legacy aflyx se excluye de las pruebas de workspace y del build de producto. El ELF corresponde a aflyx-cli y a las capacidades Aflyx que ya están conectadas a ese CLI. **No demuestra paridad total con los binarios legacy ni que B0 esté cerrado.**
 
-## Secuencia de aceptación
+## Workflow principal: elf-audit.yml
 
-La auditoría es un único job serializado. Tiene dos vías de activación controladas: workflow_dispatch y un único evento pull_request.ready_for_review para el PR B0 dirigido a integration3. No se activa por push, synchronize ni calendario. El PR se mantiene Draft hasta cerrar B0; al marcarlo Ready for review se ejecutará una sola vez.
+Se ejecuta únicamente por workflow_dispatch, con rama o SHA explícito. No se activa por push, sincronización de PR ni calendario. El PR B0 permanece Draft y la auditoría no se inicia por accidente.
 
-1. **Proveniencia:** fija el SHA real de checkout y registra Rust, Cargo y host.
-2. **Formato:** cargo fmt --all --check.
-3. **Pruebas funcionales host:** una sola invocación cargo test --locked --all-targets para aflyx-cli, aflyx-tui, aflyx-runtime, aflyx-server, aflyx-tools, aflyx-mcp, aflyx-plugin y aflyx-orchestration. Esto incluye los tests de integración existentes de CLI/TUI/runtime/server y las pruebas de ShellService, bajo las features por defecto; no equivale a una matriz --all-features ni sustituye pruebas de dispositivo. --no-fail-fast hace que Cargo continúe con los demás targets tras fallos de tests para acumular evidencia.
-4. **Build release Android:** compila únicamente aflyx-cli --bin aflyx_cli para aarch64-linux-android, sin compilar los binarios legacy del workspace.
-5. **Inspección ELF:** exige ELF64, AArch64, PIE/ET_DYN, intérprete Bionic, ausencia de dependencias glibc y calcula SHA-256. Conserva cabeceras ELF y tabla dinámica.
-6. **Runtime Bionic realista:** instala una imagen de sistema Android 9 ARM64, extrae su linker64 y bibliotecas de sistema, registra QEMU/binfmt y monta esos archivos en termux/termux-docker:aarch64. No se finge que el NDK contiene el linker dinámico de Android: el NDK aporta compilador/sysroot; el linker de ejecución procede de la imagen Android.
-7. **CLI en el ELF exacto:** ejecuta dist/aflyx --version y dist/aflyx --help dentro del entorno ARM64/Bionic/QEMU. No ejecuta una recompilación distinta ni un binario host.
-8. **TUI en PTY:** ejecuta el mismo dist/aflyx sin argumentos dentro de una terminal pseudo-TTY, envía navegación, cambia el tamaño de terminal, intenta salir limpiamente y conserva la transcripción. La prueba exige que la interfaz exponga la identidad AflyxCode.
-9. **Auditoría de marca:** inventaría coincidencias OpenCode y títulos legacy del tipo OC | en CLI/TUI y en el binario. No falla por coincidencias legales o por los nombres legítimos de proveedores OpenCode Zen/Go; cada coincidencia debe revisarse por contexto.
-10. **Evidencia:** publica binario, SHA-256, proveniencia, cabeceras ELF, dependencias, smoke CLI, transcripción PTY e inventario de marca, incluso si una etapa funcional falla después de haber generado evidencia.
+1. **Proveniencia:** registra el SHA real de checkout, referencia solicitada, Rust, Cargo y host.
+2. **Formato:** ejecuta cargo fmt --all --check.
+3. **Pruebas host:** una sola invocación cargo test --locked --workspace --exclude aflyx --all-targets --no-fail-fast. Cubre todos los paquetes no-legacy del workspace y sus targets de test con features por defecto. --no-fail-fast permite que Cargo ejecute los demás tests tras fallos de tests; un error de compilación sigue deteniendo esa fase.
+4. **Build Android:** compila únicamente aflyx-cli --bin aflyx_cli para aarch64-linux-android, sin compilar los binarios raíz aflyx/aflyxd.
+5. **Inspección ELF:** exige ELF64, AArch64, PIE/ET_DYN, intérprete /system/bin/linker64, ausencia de dependencias glibc, guarda cabeceras/tabla dinámica/atributos y calcula SHA-256.
+6. **QEMU:** registra QEMU/binfmt para ARM64 y descarga termux/termux-docker:aarch64.
+7. **Bionic/Termux:** ejecuta el mismo dist/aflyx dentro del contenedor Termux ARM64. El contenedor ya incluye Bionic, linker y bibliotecas AOSP; la auditoría comprueba /system/bin/linker64 y /system/lib64/libc.so. No monta una segunda imagen sobre /system, evitando ocultar las bibliotecas del propio contenedor.
+8. **CLI real:** ejecuta --version, --help y debug paths sobre el ELF exacto, con HOME/XDG aislados bajo /tmp.
+9. **TUI real:** abre el mismo ELF sin argumentos en un PTY, envía navegación, cambia el tamaño de terminal, intenta cerrar limpiamente y conserva la transcripción. La prueba comprueba identidad AflyxCode y rechaza el título visible legacy OC |.
+10. **Marca:** inventaría coincidencias OpenCode/OC | en el código rastreado y el ELF. Las coincidencias legales, referencias de compatibilidad y nombres legítimos de proveedores se revisan por contexto; no se eliminan indiscriminadamente.
+11. **Informe y artefactos:** publica logs, proveniencia, inspección ELF, SHA-256, salidas CLI, transcripción PTY e inventario de marca, incluso si una etapa posterior falla. El informe indica outcome por gate, Run ID, SHA y duración.
 
-## Qué cubre Shell y ejecución de herramientas
+## Workflow ARM64 ampliado: termux-tests.yml
 
-Los tests de aflyx-tools ejercitan la implementación vendor de ShellService. La suite existente incluye captura de stdout/stderr, preservación del orden de salida, códigos de salida, timeout, terminación por eliminación, truncamiento de salida, persistencia de captura y orden de eventos de lifecycle. Se añadieron pruebas explícitas para stdin: recepción separada del comando y rechazo previo al spawn cuando supera 1 MiB. El test consolidado de todos los paquetes no-legacy del workspace ejecuta estas pruebas en el host.
+Es un workflow manual separado. Cross-compila los ejecutables de test de todos los paquetes del workspace excepto el paquete raíz legacy aflyx, genera una lista explícita de ejecutables y los ejecuta secuencialmente en termux/termux-docker:aarch64 bajo QEMU/Bionic.
 
-Esto no debe confundirse con un test de agente completo contra un proveedor remoto real. Para reproducibilidad, la auditoría no usa credenciales de proveedores ni ejecuta comandos arbitrarios del usuario. La cobertura de permisos, allowlists, sandbox, MCP y dispatch se evalúa mediante los tests existentes de los crates correspondientes y los escenarios mock incluidos en la suite; las limitaciones de aislamiento se mantienen como hallazgos separados. No se afirma que cada combinación de proveedor/modelo o cada flujo de usuario se ejecute en el dispositivo emulado.
+Esta suite es más amplia y más costosa que el smoke test del ELF. No reconstruye el binario de producto ni sustituye el workflow principal. Se mantiene separada para que el gate principal no pague el coste de compilar y ejecutar cada test harness ARM64.
 
-## Optimización de tiempo y minutos
+## Shell y herramientas
 
-- Un job evita recompilar las mismas dependencias en varios runners paralelos.
-- Una sola invocación de tests host cubre todos los paquetes seleccionados.
-- El build Android release se hace una vez y el mismo archivo se inspecciona y ejecuta.
-- Swatinem/rust-cache comparte caché de dependencias/artefactos entre ejecuciones de esta auditoría; Cargo.lock y la versión de Rust forman parte de la identidad de caché.
-- CARGO_INCREMENTAL=0 evita guardar artefactos incrementales que no aportan valor a un runner efímero.
-- CARGO_BUILD_JOBS=2 limita la presión de CPU/memoria en el runner estándar.
-- No hay matrices por target, jobs duplicados ni triggers por push.
-- El workflow tiene timeout global y timeout para la suite de pruebas, y conserva artefactos parciales para diagnóstico.
+Las pruebas de aflyx-tools ejercitan el ShellService vendor. La suite existente cubre captura stdout/stderr, orden de salida, códigos de salida, timeout, terminación, truncamiento, persistencia de captura y eventos de lifecycle. Se añadieron tests para stdin: recepción separada del comando y rechazo previo al spawn cuando supera 1 MiB.
 
-La descarga de la imagen Android/QEMU añade coste fijo; se realiza después de los tests y del build, para que un fallo temprano no pague esa etapa.
+Estas pruebas se ejecutan en host en elf-audit.yml y, si el test harness cruza correctamente, también dentro de la suite ampliada termux-tests.yml. No se afirma que un agente real con proveedor remoto haya ejecutado todos los comandos de usuario. Los tests mock, políticas de permisos, allowlists, sandbox, MCP y dispatch se cubren por sus respectivos paquetes; los límites de aislamiento se reportan aparte.
+
+## Optimización de coste y duración
+
+- Ambos workflows son manuales; ningún push o sincronización de PR consume Actions.
+- La auditoría principal usa un único job y una sola invocación de pruebas host para compartir compilaciones.
+- El build Android release ocurre una vez; el mismo archivo se inspecciona y ejecuta.
+- Swatinem/rust-cache conserva dependencias y artefactos entre ejecuciones.
+- CARGO_INCREMENTAL=0 evita artefactos incrementales poco útiles en runners efímeros.
+- CARGO_BUILD_JOBS=2 y RUST_TEST_THREADS=2 limitan presión de CPU/memoria.
+- El NDK se instala sin descargar un Android system image completo.
+- Termux Docker ya aporta runtime Bionic; se evita el coste de descargar, convertir, montar y desmontar una segunda imagen.
+- La suite ARM64 completa permanece separada y secuencial; no se crea una matriz que multiplique builds.
+- Los límites de tiempo y los artefactos if: always() facilitan el diagnóstico sin repetir runs.
 
 ## Interpretación y límites obligatorios
 
-QEMU user-mode + Termux Docker permite ejecutar el ELF ARM64 con Bionic y probar la superficie CLI/TUI sin un teléfono conectado. No reproduce el kernel Android del dispositivo, SELinux, permisos de aplicación, servicios del framework, ART/Dalvik, APIs Android, restricciones energéticas ni particularidades del fabricante. La propia imagen Termux Docker declara que no contiene componentes del runtime Android como DalvikVM y OpenSLES.
+Termux Docker aporta un entorno de paquetes Termux/Bionic y QEMU user-mode permite ejecutarlo en un host x86. No reproduce el kernel Android del dispositivo, SELinux, permisos de aplicación, servicios del framework, ART/Dalvik, APIs Android, restricciones energéticas ni particularidades del fabricante. La documentación de Termux Docker indica expresamente que no incluye componentes del runtime Android como DalvikVM u OpenSLES.
 
-Por tanto, el resultado se reporta en tres niveles distintos:
+Referencias de infraestructura:
+- https://github.com/termux/termux-docker
+- https://github.com/termux/termux-docker/blob/master/Dockerfile
+- https://github.com/termux/termux-packages/wiki/Termux-execution-environment
+
+Los resultados se informan en tres niveles:
 
 - **Compilación/estructura ELF:** evidencia objetiva del archivo generado.
-- **Ejecución Bionic/QEMU:** evidencia de arranque y comportamiento básico del ELF bajo un runtime Bionic ARM64 emulado.
-- **Dispositivo físico Termux:** gate adicional obligatorio antes de declarar compatibilidad Android/Termux completa.
+- **Ejecución Bionic/QEMU:** evidencia del arranque y las superficies CLI/TUI probadas en un runtime Bionic ARM64 emulado.
+- **Dispositivo físico Termux:** gate adicional obligatorio antes de declarar compatibilidad completa con Android/Termux.
 
-Un PASS de QEMU no autoriza a afirmar “funciona perfectamente en cualquier Android”. El test físico debe ejecutar el artefacto descargado y verificar al menos --version, --help, arranque/cierre de TUI, conexión al servidor local, persistencia, permisos y ejecución de una herramienta shell permitida.
+Un PASS QEMU no autoriza a afirmar “funciona perfectamente en cualquier Android”. El test físico debe ejecutar el artefacto descargado y comprobar --version, --help, arranque/cierre TUI, conexión al servidor local, persistencia, permisos y ejecución de una herramienta Shell permitida.
 
 ## Gaps que esta auditoría no cierra
 
-Esta auditoría no migra comandos legacy, no retira aflyxd, no completa la migración semántica de sesiones/mensajes, no cifra credenciales ni session_environment, no convierte MCP STDIO en cliente autenticado, no completa la autorización MCP por sesión/Location y no demuestra paridad de cada ruta ext_compat. Esos puntos siguen perteneciendo a la aceptación B0 y deben seguir visibles en la matriz de pendientes.
+No migra comandos legacy, no retira aflyxd, no completa la migración semántica de sesiones/mensajes, no cifra credenciales ni session_environment, no convierte MCP STDIO en cliente autenticado, no completa la autorización MCP por sesión/Location y no demuestra paridad de cada ruta ext_compat. Esos puntos siguen perteneciendo a la aceptación B0.
 
 ## Criterio de reporte
 
-El informe de cada ejecución debe incluir SHA auditado, Run ID, duración total y por etapa, resultado de cada gate, número de tests, errores literales, artifact ID, SHA-256 del ELF, y cualquier test omitido/no aplicable. Nunca se debe llamar “PASS funcional completo” a un build que solo compile o a una ejecución QEMU sin prueba física.
+Cada ejecución debe registrar SHA auditado, Run ID, duración total y por etapa, outcome por gate, resumen de tests, errores literales, ID del artefacto, SHA-256 del ELF y tests omitidos/no aplicables. Nunca se llama “PASS funcional completo” a un build que solo compile o a una ejecución QEMU sin prueba física.
