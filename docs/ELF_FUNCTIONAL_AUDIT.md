@@ -40,7 +40,7 @@ Esta suite es más amplia y más costosa que el smoke test del ELF. No reconstru
 
 ## Shell y herramientas
 
-Las pruebas de aflyx-tools ejercitan el ShellService vendor. La suite existente cubre captura stdout/stderr, orden de salida, códigos de salida, timeout, terminación, truncamiento, persistencia de captura y eventos de lifecycle. Se añadieron tests para stdin: recepción separada del comando y rechazo previo al spawn cuando supera 1 MiB.
+Las pruebas de aflyx-tools ejercitan el ShellService vendor. La suite existente cubre captura stdout/stderr, orden de salida, códigos de salida, timeout, terminación, truncamiento, persistencia de captura y eventos de lifecycle. Se añadieron tests para stdin: recepción separada del comando y rechazo previo al spawn cuando supera 1 MiB. El tool rechaza stdin en comandos background o entornos remotos antes de ejecutar hooks o pedir permisos, porque esos transportes no llevan stdin.
 
 Estas pruebas se ejecutan en host en elf-audit.yml y, si el test harness cruza correctamente, también dentro de la suite ampliada termux-tests.yml. No se afirma que un agente real con proveedor remoto haya ejecutado todos los comandos de usuario. Los tests mock, políticas de permisos, allowlists, sandbox, MCP y dispatch se cubren por sus respectivos paquetes; los límites de aislamiento se reportan aparte.
 
