@@ -97,8 +97,17 @@ fn same_file_identity(opened: &std::fs::Metadata, path: &std::fs::Metadata) -> b
 #[cfg(windows)]
 fn same_file_identity(opened: &std::fs::Metadata, path: &std::fs::Metadata) -> bool {
     use std::os::windows::fs::MetadataExt;
-    opened.volume_serial_number() == path.volume_serial_number()
-        && opened.file_index() == path.file_index()
+    match (
+        opened.volume_serial_number(),
+        opened.file_index(),
+        path.volume_serial_number(),
+        path.file_index(),
+    ) {
+        (Some(opened_volume), Some(opened_index), Some(path_volume), Some(path_index)) => {
+            opened_volume == path_volume && opened_index == path_index
+        }
+        _ => false,
+    }
 }
 
 #[cfg(not(any(unix, windows)))]
