@@ -713,3 +713,8 @@ Se portaron Bitwarden CLI, 1Password CLI y secret-tool al resolver canónico `af
 ## B0.17 — Lectura MCP confinada sin carrera de symlink
 
 `workspace_read` ahora usa `aflyx_backend::fs::read_confined_text`: resuelve dentro de la Location canónica, abre el archivo, comprueba que el handle y la ruta confinada siguen identificando el mismo objeto (dev/inode en Unix, volume/file index en Windows) y lee desde ese handle con límite de bytes. Se rechazan symlink escapes, traversal, NUL, archivos no regulares y contenido mayor al límite. La enumeración MCP también abre el directorio y enumera por descriptor estable en Unix; Windows comprueba identidad del handle antes y después. Queda pendiente autorización explícita por sesión/Location y verificación en dispositivo Android físico.
+
+
+## B0.19 — Workflow YAML bundles en el dominio vendor
+
+La importación/exportación YAML ya no usa el Store ni el executor legacy. `aflyx-orchestration::workflow_io` acepta bundles v1 lineales legacy y v2 con `WorkflowSpec` completo, valida todos los specs antes de crear registros, normaliza estado efectivo a disabled/unapproved, canoniza el workspace y deduplica por spec+directory. La exportación produce v2 con DAG, variables y referencias de secretos. Los endpoints `/api/workflow/export-yaml` e `/api/workflow/import-yaml` y los comandos `workflow export-yaml`/`import-yaml` usan el mismo dominio vendor; los aliases `workflows-export/import` mantienen la semántica YAML y el import por stdin.
