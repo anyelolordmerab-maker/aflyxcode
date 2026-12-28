@@ -197,7 +197,7 @@ jobs:
           from pathlib import Path
           text = Path("dist/bionic-cli-smoke.txt").read_text(errors="replace")
           text = re.sub(r"OpenCode\s+(Zen|Go)", "", text, flags=re.IGNORECASE)
-          if re.search(r"OpenCode|\\bOC\\s*\\|", text, flags=re.IGNORECASE):
+          if re.search(r"OpenCode|\bOC\s*\|", text, flags=re.IGNORECASE):
               raise SystemExit("Unexpected OpenCode product branding in CLI output")
           print("CLI_PRODUCT_BRANDING=PASS")
           PY
@@ -219,10 +219,10 @@ jobs:
           set -euo pipefail
           {
             echo "## Source references to OpenCode/legacy title markers (review, not blanket-fail)"
-            git grep -n -i -E 'opencode|OC[[:space:]]*\\|' -- crates Cargo.toml README.md .github || true
+            git grep -n -i -E 'opencode|OC[[:space:]]*\|' -- crates Cargo.toml README.md .github || true
           } > dist/brand-source-audit.txt
           if command -v strings >/dev/null 2>&1 && test -s dist/aflyx; then
-            strings dist/aflyx | grep -i -E 'opencode|OC[[:space:]]*\\|' > dist/brand-binary-audit.txt || true
+            strings dist/aflyx | grep -i -E 'opencode|OC[[:space:]]*\|' > dist/brand-binary-audit.txt || true
           else
             : > dist/brand-binary-audit.txt
           fi
