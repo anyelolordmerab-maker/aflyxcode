@@ -162,7 +162,7 @@ workflows:
     }
 
     #[test]
-    fn vendor_yaml_roundtrip_preserves_full_spec_and_graph_fields() {
+    fn vendor_yaml_roundtrip_preserves_variables_and_full_spec() {
         let db = database();
         let workspace = tempfile::tempdir().unwrap();
         let directory = workspace.path().to_str().unwrap();
@@ -202,7 +202,12 @@ workflows:
     #[test]
     fn rejects_unknown_bundle_versions_and_oversized_inputs() {
         let db = database();
-        assert!(import_yaml(&db, "version: 9\nworkflows: []\n", std::env::temp_dir().to_str().unwrap()).is_err());
+        assert!(import_yaml(
+            &db,
+            "version: 9\nworkflows: []\n",
+            std::env::temp_dir().to_str().unwrap()
+        )
+        .is_err());
         assert!(import_yaml(
             &db,
             &format!("{}{}", " ".repeat(MAX_BUNDLE_BYTES), " "),
