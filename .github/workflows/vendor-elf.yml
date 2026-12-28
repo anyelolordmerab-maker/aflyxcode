@@ -28,7 +28,7 @@ env:
 jobs:
   build:
     if: (github.event_name == 'push' && github.event.head_commit.message == 'ci: build vendor ELF once') || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'work/b0-runtime-unification-2026-12-27')
-    name: Build vendor CLI ELF (Android ARM64/Bionic)
+    name: Build AflyxCode vendor-runtime ELF (Android ARM64/Bionic)
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -57,7 +57,7 @@ jobs:
           echo "CC_aarch64_linux_android=$TOOLCHAIN/aarch64-linux-android24-clang" >> "$GITHUB_ENV"
           echo "AR_aarch64_linux_android=$TOOLCHAIN/llvm-ar" >> "$GITHUB_ENV"
 
-      - name: Build vendor-only CLI binary
+      - name: Build the vendor-runtime AflyxCode executable (legacy root binaries excluded)
         shell: bash
         run: |
           set -euo pipefail
@@ -68,12 +68,12 @@ jobs:
           readelf -h "$ELF"
           readelf -l "$ELF" | grep -F '/system/bin/linker64'
           mkdir -p dist
-          cp "$ELF" "dist/aflyx-vendor-$TARGET"
+          cp "$ELF" "dist/aflyx"
 
       - name: Upload vendor ELF
         uses: actions/upload-artifact@v4
         with:
-          name: aflyx-vendor-elf-aarch64-linux-android
-          path: dist/aflyx-vendor-aarch64-linux-android
+          name: aflyx-android-arm64-bionic-elf
+          path: dist/aflyx
           if-no-files-found: error
           retention-days: 14
