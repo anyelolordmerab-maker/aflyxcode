@@ -6,6 +6,7 @@
 
 use aflyx_config::jsonc_edit::{self, ModifyOptions, ParseOptions, Segment};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -164,6 +165,7 @@ fn parse_config_value(text: &str) -> anyhow::Result<Value> {
 
 fn mcp_server_value(
     plugin_name: &str,
+    manifest_hash: &str,
     command: &str,
     args: &[String],
 ) -> Value {
@@ -174,19 +176,24 @@ fn mcp_server_value(
         "type": "local",
         "command": argv,
         "disabled": true,
-        "aflyxCommunityPlugin": plugin_name
+        "aflyxCommunityPlugin": plugin_name,
+        "aflyxCommunityPluginManifestHash": manifest_hash
     })
 }
 
 fn write_mcp_server(
     config: &Path,
     plugin_name: &str,
+    manifest_hash: &str,
     server_name: &str,
     command: &str,
     args: &[String],
     replace: bool,
 ) -> anyhow::Result<()> {
     validate_mcp_spec(plugin_name, server_name, command, args)?;
+    if manifest_hash.len() != 64 || !manifest_hash.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        anyhow::bail!("community plugin manifest hash must be a SHA-256 hex digest");
+    }
     let text = read_config_text(config)?;
     let current = parse_config_value(&text)?;
     let existing = current
@@ -212,7 +219,7 @@ fn write_mcp_server(
         }
         _ => {}
     }
-    let entry = mcp_server_value(plugin_name, command, args);
+    let entry = mcp_server_value(plugin_name, manifest_hash, command, args);
     let segments = [
         Segment::Key("mcp".into()),
         Segment::Key("servers".into()),
@@ -588,13 +595,26 @@ fn apply_with_mode(name: &str, replace: bool) -> anyhow::Result<Translation> {
     let config_root = config_root_for_plugin(&dir)?;
     let config = resolve_config_path(&config_root);
     let translation = translate(name, &manifest, &dir);
+    let manifest_bytes = serde_json::to_vec(&manifest)?;
+    let manifest_hash = Sha256::digest(manifest_bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
     match &translation {
         Translation::Mcp {
             name: server_name,
             command,
             args,
         } => {
-            write_mcp_server(&config, name, server_name, command, args, replace)?;
+            write_mcp_server(
+                &config,
+                name,
+                &manifest_hash,
+                server_name,
+                command,
+                args,
+                replace,
+            )?;
         }
         Translation::Skill {
             name: skill_name,
@@ -766,7 +786,7 @@ mod tests {
         let config = root.path().join("aflyx.jsonc");
         std::fs::write(&config, "{\n  // preserve this comment\n  \"mcp\": { \"servers\": {} }\n}\n").unwrap();
         let args = vec!["--flag".to_string(), "x\"\n\"evil\": true".to_string()];
-        write_mcp_server(&config, "demo", "demo", "node", &args, false).unwrap();
+        write_mcp_server(&config, "demo", &"a".repeat(64), "demo", "node", &args, false).unwrap();
         let text = std::fs::read_to_string(&config).unwrap();
         let value = parse_config_value(&text).unwrap();
         let server = value
@@ -795,7 +815,7 @@ mod tests {
             r#"{"mcp":{"servers":{"demo":{"type":"local","command":["old"],"disabled":false,"aflyxCommunityPlugin":"demo"}}}}"#,
         )
         .unwrap();
-        write_mcp_server(&config, "demo", "demo", "node", &[], true).unwrap();
+        write_mcp_server(&config, "demo", &"b".repeat(64), "demo", "node", &[], true).unwrap();
         let value = parse_config_value(&std::fs::read_to_string(&config).unwrap()).unwrap();
         let server = value.pointer("/mcp/servers/demo").unwrap();
         assert_eq!(server.get("disabled").and_then(Value::as_bool), Some(true));
@@ -810,7 +830,7 @@ mod tests {
             r#"{"mcp":{"servers":{"demo":{"type":"local","command":["user"]}}}}"#,
         )
         .unwrap();
-        assert!(write_mcp_server(&user_config, "demo", "demo", "node", &[], true).is_err());
+        assert!(write_mcp_server(&user_config, "demo", &"b".repeat(64), "demo", "node", &[], true).is_err());
     }
 
     #[test]
