@@ -25,7 +25,7 @@ env:
 jobs:
   build:
     if: github.event.pull_request.head.ref == 'work/b0-runtime-unification-2026-12-27'
-    name: Build single AflyxCode ELF (Android ARM64/Bionic)
+    name: Build vendor CLI ELF (Android ARM64/Bionic)
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -58,19 +58,19 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cargo build --locked --release --bin aflyx --target "$TARGET"
-          ELF="target/$TARGET/release/aflyx"
+          cargo build --locked --release -p aflyx-cli --bin aflyx_cli --target "$TARGET"
+          ELF="target/$TARGET/release/aflyx_cli"
           test -s "$ELF"
           file "$ELF"
           readelf -h "$ELF"
           readelf -l "$ELF" | grep -F '/system/bin/linker64'
           mkdir -p dist
-          cp "$ELF" "dist/aflyx-$TARGET"
+          cp "$ELF" "dist/aflyx-vendor-$TARGET"
 
       - name: Upload vendor ELF
         uses: actions/upload-artifact@v4
         with:
-          name: aflyx-elf-aarch64-linux-android
-          path: dist/aflyx-aarch64-linux-android
+          name: aflyx-vendor-elf-aarch64-linux-android
+          path: dist/aflyx-vendor-aarch64-linux-android
           if-no-files-found: error
           retention-days: 14
