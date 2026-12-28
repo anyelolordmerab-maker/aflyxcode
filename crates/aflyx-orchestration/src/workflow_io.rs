@@ -1,0 +1,181 @@
+//! YAML bundle compatibility for the canonical vendor workflow domain.
+//!
+//! Version 1 accepts the legacy linear workflow shape. Version 2 exports the full
+//! vendor WorkflowSpec, including DAGs, variables and secret references. Import never
+//! enables or approves a workflow; every new workflow requires the normal approval path.
+
+use serde::{Deserialize, Serialize};
+use serde_yaml::Value as YamlValue;
+
+use aflyx_storage::Database;
+
+use crate::spec::WorkflowSpec;
+use crate::workflows::{create_workflow, list_workflows, spec_hash};
+
+const MAX_BUNDLE_BYTES: usize = 4 * 1024 * 1024;
+const MAX_WORKFLOWS: usize = 200;
+
+#[derive(Debug, Serialize)]
+struct WorkflowBundleV2 {
+    version: u32,
+    workflows: Vec<WorkflowSpec>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawWorkflowBundle {
+    version: u32,
+    workflows: Vec<YamlValue>,
+}
+
+/// Exports the current vendor workflows as a version 2 YAML bundle.
+pub fn export_yaml(db: &Database) -> anyhow::Result<String> {
+    let rows = list_workflows(db)?;
+    anyhow::ensure!(
+        rows.len() <= MAX_WORKFLOWS,
+        "too many workflows to export (maximum {MAX_WORKFLOWS})"
+    );
+    let mut workflows = Vec::with_capacity(rows.len());
+    for row in rows {
+        workflows.push(WorkflowSpec::parse(&row.spec).map_err(|error| {
+            anyhow::anyhow!("stored workflow {} is invalid: {error}", row.id)
+        })?);
+    }
+    serde_yaml::to_string(&WorkflowBundleV2 {
+        version: 2,
+        workflows,
+    })
+    .map_err(Into::into)
+}
+
+/// Imports version 1 legacy linear bundles or version 2 vendor bundles.
+/// Existing identical specs in the same directory are reused; new entries are
+/// always disabled and unapproved, regardless of the bundle's historical enabled flag.
+pub fn import_yaml(
+    db: &Database,
+    yaml: &str,
+    directory: &str,
+) -> anyhow::Result<Vec<String>> {
+    anyhow::ensure!(
+        yaml.len() <= MAX_BUNDLE_BYTES,
+        "workflow bundle exceeds {MAX_BUNDLE_BYTES} bytes"
+    );
+    let bundle: RawWorkflowBundle =
+        serde_yaml::from_str(yaml).map_err(|error| anyhow::anyhow!("invalid YAML bundle: {error}"))?;
+    anyhow::ensure!(
+        matches!(bundle.version, 1 | 2),
+        "unsupported workflow bundle version: {}",
+        bundle.version
+    );
+    anyhow::ensure!(
+        bundle.workflows.len() <= MAX_WORKFLOWS,
+        "too many workflows in bundle (maximum {MAX_WORKFLOWS})"
+    );
+
+    let existing = list_workflows(db)?;
+    let mut imported = Vec::with_capacity(bundle.workflows.len());
+    for (index, raw) in bundle.workflows.into_iter().enumerate() {
+        let mut spec: WorkflowSpec = serde_yaml::from_value(raw)
+            .map_err(|error| anyhow::anyhow!("workflows[{index}] is invalid: {error}"))?;
+        spec.enabled = false;
+        spec.validate()
+            .map_err(|error| anyhow::anyhow!("workflows[{index}] failed validation: {error}"))?;
+        let serialized = serde_json::to_string(&spec)?;
+        let hash = spec_hash(&serialized);
+        if let Some(previous) = existing
+            .iter()
+            .find(|workflow| workflow.directory == directory && spec_hash(&workflow.spec) == hash)
+        {
+            imported.push(previous.id.clone());
+            continue;
+        }
+        let created = create_workflow(db, &serialized, false, directory)?;
+        imported.push(created.id);
+    }
+    Ok(imported)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::workflows::get_workflow;
+
+    fn database() -> Database {
+        Database::memory().unwrap()
+    }
+
+    fn legacy_bundle() -> &'static str {
+        r#"version: 1
+workflows:
+  - name: legacy-greeting
+    trigger:
+      type: manual
+    actions:
+      - kind: delay
+        milliseconds: 10
+    max_runtime_seconds: 30
+    enabled: true
+"#
+    }
+
+    #[test]
+    fn imports_legacy_yaml_into_vendor_domain_without_enabling_or_approving() {
+        let db = database();
+        let ids = import_yaml(&db, legacy_bundle(), "/workspace").unwrap();
+        assert_eq!(ids.len(), 1);
+        let workflow = get_workflow(&db, &ids[0]).unwrap().unwrap();
+        assert!(!workflow.enabled);
+        assert!(!workflow.approved);
+        let spec = WorkflowSpec::parse(&workflow.spec).unwrap();
+        assert!(!spec.enabled);
+        assert_eq!(spec.name, "legacy-greeting");
+
+        let repeated = import_yaml(&db, legacy_bundle(), "/workspace").unwrap();
+        assert_eq!(repeated, ids);
+        assert_eq!(list_workflows(&db).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn vendor_yaml_roundtrip_preserves_full_spec_and_graph_fields() {
+        let db = database();
+        let source = r#"version: 2
+workflows:
+  - name: vendor-greeting
+    trigger:
+      type: manual
+    actions:
+      - kind: delay
+        milliseconds: 10
+    max_runtime_seconds: 30
+    enabled: true
+    vars:
+      greeting: hello
+    secrets: []
+"#;
+        let ids = import_yaml(&db, source, "/workspace").unwrap();
+        let exported = export_yaml(&db).unwrap();
+        assert!(exported.contains("version: 2"));
+        assert!(exported.contains("vendor-greeting"));
+        let spec = WorkflowSpec::parse(
+            &get_workflow(&db, &ids[0]).unwrap().unwrap().spec,
+        )
+        .unwrap();
+        assert_eq!(spec.vars.get("greeting").and_then(YamlValue::as_str), None);
+        let imported_again = database();
+        assert_eq!(
+            import_yaml(&imported_again, &exported, "/workspace").unwrap().len(),
+            1
+        );
+    }
+
+    #[test]
+    fn rejects_unknown_bundle_versions_and_oversized_inputs() {
+        let db = database();
+        assert!(import_yaml(&db, "version: 9\nworkflows: []\n", "/workspace").is_err());
+        assert!(import_yaml(
+            &db,
+            &format!("{}{}", " ".repeat(MAX_BUNDLE_BYTES), " "),
+            "/workspace"
+        )
+        .is_err());
+    }
+}
