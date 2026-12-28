@@ -894,6 +894,7 @@ mod tests {
         assert!(verify_signature(&signed).is_ok());
         assert!(verify_signature("---\nname: demo\nsignature: deadbeef\n---\n").is_err());
     }
+
     #[test]
     fn manifest_bytes_must_match_the_package_hash_input() {
         let directory = tempfile::tempdir().unwrap();
@@ -926,5 +927,4 @@ mod tests {
         assert!(payload.contains("public_key: also content"));
         assert!(payload.contains("---\n# Body"));
     }
-
 }
