@@ -21,6 +21,32 @@ use aflyx_tools::shell::{parse, select};
 use super::{AutomationError, Automations, Invocation, matches_author};
 use crate::permission::AssertInput;
 
+const AUTOMATION_SHELL_TIMEOUT_MS: u64 = 300_000;
+const INHERITED_ENVIRONMENT: [&str; 9] = [
+    "PATH",
+    "HOME",
+    "TMPDIR",
+    "PREFIX",
+    "TERM",
+    "LANG",
+    "LC_ALL",
+    "ANDROID_ROOT",
+    "ANDROID_DATA",
+];
+
+/// An unattended automation must not inherit provider keys, tokens, credentials or arbitrary host state.
+fn restricted_environment(
+    source: impl IntoIterator<Item = (String, String)>,
+) -> std::collections::HashMap<String, String> {
+    let mut variables = std::collections::HashMap::from([("CI".into(), "1".into())]);
+    for (key, value) in source {
+        if INHERITED_ENVIRONMENT.contains(&key.as_str()) {
+            variables.insert(key, value);
+        }
+    }
+    variables
+}
+
 /// One permission the command needs (`ShellPermissions.requests`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Request {
@@ -258,7 +284,7 @@ pub async fn start(
             }
             Ok(None) => {
                 app.environments.lock().remove(&owner.id);
-                std::env::vars().collect()
+                restricted_environment(std::env::vars())
             }
             Err(error) => {
                 return Err(AutomationError::Other(format!(
@@ -271,7 +297,7 @@ pub async fn start(
     let mut invocation = ShellInvocation {
         command: command.to_string(),
         cwd: directory.to_string(),
-        timeout: 0,
+        timeout: AUTOMATION_SHELL_TIMEOUT_MS,
         shell: program.clone(),
         env: vars,
     };
@@ -283,7 +309,7 @@ pub async fn start(
     invocation.command = command.to_string();
     invocation.cwd = directory.to_string();
     invocation.shell = program;
-    invocation.timeout = 0;
+    invocation.timeout = AUTOMATION_SHELL_TIMEOUT_MS;
     let mut metadata = Map::new();
     metadata.insert("sessionID".into(), json!(owner.id));
     let placement = aflyx_tools::shell::daemon::Placement {
@@ -316,6 +342,24 @@ pub async fn start(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unattended_environment_excludes_secrets_and_keeps_runtime_basics() {
+        let variables = restricted_environment([
+            ("PATH".into(), "/usr/bin".into()),
+            ("HOME".into(), "/home/user".into()),
+            ("OPENAI_API_KEY".into(), "must-not-leak".into()),
+            ("AWS_SECRET_ACCESS_KEY".into(), "must-not-leak".into()),
+            ("CUSTOM_SESSION_VALUE".into(), "not-inherited".into()),
+        ]);
+        assert_eq!(variables.get("PATH").map(String::as_str), Some("/usr/bin"));
+        assert_eq!(variables.get("HOME").map(String::as_str), Some("/home/user"));
+        assert_eq!(variables.get("CI").map(String::as_str), Some("1"));
+        assert!(!variables.contains_key("OPENAI_API_KEY"));
+        assert!(!variables.contains_key("AWS_SECRET_ACCESS_KEY"));
+        assert!(!variables.contains_key("CUSTOM_SESSION_VALUE"));
+        assert_eq!(AUTOMATION_SHELL_TIMEOUT_MS, 300_000);
+    }
 
     #[cfg(unix)]
     #[test]
