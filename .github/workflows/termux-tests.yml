@@ -109,10 +109,10 @@ jobs:
               if msg.get('profile', {}).get('test') and exe:
                   bins.append(str(Path(exe).resolve().relative_to(Path.cwd().resolve())))
           unique = sorted(set(bins))
-          Path('.testbins').write_text(''.join(f'{item}\n' for item in unique))
+          Path('termux-test-binaries.txt').write_text(''.join(f'{item}\n' for item in unique))
           print(f'ANDROID_TEST_EXECUTABLES={len(unique)}')
           PY
-          test -s .testbins
+          test -s termux-test-binaries.txt
           echo "- Android cross-compile seconds: $((SECONDS-started))" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Register QEMU and pull Termux ARM64 runtime
@@ -152,7 +152,7 @@ jobs:
                   failed=$((failed+1))
                   echo "TEST_BINARY_FAIL=$bin exit=$status"
                 fi
-              done < "$WORKSPACE_ROOT/.testbins"
+              done < "$WORKSPACE_ROOT/termux-test-binaries.txt"
               test "$total" -gt 0
               echo "TERMUX_QEMU_TEST_BINARIES_TOTAL=$total"
               echo "TERMUX_QEMU_TEST_BINARIES_FAILED=$failed"
@@ -169,6 +169,6 @@ jobs:
             termux-qemu-tests.log
             termux-cross-compile.log
             termux-test-provenance.txt
-            .testbins
+            termux-test-binaries.txt
           if-no-files-found: warn
           retention-days: 30
