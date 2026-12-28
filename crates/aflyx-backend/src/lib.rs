@@ -69,39 +69,60 @@ pub async fn run_server(
 
 /// [`run_server`] that also returns the engine, so the CLI can call
 /// [`Engine::prepare_pty_handoff`] on service stop/restart.
+/// Initialize vendor backend services for an adapter that does not bind HTTP.
+///
+/// The supplied Engine must come from the canonical runtime composition root. This installs
+/// plugins, process services and durable schedulers exactly as the HTTP server does.
+pub async fn initialize(
+    engine: &Arc<Engine>,
+    opts: &aflyx_server::ServerOptions,
+) {
+    plugins::install(engine, opts);
+    engine.app.plugins.local.enable();
+    if engine.runner.is_some() {
+        engine.app.plugins.local.follow_rebuilds();
+    }
+    let pty = engine.persistent().await.clone();
+    engine.shell().attach_daemon(pty);
+}
+
+/// Start process-owned vendor background services for an adapter-only runtime.
+pub fn start_background_services(engine: &Arc<Engine>) {
+    start_v1_import(engine);
+    start_models_refresh(engine);
+    start_project_sweep(engine);
+    if let Some(runner) = &engine.runner {
+        runner.videos.run();
+    }
+    automations::start(engine);
+    workflow_scheduler::start(engine);
+    tokio::spawn(engine.app.search_build.clone().run());
+}
+
+/// Bind the HTTP server and mark it ready (the app is already built). Pass the core session
+/// runner to enable execution, the model catalog and integrations over its services (it is
+/// installed as the app's coordinator if no coordinator is set yet).
+pub async fn run_server(
+    app: Arc<App>,
+    runner: Option<Arc<aflyx_core::runner::Engine>>,
+    opts: aflyx_server::ServerOptions,
+) -> anyhow::Result<aflyx_server::RunningServer> {
+    Ok(start(app, runner, opts).await?.0)
+}
+
+/// [`run_server`] that also returns the engine, so the CLI can call
+/// [`Engine::prepare_pty_handoff`] on service stop/restart.
 pub async fn start(
     app: Arc<App>,
     runner: Option<Arc<aflyx_core::runner::Engine>>,
     opts: aflyx_server::ServerOptions,
 ) -> anyhow::Result<(aflyx_server::RunningServer, Arc<Engine>)> {
     let engine = engine(app, runner);
-    plugins::install(&engine, &opts);
-    // The LM Studio, Ollama and vLLM discovery plugins run in servers only.
-    engine.app.plugins.local.enable();
-    if engine.runner.is_some() {
-        // With the session runner a configuration change rebuilds the location's services right away.
-        engine.app.plugins.local.follow_rebuilds();
-    }
-    // Adopt an inherited persistent-PTY handoff at boot. Local shell commands run in the same daemon (when its
-    // binary is available), so the next server takes back the ones a restart handoff leaves running.
-    let pty = engine.persistent().await.clone();
-    engine.shell().attach_daemon(pty);
+    initialize(&engine, &opts).await;
     let server =
         aflyx_server::serve(engine.clone() as Arc<dyn aflyx_server::Backend>, opts).await?;
     server.set_ready();
-    start_v1_import(&engine);
-    start_models_refresh(&engine);
-    start_project_sweep(&engine);
-    // Durable video jobs: every server checks them, and the one holding the lease polls the running ones.
-    if let Some(runner) = &engine.runner {
-        runner.videos.run();
-    }
-    // Automations run from any server process (`service`, `serve` or `--standalone`); the table holds their state.
-    automations::start(&engine);
-    // Native workflows: interval/cron/startup/file_changed triggers run through the real runner.
-    workflow_scheduler::start(&engine);
-    // Likewise the one-time session search build, once a location has `sqlite_fts` on.
-    tokio::spawn(engine.app.search_build.clone().run());
+    start_background_services(&engine);
     Ok((server, engine))
 }
 
