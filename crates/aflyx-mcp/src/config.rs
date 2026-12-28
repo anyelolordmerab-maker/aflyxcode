@@ -335,18 +335,24 @@ impl ServerConfig {
                     .map(|headers| headers.keys().cloned().collect())
                     .unwrap_or_default();
                 header_names.sort();
+                let oauth = remote.oauth_config();
+                let oauth_client_id = oauth.as_ref().and_then(|oauth| oauth.client_id.clone());
+                let oauth_scope = oauth.as_ref().and_then(|oauth| oauth.scope.clone());
                 serde_json::json!({
                     "type": "remote",
                     "url": remote.url,
                     "headerNames": header_names,
                     "oauthDisabled": remote.oauth_disabled(),
-                    "oauthClientId": remote.oauth_config().and_then(|oauth| oauth.client_id.as_deref()),
-                    "oauthScope": remote.oauth_config().and_then(|oauth| oauth.scope.as_deref()),
+                    "oauthClientId": oauth_client_id,
+                    "oauthScope": oauth_scope,
                 })
             }
         };
         let bytes = serde_json::to_vec(&identity).unwrap_or_default();
-        hex::encode(Sha256::digest(bytes))
+        Sha256::digest(bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>()
     }
 
     pub fn disabled(&self) -> bool {
