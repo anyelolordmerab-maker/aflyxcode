@@ -32,6 +32,7 @@ pub mod sse;
 pub mod support;
 pub mod validate;
 pub mod webui;
+pub mod workflow_dispatch;
 
 pub use app::Status;
 pub use backend::*;
