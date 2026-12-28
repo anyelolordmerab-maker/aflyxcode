@@ -219,7 +219,7 @@ jobs:
           set -euo pipefail
           {
             echo "## Source references to OpenCode/legacy title markers (review, not blanket-fail)"
-            git grep -n -i -E 'opencode|OC[[:space:]]*\|' -- crates Cargo.toml README.md .github || true
+            git grep -n -i -E 'opencode|OC[[:space:]]*\|' -- crates Cargo.toml README.md || true
           } > dist/brand-source-audit.txt
           if command -v strings >/dev/null 2>&1 && test -s dist/aflyx; then
             strings dist/aflyx | grep -i -E 'opencode|OC[[:space:]]*\|' > dist/brand-binary-audit.txt || true
