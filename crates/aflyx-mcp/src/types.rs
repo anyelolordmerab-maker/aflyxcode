@@ -126,6 +126,8 @@ pub struct ResourceContent {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Tool {
     pub server: String,
+    /// Fingerprint of the non-secret server configuration that produced this tool.
+    pub server_identity: String,
     pub name: String,
     pub description: Option<String>,
     pub input_schema: Option<Value>,
@@ -138,12 +140,14 @@ pub struct Tool {
 impl Tool {
     pub(crate) fn from_raw(
         server: &str,
+        server_identity: &str,
         codemode: Option<bool>,
         raw: Map<String, Value>,
     ) -> Option<Self> {
         let name = raw.get("name")?.as_str()?.to_string();
         Some(Self {
             server: server.to_string(),
+            server_identity: server_identity.to_string(),
             name,
             description: raw
                 .get("description")
