@@ -568,14 +568,14 @@ fn apply_with_mode(name: &str, replace: bool) -> anyhow::Result<Translation> {
             write_mcp_server(&config, name, server_name, command, args, replace)?;
         }
         Translation::Skill {
-            name,
+            name: skill_name,
             description,
             handler,
         } => {
             write_skill(
                 config.parent().unwrap_or(&config_root),
                 name,
-                name,
+                skill_name,
                 description,
                 handler,
                 replace,
