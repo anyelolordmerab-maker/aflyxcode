@@ -178,6 +178,20 @@ jobs:
               echo "CLI_VERSION_AND_HELP=PASS"
             ' | tee dist/bionic-cli-smoke.txt
 
+      - name: Reject unexpected OpenCode product branding in CLI help
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          text = Path("dist/bionic-cli-smoke.txt").read_text(errors="replace")
+          text = re.sub(r"OpenCode\\s+(Zen|Go)", "", text, flags=re.IGNORECASE)
+          if re.search(r"OpenCode", text, flags=re.IGNORECASE):
+              raise SystemExit("Unexpected OpenCode product branding in CLI output")
+          print("CLI_PRODUCT_BRANDING=PASS")
+          PY
+
       - name: Run TUI startup and terminal interaction in a real PTY
         shell: bash
         run: |
@@ -195,7 +209,7 @@ jobs:
           set -euo pipefail
           {
             echo "## Source references to OpenCode (review, not blanket-fail)"
-            git grep -n -i 'opencode' -- crates/aflyx-cli crates/aflyx-tui || true
+            git grep -n -i 'opencode' -- crates Cargo.toml README.md .github || true
           } > dist/brand-source-audit.txt
           if command -v strings >/dev/null 2>&1 && test -s dist/aflyx; then
             strings dist/aflyx | grep -i 'opencode' > dist/brand-binary-audit.txt || true
