@@ -178,7 +178,7 @@ pub async fn serve_stdio(root: PathBuf) -> anyhow::Result<()> {
     let engine = Engine::with_runner(runtime.runner.clone());
     let server = AflyxMcp::new(root, engine)?.serve(stdio()).await?;
     let result = server.waiting().await;
-    Runtime::shutdown(&runtime).await;
+    aflyx_runtime::shutdown(&runtime).await;
     result?;
     Ok(())
 }
