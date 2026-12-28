@@ -794,6 +794,24 @@ mod tests {
     }
 
     #[test]
+    fn stable_skill_file_reader_uses_verified_regular_file_handles() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        let file = root.join("safe.txt");
+        std::fs::write(&file, "verified bytes").unwrap();
+        assert_eq!(read_skill_file_stable(root, &file).unwrap(), b"verified bytes");
+        #[cfg(unix)]
+        {
+            let outside = tempfile::tempdir().unwrap();
+            let secret = outside.path().join("secret.txt");
+            std::fs::write(&secret, "outside").unwrap();
+            let link = root.join("link.txt");
+            std::os::unix::fs::symlink(&secret, &link).unwrap();
+            assert!(read_skill_file_stable(root, &link).is_err());
+        }
+    }
+
+    #[test]
     fn rejects_traversal_and_symlinks() {
         let directory = tempfile::tempdir().unwrap();
         let root = directory.path().join("skill");
