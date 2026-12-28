@@ -1,0 +1,230 @@
+name: elf-functional-audit
+
+# Una sola auditoría consolidada, manual y reproducible.
+# No se ejecuta en push, pull_request ni por calendario.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Rama o SHA exacto que se auditará"
+        required: true
+        default: work/b0-runtime-unification-2026-12-27
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aflyx-elf-functional-audit
+  cancel-in-progress: false
+
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  CARGO_PROFILE_RELEASE_DEBUG: "0"
+  CARGO_BUILD_JOBS: "2"
+  ANDROID_TARGET: aarch64-linux-android
+  ANDROID_API: "24"
+  ANDROID_NDK_VERSION: 27.2.12479018
+
+jobs:
+  audit:
+    name: Host suites + exact Android ELF + Bionic/QEMU
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - name: Checkout audited ref
+        uses: actions/checkout@v7
+        with:
+          ref: \${{ inputs.ref }}
+          fetch-depth: 1
+
+      - name: Install stable Rust and Android target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+          components: rustfmt
+
+      - name: Restore Cargo cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: aflyx-elf-functional-audit
+          save-if: true
+          cache-on-failure: true
+
+      - name: Record audited revision and toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          {
+            echo "## Audit provenance"
+            echo "- Commit: $(git rev-parse HEAD)"
+            echo "- Ref input: \${{ inputs.ref }}"
+            echo "- Rust: $(rustc --version)"
+            echo "- Cargo: $(cargo --version)"
+            echo "- Host: $(uname -a)"
+          } | tee dist/provenance.md
+
+      - name: Formatting gate
+        run: cargo fmt --all --check
+
+      - name: Run product host test suites once
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Una invocación Cargo y un solo runner: comparte compilaciones entre
+          # CLI/TUI/runtime/server/tools/MCP/plugins/orchestration.
+          timeout -k 15s 75m cargo test --locked --all-targets \\
+            -p aflyx-cli \\
+            -p aflyx-tui \\
+            -p aflyx-runtime \\
+            -p aflyx-server \\
+            -p aflyx-tools \\
+            -p aflyx-mcp \\
+            -p aflyx-plugin \\
+            -p aflyx-orchestration
+
+      - name: Install pinned Android NDK and API 28 Bionic system image
+        uses: android-actions/setup-android@v3
+
+      - name: Provision exact NDK and Android system image
+        shell: bash
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager --install \\
+            "ndk;\${ANDROID_NDK_VERSION}" \\
+            "system-images;android-28;google_apis;arm64-v8a"
+          NDK="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION"
+          TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          test -x "$TOOLCHAIN/aarch64-linux-android\${ANDROID_API}-clang"
+          {
+            echo "ANDROID_NDK_HOME=$NDK"
+            echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$TOOLCHAIN/aarch64-linux-android\${ANDROID_API}-clang"
+            echo "CC_aarch64_linux_android=$TOOLCHAIN/aarch64-linux-android\${ANDROID_API}-clang"
+            echo "AR_aarch64_linux_android=$TOOLCHAIN/llvm-ar"
+          } >> "$GITHUB_ENV"
+
+      - name: Build the one vendor-backed release executable
+        shell: bash
+        run: |
+          set -euo pipefail
+          # No se compila el paquete raíz legacy ni aflyxd.
+          cargo build --locked --release -p aflyx-cli --bin aflyx_cli --target "$ANDROID_TARGET"
+          install -D -m 0755 "target/$ANDROID_TARGET/release/aflyx_cli" dist/aflyx
+
+      - name: Audit ELF headers, ABI, interpreter, dependencies and digest
+        shell: bash
+        run: |
+          set -euo pipefail
+          ELF=dist/aflyx
+          file "$ELF" | tee dist/elf-file.txt
+          readelf -h "$ELF" | tee dist/elf-header.txt
+          readelf -l "$ELF" | tee dist/elf-program-headers.txt
+          readelf -d "$ELF" | tee dist/elf-dynamic.txt
+          grep -q 'ELF 64-bit' dist/elf-file.txt
+          grep -q 'AArch64' dist/elf-file.txt
+          grep -q 'DYN (Position-Independent Executable file)' dist/elf-header.txt
+          grep -q '/system/bin/linker64' dist/elf-program-headers.txt
+          if grep -Eqi 'libc\\.so\\.6|GLIBC_[0-9]' dist/elf-dynamic.txt; then
+            echo "::error::Se detectó una dependencia glibc en el ELF Android"
+            exit 1
+          fi
+          sha256sum "$ELF" | tee dist/SHA256SUMS
+          {
+            echo "## ELF acceptance"
+            echo "- ELF64 / AArch64: PASS"
+            echo "- PIE (ET_DYN): PASS"
+            echo "- Bionic interpreter /system/bin/linker64: PASS"
+            echo "- glibc dependency scan: PASS"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Install QEMU binfmt and extract Android 9 system runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm --privileged aptman/qus -s -- -p aarch64 arm
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq android-sdk-libsparse-utils e2fsprogs
+          SYSTEM_IMAGE="$ANDROID_HOME/system-images/android-28/google_apis/arm64-v8a/system.img"
+          test -s "$SYSTEM_IMAGE"
+          mkdir -p "$RUNNER_TEMP/android-system"
+          if file "$SYSTEM_IMAGE" | grep -q 'Android sparse image'; then
+            simg2img "$SYSTEM_IMAGE" "$RUNNER_TEMP/system.raw"
+            SYSTEM_RAW="$RUNNER_TEMP/system.raw"
+          else
+            SYSTEM_RAW="$SYSTEM_IMAGE"
+          fi
+          sudo mount -o loop,ro "$SYSTEM_RAW" "$RUNNER_TEMP/android-system"
+          test -x "$RUNNER_TEMP/android-system/bin/linker64"
+          test -s "$RUNNER_TEMP/android-system/lib64/libc.so"
+          echo "ANDROID_SYSTEM_ROOT=$RUNNER_TEMP/android-system" >> "$GITHUB_ENV"
+
+      - name: Execute the exact release ELF in Termux ARM64 under QEMU
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm --privileged --platform linux/arm64 \\
+            -v "$PWD/dist:/audit:ro" \\
+            -v "$ANDROID_SYSTEM_ROOT:/system:ro" \\
+            -e LD_LIBRARY_PATH=/system/lib64:/data/data/com.termux/files/usr/lib \\
+            termux/termux-docker:aarch64 \\
+            bash -lc '
+              set -euo pipefail
+              test -x /system/bin/linker64
+              /audit/aflyx --version 2>&1 | tee /tmp/aflyx-version.txt
+              /audit/aflyx --help 2>&1 | tee /tmp/aflyx-help.txt
+              grep -Eiq "aflyx" /tmp/aflyx-version.txt
+              grep -Eiq "usage|commands|aflyx" /tmp/aflyx-help.txt
+              echo "CLI_VERSION_AND_HELP=PASS"
+            ' | tee dist/bionic-cli-smoke.txt
+
+      - name: Run TUI startup and terminal interaction in a real PTY
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/elf-pty-smoke.py \\
+            --image termux/termux-docker:aarch64 \\
+            --binary "$PWD/dist/aflyx" \\
+            --system-root "$ANDROID_SYSTEM_ROOT" \\
+            --output dist/tui-pty-smoke.txt
+
+      - name: Source and binary brand inventory
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            echo "## Source references to OpenCode (review, not blanket-fail)"
+            git grep -n -i 'opencode' -- crates/aflyx-cli crates/aflyx-tui || true
+          } > dist/brand-source-audit.txt
+          if command -v strings >/dev/null 2>&1 && test -s dist/aflyx; then
+            strings dist/aflyx | grep -i 'opencode' > dist/brand-binary-audit.txt || true
+          else
+            : > dist/brand-binary-audit.txt
+          fi
+          {
+            echo "## Brand inventory"
+            echo "- Source matches: $(wc -l < dist/brand-source-audit.txt)"
+            echo "- Binary matches: $(wc -l < dist/brand-binary-audit.txt)"
+            echo "- Provider names (OpenCode Zen/Go) and legal attribution require contextual review; they are not automatically treated as product branding."
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish audit evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aflyx-elf-functional-audit-\${{ github.run_id }}
+          path: dist/
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Unmount Android system image
+        if: always()
+        shell: bash
+        run: |
+          if mountpoint -q "$RUNNER_TEMP/android-system"; then
+            sudo umount "$RUNNER_TEMP/android-system"
+          fi
