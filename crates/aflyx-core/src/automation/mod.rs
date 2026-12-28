@@ -644,6 +644,8 @@ pub struct Automations {
     /// Shell and code runs in progress in this process, by automation (`inflight`, 2.4.6, #68521). Counted, because a
     /// timer slot can start before the previous command exits.
     inflight: Arc<Mutex<HashMap<String, usize>>>,
+    /// Serialize unattended shell commands so a previous process cannot overlap a later automation run.
+    shell_lock: Arc<tokio::sync::Mutex<()>>,
 }
 
 /// One run counted in [`Automations::inflight`] until dropped (`running(id, effect)`'s release).
@@ -704,6 +706,7 @@ impl Automations {
             watches: Mutex::new(HashMap::new()),
             this: this.clone(),
             inflight: Arc::default(),
+            shell_lock: Arc::new(tokio::sync::Mutex::new(())),
         })
     }
 
@@ -1325,7 +1328,9 @@ impl Automations {
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_string();
-        // Running from launch until the command exits and its result is recorded.
+        // The vendor scheduler may otherwise launch another shell while this one is still running.
+        // Keep the lock in the completion task so the next unattended shell starts only after this run settles.
+        let shell_guard = self.shell_lock.clone().lock_owned().await;
         let running = self.running(&row.id);
         let started = shell::start(self, &owner, &row.project_id, &command, &row.directory).await;
         if matches!(started, Err(AutomationError::DirectoryNotFound(_))) {
@@ -1344,6 +1349,7 @@ impl Automations {
         let id = row.id.clone();
         let this = self.this.clone();
         let finish = async move {
+            let _shell_guard = shell_guard;
             let _running = running;
             let (output, fired) = match started {
                 Ok(started) => started.wait().await,
