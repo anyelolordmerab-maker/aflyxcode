@@ -572,3 +572,35 @@ La auditoría está completada, pero la migración del servidor MCP **no está i
 Para cerrar esta parte hace falta implementar y cablear el adaptador entrante en la composición de `aflyx-runtime`/`aflyx-backend`, exponer el ciclo de vida STDIO de forma compatible con la instancia runtime y migrar cada tool con su contrato y autorización. Después se podrán retirar `mcp.rs`, `local_automation::execute` y el acceso MCP a las tablas legacy cuando no tengan otros consumidores.
 
 No se ejecutaron builds, tests, benchmarks, CI ni workflows durante esta auditoría.
+
+
+### B0.10 — Auditoría de autoridad de seguridad
+
+#### Hallazgos comprobados
+
+- La política HTTP legacy de `crates/aflyx/src/policy.rs` se describe a sí misma como un bearer token local de usuario único; `AFLYX_API_SCOPES` es un gate grueso de capacidades, no RBAC multiusuario. Sus scopes por defecto incluyen `tools:run`, y el comodín `*` expande los scopes conocidos. No debe convertirse en la autoridad final de seguridad.
+- El servidor vendor `aflyx-server::auth::Auth` autentica con Basic y tokens de sesión firmados, además de mecanismos separados de pairing/tickets. Es autenticación de acceso al servidor; por sí sola no concede permisos de herramienta ni representa Zero Trust completo.
+- `aflyx-core::permission` evalúa reglas por acción/recurso, combina reglas del agente y sesión, aplica decisiones guardadas de proyecto y por defecto produce `Ask` cuando no hay regla aplicable. Las reglas explícitas de agente pueden permitir o denegar; un agente inexistente recibe deny-all.
+- Las aprobaciones `Always` guardadas por el sistema vendor pertenecen al dominio de permisos por proyecto. No se deben importar decisiones históricas legacy como grants permanentes sin revisión y correspondencia exacta de acción/recurso.
+- `aflyx-sandbox` proporciona confinamiento de workspace, scratch por ejecución, entorno mínimo y backends de aislamiento detectados. La disponibilidad real de bubblewrap/Landlock/seccomp varía por plataforma; el nombre del backend o una detección de capacidades no prueba que cada proceso esté aislado en todos los targets.
+- `aflyx-server::security` expone política de sandbox, integridad, capacidades detectadas y auditoría; esto no sustituye la autorización efectiva que debe ocurrir en cada operación.
+
+#### Decisión de autoridad
+
+1. Autenticación de servidor: `aflyx-server::auth` y los mecanismos de pairing/tickets vendor.
+2. Autorización de acciones: `aflyx-core::Permissions`, reglas de agente/sesión/proyecto y evaluación de políticas vendor.
+3. Confinamiento: `aflyx-sandbox`, con detección de capacidades y fallo cerrado cuando una operación exige aislamiento no disponible.
+4. Autorización de extensiones: host/lifecycle de plugins y revisión explícita de permisos; MCP, workflows y automatizaciones no pueden saltarse las capas anteriores.
+5. Auditoría: decisiones, actor, recurso, resultado y procedencia sin registrar secretos ni contenido sensible innecesario.
+
+Los scopes legacy pueden sobrevivir temporalmente como una capa de compatibilidad adicional, pero no pueden ampliar permisos vendor ni convertir un endpoint en una ejecución autorizada. Un token válido nunca equivale a permiso para cualquier herramienta, directorio o proceso.
+
+#### Gaps que bloquean el cierre de B0
+
+- Revisar endpoint por endpoint que la autenticación y autorización vendor se apliquen también a las rutas Aflyx añadidas al router, no solo a las rutas generadas por el vendor.
+- Comprobar que los adaptadores MCP y workflow utilicen el mismo contexto de identidad, Location, permisos y sandbox que el backend.
+- Unificar la política legacy bearer/scopes sin ampliar privilegios ni dejar rutas sin protección.
+- Definir perfiles de aislamiento por capacidad real de Linux/Android; si una acción exige un backend ausente, denegarla en lugar de degradar silenciosamente.
+- Añadir pruebas de autorización negativa, path traversal/symlinks, abuso de plugins/MCP, secretos en logs y operaciones concurrentes durante la validación consolidada autorizada.
+
+Esta sección es auditoría de arquitectura y criterio de aceptación; no declara completada la integración Zero Trust ni reemplaza la revisión de cada handler.
