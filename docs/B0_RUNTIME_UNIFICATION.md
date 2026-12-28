@@ -697,4 +697,4 @@ Se integraron al executor vendor las garantías de seguridad verificables del ex
 - Se conserva el límite de salida vendor (configuración de líneas/bytes).
 - Los comandos shell unattended se serializan dentro de una instancia de Automations. Tras esperar el lock, se vuelve a leer la fila y se omite la ejecución si fue pausada, eliminada, editada o ya avanzó.
 
-Pendiente: un lock durable compartido por procesos para invocaciones manuales concurrentes y la política explícita de pausa/recuperación después de fallos. El scheduler vendor ya usa su lease de líder para las ejecuciones programadas; el lock nuevo no se debe describir como lock global entre procesos.
+Pendiente: un lock durable compartido por procesos para invocaciones manuales concurrentes. El scheduler vendor ya usa su lease de líder para las ejecuciones programadas; el lock nuevo serializa shell unattended dentro de una instancia, no es un lock global entre procesos.
