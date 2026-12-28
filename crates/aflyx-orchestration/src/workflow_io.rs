@@ -61,8 +61,8 @@ pub fn import_yaml(
         yaml.len() <= MAX_BUNDLE_BYTES,
         "workflow bundle exceeds {MAX_BUNDLE_BYTES} bytes"
     );
-    let bundle: RawWorkflowBundle =
-        serde_yaml::from_str(yaml).map_err(|error| anyhow::anyhow!("invalid YAML bundle: {error}"))?;
+    let bundle: RawWorkflowBundle = serde_yaml::from_str(yaml)
+        .map_err(|error| anyhow::anyhow!("invalid YAML bundle: {error}"))?;
     anyhow::ensure!(
         matches!(bundle.version, 1 | 2),
         "unsupported workflow bundle version: {}",
