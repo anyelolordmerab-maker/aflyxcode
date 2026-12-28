@@ -74,15 +74,17 @@ pub fn import_yaml(
     );
 
     let existing = list_workflows(db)?;
-    let mut known = existing
-        .into_iter()
-        .map(|workflow| {
-            (
-                (workflow.directory, spec_hash(&workflow.spec)),
-                workflow.id,
-            )
-        })
-        .collect::<std::collections::HashMap<_, _>>();
+    let mut known = std::collections::HashMap::new();
+    for workflow in existing {
+        let hash = match WorkflowSpec::parse(&workflow.spec) {
+            Ok(mut spec) => {
+                spec.enabled = false;
+                spec_hash(&serde_json::to_string(&spec)?)
+            }
+            Err(_) => spec_hash(&workflow.spec),
+        };
+        known.insert((workflow.directory, hash), workflow.id);
+    }
     let mut imported = Vec::with_capacity(bundle.workflows.len());
     for (index, raw) in bundle.workflows.into_iter().enumerate() {
         let mut spec: WorkflowSpec = serde_yaml::from_value(raw)
