@@ -140,8 +140,8 @@ fn confined_directory(root: &Path, shown: &str) -> Result<PathBuf, ApiError> {
     Ok(directory)
 }
 
-/// Opens the directory first and enumerates through the stable descriptor path on Linux/Android.
-/// This avoids re-resolving a user-controlled pathname after the confinement check.
+/// Opens the directory first and enumerates through a stable descriptor path on Unix. Windows
+/// verifies file identity before and after enumeration; unsupported targets fail closed.
 fn read_directory_confined(
     root: &Path,
     directory: &Path,
