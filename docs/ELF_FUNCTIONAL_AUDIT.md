@@ -34,9 +34,9 @@ Se ejecuta por workflow_dispatch con rama o SHA explícito, o una sola vez cuand
 
 ## Workflow ARM64 ampliado: termux-tests.yml
 
-Es un workflow manual separado. Cross-compila los ejecutables de test de todos los paquetes del workspace excepto el paquete raíz legacy aflyx, genera una lista explícita de ejecutables y los ejecuta secuencialmente en termux/termux-docker:aarch64 bajo QEMU/Bionic.
+Es un workflow reutilizable llamado como job final por elf-audit.yml, dentro del mismo Run ID. Cross-compila los ejecutables de test de todos los paquetes del workspace excepto el paquete raíz legacy aflyx, genera una lista explícita de ejecutables y los ejecuta secuencialmente en termux/termux-docker:aarch64 bajo QEMU/Bionic.
 
-Esta suite es más amplia y más costosa que el smoke test del ELF. No reconstruye el binario de producto ni sustituye el workflow principal. Se mantiene separada para que el gate principal no pague el coste de compilar y ejecutar cada test harness ARM64.
+Esta suite es más amplia y más costosa que el smoke test del ELF. No reconstruye el binario de producto; se ejecuta después de que el ELF haya superado sus gates, para no pagar el coste ARM64 cuando falla una fase anterior.
 
 ## Shell y herramientas
 
@@ -46,8 +46,8 @@ Estas pruebas se ejecutan en host en elf-audit.yml y, si el test harness cruza c
 
 ## Optimización de coste y duración
 
-- La auditoría principal solo corre por dispatch manual o por la transición explícita del PR B0 a Ready for review; termux-tests es manual. Ningún push ni synchronize consume Actions.
-- La auditoría principal usa un único job y una sola invocación de pruebas host para compartir compilaciones.
+- La ejecución completa solo corre por dispatch manual o por la transición explícita del PR B0 a Ready for review. Ningún push ni synchronize consume Actions.
+- El build/ELF/CLI/TUI corre en un job; el job QEMU reutilizable depende de su éxito. Cada job hace una sola invocación Cargo para sus suites y comparten la caché Rust/NDK.
 - El build Android release ocurre una vez; el mismo archivo se inspecciona y ejecuta.
 - Swatinem/rust-cache conserva dependencias y artefactos entre ejecuciones.
 - actions/cache conserva el NDK 27.2.12479018 por versión; sdkmanager solo lo descarga si falta el linker esperado.
