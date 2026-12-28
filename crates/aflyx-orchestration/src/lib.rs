@@ -17,3 +17,4 @@ pub mod spec;
 pub mod tasks;
 pub mod vector;
 pub mod workflows;
+pub mod workflow_io;
