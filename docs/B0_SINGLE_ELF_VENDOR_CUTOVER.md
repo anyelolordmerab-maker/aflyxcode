@@ -50,12 +50,13 @@ La petición de build del vendor antes de borrar legacy se interpreta como una *
 
 No se borrará ningún módulo mientras tenga referencias de compilación, comandos activos, rutas API no migradas o datos sin estrategia semántica. La retirada se hace por grupos completos y verificables, no mediante borrado masivo de `crates/aflyx/src`.
 
-## Ejecución automática y evidencia pendiente
+## Auditoría automatizada y evidencia
 
-`.github/workflows/vendor-elf.yml` está configurado para compilar `aflyx-cli --bin aflyx_cli` como ELF Android ARM64/Bionic de línea base **automáticamente cuando el PR B0 salga del estado draft y pase a ready for review**. El archivo de salida se publica como `aflyx` para facilitar su instalación, pero el artefacto se identifica explícitamente como baseline vendor. El workflow escucha únicamente el evento `pull_request.ready_for_review`, filtra la rama `work/b0-runtime-unification-2026-12-27` y no se dispara por push ni por cada actualización del PR. Así se evita consumir minutos de Actions durante la implementación.
+El workflow anterior vendor-elf.yml se retira porque tenía un disparador push condicionado por paths y solo compilaba el CLI. La auditoría única y canónica pasa a ser .github/workflows/elf-audit.yml, exclusivamente manual mediante workflow_dispatch.
 
-El PR B0 continúa en draft mientras el bloque no esté completo. Por eso **todavía no se ha ejecutado el workflow ni se ha producido un ELF**. Cuando B0 esté terminado y el PR se marque ready for review, GitHub iniciará automáticamente el build y publicará el artifact `aflyx-vendor-baseline-android-arm64-bionic-elf`; no habrá que pulsar `Run workflow`. Esta prueba de línea base no sustituye la validación final consolidada del producto único.
+La auditoría consolida formato, suites de pruebas de los paquetes vendor integrados, un único build release Android ARM64, inspección ELF, ejecución del mismo archivo en Termux/Bionic bajo QEMU, smoke tests de CLI, arranque TUI en PTY e inventario de marca. El procedimiento, las limitaciones y los criterios de aceptación están descritos en [ELF_FUNCTIONAL_AUDIT.md](ELF_FUNCTIONAL_AUDIT.md).
 
+No se dispara por push ni por actualizaciones del PR, no compila el workspace completo y no vuelve a compilar el binario para la fase de ejecución. La prueba QEMU no sustituye el gate de dispositivo físico Termux. El PR B0 permanece Draft hasta completar los bloqueos arquitectónicos y la validación correspondiente.
 
 ## Actualización de implementación (28-12-2026)
 
