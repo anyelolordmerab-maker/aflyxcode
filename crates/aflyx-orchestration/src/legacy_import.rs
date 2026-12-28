@@ -874,3 +874,56 @@ pub fn import_legacy_session_environments(
         (Ok(_), Err(error)) => Err(error.into()),
     }
 }
+
+
+#[cfg(test)]
+mod session_environment_import_tests {
+    use super::*;
+    use rusqlite::Connection;
+    use std::collections::HashMap;
+
+    #[test]
+    fn imports_valid_rows_once_and_never_overwrites_vendor_values() {
+        let directory = tempfile::tempdir().unwrap();
+        let source = directory.path().join("legacy.sqlite");
+        let connection = Connection::open(&source).unwrap();
+        connection.execute_batch(
+            "CREATE TABLE session_environment (
+                session_id TEXT PRIMARY KEY,
+                value TEXT NOT NULL,
+                updated_at INTEGER NOT NULL
+            );
+            INSERT INTO session_environment VALUES
+                ('ses-vendor-wins', '{\"LEGACY\":\"old\"}', 10),
+                ('ses-import', '{\"PATH\":\"/legacy/bin\"}', 11),
+                ('ses-invalid', 'not-json', 12);",
+        ).unwrap();
+        drop(connection);
+
+        let destination = Database::memory().unwrap();
+        destination.session_environment_set(
+            "ses-vendor-wins",
+            &HashMap::from([("VENDOR".to_string(), "current".to_string())]),
+        ).unwrap();
+
+        let report = import_legacy_session_environments(&destination, &source).unwrap();
+        assert_eq!(report.environments_imported, 1);
+        assert_eq!(report.invalid_rows, 1);
+        assert_eq!(report.preserved_existing, 1);
+        assert!(!report.already_imported);
+        assert_eq!(
+            destination.session_environment_get("ses-vendor-wins").unwrap(),
+            Some(HashMap::from([("VENDOR".to_string(), "current".to_string())]))
+        );
+        assert_eq!(
+            destination.session_environment_get("ses-import").unwrap(),
+            Some(HashMap::from([("PATH".to_string(), "/legacy/bin".to_string())]))
+        );
+        assert_eq!(destination.session_environment_get("ses-invalid").unwrap(), None);
+
+        let repeated = import_legacy_session_environments(&destination, &source).unwrap();
+        assert!(repeated.already_imported);
+        assert_eq!(repeated.environments_imported, 1);
+        assert_eq!(repeated.invalid_rows, 1);
+    }
+}
