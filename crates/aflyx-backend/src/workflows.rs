@@ -614,3 +614,18 @@ pub(crate) fn classify_tool_run(
         ),
     }
 }
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn termux_api_actions_require_an_exact_workspace_allowlist() {
+        let directory = tempfile::tempdir().unwrap();
+        let sandbox = Sandbox::for_workspace(directory.path()).unwrap();
+        let action = Action::TermuxApi {
+            command: "termux-toast".to_string(),
+            args: vec!["hello".to_string()],
+        };
+        assert!(build_invocation(&action, directory.path(), &sandbox).is_err());
+    }
+}
