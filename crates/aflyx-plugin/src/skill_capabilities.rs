@@ -443,6 +443,7 @@ pub fn tool_registrations(
         .map(|tool| {
             Ok(ToolRegistration {
                 name: namespaced(&capabilities.skill_id, &tool.name)?,
+                tool_name: tool.name.clone(),
                 description: format!("[{}] {}", capabilities.skill_id, tool.description),
                 parameters: tool.input_schema.clone(),
                 handler: tool.handler.clone(),
