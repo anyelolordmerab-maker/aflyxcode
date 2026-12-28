@@ -409,3 +409,85 @@ La inspección de call sites confirma que los dos schedulers legacy no son módu
 7. Actualizar CLI/TUI/API y verificar que no queda ningún caller de Store legacy, RuntimeLock legacy, AutomationEngine legacy ni loop local antes de retirar esos módulos/tablas.
 
 No se ha hecho aún la retirada, adaptación ni migración de estas rutas. Este apartado documenta el grafo observado y el riesgo, no afirma paridad funcional.
+
+### B0.6.2 — Consumidores reales, contratos HTTP/CLI/MCP y brechas de compatibilidad
+
+#### Call sites y rutas observadas
+
+| Superficie | Implementación actual observada | Consecuencia |
+|---|---|---|
+| aflyx legacy HTTP /v1/local/workflows | server.rs local_workflow_* → Store legacy + local_automation::execute | Ejecuta el motor lineal antiguo directamente |
+| aflyx legacy HTTP /v1/automations | create_automation / approve_automation → AutomationEngine | Proceso argv periódico; no usa Automation vendor |
+| Compatibilidad OpenCode /api/experimental/automation | GET y GET /list leen list_local_workflows; POST devuelve 400; POST /{id}/run llama AutomationEngine::run_by_id | Contrato internamente inconsistente: lista workflows, pero run busca jobs de AutomationEngine. No es paridad con Automation vendor |
+| CLI legacy workflows/create/validate/approve/workflow-run/disable/runs | cli.rs usa ApiClient y rutas /v1/local/workflows/* | Los comandos dependen del wire contract legacy y hoy se dirigen al adaptador /v1 |
+| Import/export YAML | workflows_io.rs serializa WorkflowSpec lineal antiguo | La importación debe validar cada acción y mantener importaciones pendientes/no aprobadas |
+| MCP stdio | mcp::serve_stdio abre un Store::open(db) independiente; local_workflow_run ejecuta local_automation::execute directamente | Es un segundo entrypoint de ejecución que puede compartir archivo SQLite, pero no App, Engine, policy broker ni scheduler vendor |
+| Skills | skill_layer::load_workflows lee YAML y parsea local_automation::WorkflowSpec | Las skills también son consumidor del formato antiguo; no basta con migrar HTTP/CLI |
+| Runtime vendor | aflyx_backend::automations::start conecta el Prompter y arranca aflyx_core::automation::Automations::run | Es el scheduler vendor independiente y debe tener un único owner en el proceso |
+
+El aflyx-server::orchestration ya expone adaptadores /v1/local/workflows sobre aflyx-orchestration::workflows, y convierte timestamps del dominio vendor (milisegundos) a segundos en la respuesta legacy. legacy_create_workflow parsea el body como aflyx_orchestration::spec::WorkflowSpec y crea el registro no aprobado. Esto es una migración de ruta y almacenamiento, no prueba de paridad de ejecución de todas las acciones ni migración de las definiciones de la DB antigua.
+
+#### Diferencias del formato WorkflowSpec
+
+El formato viejo aflyx::local_automation::WorkflowSpec y el formato aflyx-orchestration::spec::WorkflowSpec comparten los campos principales name, trigger, actions, max_runtime_seconds, enabled, y variantes de trigger/action con nombres compatibles. El formato nuevo amplía el contrato con graph, vars y secrets, y nuevas acciones (Tool, MoveFile, DeleteFile, Glob, Template, Git, HttpRequest, AgentPrompt, Lsp, Memory*, Task*, Transform, Notify, SubWorkflow y Codemode).
+
+Pero la compatibilidad de serde no basta:
+- El validador antiguo aplica allowed_executables y allowed_termux_commands de configuración; el validador de aflyx-orchestration::spec hace validaciones estructurales y de seguridad estática, pero no recibe esas allowlists. La ruta legacy_create_workflow observada llama al parser nuevo sin aplicar RuntimePolicy antiguo. Antes de activar ejecución, debe existir una política runtime del Engine que autorice cada acción; no aceptar el allowlist histórico como sustituto ni dar por segura la ausencia de esa comprobación.
+- El nuevo Action::TermuxApi valida sintaxis y límites, pero el esquema por sí solo no demuestra que haya un executor de Termux ni una allowlist por comando. Mantenerlo bloqueado hasta verificar el dispatcher y permisos reales.
+- Process conserva program, args, cwd y timeout en el formato, pero no debe ejecutarse directamente por el parser ni saltarse las capacidades de proceso del Engine.
+- El Trigger::FileChanged nuevo tiene polling/fingerprint persistido en aflyx-orchestration::workflows; es una ruta de migración potencial, no el mismo algoritmo del antiguo Store hasta comparar baseline, symlinks, TOCTOU, cambios durante ejecución, límites de lectura y recuperación.
+- Startup, interval y cron tienen representación nueva. La activación y el cálculo de next_run_at del dominio nuevo usan milisegundos; el wire legacy expone segundos. Convertir en el borde una sola vez, con pruebas de overflow y timezone, sin mezclar unidades en DB.
+- El trigger event de Automation vendor es un evento push MCP con cursor de servidor; el Trigger::Event del Workflow Engine Aflyx es un topic del bus interno. No son equivalentes.
+- El trigger FileChanged de Workflow Engine Aflyx no es un watch MCP. El trigger Webhook requiere su token y ruta autenticada. No colapsar estos tres mecanismos.
+
+#### Riesgos y restricciones del executor
+
+No convertir AutomationEngine antiguo a Automation vendor shell automáticamente. El código de aflyx-core::automation::shell documenta y aplica un contrato deliberadamente diferente:
+- El comando se autoriza al crear la automatización con reglas once; los runs no vuelven a pedir permiso.
+- ShellInvocation.timeout se fija explícitamente a 0 (sin timeout).
+- El scheduler avanza al lanzar el proceso, no al finalizarlo; una ejecución lenta puede solaparse con el siguiente slot/evento.
+- El entorno de ejecución se toma de App.environments si hay mapa para la sesión; si no, hace fallback a std::env::vars() completo, más variables de terminal. Esto no es equivalente a env_clear() + allowlist de nueve variables del proceso antiguo.
+- La espera del resultado detiene el proceso si se cancela al destruir el guard, pero no establece un deadline normal de ejecución.
+
+El Automation vendor code sí tiene otro contrato: escaneo estático de herramientas/capacidades al crear, aprobación puntual, ejecución Code Mode con timeout de 30 s y salida máxima de 32 KiB; las herramientas ejecutadas usan reglas unattended estrechas y ciertas herramientas están prohibidas. Es útil para programas de automatización, pero no equivale a proceso argv, ni a secuencia lineal de acciones.
+
+La acción prompt vendor usa Session API, target session/subagent, admission, delivery steer y wake. Su intervalo mínimo es 1 minuto; code exige 15 segundos mínimo. La Automation antigua acepta intervalos desde 5 segundos. El formato every del vendor no puede representar sin pérdida todos los intervalos antiguos de 5–59 s.
+
+#### Contrato de tiempos y salidas
+
+- Legacy AutomationEngine y local workflows usan Unix seconds en columnas/JSON legacy (created_at, started_at, next_run_at, first_run_at).
+- Aflyx Workflow Engine y vendor Automation usan epoch milliseconds internamente/para sus objetos info; el adaptador /v1/local/workflows convierte a seconds. Mantener explícita esta conversión en un solo límite.
+- Legacy process Automation guarda exit_code, stdout y stderr separados. Legacy local workflow guarda resultados por acción (kind, success, exit_code, stdout, stderr, elapsed_ms) y stop-on-first-failure. Vendor Automation shell guarda un last_output acotado y last_outcome, y se solapa por diseño; vendor code guarda estado, output limitado y handoff a sesión. No convertir estas salidas en un único campo sin una capa de compatibilidad.
+- El adaptador de Workflow Engine cambia timestamps a segundos en respuestas legacy; los IDs de workflow nuevos los genera el dominio Aflyx, por lo que la importación histórica debe mantener un mapa old_id→new_id y nunca fingir que un ID fue preservado si no lo fue.
+
+#### Gaps funcionales que deben resolverse antes de retirar legacy
+
+1. Unificar mcp::serve_stdio: convertirlo en transporte/adaptador del runtime compartido o limitarlo a un MCP read-only; nunca permitir que abra un Store independiente y ejecute workflows con el scheduler viejo.
+2. Portar los comandos CLI de workflows al runtime vendor manteniendo sus formatos de salida y errores, o que llamen a la API local unificada. ApiClient no debe ser un camino de ejecución alternativo.
+3. Reemplazar AutomationEngine de /v1/automations con un adaptador a Automation vendor cuando haya mapeo seguro. El contrato de create/approve/run/status debe conservar el sentido de aprobación explícita; run_by_id no debe seguir apuntando a otra tabla.
+4. Corregir la superficie compat /api/experimental/automation: hoy GET lista local workflows, POST responde 400 y /{id}/run llama al AutomationEngine viejo. No declarar esta operación compatible hasta que cada método opere sobre el mismo dominio y objeto.
+5. Conservar import/export YAML, skills y workflows como consumidores de un DTO de compatibilidad versionado, convertido a aflyx-orchestration::spec::WorkflowSpec con validación adicional por política.
+6. Comprobar la ejecución real de cada Action del Workflow Engine. La existencia de una variante en el enum/validador no prueba que exista un executor seguro para ella. En especial TermuxApi y Process quedan bloqueados hasta demostrar dispatcher, allowlist, timeout, cancellation, process group, env y path revalidation.
+7. Evitar doble/triple ejecución: scheduler de Workflow Engine Aflyx, scheduler de Automation vendor y cualquier trigger adapter deben tener ownership/lifecycle explícito; los watchers solo encolan eventos, y un único dispatcher/lease reclama cada ejecución durable.
+
+### B0.7 — Persistencia segura de session_environment
+
+#### Estado verificado
+
+- Legacy session_environment guarda un JSON completo por sesión (session_id, value, updated_at) y Store::session_env / set_session_env leen y reemplazan el mapa completo.
+- Vendor App.environments es un HashMap<session_id, HashMap<String,String>> protegido por Mutex en memoria. No hay tabla equivalente de persistencia identificada en el runtime actual.
+- Automation shell consulta este mapa, pero si no existe la sesión en memoria hereda todo std::env::vars(). Persistir el mapa sin definir la semántica de fallback podría cambiar el comportamiento o ampliar exposición de secretos.
+- El cwd sí tiene persistencia separada en session_v2.metadata ($aflyx_experimental_cwd); no introducir cwd dentro del nuevo contrato de variables de entorno.
+
+#### Diseño requerido (no implementado todavía)
+
+1. Modelo tipado por variable, no blob JSON sin clasificación: session_id, key, clasificación (public, sensitive, secret_ref), valor o referencia al vault, fuente, timestamp y versión. Reemplazo completo debe ser transaccional y atómico.
+2. Secretos fuera de SQLite en claro. Las variables secretas se guardan en el vault cifrado del producto y la DB solo conserva referencias opacas; no exponer valores en logs, errores, exportaciones, memoria ni outputs. La migración de legacy debe clasificar conservadoramente y poner los valores no clasificables en cuarentena cifrada o requerir revisión, no adivinar que son inocuos.
+3. Allowlist de claves y precedencia explícita. No heredar automáticamente todo el proceso host. Definir variables de runtime permitidas y precedencia entre defaults de plataforma, entorno de sesión, configuración de location, hooks y overrides temporales. Las variables de host deben pasar por allowlist por provider/tool y nunca entrar a la sesión sin selección explícita.
+4. Semántica de ausencia diferenciada. Distinguir mapa no configurado, mapa configurado vacío y sesión sin mapa; el fallback actual unwrap_or_else(std::env::vars) no debe permanecer implícito.
+5. API común del runtime. Leer/escribir environment mediante App/servicio vendor y eventos/auditoría, no desde un segundo Store legacy. La escritura debe comprobar que la sesión existe, el caller tiene permiso, el tamaño total/por valor es acotado y las claves no son reservadas.
+6. Snapshots de ejecución. Cada ejecución recibe un snapshot inmutable de variables ya resueltas; los cambios concurrentes solo aplican al siguiente run. Registrar solo nombres, fuente y hash no reversible para diagnóstico, nunca valores sensibles.
+7. Migración no destructiva. Importar primero a staging/tabla temporal versionada, generar informe por sesión con cantidad de variables, claves inválidas, colisiones y valores clasificados; no activar automáticamente secretos desconocidos. Conservar el JSON original como archivo de recuperación cifrado y con retención limitada.
+8. Pruebas de aceptación futuras. Reinicio de proceso; sesiones concurrentes; mapa vacío vs ausente; precedence; secret redaction; export/import; plugin hooks; Android sin variables Unix no disponibles; no fuga de env entre sesiones; fallback de shell controlado.
+
+No se ha añadido todavía un servicio de persistencia ni se han migrado variables. Este diseño es un gate de seguridad para la implementación; no afirma que el gap esté resuelto.
