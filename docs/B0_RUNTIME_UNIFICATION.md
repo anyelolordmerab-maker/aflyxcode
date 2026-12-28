@@ -320,3 +320,66 @@ La lectura directa de \`aflyx-core\`, \`aflyx-storage\`, \`aflyx-backend\` y el 
 - El esquema legacy declara claves primarias en \`(session_id,key)\` para metadata/instructions; los contadores de duplicados añadidos al preflight detectan archivos degradados o esquemas históricos que no respeten esas restricciones, no duplicados normales del esquema actual.
 
 Esta pasada corrige la documentación anterior y deja claro qué es paridad real, qué es un gap y qué debe permanecer como archivo de recuperación. Todavía no se implementa una migración activa de forms, permissions ni variables de entorno: no hay contratos de restauración seguros equivalentes para esos datos.
+
+### B0.6 — Auditoría comparativa de automatizaciones y scheduling
+
+Esta auditoría distingue tres sistemas que el código antiguo llamaba de forma parcialmente solapada. No deben migrarse a una única tabla sin conservar sus contratos:
+
+1. **AutomationEngine antiguo** (crates/aflyx/src/automation.rs + Store::automations): ejecuta un único programa allowlisted con argv y working_dir, cada interval_seconds, first_run_at, disable_on_failure; requiere aprobación. Registra automation_runs con exit code/stdout/stderr, usa un único runtime_lock global y un timeout global. Es un scheduler de procesos periódicos, no un motor de agentes.
+2. **local_workflows antiguo** (local_automation.rs + tablas local_workflows/local_workflow_runs): secuencia de acciones Process, WriteFile, CopyFile, TermuxApi, Delay y triggers manual/startup/interval/file-changed/cron. Tiene validación de workspace, allowlist de ejecutables/Termux API, límites de acciones, runtime, argv, payload, salida y proceso hijo. Mantiene trigger_state para fingerprints de archivos y un runtime lock. Su ejecución es una secuencia lineal, no DAG.
+3. **Automation vendor** (aflyx_core::automation + aflyx_backend::automations): servicio OpenCode portado, persistido en la DB vendor y ejecutado por un loop con lease por base de datos. Tiene scope de proyecto/directorio y sesión opcional; triggers de tiempo at/every/cron y watches de eventos MCP; acciones prompt/code/shell; estado de código entre ejecuciones, expiración, run count/failures/outcome/output, cursor de eventos, pausa/reanudación/run-now/borrado. Los prompts pasan por Session API como delivery steer, admission, hooks y wake. La creación pasa por permission::unattended; configuración automations:false se aplica por location y también a plugins.
+4. **Workflow engine Aflyx propio** (aflyx-orchestration): es distinto de los tres anteriores. Modela workflows con nodos/edges, DAG, revisiones, runs/nodes, checkpoints, aprobaciones, webhooks y eventos. Ya está montado sobre App y DB vendor mediante aflyx-server::orchestration. No debe degradarse al formato de Automation vendor ni a una lista lineal de acciones.
+
+#### Matriz de capacidades
+
+| Capacidad | AutomationEngine antiguo | local_workflows antiguo | Automation vendor | Aflyx Workflow Engine |
+|---|---|---|---|---|
+| Disparo manual | run_by_id | Sí | run_now para timer activo; eventos no | Sí, run API |
+| Intervalo / fecha / cron | Intervalo | Intervalo / cron | at / every / cron + timezone | Trigger validado por spec y scheduler propio |
+| Inicio de proceso | Un ejecutable + argv | Acción Process | Acción shell | Nodos/acciones según registry |
+| Prompt/agente | No | No | Acción prompt vía Session API | Nodos de agente/workflow |
+| Código persistente | No | No | Acción code con state | Estado/checkpoint del workflow |
+| Evento MCP | No | No | Watch event con cursor y posición | Eventos/webhooks propios |
+| Cambio de archivo | No | Fingerprint + polling | No equivalente directo demostrado | No asumir equivalencia |
+| Escritura/copia de archivos | No | Sí | No como acciones primitivas demostradas | Depende de nodos/herramientas |
+| Termux API | No | Sí, allowlist específica | No; no es una abstracción portable del vendor | Puede integrarse como plugin/tool con permisos |
+| Aprobación | Flag aprobado | Aprobación + enable | Permiso vendor y policy de location | Approval records/checkpoints persistentes |
+| Historial | exit/stdout/stderr | JSON de resultados | Contadores, último outcome/output y eventos de sesión | Runs, node runs, checkpoints, approvals |
+| Reintento / recuperación | Siguiente intervalo; desactivar opcionalmente | Estado de run y lock recovery | Scheduler retry/cursor/event position | Retry explícito, cancel, checkpoint/compensación según nodo |
+| Concurrencia | Global lock único | Runtime lock global | Lease por DB y control por automation/location | Locks/checkpoints del motor Aflyx |
+
+#### Contratos de persistencia y semántica
+
+- automations antiguo guarda JSON de AutomationSpec y estado aprobado/activo/next_run_at; automation_runs guarda resultado de proceso. El scheduler antiguo solo toma un trabajo debido por consulta y bloquea todo el runtime mediante runtime_lock. No ofrece aislamiento por automation ni por proyecto.
+- local_workflows guarda JSON de spec, aprobación, enable, next_run_at, trigger_state; local_workflow_runs conserva resultado JSON. La huella de archivo se calcula fuera de la transacción y el cambio se confirma bajo transacción inmediata. El runtime lock evita ejecuciones simultáneas globales; al reiniciar recupera owners y reprograma intervalos interrumpidos.
+- Vendor Automation conserva definición y estado en tablas propias (automation, historial/relaciones de ejecución, estado de acción y posición de eventos). Su Row incluye project_id, session_id, directory, trigger, tz, action, status, next_due_at, expires_at, run_count, failures, last_run_at, last_message_id, last_outcome, last_output, retry_at, state, event_position y timestamps. Esto es más rico que automations antiguo, pero no representa directamente el workflow Aflyx de DAG.
+- El motor Aflyx Workflow ya tiene persistencia separada para workflow, revisiones, runs, node runs, checkpoints, approvals, webhooks y eventos. Mantenerlo como dominio Aflyx integrado en runtime vendor, no como un segundo servidor ni una segunda base de datos.
+
+#### Hallazgos de seguridad que impiden copiar acciones sin rediseño
+
+1. **Shell vs argv:** el sistema antiguo de procesos usa Command::new(program).args(args) y prohíbe intérpretes shell explícitos; el vendor Automation shell tiene contrato propio y pasa por las políticas/capacidades vendor. No traducir automáticamente una acción Process a una cadena shell, ni concatenar argv en un comando.
+2. **Entorno heredado:** el proceso antiguo hace env_clear() pero vuelve a inyectar una allowlist de variables (PATH, HOME, TMPDIR, PREFIX, locale y variables Android). Es una política explícita y limitada; no heredar el entorno completo ni importar session_environment sin un vault/allowlist y redacción de logs.
+3. **Paths:** las acciones antiguas de archivo/ejecución verifican canonicalización dentro de workspace_root y rechazan escapes/symlinks en casos concretos. La nueva ruta debe usar el sandbox/capability FS del runtime y revalidar en ejecución para evitar TOCTOU; una validación de creación no basta.
+4. **Termux API:** es una extensión específica de Android/Termux, no debe convertirse en requisito del motor universal ni fingirse disponible en Linux. Conservarla como integración opcional de plataforma con permisos explícitos.
+5. **Autorización:** approved=1 legacy solo refleja una decisión histórica. No equivale a una concesión actual de permisos vendor ni autoriza acciones nuevas más amplias. Revalidar cada definición bajo la política actual.
+6. **Reintentos y efectos:** reejecutar WriteFile, CopyFile, shell o llamadas externas puede no ser idempotente. No reintentar ciegamente; registrar idempotency key, checkpoint y clasificación reversible/compensable/irreversible cuando el contrato lo permita.
+7. **Eventos:** el watch MCP vendor tiene cursor/posición y estado de suscripción. Un trigger file_changed legacy no puede convertirse en watch MCP; requiere adaptador de filesystem separado o conservarse como capacidad Aflyx.
+8. **Salida e historial:** legacy guarda stdout/stderr completos con límites distintos por acción; vendor Automation conserva output/outcome y enlaza prompts con sesiones/eventos. Definir retención, redacción de secretos, límites de tamaño y blobs antes de importar historial.
+
+#### Decisión de integración
+
+- **Reutilizar Automation vendor** para timers, cron, prompts de agente, code/shell vendor, expiración, watches de eventos MCP, sesión, permisos, loop/lease y control por location.
+- **Conservar Aflyx Workflow Engine** para DAG, nodos, dependencias, revisiones, checkpoints, aprobaciones, webhooks, compensaciones y orquestación de tareas. Puede invocar Automation vendor como una acción/adaptador, pero no delegar su autoridad de estado al scheduler de Automation.
+- **Portar AutomationEngine antiguo** como adaptador de compatibilidad hacia Automation vendor cuando el contrato se pueda representar sin pérdida. Si el caller espera un proceso único con stdout/stderr/exit code, usar una acción shell solo después de comprobar el wire contract, las reglas de argv y el modelo de salida; si no, mantener endpoint adaptador que preserve la respuesta.
+- **Portar local_workflows** parcialmente: manual/startup/interval/cron y acciones representables pueden mapearse a Automation o al Workflow Engine según su semántica; file-change polling y Termux API necesitan adaptadores Aflyx explícitos. Las acciones lineales con múltiples pasos no se deben aplanar a automatizaciones independientes porque se perderían orden, stop-on-failure y resultado compuesto.
+- **Migrar definiciones inactivas/pendientes en estado deshabilitado** hasta validar su spec, permisos y trigger. No autoaprobar ni autoactivar durante importación.
+- **Importar historial como archivo/audit** preservando IDs, tiempos, salida limitada y referencias; no fabricar ejecuciones vendor ni reinyectar prompts antiguos. Runs en curso al snapshot se archivan como interrupted/unknown salvo evidencia de lease/estado verificable.
+- **No retirar todavía** AutomationEngine, local_automation, tablas antiguas ni rutas legacy. Primero se necesita un mapa de consumidores y wire contract de todos los endpoints/CLI, luego adaptadores con paridad y tests en la fase de validación autorizada.
+
+#### Pendientes de investigación antes de implementación
+
+- Trazar todos los call sites de AutomationEngine::{create,approve,run_by_id,run_due} y local_automation::{execute,WorkflowSpec}; identificar loops, rutas HTTP, CLI y configuración que los activan.
+- Comparar el schema OpenAPI generado para Automation vendor con payloads legacy y documentar incompatibilidades de JSON, tiempo (segundos vs milisegundos), timezone, status y output.
+- Leer el loop completo de Automation vendor (lease, polling, retries, expiry, cancellation, crash recovery) y el ciclo de ejecución/compensación del Workflow Engine.
+- Verificar las políticas reales aplicadas a shell/code, no inferirlas del nombre del método; confirmar sandbox y capacidades en cada plataforma.
+- Diseñar importadores de solo lectura y reportes de compatibilidad antes de activar cualquier migración.
