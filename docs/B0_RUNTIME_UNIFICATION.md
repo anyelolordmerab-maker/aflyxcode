@@ -621,17 +621,28 @@ El contrato normativo completo está en [B0_SINGLE_RUNTIME_ACCEPTANCE.md](B0_SIN
 - `aflyx_backend::Engine` implementa `aflyx_server::NativeBackend`: expone la Database de `App`, ejecución de workflows mediante `execute_workflow_native`, reanudación, cancelación y publicación de eventos.
 - El handler HTTP de ejecución ya define el flujo canónico: cargar workflow, comprobar aprobación y habilitación, resolver directorio/sesión, crear run en el dominio `aflyx-orchestration`, invocar `App.backend.execute_workflow`, persistir resultado y publicar eventos. MCP debe reutilizar ese servicio/dispatcher, no volver a implementar una secuencia diferente.
 
-#### Decisión técnica para el siguiente cambio de código
+#### Criterio de integración vendor-first
 
-1. Extraer el flujo de ejecución HTTP a un servicio de dominio reutilizable (en `aflyx-server` o `aflyx-backend`), con una única implementación para validar estado, reclamar run, ejecutar, persistir resultado y publicar eventos. El handler HTTP y el tool MCP llamarán a ese mismo servicio.
-2. Cambiar el adaptador MCP para recibir `Arc<App>`/backend canónico y el contexto de Location; no aceptará una ruta de DB ni un `Store` legacy.
-3. Mantener `rmcp` como dependencia de transporte del adaptador entrante. El crate `aflyx-mcp` existente seguirá siendo el cliente MCP saliente; no se mezclan roles.
-4. El composition root debe construir Runtime una vez, iniciar el backend una vez y entregar referencias clonadas de App/Engine al transporte STDIO. El cierre STDIO solo termina el transporte; el owner de runtime coordina el apagado de backend, runner y plugins.
-5. Los tools de filesystem no se migrarán con un simple `canonicalize + starts_with` como autorización final. Deben resolver Location y pasar por los servicios/permisos de filesystem vendor; symlinks, paths inexistentes, archivos grandes y cancelación deben tener contratos explícitos.
-6. Si un modo MCP solo-STDIO no necesita HTTP público, se extraerá del backend un constructor del Engine/lifecycle que arranque los mismos servicios y schedulers una vez, sin abrir otro App/DB. No se creará un segundo runtime para evitar iniciar el servidor HTTP.
+El vendor es la implementación base y la autoridad final. El código Aflyx antiguo solo se conserva cuando:
+- aporta una mejora demostrable a una capacidad vendor existente; esa mejora se integra dentro del subsistema vendor y reemplaza la ruta antigua;
+- aporta una capacidad útil que el vendor no ofrece; se incorpora como extensión nativa, sin crear otra autoridad ni otra implementación paralela;
+- no mejora, amplía ni aporta una capacidad necesaria; se elimina tras comprobar que no tiene consumidores que deban migrarse.
 
-#### Estado de implementación
+No se mantiene código por antigüedad, similitud o compatibilidad interna. No se conserva una implementación legacy como fallback permanente. La migración de datos y el wire-compat temporal solo existen mientras sean necesarios para una transición segura.
 
-Esta sección fija la ruta de implementación tras rastrear los entrypoints y contratos reales. El servidor MCP entrante sigue sin estar migrado: el comando legacy todavía llama al constructor basado en Store. No se ha modificado ese código en este paso porque no existe aún un servicio común extraído para el ciclo completo de ejecución de workflow; reemplazarlo por una llamada directa a `NativeBackend::execute_workflow` sin compartir el claim/persistencia dejaría divergencias de estado y concurrencia. El siguiente cambio de código debe extraer primero el servicio de ejecución reutilizado por HTTP y MCP.
+#### Migración MCP: implementación actual
 
-No se ejecutaron builds, tests, benchmarks, CI ni workflows.
+- Añadido `aflyx-server::workflow_dispatch::dispatch_created_workflow_run`: servicio sin dependencia HTTP que centraliza eventos de inicio/fin, ejecución por `NativeBackend`, persistencia de terminales y handoff de aprobaciones pendientes.
+- El handler HTTP de ejecución delega ahora en ese dispatcher; ya no mantiene una segunda secuencia de finalización.
+- El servidor MCP STDIO entrante dejó de abrir `Store::open`, dejó de recuperar runs en las tablas legacy y dejó de llamar a `local_automation::execute`.
+- MCP construye el mismo `Runtime` mediante `aflyx-runtime`, obtiene el backend a través del composition root y lista/ejecuta workflows sobre `aflyx-orchestration` y la base del runtime.
+- El cierre del transporte MCP solicita el apagado del runtime propietario.
+
+#### Gaps MCP aún abiertos
+
+1. Workspace list/read todavía usan acceso directo al filesystem con confinamiento de ruta; deben migrarse a Location y permisos/servicios filesystem vendor antes de aceptar la migración como segura.
+2. Skills y plugins MCP todavía usan descubrimiento filesystem legacy. Hay que contrastarlos con los catálogos/hosts vendor y conservar solo las mejoras que falten allí.
+3. Falta revisar invocaciones concurrentes, cancelación, fallos al persistir resultados y la integración del ciclo de vida STDIO.
+4. No se han ejecutado builds, tests, benchmarks, CI ni workflows. La validación consolidada sigue pendiente de completar B0 y recibir autorización expresa.
+
+No declarar B0 ni MCP completos hasta cerrar esos gaps y la auditoría de todos los consumidores legacy.
