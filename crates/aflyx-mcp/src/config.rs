@@ -321,11 +321,11 @@ impl ServerConfig {
                 environment_keys.sort();
                 serde_json::json!({
                     "type": "local",
-                    "command": local.command,
-                    "cwd": local.cwd,
+                    "command": &local.command,
+                    "cwd": &local.cwd,
                     "environmentKeys": environment_keys,
-                    "communityPlugin": local.community_plugin,
-                    "communityPluginManifestHash": local.community_plugin_manifest_hash,
+                    "communityPlugin": &local.community_plugin,
+                    "communityPluginManifestHash": &local.community_plugin_manifest_hash,
                 })
             }
             Self::Remote(remote) => {
@@ -340,7 +340,7 @@ impl ServerConfig {
                 let oauth_scope = oauth.as_ref().and_then(|oauth| oauth.scope.clone());
                 serde_json::json!({
                     "type": "remote",
-                    "url": remote.url,
+                    "url": &remote.url,
                     "headerNames": header_names,
                     "oauthDisabled": remote.oauth_disabled(),
                     "oauthClientId": oauth_client_id,
