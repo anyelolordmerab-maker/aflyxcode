@@ -867,6 +867,12 @@ pub struct McpLocal {
         skip_serializing_if = "Option::is_none"
     )]
     pub community_plugin: Option<String>,
+    /// Manifest fingerprint used as part of the MCP permission identity.
+    #[serde(
+        rename = "aflyxCommunityPluginManifestHash",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub community_plugin_manifest_hash: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -933,6 +939,7 @@ impl Decode for McpServer {
                 protocol: opt(o, "protocol")?,
                 pool: opt(o, "pool")?,
                 community_plugin: opt(o, "aflyxCommunityPlugin")?,
+                community_plugin_manifest_hash: opt(o, "aflyxCommunityPluginManifestHash")?,
             })),
             "remote" => Some(McpServer::Remote(McpRemote {
                 url: req(o, "url")?,
