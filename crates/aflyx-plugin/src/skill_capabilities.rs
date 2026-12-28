@@ -136,10 +136,10 @@ fn default_runtime() -> String {
 /// Extracts YAML frontmatter from a Markdown skill document.
 pub fn frontmatter(text: &str) -> Result<&str, ApiError> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    let text = text.strip_prefix("---").ok_or_else(|| {
-        ApiError::new("skill document must begin with YAML frontmatter")
-    })?;
-    let text = text.strip_prefix("\r\n").or_else(|| text.strip_prefix('\n')).unwrap_or(text);
+    let text = text
+        .strip_prefix("---\\r\\n")
+        .or_else(|| text.strip_prefix("---\\n"))
+        .ok_or_else(|| ApiError::new("skill document must begin with a YAML frontmatter delimiter"))?;
     let end = text
         .split_inclusive('\n')
         .scan(0usize, |offset, line| {
@@ -480,7 +480,7 @@ pub async fn audit(
         return Err(ApiError::new("invalid skill audit event"));
     }
     let mut nonce = [0u8; 8];
-    rand::thread_rng().fill_bytes(&mut nonce);
+    rand::rng().fill_bytes(&mut nonce);
     let key = format!(
         "{}audit/{:020}-{}",
         storage_prefix(location),
