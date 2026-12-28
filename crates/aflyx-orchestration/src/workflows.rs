@@ -443,6 +443,65 @@ pub fn create_workflow(
     Ok(workflow)
 }
 
+/// Atomically inserts a batch of already-reviewed workflow specs as disabled and unapproved.
+pub fn create_workflows_unapproved(
+    db: &Database,
+    items: &[(String, String)],
+) -> Result<Vec<Workflow>> {
+    let mut workflows = Vec::with_capacity(items.len());
+    for (spec, directory) in items {
+        let parsed = invalid_spec(spec)?;
+        let id = aflyx_schema::id::ascending("wf");
+        let ts = now();
+        let graph_json = graph_json_for(&parsed);
+        let secret_refs = secret_refs_for(&parsed);
+        workflows.push(Workflow {
+            id,
+            spec: spec.clone(),
+            approved: false,
+            enabled: false,
+            next_run_at: 0,
+            trigger_state: None,
+            time_created: ts,
+            time_updated: ts,
+            directory: directory.clone(),
+            revision: 1,
+            graph_json,
+            approved_revision: 0,
+            secret_refs,
+        });
+    }
+
+    db.immediate(|connection| {
+        for workflow in &workflows {
+            connection.execute(
+                "INSERT INTO aflyx_local_workflow \
+                 (id, spec, approved, enabled, next_run_at, trigger_state, time_created, time_updated, directory, revision, graph_json, approved_revision, secret_refs) \
+                 VALUES (?1, ?2, 0, 0, 0, NULL, ?3, ?3, ?4, 1, ?5, 0, ?6)",
+                params![
+                    workflow.id,
+                    workflow.spec,
+                    workflow.time_created,
+                    workflow.directory,
+                    workflow.graph_json,
+                    workflow.secret_refs
+                ],
+            )?;
+            crate::runs::insert_version_tx(
+                connection,
+                &workflow.id,
+                1,
+                &workflow.spec,
+                &workflow.secret_refs,
+                &workflow.graph_json,
+                workflow.time_created,
+            )?;
+        }
+        Ok(())
+    })?;
+    Ok(workflows)
+}
+
 /// Guarda un grafo DAG editado desde el canvas, conservando el resto de la spec.
 /// Incrementa la revisión y deja el workflow pendiente de aprobación.
 pub fn update_workflow_graph(db: &Database, id: &str, graph: Value) -> Result<Option<Workflow>> {
