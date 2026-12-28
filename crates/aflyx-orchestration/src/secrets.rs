@@ -1,7 +1,7 @@
 //! Secretos por referencia para workflows: nunca se guardan en la spec ni en la base.
 //!
-//! Cada referencia declara un nombre lógico y una fuente (`env` o `file` relativo al
-//! workspace). La resolución es explícita en tiempo de ejecución y el resultado se
+//! Cada referencia declara un nombre lógico y una fuente (`env`, `file` relativo al
+//! workspace o un gestor externo allowlisted). La resolución es explícita en tiempo de ejecución y el resultado se
 //! inyecta en `$secrets.<nombre>`; los valores se redactan de errores y salidas.
 
 use std::collections::BTreeMap;
@@ -147,7 +147,11 @@ static EXTERNAL_SECRET_CACHE: LazyLock<Mutex<BTreeMap<String, (String, Instant)>
     LazyLock::new(|| Mutex::new(BTreeMap::new()));
 
 fn validate_external_key(provider: &str, key: &str) -> Result<(), String> {
-    if key.is_empty() || key.len() > 512 || key.contains('\0') || key.chars().any(char::is_control) {
+    if key.is_empty()
+        || key.len() > 512
+        || key.contains('\0')
+        || key.chars().any(char::is_control)
+    {
         return Err(format!("invalid {provider} secret reference"));
     }
     let valid = match provider {
@@ -157,15 +161,22 @@ fn validate_external_key(provider: &str, key: &str) -> Result<(), String> {
         "onepassword" => {
             key.starts_with("op://")
                 && key[5..].split('/').count() >= 3
-                && key[5..].split('/').all(|part| !part.is_empty() && part != "." && part != "..")
-                && key.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b':' | b'/' | b'-' | b'_' | b'.'))
+                && key[5..]
+                    .split('/')
+                    .all(|part| !part.is_empty() && part != "." && part != "..")
+                && key.bytes().all(|byte| {
+                    byte.is_ascii_alphanumeric()
+                        || matches!(byte, b':' | b'/' | b'-' | b'_' | b'.')
+                })
         }
         "secret-tool" => key.split_once('=').is_some_and(|(attribute, value)| {
             !attribute.is_empty()
                 && !value.is_empty()
                 && attribute.len() <= 64
                 && value.len() <= 256
-                && attribute.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+                && attribute
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
         }),
         _ => false,
     };
@@ -184,7 +195,10 @@ fn provider_command(provider: &str, key: &str) -> Result<(&'static str, Vec<Stri
             let (attribute, value) = key
                 .split_once('=')
                 .ok_or_else(|| "secret-tool reference must be attribute=value".to_string())?;
-            Ok(("secret-tool", vec!["lookup".into(), attribute.into(), value.into()]))
+            Ok((
+                "secret-tool",
+                vec!["lookup".into(), attribute.into(), value.into()],
+            ))
         }
         _ => Err("external secret provider is not allowlisted".into()),
     }
@@ -254,7 +268,8 @@ fn external_secret(provider: &str, key: &str) -> Result<String, String> {
         .stderr
         .take()
         .ok_or_else(|| "secret provider stderr unavailable".to_string())?;
-    let stdout_reader = std::thread::spawn(move || read_capped(stdout, EXTERNAL_SECRET_MAX_OUTPUT));
+    let stdout_reader =
+        std::thread::spawn(move || read_capped(stdout, EXTERNAL_SECRET_MAX_OUTPUT));
     let stderr_reader = std::thread::spawn(move || read_capped(stderr, 8 * 1024));
     let started = Instant::now();
     let status = loop {
@@ -291,10 +306,16 @@ fn external_secret(provider: &str, key: &str) -> Result<String, String> {
     if value.is_empty() || value.contains('\0') {
         return Err("secret provider returned an empty or invalid secret".into());
     }
-    EXTERNAL_SECRET_CACHE
+    let mut cache = EXTERNAL_SECRET_CACHE
         .lock()
-        .map_err(|_| "secret cache is unavailable".to_string())?
-        .insert(cache_key, (value.clone(), Instant::now()));
+        .map_err(|_| "secret cache is unavailable".to_string())?;
+    cache.retain(|_, (_, inserted)| inserted.elapsed() < EXTERNAL_SECRET_TTL);
+    if cache.len() >= 256
+        && let Some(oldest_key) = cache.keys().next().cloned()
+    {
+        cache.remove(&oldest_key);
+    }
+    cache.insert(cache_key, (value.clone(), Instant::now()));
     Ok(value)
 }
 
