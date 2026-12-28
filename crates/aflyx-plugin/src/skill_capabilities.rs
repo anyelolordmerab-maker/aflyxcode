@@ -353,7 +353,7 @@ pub fn load(
     root: &Path,
     instruction_file: &Path,
     skill_id: &str,
- ) -> Result<Option<SkillCapabilities>, ApiError> {
+) -> Result<Option<SkillCapabilities>, ApiError> {
     validate_name(skill_id)?;
     let instruction_file = confined_path(
         root,
@@ -367,7 +367,8 @@ pub fn load(
         .map_err(|error| ApiError::new(format!("cannot read skill instructions: {error}")))?;
     let yaml = frontmatter(&text)?;
     let metadata: SkillFrontmatter =
-        serde_yaml::from_str(yaml).map_err(|error| ApiError::new(format!("invalid skill frontmatter: {error}")))?;
+        serde_yaml::from_str(yaml)
+            .map_err(|error| ApiError::new(format!("invalid skill frontmatter: {error}")))?;
     let Some(manifest) = metadata.capabilities else {
         return Ok(None);
     };
@@ -627,7 +628,11 @@ mod tests {
         let root = directory.path();
         std::fs::create_dir(root.join("handlers")).unwrap();
         std::fs::write(root.join("handlers/read.sh"), "printf safe").unwrap();
-        let document = "---\nname: demo\ncapabilities:\n  tools:\n    - name: read_file\n      handler: handlers/read.sh\n      side_effect: read\n      runtime: shell\n---\n# Demo\n";
+        let document = concat!(
+            "---\\nname: demo\\ncapabilities:\\n  tools:\\n    - name: read_file\\n",
+            "      handler: handlers/read.sh\\n      side_effect: read\\n",
+            "      runtime: shell\\n---\\n# Demo\\n"
+        );
         let instruction = root.join("SKILL.md");
         std::fs::write(&instruction, document).unwrap();
         let first = load(root, &instruction, "demo").unwrap().unwrap();
