@@ -910,9 +910,15 @@ impl Engine {
         let mcp = self.mcp(&location).await;
         // `mcpTools.flush`: give servers still connecting up to 2 s from when they began, then list what is connected.
         mcp.flush().await;
-        let registry = self
+        let skills = self
+            .app
+            .plugins
+            .skills(&location, &self.app.global, &self.app.version)
+            .await;
+        let mut registry = self
             .artifact_registry(&location, self.base_registry(&location, &mcp).await)
             .await;
+        self.register_skill_capability_tools(&mut registry, &skills);
         let registry = self.post_registry(
             &location.key,
             self.app.plugins.tools(&location.key, registry).await,
@@ -946,11 +952,6 @@ impl Engine {
         snapshot
             .codemode
             .retain(|(name, _)| !hidden.contains(&name.as_str()));
-        let skills = self
-            .app
-            .plugins
-            .skills(&location, &self.app.global, &self.app.version)
-            .await;
         let (cwd, cwd_instructions) = self.session_cwd(&session, &location).await;
         let mut sources = self.sources(
             &session,
@@ -1034,6 +1035,67 @@ impl Engine {
                 .as_ref()
                 .or(agent.model.as_ref())
                 .map(|r| (r.id.clone(), r.id.clone())),
+        }
+    }
+
+    /// Register only signed, hash-verified SCL tools from local skill packages.
+    fn register_skill_capability_tools(
+        &self,
+        registry: &mut Registry,
+        skills: &[aflyx_tools::host::SkillInfo],
+    ) {
+        for skill in skills {
+            if skill.origin.is_some() || !skill.path.is_absolute() || !skill.path.is_file() {
+                continue;
+            }
+            let Some(root) = skill.path.parent() else {
+                continue;
+            };
+            let capabilities =
+                match aflyx_plugin::skill_capabilities::load(root, &skill.path, &skill.id) {
+                    Ok(Some(capabilities)) => capabilities,
+                    Ok(None) => continue,
+                    Err(error) => {
+                        tracing::warn!(
+                            skill_id = %skill.id,
+                            error = %error,
+                            "Skipping invalid or untrusted SCL skill capabilities"
+                        );
+                        continue;
+                    }
+                };
+            for registration in capabilities.tool_registrations() {
+                let name = registration.name.clone();
+                if registry.get(&name).is_some() {
+                    tracing::warn!(
+                        skill_id = %capabilities.skill_id,
+                        tool = %name,
+                        "Skipping SCL tool that would replace an existing tool"
+                    );
+                    continue;
+                }
+                let tool = aflyx_tools::tools::skill_capability::SkillCapabilityTool::new(
+                    registration.name,
+                    registration.tool_name,
+                    capabilities.skill_id.clone(),
+                    capabilities.root.clone(),
+                    registration.content_hash,
+                    registration.handler,
+                    registration.runtime,
+                    registration.timeout,
+                    registration.side_effect,
+                    registration.description,
+                    registration.parameters,
+                );
+                if let Err(error) = registry.add(Arc::new(tool)) {
+                    tracing::warn!(
+                        skill_id = %capabilities.skill_id,
+                        tool = %name,
+                        error = %error,
+                        "Skipping invalid SCL capability tool registration"
+                    );
+                }
+            }
         }
     }
 
