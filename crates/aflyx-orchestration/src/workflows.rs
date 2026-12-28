@@ -1198,36 +1198,36 @@ pub fn start_run(db: &Database, workflow_id: &str) -> Result<String> {
 }
 
 /// Refresh the lease while a workflow is actively executing.
-pub fn heartbeat_run(db: &Database, run_id: &str) -> Result<bool> {
+pub fn heartbeat_run(db: &Database, workflow_id: &str, run_id: &str) -> Result<bool> {
     let changed = db.with(|c| {
         c.execute(
             "UPDATE aflyx_workflow_run_lease SET heartbeat_at = ?2
-             WHERE run_id = ?1 AND state = 'running'",
-            params![run_id, now()],
+             WHERE workflow_id = ?1 AND run_id = ?2 AND state = 'running'",
+            params![workflow_id, run_id, now()],
         )
     })?;
     Ok(changed > 0)
 }
 
 /// Keep the workflow exclusively claimed while an approval is pending.
-pub fn wait_for_approval(db: &Database, run_id: &str) -> Result<bool> {
+pub fn wait_for_approval(db: &Database, workflow_id: &str, run_id: &str) -> Result<bool> {
     let changed = db.with(|c| {
         c.execute(
             "UPDATE aflyx_workflow_run_lease SET state = 'waiting_approval', heartbeat_at = ?2
-             WHERE run_id = ?1",
-            params![run_id, now()],
+             WHERE workflow_id = ?1 AND run_id = ?2",
+            params![workflow_id, run_id, now()],
         )
     })?;
     Ok(changed > 0)
 }
 
 /// Claim a newly created run or resume an approval-paused run. A running lease cannot be claimed twice.
-pub fn resume_run_lease(db: &Database, run_id: &str) -> Result<bool> {
+pub fn resume_run_lease(db: &Database, workflow_id: &str, run_id: &str) -> Result<bool> {
     let changed = db.with(|c| {
         c.execute(
             "UPDATE aflyx_workflow_run_lease SET state = 'running', heartbeat_at = ?2
-             WHERE run_id = ?1 AND state IN ('created', 'waiting_approval')",
-            params![run_id, now()],
+             WHERE workflow_id = ?1 AND run_id = ?2 AND state IN ('created', 'waiting_approval')",
+            params![workflow_id, run_id, now()],
         )
     })?;
     Ok(changed > 0)
@@ -1632,11 +1632,11 @@ actions:
         let first = start_run(&db, &wf.id).unwrap();
 
         assert!(start_run(&db, &wf.id).is_err());
-        assert!(wait_for_approval(&db, &first).unwrap());
+        assert!(wait_for_approval(&db, &wf.id, &first).unwrap());
         assert!(start_run(&db, &wf.id).is_err());
 
-        assert!(resume_run_lease(&db, &first).unwrap());
-        assert!(heartbeat_run(&db, &first).unwrap());
+        assert!(resume_run_lease(&db, &wf.id, &first).unwrap());
+        assert!(heartbeat_run(&db, &wf.id, &first).unwrap());
         assert!(finish_run(&db, &first, true, None, None).unwrap());
 
         let second = start_run(&db, &wf.id).unwrap();
