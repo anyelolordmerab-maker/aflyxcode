@@ -181,8 +181,11 @@ jobs:
         run: |
           set -euo pipefail
           started=$SECONDS
+          mkdir -p "$RUNNER_TEMP/aflyx-termux-results"
+          chmod 777 "$RUNNER_TEMP/aflyx-termux-results"
           docker run --rm --privileged --platform linux/arm64 \
             -v "$PWD/dist:/audit:ro" \
+            -v "$RUNNER_TEMP/aflyx-termux-results:/results" \
             -e HOME=/tmp/aflyx-home \
             -e XDG_CONFIG_HOME=/tmp/aflyx-config \
             -e XDG_DATA_HOME=/tmp/aflyx-data \
@@ -193,12 +196,12 @@ jobs:
               mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME"
               test -x /system/bin/linker64
               test -s /system/lib64/libc.so
-              /audit/aflyx --version 2>&1 | tee /tmp/aflyx-version.txt
-              /audit/aflyx --help 2>&1 | tee /tmp/aflyx-help.txt
-              /audit/aflyx debug paths 2>&1 | tee /tmp/aflyx-debug-paths.txt
-              grep -Eiq "aflyx" /tmp/aflyx-version.txt
-              grep -Eiq "usage|commands|aflyx" /tmp/aflyx-help.txt
-              grep -Eiq "home|data|cache" /tmp/aflyx-debug-paths.txt
+              /audit/aflyx --version 2>&1 | tee /results/cli-version.txt
+              /audit/aflyx --help 2>&1 | tee /results/cli-help.txt
+              /audit/aflyx debug paths 2>&1 | tee /results/cli-debug-paths.txt
+              grep -Eiq "aflyx" /results/cli-version.txt
+              grep -Eiq "usage|commands|aflyx" /results/cli-help.txt
+              grep -Eiq "home|data|cache" /results/cli-debug-paths.txt
 
               # Arranque real del servidor vendor, endpoint autenticado y apagado limpio.
               /audit/aflyx serve --port 0 >/tmp/aflyx-server.log 2>&1 &
@@ -233,6 +236,8 @@ jobs:
               done
               test "$http_code" = "200"
               grep -q '"version"' /tmp/aflyx-server-info.json
+              cp /tmp/aflyx-server-info.json /results/server-info.json
+              sed -E 's/^server password .*/server password [REDACTED]/' /tmp/aflyx-server.log > /results/server-startup.log
               kill -TERM "$server_pid"
               if wait "$server_pid"; then
                 server_status=0
@@ -246,6 +251,7 @@ jobs:
               echo "CLI_VERSION_HELP_DEBUG_PATHS=PASS"
               echo "SERVER_START_AUTHENTICATED_INFO_GRACEFUL_SHUTDOWN=PASS"
             ' | tee dist/bionic-cli-smoke.txt
+          cp "$RUNNER_TEMP/aflyx-termux-results/"* dist/
           echo "- Bionic/QEMU CLI smoke seconds: $((SECONDS-started))" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Reject unexpected vendor branding in CLI output
