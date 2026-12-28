@@ -1,50 +1,66 @@
 name: termux-tests
 
-# Prueba costosa y específica de Android/Bionic: solo ejecución manual.
-# No se lanza por calendario ni como consecuencia de verify.
+# Suite amplia de tests cruzados para todo el workspace. Es independiente de
+# elf-audit.yml: no genera ni acepta el ELF de producto.
 on:
   workflow_dispatch:
 
 concurrency:
   group: termux-tests
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: read
 
+env:
+  ANDROID_NDK_VERSION: 27.2.12479018
+  ANDROID_API: "24"
+  CARGO_INCREMENTAL: "0"
+  CARGO_BUILD_JOBS: "2"
+
 jobs:
   termux-qemu:
-    name: termux aarch64 (tests con qemu)
+    name: all workspace test binaries on Android Bionic ARM64/QEMU
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
 
-      # La compilación es nativa en el host (x86_64) apuntando al target
-      # aarch64-linux-android. QEMU sólo ejecuta los binarios.
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android
+
       - uses: Swatinem/rust-cache@v2
         with:
-          key: termux-cross-tests
-      - name: Compilar la suite para aarch64/bionic en el host
+          shared-key: aflyx-termux-workspace-tests
+          save-if: true
+          cache-on-failure: true
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install pinned NDK and Android 9 ARM64 system image
+        shell: bash
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager --install \
+            "ndk;\${ANDROID_NDK_VERSION}" \
+            "system-images;android-28;google_apis;arm64-v8a"
+          NDK="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION"
+          TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$TOOLCHAIN/aarch64-linux-android\${ANDROID_API}-clang" >> "$GITHUB_ENV"
+          echo "CC_aarch64_linux_android=$TOOLCHAIN/aarch64-linux-android\${ANDROID_API}-clang" >> "$GITHUB_ENV"
+          echo "CXX_aarch64_linux_android=$TOOLCHAIN/aarch64-linux-android\${ANDROID_API}-clang++" >> "$GITHUB_ENV"
+          echo "AR_aarch64_linux_android=$TOOLCHAIN/llvm-ar" >> "$GITHUB_ENV"
+
+      - name: Cross-compile all workspace test executables
         shell: bash
         env:
           CARGO_TARGET_DIR: target/aarch64-linux-android
         run: |
           set -euo pipefail
-          NDK="${ANDROID_NDK_LATEST_HOME:-$(ls -d /usr/local/lib/android/sdk/ndk/* 2>/dev/null | sort -V | tail -1)}"
-          test -n "$NDK" || { echo "::error::NDK de Android no encontrado"; exit 1; }
-          TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          CLANG="$TOOLCHAIN/aarch64-linux-android24-clang"
-          test -x "$CLANG" || { echo "::error::clang del NDK no encontrado"; exit 1; }
-          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CLANG"
-          export CC_aarch64_linux_android="$CLANG"
-          export CXX_aarch64_linux_android="${CLANG}++"
-          export AR_aarch64_linux_android="$TOOLCHAIN/llvm-ar"
           cargo test --locked --all-targets --target aarch64-linux-android --no-run \
-            --message-format=json | tee /tmp/cargo-test-messages.json
+            --message-format=json 2>&1 | tee /tmp/cargo-test-messages.json
           python3 - <<'PY'
           import json
           from pathlib import Path
@@ -56,49 +72,49 @@ jobs:
                   continue
               exe = msg.get('executable')
               if msg.get('profile', {}).get('test') and exe:
-                  bins.append(exe)
-          root = Path.cwd().resolve()
-          with open('.testbins', 'w') as out:
-              for exe in sorted(set(bins)):
-                  out.write(str(Path(exe).resolve().relative_to(root)) + '\n')
-          print(f'{len(set(bins))} binarios de test compilados')
+                  bins.append(str(Path(exe).resolve().relative_to(Path.cwd().resolve())))
+          unique = sorted(set(bins))
+          Path('.testbins').write_text(''.join(f'{item}\n' for item in unique))
+          print(f'{len(unique)} test executables cross-compiled for Android ARM64')
           PY
-          test -s .testbins || { echo "::error::no se generaron binarios de test"; exit 1; }
+          test -s .testbins
 
-      - name: Registrar emulador qemu en binfmt
-        run: docker run --rm --privileged aptman/qus -s -- -p aarch64 arm
-
-      - name: Ejecutar los tests dentro del rootfs Termux
+      - name: Execute every test binary in Termux with the real Android linker
         shell: bash
         run: |
           set -euo pipefail
-          chmod -R a+rwX "$PWD"
-          NDK="${ANDROID_NDK_LATEST_HOME:-$(ls -d /usr/local/lib/android/sdk/ndk/* 2>/dev/null | sort -V | tail -1)}"
-          docker run --rm --privileged --security-opt seccomp:unconfined \
-            --platform linux/arm64 \
+          docker run --rm --privileged aptman/qus -s -- -p aarch64 arm
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq android-sdk-libsparse-utils e2fsprogs
+          SYSTEM_IMAGE="$ANDROID_HOME/system-images/android-28/google_apis/arm64-v8a/system.img"
+          test -s "$SYSTEM_IMAGE"
+          mkdir -p "$RUNNER_TEMP/android-system"
+          if file "$SYSTEM_IMAGE" | grep -q 'Android sparse image'; then
+            simg2img "$SYSTEM_IMAGE" "$RUNNER_TEMP/system.raw"
+            SYSTEM_RAW="$RUNNER_TEMP/system.raw"
+          else
+            SYSTEM_RAW="$SYSTEM_IMAGE"
+          fi
+          sudo mount -o loop,ro "$SYSTEM_RAW" "$RUNNER_TEMP/android-system"
+          trap 'sudo umount "$RUNNER_TEMP/android-system" 2>/dev/null || true' EXIT
+          test -x "$RUNNER_TEMP/android-system/bin/linker64"
+          test -s "$RUNNER_TEMP/android-system/lib64/libc.so"
+          docker run --rm --privileged --platform linux/arm64 \
             -v "$PWD:/work" \
-            -v "$PWD:/home/runner/work/aflyxcode/aflyxcode" \
-            -v "$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot:/ndk-sysroot:ro" \
-            -w /home/runner/work/aflyxcode/aflyxcode \
-            -e LD_LIBRARY_PATH=/data/data/com.termux/files/usr/lib \
-            -e PREFIX=/data/data/com.termux/files/usr \
-            termux/termux-docker:aarch64 bash -lc '
+            -v "$RUNNER_TEMP/android-system:/system:ro" \
+            -w /work \
+            -e LD_LIBRARY_PATH=/system/lib64:/data/data/com.termux/files/usr/lib \
+            termux/termux-docker:aarch64 \
+            bash -lc '
               set -euo pipefail
-              mkdir -p /system/bin /system/lib64
-              LINKER="$(find /ndk-sysroot/usr/lib/aarch64-linux-android -name linker64 -print -quit)"
-              if [ -n "$LINKER" ]; then
-                cp "$LINKER" /system/bin/linker64
-                chmod +x /system/bin/linker64
-              fi
-              LIBC="$(find /ndk-sysroot/usr/lib/aarch64-linux-android -name libc.so -print -quit)"
-              if [ -n "$LIBC" ]; then
-                cp "$LIBC" /system/lib64/libc.so
-              fi
+              test -x /system/bin/linker64
               total=0
-              while read -r bin; do
+              while IFS= read -r bin; do
+                [ -n "$bin" ] || continue
                 total=$((total+1))
                 echo "==> $bin"
                 "/work/$bin" --test-threads=1
               done < /work/.testbins
-              echo "OK: $total binarios de test ejecutados en Termux/aarch64"
+              test "$total" -gt 0
+              echo "TERMUX_QEMU_TEST_BINARIES_PASS=$total"
             '
