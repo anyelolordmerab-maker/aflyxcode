@@ -30,7 +30,7 @@ Se ejecuta por workflow_dispatch con rama o SHA explícito, o una sola vez cuand
 8. **CLI y servidor reales:** ejecuta --version, --help (exigiendo AflyxCode en la descripción raíz) y debug paths sobre el ELF exacto, con HOME/XDG aislados bajo /tmp. Después arranca aflyx serve --port 0, obtiene la contraseña temporal, comprueba que /api/info rechaza sin credenciales y con contraseña incorrecta, acepta HTTP Basic (usuario aflyx), y verifica el cierre mediante SIGTERM.
 9. **TUI real:** abre el mismo ELF sin argumentos en un PTY, envía navegación, cambia el tamaño de terminal, intenta cerrar limpiamente y conserva la transcripción. La prueba comprueba identidad AflyxCode y rechaza el título visible legacy OC |.
 10. **Marca:** inventaría coincidencias OpenCode/OC | en el código rastreado y el ELF. Las coincidencias legales, referencias de compatibilidad y nombres legítimos de proveedores se revisan por contexto; no se eliminan indiscriminadamente.
-11. **Informe y artefactos:** publica logs sanitizados (sin contraseña de servidor), proveniencia, inspección ELF, SHA-256, salidas CLI, respuesta /api/info, transcripción PTY e inventario de marca, incluso si una etapa posterior falla. El informe indica outcome por gate, Run ID, SHA y duración.
+11. **Informe y artefactos:** publica logs sanitizados (sin contraseña de servidor), proveniencia, inspección ELF, SHA-256, salidas CLI, respuesta /api/info, transcripción PTY e inventario de marca, incluso si una etapa posterior falla. El informe indica outcome por gate, Run ID, SHA y duración. Un job final agrega el resultado de ambos jobs y publica PASS solo si los dos terminaron correctamente.
 
 ## Workflow ARM64 ampliado: termux-tests.yml
 
