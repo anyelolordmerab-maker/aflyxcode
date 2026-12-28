@@ -436,13 +436,18 @@ pub fn translate(name: &str, manifest: &Value, dir: &Path) -> Translation {
 
 fn write_skill(
     config_root: &Path,
+    plugin_name: &str,
     name: &str,
     description: &str,
     handler: &str,
     replace: bool,
 ) -> anyhow::Result<()> {
-    if !valid_name(name) {
-        anyhow::bail!("invalid community skill name");
+    if !valid_name(name)
+        || plugin_name.is_empty()
+        || plugin_name.len() > 128
+        || plugin_name.chars().any(char::is_control)
+    {
+        anyhow::bail!("invalid community skill or plugin name");
     }
     let skills_root = config_root.join("skills");
     std::fs::create_dir_all(&skills_root)?;
@@ -464,6 +469,10 @@ fn write_skill(
             {
                 anyhow::bail!("refusing to overwrite a skill not created by the community plugin importer");
             }
+            let marker_value = std::fs::read_to_string(&marker)?;
+            if marker_value != format!("plugin={plugin_name}\n") {
+                anyhow::bail!("refusing to overwrite a skill owned by another community plugin");
+            }
             if !replace {
                 anyhow::bail!("skill {name} is already registered; use plugins update after reviewing its manifest");
             }
@@ -479,11 +488,15 @@ fn write_skill(
     }))?;
     let document = format!("---\n{header}---\n\n# {name}\n\n{handler}\n");
     std::fs::write(skill_dir.join("SKILL.md"), document)?;
-    std::fs::write(marker, "managed-by=aflyx-community-plugin-importer\n")?;
+    std::fs::write(marker, format!("plugin={plugin_name}\n"))?;
     Ok(())
 }
 
-fn remove_generated_skill(config_root: &Path, name: &str) -> anyhow::Result<bool> {
+fn remove_generated_skill(
+    config_root: &Path,
+    plugin_name: &str,
+    name: &str,
+) -> anyhow::Result<bool> {
     if !valid_name(name) {
         return Ok(false);
     }
@@ -499,7 +512,12 @@ fn remove_generated_skill(config_root: &Path, name: &str) -> anyhow::Result<bool
     }
     let marker = skill_dir.join(".aflyx-community-plugin");
     let marker_metadata = std::fs::symlink_metadata(&marker).ok();
-    if !marker_metadata.is_some_and(|metadata| metadata.is_file() && !metadata.file_type().is_symlink()) {
+    if !marker_metadata
+        .is_some_and(|metadata| metadata.is_file() && !metadata.file_type().is_symlink())
+    {
+        return Ok(false);
+    }
+    if std::fs::read_to_string(&marker)? != format!("plugin={plugin_name}\n") {
         return Ok(false);
     }
     let canonical_root = skills_root.canonicalize()?;
@@ -511,10 +529,35 @@ fn remove_generated_skill(config_root: &Path, name: &str) -> anyhow::Result<bool
     Ok(true)
 }
 
+fn remove_generated_skills_for_plugin(
+    config_root: &Path,
+    plugin_name: &str,
+) -> anyhow::Result<()> {
+    let skills_root = config_root.join("skills");
+    let metadata = match std::fs::symlink_metadata(&skills_root) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error.into()),
+    };
+    if metadata.file_type().is_symlink() || !metadata.is_dir() {
+        anyhow::bail!("refusing to scan a non-directory or symlinked skills root");
+    }
+    for entry in std::fs::read_dir(&skills_root)?.flatten() {
+        let file_type = entry.file_type()?;
+        if file_type.is_symlink() || !file_type.is_dir() {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().to_string();
+        let _ = remove_generated_skill(config_root, plugin_name, &name)?;
+    }
+    Ok(())
+}
+
 fn apply_with_mode(name: &str, replace: bool) -> anyhow::Result<Translation> {
     let (dir, manifest) =
         find_plugin(name).ok_or_else(|| anyhow::anyhow!("plugin no encontrado: {name}"))?;
     let config_root = config_root_for_plugin(&dir)?;
+    let config = resolve_config_path(&config_root);
     let translation = translate(name, &manifest, &dir);
     match &translation {
         Translation::Mcp {
@@ -522,7 +565,6 @@ fn apply_with_mode(name: &str, replace: bool) -> anyhow::Result<Translation> {
             command,
             args,
         } => {
-            let config = resolve_config_path(&config_root);
             write_mcp_server(&config, name, server_name, command, args, replace)?;
         }
         Translation::Skill {
@@ -532,6 +574,7 @@ fn apply_with_mode(name: &str, replace: bool) -> anyhow::Result<Translation> {
         } => {
             write_skill(
                 config.parent().unwrap_or(&config_root),
+                name,
                 name,
                 description,
                 handler,
@@ -609,8 +652,9 @@ pub fn remove(name: &str) -> anyhow::Result<()> {
         }
         let skill_root = config.parent().unwrap_or(&config_root);
         for skill_name in &skill_names {
-            let _ = remove_generated_skill(skill_root, skill_name)?;
+            let _ = remove_generated_skill(skill_root, name, skill_name)?;
         }
+        remove_generated_skills_for_plugin(skill_root, name)?;
     }
     Ok(())
 }
