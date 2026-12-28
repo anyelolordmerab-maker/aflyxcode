@@ -39,6 +39,7 @@ def main() -> int:
     resized = False
     sent_interrupt = False
     status = None
+    timed_out = False
 
     try:
         fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 30, 100, 0, 0))
@@ -74,6 +75,7 @@ def main() -> int:
                 break
 
         if status is None:
+            timed_out = True
             try:
                 waited, child_status = os.waitpid(pid, os.WNOHANG)
                 if waited:
@@ -97,6 +99,13 @@ def main() -> int:
         handle.write(f"docker_wait_status={status}\n")
         handle.write(f"pty_bytes={len(output)}\n")
 
+    exit_code = os.waitstatus_to_exitcode(status) if status is not None else -1
+    if timed_out:
+        print("TUI did not exit after quit and Ctrl+C; PTY smoke timed out", file=sys.stderr)
+        return 1
+    if exit_code not in (0, 130, 143):
+        print(f"TUI exited unexpectedly with code {exit_code}", file=sys.stderr)
+        return 1
     if len(output) < 100:
         print(f"TUI produced too little PTY output ({len(output)} bytes)", file=sys.stderr)
         return 1
