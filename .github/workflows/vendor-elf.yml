@@ -1,6 +1,6 @@
 name: vendor-elf
 
-# Build one integrated AflyxCode Android/Bionic ELF after B0 is ready.
+# Build the vendor-backed AflyxCode CLI baseline ELF; this is not the final B0 cutover.
 # Draft implementation pushes and ordinary PR synchronization do not start builds.
 on:
   pull_request:
@@ -24,7 +24,7 @@ env:
 
 jobs:
   build:
-    name: Build integrated AflyxCode ELF (Android ARM64/Bionic)
+    name: Build vendor CLI baseline ELF (Android ARM64/Bionic)
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -53,12 +53,12 @@ jobs:
           echo "CC_aarch64_linux_android=$TOOLCHAIN/aarch64-linux-android24-clang" >> "$GITHUB_ENV"
           echo "AR_aarch64_linux_android=$TOOLCHAIN/llvm-ar" >> "$GITHUB_ENV"
 
-      - name: Build the integrated AflyxCode product entrypoint (legacy root binaries excluded)
+      - name: Build the vendor-backed CLI baseline (separate from legacy root binaries)
         shell: bash
         run: |
           set -euo pipefail
-          cargo build --locked --release -p aflyx-cli --bin aflyx --target "$TARGET"
-          ELF="target/$TARGET/release/aflyx"
+          cargo build --locked --release -p aflyx-cli --bin aflyx_cli --target "$TARGET"
+          ELF="target/$TARGET/release/aflyx_cli"
           test -s "$ELF"
           file "$ELF"
           readelf -h "$ELF"
@@ -66,10 +66,10 @@ jobs:
           mkdir -p dist
           cp "$ELF" "dist/aflyx"
 
-      - name: Upload vendor ELF
+      - name: Upload vendor CLI baseline ELF
         uses: actions/upload-artifact@v4
         with:
-          name: aflyx-android-arm64-bionic-elf
+          name: aflyx-vendor-baseline-android-arm64-bionic-elf
           path: dist/aflyx
           if-no-files-found: error
           retention-days: 14
