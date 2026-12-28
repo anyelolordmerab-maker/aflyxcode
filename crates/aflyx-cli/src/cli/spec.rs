@@ -1022,6 +1022,19 @@ fn orchestration_workflow_cmd() -> Cmd {
                 "Import workflows from JSON (use - or omit for stdin)",
                 vec![arg("file", "file", "JSON file or -", ArgMode::Optional)],
             ),
+            cmd(
+                "export-yaml",
+                "Export workflows as a portable YAML bundle",
+                vec![string("file", "file").desc("Write to a file instead of stdout").p()],
+            ),
+            cmd(
+                "import-yaml",
+                "Import a legacy or vendor YAML workflow bundle (always disabled and unapproved)",
+                vec![
+                    arg("file", "file", "YAML bundle path or -", ArgMode::Required),
+                    string("directory", "directory").desc("Workspace directory for imported workflows").p(),
+                ],
+            ),
         ],
     )
     .globals(server_flags())
