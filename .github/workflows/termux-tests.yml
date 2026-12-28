@@ -129,14 +129,18 @@ jobs:
           started=$SECONDS
           docker run --rm --privileged --platform linux/arm64 \
             -v "$PWD:$PWD" \
-            -e WORKSPACE_ROOT="$PWD" \
             -e HOME=/tmp/aflyx-termux-home \
             -w /tmp \
             "$TERMUX_IMAGE" \
             sh -lc '
               set -eu
+              WORKSPACE_ROOT="$1"
+              export WORKSPACE_ROOT
               export LD_LIBRARY_PATH="$PREFIX/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-              mkdir -p "$HOME"
+              export XDG_CONFIG_HOME="$HOME/.config"
+              export XDG_DATA_HOME="$HOME/.local/share"
+              export XDG_CACHE_HOME="$HOME/.cache"
+              mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME"
               test -x /system/bin/linker64
               test -s /system/lib64/libc.so
               total=0
@@ -157,7 +161,7 @@ jobs:
               echo "TERMUX_QEMU_TEST_BINARIES_TOTAL=$total"
               echo "TERMUX_QEMU_TEST_BINARIES_FAILED=$failed"
               test "$failed" -eq 0
-            ' 2>&1 | tee termux-qemu-tests.log
+            ' sh "$PWD" 2>&1 | tee termux-qemu-tests.log
           echo "- Termux/QEMU test execution seconds: $((SECONDS-started))" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Publish ARM64 test evidence
