@@ -383,3 +383,29 @@ Esta auditoría distingue tres sistemas que el código antiguo llamaba de forma 
 - Leer el loop completo de Automation vendor (lease, polling, retries, expiry, cancellation, crash recovery) y el ciclo de ejecución/compensación del Workflow Engine.
 - Verificar las políticas reales aplicadas a shell/code, no inferirlas del nombre del método; confirmar sandbox y capacidades en cada plataforma.
 - Diseñar importadores de solo lectura y reportes de compatibilidad antes de activar cualquier migración.
+
+### B0.6.1 — Call graph, lifecycle y riesgo de doble scheduling
+
+La inspección de call sites confirma que los dos schedulers legacy no son módulos muertos ni simples wrappers:
+
+- En crates/aflyx/src/server.rs, serve() crea AutomationEngine y arranca dos loops Tokio independientes: uno llama run_due_local_workflows() con tick_seconds.max(2), que hace polling de file_changed y claim_due_local_workflows; el otro llama AutomationEngine::run_due() con tick_seconds. Ambos comparten el Store legacy y su runtime_lock global, pero tienen rutas de ejecución y tablas distintas.
+- Las rutas /v1/local/workflows permiten listar, crear, validar, consultar runs, aprobar, deshabilitar y ejecutar; el endpoint de ejecución manual usa workflow_slots y runtime_lock. Las rutas /v1/automations solo crean y aprueban procesos periódicos; run_by_id existe en el engine, pero no se encontró en ese router.
+- AutomationEngine::run_due consulta trabajos debidos y ejecuta run_one; run_one valida otra vez, obtiene working_dir canónico, toma el runtime lock, ejecuta el proceso con env_clear + allowlist de entorno, limita runtime/stdout/stderr, termina el grupo de procesos al expirar y persiste exit/output/error/next_run.
+- local_workflows scheduled polling procesa hasta una página limitada de triggers file_changed, reclama trabajos debidos en SQLite y ejecuta las acciones secuenciales. Las rutas manuales y programadas usan workflow_slots + runtime lock. Startup workflows se arman durante serve(); los runs interrumpidos se recuperan al iniciar.
+- El runtime vendor, por separado, llama aflyx_backend::automations::start() al conectar el Engine; esto conecta Prompter y spawnea Automations::run(). Su loop elige un líder mediante KV automation:leader (TTL 60 s, heartbeat aproximado TTL/3), reclama liderazgo por ejecución, ejecuta timers y mantiene cursor de eventos MCP. No depende del scheduler legacy.
+
+**Riesgo de arquitectura:** mientras la ruta legacy server siga iniciándose junto al runtime vendor, pueden existir tres loops de scheduling independientes (dos legacy + uno vendor) si ambos servidores/runtimes se levantan en el mismo producto. No deben coexistir como autoridades de ejecución cuando AflyxCode termine la unificación. Compartir SQLite no evita duplicidad: las tablas, locks y semánticas son distintas. El gate B0 debe comprobar qué entrypoint arranca cada loop y garantizar que el producto solo arranque los schedulers que corresponden al runtime único.
+
+**Importante:** no se debe apagar simplemente los loops legacy antes de portar los triggers file_changed, startup y las acciones Termux/FS que no cubre Automation vendor. Tampoco se debe arrancar el loop vendor dos veces: el lease de DB limita líderes entre procesos, pero dentro del mismo proceso hay lifecycle, watches y tareas que deben tener un único owner.
+
+#### Orden técnico recomendado
+
+1. Crear un inventario de entrypoints y de todos los call sites de los dos engines legacy, incluyendo CLI, rutas y configuración.
+2. Congelar el contrato wire legacy (request/response, estados, códigos HTTP, import/export YAML, historial y comportamiento de aprobación).
+3. Clasificar cada definición: Automation vendor representable, Aflyx DAG workflow, trigger file watcher, acción Termux/platform, o definición inválida/archivable.
+4. Implementar adaptadores sobre Engine/App/Database vendor; ejecutar procesos y tools mediante capacidades/policies vendor, nunca mediante un segundo server o un segundo runtime.
+5. Persistir estado de triggers Aflyx específicos (file fingerprint, startup armed state) en almacenamiento vendor con transacciones y leases; hacer que file watcher solo encole eventos y no ejecute acciones por su cuenta.
+6. Importar definiciones como disabled/unapproved y el historial como archivo. La activación requiere revalidación y autorización actuales.
+7. Actualizar CLI/TUI/API y verificar que no queda ningún caller de Store legacy, RuntimeLock legacy, AutomationEngine legacy ni loop local antes de retirar esos módulos/tablas.
+
+No se ha hecho aún la retirada, adaptación ni migración de estas rutas. Este apartado documenta el grafo observado y el riesgo, no afirma paridad funcional.
