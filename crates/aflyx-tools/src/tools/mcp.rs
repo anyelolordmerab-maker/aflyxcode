@@ -618,22 +618,34 @@ mod tests {
             .await
             .unwrap();
         let requests = host.requests.lock();
-        assert_eq!(requests[0].action, "direct_search");
-        assert_eq!(requests[0].resources, vec!["*".to_string()]);
-        assert_eq!(requests[0].save, Some(vec!["*".to_string()]));
+        let fingerprint = schema_fingerprint(&tool("search").info);
+        let expected_action = format!("mcp_tool_{}", &fingerprint[..16]);
+        let expected_resource = format!("mcp-tool-schema:{fingerprint}");
+        let expected_resources = vec![expected_resource.clone()];
+        let expected_metadata = |input| {
+            json!({
+                "input": input,
+                "server": "direct",
+                "tool": "search",
+                "schemaHash": fingerprint
+            })
+        };
+        assert_eq!(requests[0].action, expected_action);
+        assert_eq!(requests[0].resources, expected_resources);
+        assert_eq!(requests[0].save, Some(vec![expected_resource]));
         assert_eq!(
             requests[0]
                 .metadata
                 .as_ref()
-                .map(|m| Value::Object(m.clone())),
-            Some(json!({"input": {"query": "open issues"}}))
+                .map(|metadata| Value::Object(metadata.clone())),
+            Some(expected_metadata(json!({"query": "open issues"})))
         );
         assert_eq!(
             requests[1]
                 .metadata
                 .as_ref()
-                .map(|m| Value::Object(m.clone())),
-            Some(json!({"input": {}}))
+                .map(|metadata| Value::Object(metadata.clone())),
+            Some(expected_metadata(json!({})))
         );
     }
 }
