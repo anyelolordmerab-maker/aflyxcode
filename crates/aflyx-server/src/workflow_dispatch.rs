@@ -60,7 +60,11 @@ pub async fn dispatch_created_workflow_run<B: NativeBackend + ?Sized>(
         interval.tick().await;
         loop {
             interval.tick().await;
-            match workflows::heartbeat_run(&heartbeat_db, &heartbeat_workflow_id, &heartbeat_run_id) {
+            match workflows::heartbeat_run(
+                &heartbeat_db,
+                &heartbeat_workflow_id,
+                &heartbeat_run_id,
+            ) {
                 Ok(true) => {}
                 Ok(false) => break,
                 Err(error) => {
@@ -92,7 +96,15 @@ pub async fn dispatch_created_workflow_run<B: NativeBackend + ?Sized>(
                 }
             };
             if let Some(approval) = approval {
-                if !workflows::wait_for_approval(db, workflow_id, run_id).map_err(|error| error.to_string())? {
+                let waiting = match workflows::wait_for_approval(db, workflow_id, run_id) {
+                    Ok(waiting) => waiting,
+                    Err(error) => {
+                        let message = format!("cannot persist workflow approval lease: {error}");
+                        let _ = workflows::finish_run(db, run_id, false, None, Some(&message));
+                        return Err(message);
+                    }
+                };
+                if !waiting {
                     let message = "workflow approval handoff lost its durable run lease".to_string();
                     let _ = workflows::finish_run(db, run_id, false, None, Some(&message));
                     return Err(message);
