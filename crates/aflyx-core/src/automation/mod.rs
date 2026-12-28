@@ -1298,6 +1298,21 @@ impl Automations {
         now: i64,
         event: Option<&event::Message>,
     ) -> Result<(), AutomationError> {
+        // Wait for the previous unattended shell, then re-read the row: it may have been paused,
+        // deleted, or edited while this run was queued behind the lock.
+        let shell_guard = self.shell_lock.clone().lock_owned().await;
+        let Some(current) = self.row(&row.id) else {
+            return Ok(());
+        };
+        if current.status != row.status
+            || current.run_count != row.run_count
+            || current.action != row.action
+            || current.directory != row.directory
+            || current.session_id != row.session_id
+        {
+            return Ok(());
+        }
+        let row = &current;
         let run = row.run_count + 1;
         let Some(owner) = row.session_id.as_deref().and_then(|id| self.existing(id)) else {
             self.pause_with(
@@ -1328,9 +1343,7 @@ impl Automations {
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_string();
-        // The vendor scheduler may otherwise launch another shell while this one is still running.
         // Keep the lock in the completion task so the next unattended shell starts only after this run settles.
-        let shell_guard = self.shell_lock.clone().lock_owned().await;
         let running = self.running(&row.id);
         let started = shell::start(self, &owner, &row.project_id, &command, &row.directory).await;
         if matches!(started, Err(AutomationError::DirectoryNotFound(_))) {
