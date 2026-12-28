@@ -18,7 +18,7 @@ El paquete raíz legacy (aflyx, aflyxd) no se selecciona. Por eso el resultado d
 
 ## Secuencia de aceptación
 
-La auditoría es un único job serializado y manual (workflow_dispatch). No se activa por push, sincronización de PR ni calendario.
+La auditoría es un único job serializado. Tiene dos vías de activación controladas: workflow_dispatch y un único evento pull_request.ready_for_review para el PR B0 dirigido a integration3. No se activa por push, synchronize ni calendario. El PR se mantiene Draft hasta cerrar B0; al marcarlo Ready for review se ejecutará una sola vez.
 
 1. **Proveniencia:** fija el SHA real de checkout y registra Rust, Cargo y host.
 2. **Formato:** cargo fmt --all --check.
