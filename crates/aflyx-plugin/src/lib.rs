@@ -12,7 +12,6 @@ pub mod process;
 pub mod protocol;
 pub mod storage;
 pub mod skill_capabilities;
-pub mod command_hooks;
 pub mod supervisor;
 pub mod zip;
 
