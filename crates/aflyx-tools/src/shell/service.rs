@@ -1901,4 +1901,53 @@ mod tests {
         );
         assert_eq!(service.get(&info.id).unwrap(), ended);
     }
+    #[tokio::test]
+    async fn create_with_stdin_pipes_input_without_putting_it_in_the_command() {
+        let dir = tempfile::tempdir().unwrap();
+        let service = ShellService::new(dir.path().to_path_buf(), None);
+        let placement = Placement {
+            project_id: "stdin-test".into(),
+            directory: dir.path().to_string_lossy().into_owned(),
+            workspace_id: None,
+            tool_call: None,
+            waited: true,
+        };
+        let info = service
+            .create_with_stdin(
+                &invocation("IFS= read -r line; printf 'stdin:%s\\n' \\"$line\\"", dir.path(), 0),
+                Metadata::new(),
+                &placement,
+                Some("hello from stdin\\n"),
+            )
+            .await
+            .unwrap();
+        let result = service.result(&info, 2000, 51200).await;
+        assert_eq!(result.info.status, ShellStatus::Exited);
+        assert_eq!(result.info.exit, Some(0));
+        assert_eq!(result.capture.unwrap().output, "stdin:hello from stdin\\n");
+    }
+
+    #[tokio::test]
+    async fn create_with_stdin_rejects_input_over_one_mib_before_spawning() {
+        let dir = tempfile::tempdir().unwrap();
+        let service = ShellService::new(dir.path().to_path_buf(), None);
+        let placement = Placement {
+            project_id: "stdin-limit-test".into(),
+            directory: dir.path().to_string_lossy().into_owned(),
+            workspace_id: None,
+            tool_call: None,
+            waited: true,
+        };
+        let oversized = "x".repeat(1024 * 1024 + 1);
+        let result = service
+            .create_with_stdin(
+                &invocation("cat", dir.path(), 0),
+                Metadata::new(),
+                &placement,
+                Some(&oversized),
+            )
+            .await;
+        assert!(matches!(result, Err(error) if error.contains("1 MiB")));
+    }
+
 }
