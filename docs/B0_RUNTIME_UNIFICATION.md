@@ -141,7 +141,7 @@ La auditoría de rutas compara primero el comportamiento legacy con el contrato 
 
 - /v1/local/workflows usaba local_automation::WorkflowSpec; los adaptadores actuales convierten el JSON legacy a la especificación vendor, validan con WorkflowSpec::parse y usan la misma tabla aflyx_local_workflow. El importador semántico preserva IDs, aprobaciones, estado de trigger, runs y crea la versión vendor inicial. Las acciones no aceptadas por el parser vendor bloquean la migración en vez de perderse.
 - El antiguo Orchestrator guardaba tareas en tablas tasks/task_dependencies; ya existe un importador semántico hacia aflyx_task que preserva IDs, dependencias, presupuesto, leases, estados y fechas. La importación se detiene ante colisiones o estados desconocidos.
-- El antiguo /v1/memory tiene scopes y retención diferentes al memory store vendor; falta mapping por scope, consentimiento, timestamps, referencias y blobs.
+- La memoria legacy ya tiene importador semántico a aflyx_memory: preserva IDs, scopes, contenido, tipo, procedencia, confianza, expiración, supersession y tombstones forgotten; convierte timestamps de segundos a milisegundos, calcula content_hash y deja embeddings vacíos para no atribuir un modelo inexistente. La importación es transaccional e idempotente. Falta migrar consumidores /v1/memory y cerrar la equivalencia de privacidad/consentimiento.
 - Los eventos antiguos se guardan en una tabla propia; falta migración a eventos vendor y traducción de cursor/SSE.
 - Las rutas de MCP, chat, LSP, plugins, skills y workspace no se deben implementar de nuevo: falta mover los consumidores legacy al servicio vendor y mantener adaptadores wire-format donde sea necesario.
 - La matriz anterior es un mapa de destino, no una declaración de paridad funcional. Cada endpoint se cierra con trazado de inputs, outputs, errores, permisos, efectos y persistencia.
@@ -159,3 +159,14 @@ La auditoría de rutas compara primero el comportamiento legacy con el contrato 
 - Se añadió una prueba de migración que comprueba IDs, fechas, versión, historial, idempotencia y conservación del origen. No se ha ejecutado.
 - Esto migra definiciones e historial, no declara equivalencia de ejecución. La ejecución futura debe seguir el scheduler/backend vendor, con revisión y aprobación aplicadas por el runtime actual.
 
+
+
+## B0.3 — Migración semántica de memoria (implementación inicial)
+
+- Añadido `import_legacy_memories` en `aflyx-orchestration::legacy_import`; el destino es la tabla vendor `aflyx_memory` dentro de la misma `aflyx_storage::Database`.
+- Se conservan IDs, scope/scope_id, kind, content, source, confidence, created_at, expires_at, superseded_by y forgotten_at. Los timestamps legacy expresados en segundos se convierten a milisegundos.
+- Se calcula SHA-256 de `content` para poblar `content_hash`; no se fabrican embeddings. El vendor puede regenerar su embedding fallback o uno de modelo configurado posteriormente.
+- Las memorias olvidadas se importan como tombstones con su contenido `[forgotten]` y `forgotten_at`; no se reactivan ni se reconstruye el contenido borrado.
+- La operación usa una transacción inmediata, una clave idempotente por ruta canónica de origen/dominio y deja intacta la base antigua.
+- La prueba añadida comprueba identidad, expiración, tombstone, hash, idempotencia y origen intacto. No se ha ejecutado.
+- La importación no declara paridad de API: todavía hay que portar consumidores legacy, confirmar el flujo de consentimiento en todas las rutas de escritura y verificar que scopes antiguos no se convierten en scopes más amplios. Las filas históricas se preservan sin reinterpretar su autorización.
