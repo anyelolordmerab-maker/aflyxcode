@@ -35,6 +35,7 @@ def main() -> int:
     output = bytearray()
     started = time.monotonic()
     sent_quit = False
+    sent_navigation = False
     resized = False
     sent_interrupt = False
     status = None
@@ -43,6 +44,9 @@ def main() -> int:
         fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 30, 100, 0, 0))
         while time.monotonic() - started < 18:
             elapsed = time.monotonic() - started
+            if elapsed >= 2 and not sent_navigation:
+                os.write(fd, b"\\t\\x1b[B")
+                sent_navigation = True
             if elapsed >= 4 and not resized:
                 fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 42, 140, 0, 0))
                 os.kill(pid, signal.SIGWINCH)
@@ -70,8 +74,15 @@ def main() -> int:
                 break
 
         if status is None:
-            os.kill(pid, signal.SIGTERM)
-            _, status = os.waitpid(pid, 0)
+            try:
+                waited, child_status = os.waitpid(pid, os.WNOHANG)
+                if waited:
+                    status = child_status
+                else:
+                    os.kill(pid, signal.SIGTERM)
+                    _, status = os.waitpid(pid, 0)
+            except ChildProcessError:
+                status = 0
     finally:
         try:
             os.close(fd)
@@ -92,7 +103,7 @@ def main() -> int:
     if "AflyxCode" not in text and "ΔflyxCode" not in text:
         print("TUI startup did not expose the AflyxCode product identity", file=sys.stderr)
         return 1
-    print(f"TUI_PTY_STARTUP=PASS bytes={len(output)} resized={resized} quit_sent={sent_quit}")
+    print(f"TUI_PTY_STARTUP=PASS bytes={len(output)} resized={resized} navigation_sent={sent_navigation} quit_sent={sent_quit}")
     return 0
 
 if __name__ == "__main__":
