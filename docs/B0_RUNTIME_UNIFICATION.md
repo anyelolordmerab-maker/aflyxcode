@@ -11,7 +11,7 @@ Asegurar que CLI, TUI, servidor, agentes, herramientas y dominios AflyxCode usen
 
 ## Decisión de arquitectura
 
-- aflyx-runtime es el composition root: construye aflyx_storage::Database, aflyx_core::App y aflyx_core::runner::Engine; arranca el servidor por aflyx_backend::start; coordina el apagado de plugins y transporte de modelos.
+- aflyx-runtime es el composition root: construye aflyx_storage::Database, aflyx_core::App y aflyx_core::runner::Engine; conserva el único aflyx_backend::Engine en un OnceCell por Runtime; comparte esa misma instancia entre MCP y HTTP; coordina el apagado de plugins y transporte de modelos.
 - aflyx-cli consume aflyx-runtime; no debe volver a construir App, abrir su propia base de datos ni implementar un ciclo de vida paralelo.
 - aflyx-backend::Engine sigue siendo el adaptador de dominio para aflyx-server::Backend y NativeBackend.
 - aflyx-server es propietario del transporte HTTP, auth de protocolo, CORS, SSE, PTY y UI. Los dominios AflyxCode se montan como extensiones sobre el mismo Engine.
@@ -22,7 +22,9 @@ Asegurar que CLI, TUI, servidor, agentes, herramientas y dominios AflyxCode usen
 
 1. Nuevo crate aflyx-runtime.
 2. Construcción de Runtime { app, runner } movida desde aflyx-cli/src/runtime.rs al nuevo composition root.
-3. Inicio del servidor centralizado en aflyx_runtime::serve.
+3. Runtime conserva una única instancia backend Engine mediante tokio::sync::OnceCell; backend() y serve() reutilizan esa instancia.
+4. aflyx_backend::serve_engine enlaza HTTP sobre el Engine ya inicializado sin reconstruirlo.
+5. Inicio del servidor centralizado en aflyx_runtime::serve.
 4. Apagado de plugins y transporte de modelos centralizado en aflyx_runtime::shutdown.
 5. aflyx-cli delega build, serve y shutdown en aflyx-runtime.
 6. aflyx-storage::legacy_import añade una importación atómica e idempotente que archiva las filas del SQLite antiguo en tablas aflyx_legacy_* y conserva el SQL de esquema de origen. El fichero de origen no se modifica ni se elimina.
