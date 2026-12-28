@@ -398,7 +398,7 @@ pub fn load(
         if !matches!(tool.runtime.as_str(), "shell" | "python" | "node") {
             return Err(ApiError::new(format!("unsupported runtime for skill tool {}", tool.name)));
         }
-        if !matches!(tool.args.as_str(), "json-stdin" | "argv") {
+        if tool.args != "json-stdin" {
             return Err(ApiError::new(format!(
                 "unsupported args mode for skill tool {}",
                 tool.name
