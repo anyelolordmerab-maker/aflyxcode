@@ -242,3 +242,6 @@ Por tanto, el importador de sesiones tendrá que ser una operación de migració
 ### Superficie de API ya existente
 
 Las operaciones vendor ya cubren gran parte del contrato de sesión: crear, actualizar, eliminar, fork, prompt, mensajes, contexto, inbox, instrucciones, entorno y permisos. Las rutas legacy equivalentes de `api_contract.rs` no deben duplicarse como segundo servicio. La tarea de integración es mapear cada ruta antigua a su operación vendor, preservar solo el wire shape que clientes antiguos consumen y añadir adaptadores en el router de compatibilidad; las operaciones sin equivalencia exacta deben marcarse como no soportadas o archivadas, nunca simularse.
+
+
+El código de preflight de esta pasada queda en `aflyx_storage::legacy_import::inspect_legacy_sessions`. Es estrictamente de solo lectura: cuenta sesiones, mensajes por rol, mensajes huérfanos, tablas auxiliares y sesiones con claves explícitas que podrían indicar una ubicación. No toma el workspace actual como sustituto, no crea filas vendor y no altera el origen. Su prueba cubre datos huérfanos, roles desconocidos y la preservación de ambas bases.
