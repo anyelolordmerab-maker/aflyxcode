@@ -249,7 +249,7 @@ jobs:
                 attempt=$((attempt + 1))
               done
               test "$no_auth_code" = "401"
-              printf 'user = "aflyx:deliberately-wrong"\\n' > /tmp/aflyx-bad-auth.conf
+              printf 'user = "aflyx:deliberately-wrong"\n' > /tmp/aflyx-bad-auth.conf
               chmod 600 /tmp/aflyx-bad-auth.conf
               bad_auth_code=""
               attempt=0
@@ -261,7 +261,7 @@ jobs:
                 attempt=$((attempt + 1))
               done
               test "$bad_auth_code" = "401"
-              printf 'user = "aflyx:%s"\\n' "$password" > /tmp/aflyx-valid-auth.conf
+              printf 'user = "aflyx:%s"\n' "$password" > /tmp/aflyx-valid-auth.conf
               chmod 600 /tmp/aflyx-valid-auth.conf
               http_code=""
               attempt=0
