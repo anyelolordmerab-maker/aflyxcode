@@ -228,10 +228,20 @@ jobs:
               done
               test -n "$url"
               test -n "$password"
-              no_auth_code=$(curl -sS -o /tmp/aflyx-no-auth.json -w "%{http_code}" "$url/api/info" || true)
+              no_auth_code=""
+              for attempt in $(seq 1 20); do
+                no_auth_code=$(curl -sS -o /tmp/aflyx-no-auth.json -w "%{http_code}" "$url/api/info" || true)
+                [ "$no_auth_code" = "401" ] && break
+                sleep 0.25
+              done
               test "$no_auth_code" = "401"
-              bad_auth_code=$(curl -sS -o /tmp/aflyx-bad-auth.json -w "%{http_code}" \
-                -u "aflyx:deliberately-wrong" "$url/api/info" || true)
+              bad_auth_code=""
+              for attempt in $(seq 1 20); do
+                bad_auth_code=$(curl -sS -o /tmp/aflyx-bad-auth.json -w "%{http_code}" \
+                  -u "aflyx:deliberately-wrong" "$url/api/info" || true)
+                [ "$bad_auth_code" = "401" ] && break
+                sleep 0.25
+              done
               test "$bad_auth_code" = "401"
               http_code=""
               for attempt in $(seq 1 30); do
