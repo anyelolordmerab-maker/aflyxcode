@@ -142,7 +142,7 @@ La auditoría de rutas compara primero el comportamiento legacy con el contrato 
 - /v1/local/workflows usaba local_automation::WorkflowSpec; los adaptadores actuales convierten el JSON legacy a la especificación vendor, validan con WorkflowSpec::parse y usan la misma tabla aflyx_local_workflow. El importador semántico preserva IDs, aprobaciones, estado de trigger, runs y crea la versión vendor inicial. Las acciones no aceptadas por el parser vendor bloquean la migración en vez de perderse.
 - El antiguo Orchestrator guardaba tareas en tablas tasks/task_dependencies; ya existe un importador semántico hacia aflyx_task que preserva IDs, dependencias, presupuesto, leases, estados y fechas. La importación se detiene ante colisiones o estados desconocidos.
 - La memoria legacy ya tiene importador semántico a aflyx_memory: preserva IDs, scopes, contenido, tipo, procedencia, confianza, expiración, supersession y tombstones forgotten; convierte timestamps de segundos a milisegundos, calcula content_hash y deja embeddings vacíos para no atribuir un modelo inexistente. La importación es transaccional e idempotente. Falta migrar consumidores /v1/memory y cerrar la equivalencia de privacidad/consentimiento.
-- Los eventos antiguos se guardan en una tabla propia; falta migración a eventos vendor y traducción de cursor/SSE.
+- El journal global antiguo ya tiene importador a `event`/`event_sequence` vendor bajo un aggregate de archivo determinista. Conserva IDs, tipo, payload original, cursor rowid y timestamps; no se presenta como evento replayable de sesión/dominio. Falta adaptar `/v1/events` y SSE a este archivo sin mezclarlo con el event stream de sesiones.
 - Las rutas de MCP, chat, LSP, plugins, skills y workspace no se deben implementar de nuevo: falta mover los consumidores legacy al servicio vendor y mantener adaptadores wire-format donde sea necesario.
 - La matriz anterior es un mapa de destino, no una declaración de paridad funcional. Cada endpoint se cierra con trazado de inputs, outputs, errores, permisos, efectos y persistencia.
 
@@ -170,3 +170,14 @@ La auditoría de rutas compara primero el comportamiento legacy con el contrato 
 - La operación usa una transacción inmediata, una clave idempotente por ruta canónica de origen/dominio y deja intacta la base antigua.
 - La prueba añadida comprueba identidad, expiración, tombstone, hash, idempotencia y origen intacto. No se ha ejecutado.
 - La importación no declara paridad de API: todavía hay que portar consumidores legacy, confirmar el flujo de consentimiento en todas las rutas de escritura y verificar que scopes antiguos no se convierten en scopes más amplios. Las filas históricas se preservan sin reinterpretar su autorización.
+
+
+## B0.4 — Archivo semántico del journal legacy en el event store vendor
+
+- Añadido `import_legacy_events` en `aflyx-orchestration::legacy_import`; destino `event` y `event_sequence` vendor, misma Database.
+- Como el journal antiguo no tenía aggregate/domain identity, cada base de origen se representa mediante un aggregate determinista `legacy-runtime-<sha256>`. Esto es un contenedor de archivo, no una afirmación de que los eventos puedan reproducirse como eventos de sesión o de workflow.
+- Se preservan event IDs, orden/cursor rowid, kind, payload textual y timestamp (convertido de segundos a milisegundos). El cursor y payload original quedan dentro de `event.data`.
+- El aggregate se crea antes de insertar eventos para respetar la foreign key del esquema vendor; la secuencia se actualiza al terminar la inserción.
+- La operación es transaccional e idempotente por ruta canónica de origen/dominio; los IDs en colisión hacen fallar la migración en vez de sobrescribir eventos vendor.
+- La prueba añadida comprueba orden, ID, tipo, cursor, payload e idempotencia. No se ha ejecutado.
+- No se conectó todavía el endpoint legacy ni SSE a este archivo; no se debe confundir este archivo histórico con el event bus vivo de `App`.
