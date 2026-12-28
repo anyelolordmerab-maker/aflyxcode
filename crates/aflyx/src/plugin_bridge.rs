@@ -834,6 +834,12 @@ mod tests {
             Some("demo")
         );
         assert_eq!(
+            server
+                .get("aflyxCommunityPluginManifestHash")
+                .and_then(Value::as_str),
+            Some("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+        );
+        assert_eq!(
             server.get("command").and_then(Value::as_array).unwrap()[1].as_str(),
             Some("--flag")
         );
