@@ -10,6 +10,8 @@ import struct
 import sys
 import termios
 import time
+import re
+
 
 def main() -> int:
     parser = argparse.ArgumentParser()
@@ -75,14 +77,18 @@ def main() -> int:
                 break
 
         if status is None:
-            timed_out = True
-            try:
+            settle_deadline = time.monotonic() + 2
+            while time.monotonic() < settle_deadline:
                 waited, child_status = os.waitpid(pid, os.WNOHANG)
                 if waited:
                     status = child_status
-                else:
-                    os.kill(pid, signal.SIGTERM)
-                    _, status = os.waitpid(pid, 0)
+                    break
+                time.sleep(0.1)
+        if status is None:
+            timed_out = True
+            try:
+                os.kill(pid, signal.SIGTERM)
+                _, status = os.waitpid(pid, 0)
             except ChildProcessError:
                 status = 0
     finally:
@@ -92,14 +98,16 @@ def main() -> int:
             pass
 
     text = output.decode("utf-8", errors="replace")
+    exit_code = os.waitstatus_to_exitcode(status) if status is not None else -1
     with open(args.output, "w", encoding="utf-8") as handle:
         handle.write("PTY startup transcript (ANSI escapes retained):\n")
         handle.write(text)
         handle.write("\n\n")
         handle.write(f"docker_wait_status={status}\n")
+        handle.write(f"docker_exit_code={exit_code}\n")
+        handle.write(f"timed_out={timed_out}\n")
         handle.write(f"pty_bytes={len(output)}\n")
 
-    exit_code = os.waitstatus_to_exitcode(status) if status is not None else -1
     if timed_out:
         print("TUI did not exit after quit and Ctrl+C; PTY smoke timed out", file=sys.stderr)
         return 1
@@ -112,13 +120,16 @@ def main() -> int:
     if "AflyxCode" not in text and "ΔflyxCode" not in text:
         print("TUI startup did not expose the AflyxCode product identity", file=sys.stderr)
         return 1
-    import re
     visible_brand = re.sub(r"OpenCode\s+(Zen|Go)", "", text, flags=re.IGNORECASE)
     if re.search(r"OpenCode|\bOC\s*\|", visible_brand, flags=re.IGNORECASE):
         print("TUI startup exposed an unexpected legacy vendor title", file=sys.stderr)
         return 1
-    print(f"TUI_PTY_STARTUP=PASS bytes={len(output)} resized={resized} navigation_sent={sent_navigation} quit_sent={sent_quit}")
+    print(
+        f"TUI_PTY_STARTUP=PASS bytes={len(output)} exit={exit_code} "
+        f"resized={resized} navigation_sent={sent_navigation} quit_sent={sent_quit}"
+    )
     return 0
+
 
 if __name__ == "__main__":
     raise SystemExit(main())
