@@ -56,17 +56,6 @@ fn engine(app: Arc<App>, runner: Option<Arc<aflyx_core::runner::Engine>>) -> Arc
     }
 }
 
-/// Bind the HTTP server and mark it ready (the app is already built). Pass the core session
-/// runner to enable execution, the model catalog and integrations over its services (it is
-/// installed as the app's coordinator if no coordinator is set yet).
-pub async fn run_server(
-    app: Arc<App>,
-    runner: Option<Arc<aflyx_core::runner::Engine>>,
-    opts: aflyx_server::ServerOptions,
-) -> anyhow::Result<aflyx_server::RunningServer> {
-    Ok(start(app, runner, opts).await?.0)
-}
-
 /// [`run_server`] that also returns the engine, so the CLI can call
 /// [`Engine::prepare_pty_handoff`] on service stop/restart.
 /// Initialize vendor backend services for an adapter that does not bind HTTP.
