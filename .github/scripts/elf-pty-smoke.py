@@ -1,33 +1,35 @@
 #!/usr/bin/env python3
-"""Exercise the actual Android ELF through a PTY inside Termux/Bionic under QEMU."""
+"""Exercise the actual Android ELF through a PTY in Termux's Bionic runtime under QEMU."""
 import argparse
 import fcntl
 import os
 import pty
+import re
 import select
 import signal
 import struct
 import sys
 import termios
 import time
-import re
 
 
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--image", required=True)
     parser.add_argument("--binary", required=True)
-    parser.add_argument("--system-root", required=True)
     parser.add_argument("--output", required=True)
     args = parser.parse_args()
 
     command = [
         "docker", "run", "--rm", "--privileged", "--platform", "linux/arm64", "-it",
         "-v", f"{os.path.dirname(args.binary)}:/audit:ro",
-        "-v", f"{args.system_root}:/system:ro",
+        "-e", "HOME=/tmp/aflyx-home",
+        "-e", "XDG_CONFIG_HOME=/tmp/aflyx-config",
+        "-e", "XDG_DATA_HOME=/tmp/aflyx-data",
+        "-e", "XDG_CACHE_HOME=/tmp/aflyx-cache",
         "-e", "TERM=xterm-256color",
-        "-e", "LD_LIBRARY_PATH=/system/lib64:/data/data/com.termux/files/usr/lib",
-        args.image, "/audit/aflyx",
+        args.image, "sh", "-lc",
+        'mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME" && exec /audit/aflyx',
     ]
 
     pid, fd = pty.fork()
@@ -97,11 +99,11 @@ def main() -> int:
         except OSError:
             pass
 
-    text = output.decode("utf-8", errors="replace")
+    transcript = output.decode("utf-8", errors="replace")
     exit_code = os.waitstatus_to_exitcode(status) if status is not None else -1
     with open(args.output, "w", encoding="utf-8") as handle:
         handle.write("PTY startup transcript (ANSI escapes retained):\n")
-        handle.write(text)
+        handle.write(transcript)
         handle.write("\n\n")
         handle.write(f"docker_wait_status={status}\n")
         handle.write(f"docker_exit_code={exit_code}\n")
@@ -117,12 +119,12 @@ def main() -> int:
     if len(output) < 100:
         print(f"TUI produced too little PTY output ({len(output)} bytes)", file=sys.stderr)
         return 1
-    if "AflyxCode" not in text and "ΔflyxCode" not in text:
+    if "AflyxCode" not in transcript and "ΔflyxCode" not in transcript:
         print("TUI startup did not expose the AflyxCode product identity", file=sys.stderr)
         return 1
-    visible_brand = re.sub(r"OpenCode\s+(Zen|Go)", "", text, flags=re.IGNORECASE)
+    visible_brand = re.sub(r"OpenCode\s+(Zen|Go)", "", transcript, flags=re.IGNORECASE)
     if re.search(r"OpenCode|\bOC\s*\|", visible_brand, flags=re.IGNORECASE):
-        print("TUI startup exposed an unexpected legacy vendor title", file=sys.stderr)
+        print("TUI startup exposed unexpected legacy vendor branding", file=sys.stderr)
         return 1
     print(
         f"TUI_PTY_STARTUP=PASS bytes={len(output)} exit={exit_code} "
