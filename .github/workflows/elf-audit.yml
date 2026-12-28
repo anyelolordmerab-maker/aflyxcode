@@ -249,21 +249,25 @@ jobs:
                 attempt=$((attempt + 1))
               done
               test "$no_auth_code" = "401"
+              printf 'user = "aflyx:deliberately-wrong"\\n' > /tmp/aflyx-bad-auth.conf
+              chmod 600 /tmp/aflyx-bad-auth.conf
               bad_auth_code=""
               attempt=0
               while [ "$attempt" -lt 20 ]; do
                 bad_auth_code=$(curl -sS -o /tmp/aflyx-bad-auth.json -w "%{http_code}" \
-                  -u "aflyx:deliberately-wrong" "$url/api/info" || true)
+                  --config /tmp/aflyx-bad-auth.conf "$url/api/info" || true)
                 [ "$bad_auth_code" = "401" ] && break
                 sleep 0.25
                 attempt=$((attempt + 1))
               done
               test "$bad_auth_code" = "401"
+              printf 'user = "aflyx:%s"\\n' "$password" > /tmp/aflyx-valid-auth.conf
+              chmod 600 /tmp/aflyx-valid-auth.conf
               http_code=""
               attempt=0
               while [ "$attempt" -lt 30 ]; do
                 http_code=$(curl -sS -o /tmp/aflyx-server-info.json -w "%{http_code}" \
-                  -u "aflyx:$password" "$url/api/info" || true)
+                  --config /tmp/aflyx-valid-auth.conf "$url/api/info" || true)
                 [ "$http_code" = "200" ] && break
                 sleep 0.5
                 attempt=$((attempt + 1))
@@ -273,6 +277,7 @@ jobs:
                 "$no_auth_code" "$bad_auth_code" "$http_code" > /results/server-auth-status.txt
               grep -q '"version"' /tmp/aflyx-server-info.json
               cp /tmp/aflyx-server-info.json /results/server-info.json
+              rm -f /tmp/aflyx-bad-auth.conf /tmp/aflyx-valid-auth.conf
               sed -E 's/^server password .*/server password [REDACTED]/' /tmp/aflyx-server.log > /results/server-startup.log
               kill -TERM "$server_pid"
               if wait "$server_pid"; then
