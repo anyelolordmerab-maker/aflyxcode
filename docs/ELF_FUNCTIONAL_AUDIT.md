@@ -63,7 +63,7 @@ La fase Bionic/QEMU añade pruebas de proceso real sobre el ELF: linker y biblio
 - Swatinem/rust-cache conserva dependencias y artefactos entre ejecuciones.
 - actions/cache conserva el NDK 27.2.12479018 por versión; sdkmanager solo lo descarga si falta el linker esperado.
 - CARGO_INCREMENTAL=0 evita artefactos incrementales poco útiles en runners efímeros.
-- CARGO_BUILD_JOBS=2 y RUST_TEST_THREADS=2 limitan presión de CPU/memoria.
+- CARGO_BUILD_JOBS=2 limita la presión de compilación; RUST_TEST_THREADS=2 en host y 1 en QEMU reducen la contención durante las suites.
 - El NDK se instala sin descargar un Android system image completo.
 - Termux Docker ya aporta runtime Bionic; se evita el coste de descargar, convertir, montar y desmontar una segunda imagen.
 - La suite ARM64 completa permanece separada y secuencial; no se crea una matriz que multiplique builds. Los tests Shell resuelven sh desde PATH para no asumir /bin/sh, que Termux Docker no proporciona.
