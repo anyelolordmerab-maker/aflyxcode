@@ -20,7 +20,9 @@ impl std::fmt::Display for AuthoringError {
         match self {
             Self::Empty => write!(formatter, "the model returned no workflow"),
             Self::InvalidJson(error) => write!(formatter, "invalid workflow JSON: {error}"),
-            Self::InvalidWorkflow(error) => write!(formatter, "workflow rejected by policy: {error}"),
+            Self::InvalidWorkflow(error) => {
+                write!(formatter, "workflow rejected by policy: {error}")
+            }
         }
     }
 }
