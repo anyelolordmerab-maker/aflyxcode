@@ -107,10 +107,9 @@ fn use_local_cli(argv: &[String]) -> bool {
     }
     match cmd {
         "new" | "port" | "reverse" | "diff" | "settings" | "checkpoint" | "lsp" | "agent"
-        | "plugins" | "skills" | "status" | "capabilities" | "workflows-export" | "workflows-import"
-        | "approve" | "mcp-tools" | "mcp-call" | "events" | "providers" | "connect" | "pair"
-        | "completions" | "acp-server" | "code"
-        | "post" | "auth" => true,
+        | "plugins" | "skills" | "status" | "capabilities" | "workflows-export"
+        | "workflows-import" | "approve" | "mcp-tools" | "mcp-call" | "events" | "providers"
+        | "connect" | "pair" | "completions" | "acp-server" | "code" | "post" | "auth" => true,
         "models" | "stats" => argv.iter().any(|a| a == "--json"),
         "tui" => false,
         _ => false,
@@ -201,19 +200,19 @@ mod tests {
     fn legacy_workflow_aliases_use_the_vendor_cli() {
         assert_eq!(
             map_core_args(vec!["workflows".into()]),
-            vec!["workflow", "list"]
+            vec!["workflow".to_string(), "list".to_string()]
         );
         assert_eq!(
             map_core_args(vec!["workflow-create".into(), "build.yaml".into()]),
-            vec!["workflow", "create", "build.yaml"]
+            vec!["workflow".to_string(), "create".to_string(), "build.yaml".to_string()]
         );
         assert_eq!(
             map_core_args(vec!["workflow-validate".into(), "build.yaml".into()]),
-            vec!["workflow", "validate", "build.yaml"]
+            vec!["workflow".to_string(), "validate".to_string(), "build.yaml".to_string()]
         );
         assert_eq!(
             map_core_args(vec!["workflow-run".into(), "wf_123".into()]),
-            vec!["workflow", "run", "wf_123"]
+            vec!["workflow".to_string(), "run".to_string(), "wf_123".to_string()]
         );
         assert_eq!(
             map_core_args(vec!["run-workflow".into(), "wf_123".into()]),
@@ -221,11 +220,11 @@ mod tests {
         );
         assert_eq!(
             map_core_args(vec!["disable".into(), "wf_123".into()]),
-            vec!["workflow", "disable", "wf_123"]
+            vec!["workflow".to_string(), "disable".to_string(), "wf_123".to_string()]
         );
         assert_eq!(
             map_core_args(vec!["runs".into(), "wf_123".into()]),
-            vec!["workflow", "runs", "wf_123"]
+            vec!["workflow".to_string(), "runs".to_string(), "wf_123".to_string()]
         );
     }
 
@@ -239,11 +238,11 @@ mod tests {
                 "wf_123".into(),
             ]),
             vec![
-                "--config",
-                "aflyx.toml",
-                "workflow",
-                "run",
-                "wf_123",
+                "--config".to_string(),
+                "aflyx.toml".to_string(),
+                "workflow".to_string(),
+                "run".to_string(),
+                "wf_123".to_string(),
             ]
         );
     }
