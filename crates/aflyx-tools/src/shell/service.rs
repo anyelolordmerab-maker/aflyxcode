@@ -1901,6 +1901,7 @@ mod tests {
         );
         assert_eq!(service.get(&info.id).unwrap(), ended);
     }
+
     #[tokio::test]
     async fn create_with_stdin_pipes_input_without_putting_it_in_the_command() {
         let dir = tempfile::tempdir().unwrap();
@@ -1947,7 +1948,10 @@ mod tests {
                 Some(&oversized),
             )
             .await;
-        assert!(matches!(result, Err(error) if error.contains("1 MiB")));
+        assert!(matches!(
+            result,
+            Err(error) if error.contains("1 MiB")
+        ));
     }
 
 }
