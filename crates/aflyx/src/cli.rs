@@ -386,9 +386,10 @@ pub fn run_plugin_alias(action: &PluginsAction) -> anyhow::Result<()> {
                         continue;
                     }
                     let name = entry.file_name().to_string_lossy().to_string();
-                    if crate::plugin_bridge::find_plugin(&name).is_some() {
+                    if let Some((dir, manifest)) = crate::plugin_bridge::find_plugin(&name) {
                         found += 1;
-                        println!("{name}: {:?}", crate::plugin_bridge::apply(&name)?);
+                        let translation = crate::plugin_bridge::translate(&name, &manifest, &dir);
+                        println!("{name}: {translation:?}");
                     }
                 }
             }
@@ -398,35 +399,12 @@ pub fn run_plugin_alias(action: &PluginsAction) -> anyhow::Result<()> {
             Ok(())
         }
         PluginsAction::Rm { name } => {
-            let config = crate::settings::config_dir()?.join("aflyx.toml");
-            let text = std::fs::read_to_string(&config).unwrap_or_default();
-            let mut lines = Vec::new();
-            let mut skip = false;
-            for line in text.lines() {
-                if line.trim() == "[[mcp_servers]]" {
-                    skip = true;
-                }
-                if skip && line.contains(&format!("name = \"{name}\"")) {
-                    skip = false;
-                    continue;
-                }
-                if skip && line.trim().starts_with("[[") && !line.contains("mcp_servers") {
-                    skip = false;
-                }
-                if !skip {
-                    lines.push(line.to_string());
-                }
-            }
-            std::fs::write(&config, lines.join("\n") + "\n")?;
-            let skill = crate::settings::config_dir()?.join("skills").join(name);
-            if skill.exists() {
-                std::fs::remove_dir_all(skill)?;
-            }
-            println!("plugin {name} eliminado de la configuración nativa");
+            crate::plugin_bridge::remove(name)?;
+            println!("plugin {name} eliminado de la configuración nativa si estaba gestionado por el importador");
             Ok(())
         }
         PluginsAction::Update { name } => {
-            println!("{:?}", crate::plugin_bridge::apply(name)?);
+            println!("{:?}", crate::plugin_bridge::update(name)?);
             Ok(())
         }
         PluginsAction::New {
