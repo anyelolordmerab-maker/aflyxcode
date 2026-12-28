@@ -105,6 +105,32 @@ La auditoría es estática; no demuestra que las rutas estén activas en runtime
 | `workflows_io.rs` | Bundle YAML import/export. | CLI vendor ya ofrece `workflow export/import` sobre el dominio canónico; no conservar el Store legacy. |
 | `workspace.rs` | FS workspace con límites de tamaño y path confinement. | Vendor Location/Filesystem/Permission/Sandbox es autoridad; el MCP legacy usa Location, pero falta completar autorización y protección TOCTOU descriptor-relative. |
 
+## Inventario detallado de rutas legacy `/api/ext`
+
+El router legacy publica solo `/api/ext` y `/api/ext/{*tail}`, pero su dispatcher contiene estos grupos funcionales. Se clasifican por comportamiento, no por el nombre de la ruta.
+
+| Grupo de rutas | Funciones antiguas | Destino / decisión vendor-first |
+|---|---|---|
+| Sessions | status, read/unread, archive-all, side conversations, resume, timeline, reminders, compaction preview, references, instructions, import | Vendor Sessions/Events/Inbox/Instructions/Compaction son base. Revisar read/unread, side conversations y reminders como posibles gaps durables. Import debe usar el importador vendor y preservar procedencia. |
+| Connectors / OAuth | listar, añadir, eliminar, cuentas, auth, completar/cancelar OAuth, importar | Vendor Integrations + Credential store + OAuth flows. No mantener manager de conectores legacy; portar solo esquemas/providers que falten. |
+| Marketplace | listar plugins/sources, añadir sources, instalar/eliminar plugin, confianza | Vendor PluginHost/SDK/Plugin CLI. Marketplace de terceros requiere firmas, procedencia, licencias y revisión; si se implementa, debe administrar paquetes del vendor, no ejecutar el bridge legacy. |
+| MCP | iniciar/completar OAuth y trust hash/scopes | OAuth ya cubierto por `aflyx-mcp`; revisar únicamente la política de trust por hash/scopes y representarla en permisos vendor. |
+| Webhooks | recepción y verificación HMAC | Integrar con triggers Webhook del Workflow Scheduler y policy del servidor; no otro webhook dispatcher. |
+| Channels / IM | envío a canales, bots, mensajes | No existe paridad demostrada con el runtime base; convertir en integrations/plugins opt-in con secretos del vault, consentimiento y rate limits. |
+| Backends / updater | backend command metadata y consulta de actualización | Toolchain adapters y updater del CLI vendor. No incorporar un updater/installer legacy al runtime. |
+| Licenses / billing / commissions | licencias Ed25519, invoices, QvaPay, balance, callbacks y comisión marketplace | No portar al B0: decisión comercial abierta. Si se decide comercializar, separar en servicio/integración, nunca en el core agente. |
+| Secrets | fetch desde proveedores externos | Gap real respecto a SecretRef env/file. Portar como fuente tipada al resolver vendor con allowlist, timeout, redacción y cache TTL. |
+| Telemetry | flush OTLP | No portar; producto sin telemetría por defecto. |
+| Memory / context / metrics | perfil de memoria, archivos de contexto, insights de métricas | Memoria/Instructions/ContextUsage/diagnostics vendor. Revisar métricas locales sin exportación; no portar un metrics store. |
+| Remote pairing | listar, emparejar, quitar dispositivos y auth remota | El protocolo antiguo no es wire-compatible con iroh. No portar; usar Machines/transfer/worktree vendor. |
+| Voice | transcripción y speech synthesis | Capacidad multimodal opcional. Vendor AI/media debe ser base; captura Termux:API solo adaptador Android opt-in, con permiso explícito. |
+| Search / code review | búsqueda, listar PRs y publicar comentarios | Vendor search/Review/GitHub integration. No añadir token/GitHub client paralelo. |
+| Worktrees / changes / FS | crear/listar/eliminar worktrees, status/diff, write bytes, glob/grep/apply patch | Vendor Git/Worktree/Filesystem/Tools. El MCP filesystem sigue necesitando cierre TOCTOU y permisos por Location. |
+| Agents / orchestration | listar agentes, MoA, team, arena, goals, mensajes | Vendor Agents/Coordinator/Goals/Inbox. MoA/team/arena son estrategias candidatas solo si la evaluación demuestra mejor resultado que el scheduler/coordinator existente. |
+| Workflows | author, tareas y automatización observations/recommendations | Authoring validado ya portado; ejecución/DB vendor. Observations/recommendations deben ser extensiones del workflow scheduler si demuestran utilidad y no cambian aprobación automática. |
+| Settings / credentials | modelos, API keys, credenciales, import | Vendor Config/Models/Integrations/Credentials. Migrar configuración y secretos; nunca importar claves como texto en logs o memoria. |
+| Skills | curator, learn, capabilities y trust | Vendor Skills/PluginHost; SCL primitives ya portadas. Curator/learn deben producir propuestas revisables, nunca instalar/autorizar automáticamente. |
+
 ## Gaps de portabilidad que bloquean el cierre de B0
 
 Estos son los únicos candidatos que deben seguir recibiendo trabajo antes de declarar B0 terminado:
