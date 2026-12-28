@@ -245,3 +245,30 @@ Las operaciones vendor ya cubren gran parte del contrato de sesión: crear, actu
 
 
 El código de preflight de esta pasada queda en `aflyx_storage::legacy_import::inspect_legacy_sessions`. Es estrictamente de solo lectura: cuenta sesiones, mensajes por rol, mensajes huérfanos, tablas auxiliares y sesiones con claves explícitas que podrían indicar una ubicación. No toma el workspace actual como sustituto, no crea filas vendor y no altera el origen. Su prueba cubre datos huérfanos, roles desconocidos y la preservación de ambas bases.
+
+
+
+### B0.5.1 — Trazado de rutas y estado auxiliar de sesión
+
+La segunda pasada comparó el despacho antiguo de `crates/aflyx/src/api_contract.rs` y el `Store` con las operaciones reales de `aflyx-backend::sessions::Engine`. Resultado: no se debe trasladar el antiguo `Store` como servicio; el backend vendor ya contiene operaciones de dominio que deben gobernar estas rutas.
+
+| Estado/ruta legacy | Operación vendor comprobada | Decisión de integración |
+|---|---|---|
+| `GET /api/session`, `GET /api/session/{id}`, `POST /api/session`, `PATCH/DELETE /api/session/{id}` | `create_session`, `update_session`, `remove_session`, lectura de `SessionInfo` y proyección vendor | Usar el ciclo de vida vendor. La creación debe tomar ubicación de la petición; nunca copiar el comportamiento legacy que crea una sesión sin `LocationRef`. |
+| `POST /api/session/{id}/prompt`, `/generate`, `/synthetic` | `Engine::prompt`, `Engine::synthetic`, runner, bus y proyección | No llamar al antiguo `agent_loop` ni guardar el resultado en `messages`. Los mensajes sintéticos deben conservar el contrato y las restricciones del backend. |
+| `GET/POST/PATCH/DELETE /api/session/{id}/inbox` | `inbox_list`, `inbox_cancel`, `inbox_update`, `aflyx_core::inbox` y `SessionEvent` | Adaptar estados y payloads a `steer/queue`, locks y admisión vendor. No borrar una fila pendiente para simular cancelación si el backend requiere settlement/evento. |
+| `GET/PUT/DELETE /api/session/{id}/instructions` | `instruction_list`, `instruction_put`, `instruction_remove` | Usar instruction entries vendor, incluidos límites de tamaño y tombstones de eliminación. No mantener `session_instructions` como autoridad. |
+| `GET/PUT /api/session/{id}/environment` | `Engine::set_environment` y `App.environments` | **Gap:** el método comprobado actual escribe en el mapa de entorno en memoria. No equivale por sí solo a la tabla legacy durable `session_environment`. Antes de migrar hay que localizar el servicio vendor de persistencia/precedencia y demostrar recuperación tras reinicio; no copiar variables automáticamente al proceso. |
+| `GET/POST/DELETE /api/session/{id}/form` | Servicios vendor de Forms y settlement de interacciones de sesión | Migrar cada formulario por su contrato tipado y estado de settlement. Los payloads JSON legacy sin esquema reconocido se archivan; no se convierten en formularios activos. |
+| `GET/POST/REPLY /api/session/{id}/permission` | Servicios vendor de Permissions, reglas de sesión y settlement | Revalidar la solicitud contra la política actual. Una aprobación legacy no concede permisos automáticamente ni puede ampliar el ruleset vendor. |
+| `GET /api/session/{id}/instructions`, metadata/agent/model y rename | `instruction_list/put/remove`, `update_session`, `Sessions::rename/set_metadata/set_permissions` | Traducir solo campos conocidos y tipados. Las claves arbitrarias de `session_meta` se conservan en archivo hasta definir su semántica; no se convierten en metadata efectiva por defecto. |
+| `GET /api/experimental/session/{id}/export`, `/import`, `/stats`, `/log` | Proyecciones de mensajes, event store, bus y operaciones de lectura vendor | Exportar desde las proyecciones vendor. Importar únicamente mediante snapshot/migración explícita. Los eventos legacy archivados no se exponen como stream replayable de sesión. |
+
+#### Detalles que afectan la migración
+
+- El esquema antiguo almacena `session_environment.value` como JSON durable, mientras que `Engine::set_environment` inspeccionado actualiza `App.environments`, un mapa en memoria. Se mantiene como gap abierto; no se declara equivalencia.
+- El inbox vendor tiene lifecycle y concurrencia (delivery, locks, cancelación, promoción y wake). La equivalencia no es un simple mapeo de `status` ni un `INSERT` a una tabla.
+- Las APIs vendor de Forms y Permissions liquidan interacciones junto con el ciclo de vida de la sesión. Las filas legacy deben pasar por validación y settlement; estados históricos desconocidos quedan archivados.
+- `session_meta` es un almacén genérico de pares clave/valor. Solo claves cuyo significado, tipo, límites y efecto estén demostrados pueden migrarse a campos vendor; el resto no se activa.
+- El API legacy de sesión puede crear sesiones sin ubicación histórica. El API vendor exige resolver una ubicación por petición y controla el alcance de la operación. Las sesiones sin ubicación verificable siguen en archivo hasta que exista una política explícita.
+- Esta pasada es auditoría estática de contratos y código; no se ejecutaron builds, tests ni workflows. No demuestra todavía paridad de cliente ni autoriza retirar el servidor antiguo.
