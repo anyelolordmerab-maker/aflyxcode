@@ -109,16 +109,18 @@ impl AflyxMcp {
     #[tool(
         description = "List discovered declarative plugin manifests. Discovery does not install or execute plugins."
     )]
-    fn plugins_list(&self) -> String {
-        let home = std::env::var_os("HOME")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| self.root.clone());
-        let roots = vec![
-            self.root.join(".aflyx/plugins"),
-            home.join(".config/aflyx/plugins"),
-        ];
-        let plugins = crate::extensions::discover_plugins(&roots);
-        let entries:Vec<_>=plugins.into_iter().map(|(root,manifest)|serde_json::json!({"root":root,"manifest":manifest,"runtime":"not_loaded"})).collect();
+    async fn plugins_list(&self) -> String {
+        let location = match self.engine.locations.get(&self.root.to_string_lossy()).await {
+            Ok(location) => location,
+            Err(error) => return format!("ERROR: {error}"),
+        };
+        let operations = aflyx_core::plugins::operations(&location.location);
+        let entries = operations.into_iter().map(|operation| match operation {
+            aflyx_plugin::Operation::Add { target, options, .. } =>
+                serde_json::json!({"operation":"add","target":target,"options":options}),
+            aflyx_plugin::Operation::Remove { target } =>
+                serde_json::json!({"operation":"remove","target":target}),
+        }).collect::<Vec<_>>();
         serde_json::to_string(&entries).unwrap_or_else(|_| "[]".into())
     }
 
