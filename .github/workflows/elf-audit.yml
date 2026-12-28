@@ -184,7 +184,7 @@ jobs:
           started=$SECONDS
           mkdir -p "$RUNNER_TEMP/aflyx-termux-results"
           chmod 777 "$RUNNER_TEMP/aflyx-termux-results"
-          docker run --rm --privileged --platform linux/arm64 \
+          timeout -k 5s 3m docker run --rm --privileged --platform linux/arm64 \
             -v "$PWD/dist:/audit:ro" \
             -v "$RUNNER_TEMP/aflyx-termux-results:/results" \
             -e HOME=/tmp/aflyx-home \
