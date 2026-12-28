@@ -105,7 +105,7 @@ fn use_local_cli(argv: &[String]) -> bool {
             cmd,
             "new" | "port" | "reverse" | "diff" | "settings" | "checkpoint" | "lsp" | "agent"
                 | "skills" | "status" | "capabilities"
-                | "approve" | "mcp-tools" | "mcp-call" | "events" | "providers"
+                | "mcp-tools" | "mcp-call" | "events" | "providers"
                 | "pair" | "completions" | "code" | "post"
         );
     }
@@ -115,7 +115,7 @@ fn use_local_cli(argv: &[String]) -> bool {
     match cmd {
         "new" | "port" | "reverse" | "diff" | "settings" | "checkpoint" | "lsp" | "agent"
         | "skills" | "status" | "capabilities"
-        | "approve" | "mcp-tools" | "mcp-call" | "events" | "providers"
+        | "mcp-tools" | "mcp-call" | "events" | "providers"
         | "pair" | "completions" | "code" | "post" => true,
         "models" | "stats" => argv.iter().any(|a| a == "--json"),
         "tui" => false,
@@ -169,6 +169,7 @@ fn map_core_args(mut argv: Vec<String>) -> Vec<String> {
                 Some(vec!["workflow".to_string(), "run".to_string()])
             }
             "disable" => Some(vec!["workflow".to_string(), "disable".to_string()]),
+            "approve" => Some(vec!["workflow".to_string(), "approve".to_string()]),
             // The old ACP server only echoed prompts; route the alias to the real vendor ACP adapter.
             "acp-server" => Some(vec!["acp".to_string()]),
             "plugins" => Some(vec!["plugin".to_string()]),
@@ -267,6 +268,15 @@ mod tests {
         );
         assert!(!super::use_local_cli(&["workflows-export".into()]));
         assert!(!super::use_local_cli(&["workflows-import".into()]));
+    }
+
+    #[test]
+    fn legacy_workflow_approval_alias_uses_vendor_workflow_command() {
+        assert_eq!(
+            map_core_args(vec!["approve".into(), "wf_123".into()]),
+            vec!["workflow".to_string(), "approve".to_string(), "wf_123".to_string()]
+        );
+        assert!(!super::use_local_cli(&["approve".into()]));
     }
 
     #[test]
