@@ -8,10 +8,6 @@ use rmcp::{
 };
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use rmcp::{
-    handler::server::wrapper::Parameters, schemars, tool, tool_router, transport::stdio, ServiceExt,
-};
-use std::path::{Path, PathBuf};
 
 #[derive(Clone)]
 pub struct AflyxMcp {
