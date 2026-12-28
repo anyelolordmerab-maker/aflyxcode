@@ -72,9 +72,11 @@ jobs:
           } | tee dist/provenance.md
 
       - name: Formatting gate
+        id: fmt
         run: cargo fmt --all --check
 
       - name: Run every non-legacy workspace test suite once
+        id: host_tests
         shell: bash
         run: |
           set -euo pipefail
@@ -105,6 +107,7 @@ jobs:
           echo "- Android NDK: $ANDROID_NDK_VERSION (API $ANDROID_API)" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Build the one vendor-backed Android release executable
+        id: android_build
         shell: bash
         run: |
           set -euo pipefail
@@ -115,6 +118,7 @@ jobs:
           echo "- Android release build seconds: $((SECONDS-started))" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Audit ELF ABI, PIE, interpreter, dynamic dependencies and digest
+        id: elf_audit
         shell: bash
         run: |
           set -euo pipefail
@@ -149,6 +153,7 @@ jobs:
           docker pull --platform linux/arm64 "$TERMUX_IMAGE"
 
       - name: Execute the exact ELF inside Termux's native Bionic runtime
+        id: bionic_cli
         shell: bash
         run: |
           set -euo pipefail
@@ -177,6 +182,7 @@ jobs:
           echo "- Bionic/QEMU CLI smoke seconds: $((SECONDS-started))" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Reject unexpected vendor branding in CLI output
+        id: cli_brand
         shell: bash
         run: |
           set -euo pipefail
@@ -191,6 +197,7 @@ jobs:
           PY
 
       - name: Run TUI startup, navigation, resize and exit through PTY
+        id: tui_pty
         shell: bash
         run: |
           set -euo pipefail
@@ -200,6 +207,7 @@ jobs:
             --output dist/tui-pty-smoke.txt
 
       - name: Inventory source and binary brand remnants
+        id: brand_inventory
         if: always()
         shell: bash
         run: |
@@ -230,12 +238,25 @@ jobs:
           start=${AUDIT_STARTED_EPOCH:-$end}
           {
             echo "## Consolidated audit report"
+            echo "- Run ID: $GITHUB_RUN_ID"
             echo "- Audited SHA: $(git rev-parse HEAD 2>/dev/null || echo unavailable)"
             echo "- Total elapsed seconds: $((end-start))"
-            echo "- Host tests: see host-test.log (this step is reached only if the suite passed)"
-            echo "- Android ELF: see ELF inspection files and SHA256SUMS"
-            echo "- Runtime: Termux ARM64/Bionic under QEMU user-mode"
+            echo "- Formatting: ${{ steps.fmt.outcome || 'not-run' }}"
+            echo "- Host workspace tests: ${{ steps.host_tests.outcome || 'not-run' }}"
+            echo "- Android release build: ${{ steps.android_build.outcome || 'not-run' }}"
+            echo "- ELF structural audit: ${{ steps.elf_audit.outcome || 'not-run' }}"
+            echo "- Termux/Bionic CLI smoke: ${{ steps.bionic_cli.outcome || 'not-run' }}"
+            echo "- CLI branding gate: ${{ steps.cli_brand.outcome || 'not-run' }}"
+            echo "- TUI PTY smoke: ${{ steps.tui_pty.outcome || 'not-run' }}"
+            echo "- Brand inventory: ${{ steps.brand_inventory.outcome || 'not-run' }}"
+            echo "- ELF SHA-256: $(awk '{print $1}' dist/SHA256SUMS 2>/dev/null || echo unavailable)"
             echo "- Device validation: NOT RUN (requires physical Termux device)"
+            if test -f dist/host-test.log; then
+              echo "- Host test result lines:"
+              grep 'test result:' dist/host-test.log || true
+            else
+              echo "- Host test log: not generated"
+            fi
           } | tee dist/final-report.md
           cat dist/final-report.md >> "$GITHUB_STEP_SUMMARY"
 
