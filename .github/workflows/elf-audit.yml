@@ -3,6 +3,12 @@ name: elf-functional-audit
 # Una sola auditoría consolidada, manual y reproducible.
 # No se ejecuta en push, pull_request ni por calendario.
 on:
+  # Único disparo automático: cuando el PR B0 deje Draft. No corre por push
+  # ni por synchronize, por lo que los commits de implementación no consumen CI.
+  pull_request:
+    types: [ready_for_review]
+    branches:
+      - integration3
   workflow_dispatch:
     inputs:
       ref:
@@ -31,6 +37,7 @@ env:
 
 jobs:
   audit:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.pull_request.head.ref == 'work/b0-runtime-unification-2026-12-27' }}
     name: Host suites + exact Android ELF + Bionic/QEMU
     runs-on: ubuntu-latest
     timeout-minutes: 150
@@ -38,7 +45,7 @@ jobs:
       - name: Checkout audited ref
         uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.ref }}
+          ref: ${{ inputs.ref || github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 1
 
       - name: Install stable Rust and Android target
@@ -62,7 +69,7 @@ jobs:
           {
             echo "## Audit provenance"
             echo "- Commit: $(git rev-parse HEAD)"
-            echo "- Ref input: ${{ inputs.ref }}"
+            echo "- Requested ref: ${{ inputs.ref || github.event.pull_request.head.ref || github.ref }}"
             echo "- Rust: $(rustc --version)"
             echo "- Cargo: $(cargo --version)"
             echo "- Host: $(uname -a)"
