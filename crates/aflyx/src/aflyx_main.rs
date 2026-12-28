@@ -114,7 +114,7 @@ fn use_local_cli(argv: &[String]) -> bool {
     }
     match cmd {
         "new" | "port" | "reverse" | "diff" | "settings" | "checkpoint" | "lsp" | "agent"
-        | "skills" | "status" | "capabilities"
+        | "plugins" | "skills" | "status" | "capabilities"
         | "mcp-tools" | "mcp-call" | "events" | "providers"
         | "pair" | "completions" | "code" | "post" => true,
         "models" | "stats" => argv.iter().any(|a| a == "--json"),
