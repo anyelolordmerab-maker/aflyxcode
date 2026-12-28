@@ -53,7 +53,7 @@ en `$PREFIX/bin` o en un directorio bajo `$HOME`; no es necesario root.
 
 - Los workflows vendor leen la política de workspace desde `.aflyx/policy.json`.
 - `allowedTermuxCommands` usa coincidencia exacta y está vacío por defecto. Cada comando de Termux API debe autorizarse individualmente; la lista legacy `automation.allowed_termux_commands` no se migra automáticamente.
-- `allowCommands` todavía tiene el valor predeterminado amplio `["*"]`. Configura una lista explícita de ejecutables antes de ejecutar workflows no confiables.
+- `allowCommands` está vacío por defecto: `Process` y Shell se deniegan hasta autorizar ejecutables explícitamente. Las políticas preexistentes con `*` deben revisarse como permisos explícitos heredados; no se amplían automáticamente.
 - El perfil `workspace` puede degradarse a confinamiento de rutas del workspace cuando no hay bwrap/Landlock. Ese fallback **no es un sandbox kernel**: no garantiza bloquear el acceso a otras rutas del sistema ni la red.
 - El perfil `strict` falla cerrado cuando no puede establecer el aislamiento requerido. En Android/Termux no presupongas que bwrap o Landlock están disponibles. No ejecutes código no confiable si el resultado informa aislamiento degradado.
 
@@ -69,4 +69,4 @@ MIT. Incluye componentes de terceros bajo licencias permisivas; consulta
 `THIRD_PARTY_NOTICES.md` y la carpeta `licenses/`.
 
 
-B0: [Runtime unification](docs/B0_RUNTIME_UNIFICATION.md) · [Legacy capability audit](docs/B0_LEGACY_CAPABILITY_AUDIT.md)
+B0: [Runtime unification](docs/B0_RUNTIME_UNIFICATION.md) · [Legacy capability audit](docs/B0_LEGACY_CAPABILITY_AUDIT.md) · [Single ELF cutover](docs/B0_SINGLE_ELF_VENDOR_CUTOVER.md) · [ELF functional audit](docs/ELF_FUNCTIONAL_AUDIT.md)
