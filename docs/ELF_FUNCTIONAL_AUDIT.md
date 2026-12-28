@@ -46,7 +46,7 @@ Estas pruebas se ejecutan en host en elf-audit.yml y, si el test harness cruza c
 
 ## Optimización de coste y duración
 
-- Ambos workflows son manuales; ningún push o sincronización de PR consume Actions.
+- La auditoría principal solo corre por dispatch manual o por la transición explícita del PR B0 a Ready for review; termux-tests es manual. Ningún push ni synchronize consume Actions.
 - La auditoría principal usa un único job y una sola invocación de pruebas host para compartir compilaciones.
 - El build Android release ocurre una vez; el mismo archivo se inspecciona y ejecuta.
 - Swatinem/rust-cache conserva dependencias y artefactos entre ejecuciones.
