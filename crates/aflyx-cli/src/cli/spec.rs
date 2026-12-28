@@ -955,7 +955,7 @@ fn orchestration_workflow_cmd() -> Cmd {
                 ],
             ),
             cmd(
-                "approve",
+                "approval-approve",
                 "Approve a pending approval and resume its run",
                 vec![
                     arg("id", "id", "Approval ID", ArgMode::Required),
@@ -963,7 +963,7 @@ fn orchestration_workflow_cmd() -> Cmd {
                 ],
             ),
             cmd(
-                "deny",
+                "approval-deny",
                 "Deny a pending approval",
                 vec![
                     arg("id", "id", "Approval ID", ArgMode::Required),
