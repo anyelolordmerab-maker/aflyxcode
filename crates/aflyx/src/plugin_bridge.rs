@@ -163,6 +163,31 @@ fn parse_config_value(text: &str) -> anyhow::Result<Value> {
     value.ok_or_else(|| anyhow::anyhow!("Aflyx configuration has no JSON value"))
 }
 
+fn mcp_manifest_fingerprint(
+    plugin_name: &str,
+    manifest: &Value,
+    server_name: &str,
+    command: &str,
+    args: &[String],
+) -> String {
+    let version = manifest
+        .get("version")
+        .and_then(Value::as_str)
+        .filter(|version| version.len() <= 128);
+    let identity = json!({
+        "plugin": plugin_name,
+        "version": version,
+        "server": server_name,
+        "command": command,
+        "args": args,
+    });
+    let bytes = serde_json::to_vec(&identity).unwrap_or_default();
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>()
+}
+
 fn mcp_server_value(
     plugin_name: &str,
     manifest_hash: &str,
@@ -397,6 +422,18 @@ pub fn translate(name: &str, manifest: &Value, dir: &Path) -> Translation {
         let Some((server_name, spec)) = servers.iter().next() else {
             return disabled(name, dir, "el manifiesto MCP está vacío");
         };
+        if let Some(fields) = spec.as_object() {
+            if fields
+                .keys()
+                .any(|key| !matches!(key.as_str(), "command" | "args"))
+            {
+                return disabled(
+                    name,
+                    dir,
+                    "el MCP declara opciones adicionales (por ejemplo env/cwd) que requieren revisión manual",
+                );
+            }
+        }
         let command = spec
             .get("command")
             .and_then(Value::as_str)
@@ -595,17 +632,14 @@ fn apply_with_mode(name: &str, replace: bool) -> anyhow::Result<Translation> {
     let config_root = config_root_for_plugin(&dir)?;
     let config = resolve_config_path(&config_root);
     let translation = translate(name, &manifest, &dir);
-    let manifest_bytes = serde_json::to_vec(&manifest)?;
-    let manifest_hash = Sha256::digest(manifest_bytes)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect::<String>();
     match &translation {
         Translation::Mcp {
             name: server_name,
             command,
             args,
         } => {
+            let manifest_hash =
+                mcp_manifest_fingerprint(name, &manifest, server_name, command, args);
             write_mcp_server(
                 &config,
                 name,
