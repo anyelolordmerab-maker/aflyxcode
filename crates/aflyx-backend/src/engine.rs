@@ -390,7 +390,20 @@ impl Engine {
         &self,
         session_id: &str,
     ) -> Option<std::collections::HashMap<String, String>> {
-        self.app.environments.lock().get(session_id).cloned()
+        if let Some(environment) = self.app.environments.lock().get(session_id).cloned() {
+            return Some(environment);
+        }
+        match self.app.db.session_environment_get(session_id) {
+            Ok(Some(environment)) => {
+                self.app.environments.lock().insert(session_id.to_string(), environment.clone());
+                Some(environment)
+            }
+            Ok(None) => None,
+            Err(error) => {
+                tracing::warn!(session_id, %error, "failed to load durable session environment");
+                None
+            }
+        }
     }
 
     /// `Session.get` → 404 `SessionNotFoundError`.
