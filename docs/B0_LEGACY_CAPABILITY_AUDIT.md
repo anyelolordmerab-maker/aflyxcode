@@ -59,7 +59,7 @@ La auditoría es estática; no demuestra que las rutas estén activas en runtime
 | `lsp.rs` | Cliente JSON-RPC LSP y fallback textual simple. | Vendor `aflyx-lsp` tiene Manager/clients persistentes y herramienta LSP. El fallback antiguo no es mejor; retirar después de migrar comandos. |
 | `main.rs` | Binario `aflyxd` con servidor/daemon legacy y comandos MCP/ACP. | Migrar entrypoints a Runtime canónico. Retirar `aflyxd` solo cuando config, API, MCP, ACP, lifecycle y datos tengan paridad; no borrar el binario `aflyx`. |
 | `mcp.rs` | Servidor MCP entrante con workspace/workflow tools. | Migrado a Runtime/Engine vendor y dispatcher compartido con HTTP; quedan gates de autorización filesystem. |
-| `mcp_auth.rs` | OAuth 2.1 PKCE, state CSRF, trust por servidor+hash de manifiesto y scopes. | Vendor `aflyx-mcp` ya implementa OAuth discovery RFC 9728/8414/OIDC, loopback callback, PKCE, refresh/rotation y credential store compartido. No portar el OAuth legacy. La política independiente de trust por hash/scopes todavía requiere comparación con permisos vendor. |
+| `mcp_auth.rs` | OAuth 2.1 PKCE, state CSRF, trust por servidor+hash de manifiesto y scopes. | OAuth discovery RFC 9728/8414/OIDC, callback, PKCE y refresh ya son vendor. El trust hash/scopes se integra en Permission vendor: cada herramienta MCP recibe un action/resource derivado de SHA-256 de su contrato; un cambio de schema/description exige nueva aprobación. No existe TrustStore paralelo. |
 | `mcp_client.rs` | MCP saliente lazy, conexiones reutilizadas, idle reap y herramientas paginadas. | Vendor `aflyx-mcp::McpManager/McpPool` es autoridad. Comparar límites/idle cleanup y migrar solo diferencias útiles. |
 | `memory.rs` | Tipos de memoria explícitos, drafts validados y perfil de memoria. | Migradores Aflyx usan memoria vendor y su storage. Revisar validación de draft/consentimiento como política del dominio, no como Store nuevo. |
 | `models.rs` | Tipos de chat/modelo propios. | Vendor `aflyx-ai` y schema son fuentes canónicas; no duplicar DTOs internos. |
@@ -136,7 +136,7 @@ El router legacy publica solo `/api/ext` y `/api/ext/{*tail}`, pero su dispatche
 Estos son los únicos candidatos que deben seguir recibiendo trabajo antes de declarar B0 terminado:
 
 1. **Skill Capability Layer completa:** conectar el módulo nuevo al descubrimiento de skills, añadir tools namespaced al Registry del Runner, validar trust/hash/scopes antes de ofrecerlas y ejecutar handlers solo mediante Permission/Sandbox/ShellService vendor. Las operaciones setup/hooks/workflows requieren consentimiento explícito y no deben ejecutarse al descubrir una skill.
-2. **MCP trust policy:** OAuth 2.1/PKCE, discovery, callback y refresh ya existen en `aflyx-mcp`; no duplicarlos. Comparar los registros legacy de trust por hash de manifiesto + scopes con permisos vendor y la identidad de credenciales. Si el permiso por herramienta/servidor cubre el mismo riesgo, eliminar el trust store legacy sin portarlo; si no, añadir la política al almacenamiento/permisos vendor.
+2. **MCP trust policy:** resuelto. OAuth PKCE permanece en `aflyx-mcp`; la identidad de permisos por herramienta ahora incluye SHA-256 del contrato, por lo que un cambio de schema/description genera un nuevo permiso en el sistema vendor.
 3. **Hooks de compatibilidad:** resuelto como no-port. El modelo PluginHost vendor ya existe; el executor legacy lanza procesos externos sin permiso explícito ni sandbox, por lo que no es una mejora. No se debe ejecutar `hooks.json` automáticamente. Solo reconsiderar un adaptador si existe un flujo de consentimiento y ejecución a través de Permission/Sandbox/ShellService vendor.
 4. **Secret providers externos:** ya integrados como fuentes tipadas de SecretRef (Bitwarden/1Password/secret-tool) con argv fijo, entorno allowlist, timeout, salida limitada, TTL y redacción. Pendiente: probar en cada plataforma/gestor real y verificar el comportamiento de cancelación de procesos hijos.
 5. **Agentes:** medir si Agents/Coordinator/Jobs del vendor cubren parked/resume, mensajes bidireccionales, persistencia y estrategias MoA/arena/team. Si falta, portar estrategias al Coordinator/Runner, no el AgentPool legacy.
@@ -159,3 +159,8 @@ Estos son los únicos candidatos que deben seguir recibiendo trabajo antes de de
 ## Criterio de cierre
 
 B0 solo puede marcarse completo cuando los gaps anteriores estén resueltos o documentados como no-portables con evidencia, los consumidores legacy hayan migrado, los datos estén archivados/importados, el binario `aflyx` use un solo Runtime/Engine/Database y no exista autoridad legacy paralela. La validación consolidada se ejecutará una sola vez al final, con autorización expresa; este documento no equivale a validación.
+
+
+## B0.18 — Trust MCP ligado al contrato de herramienta
+
+Cada `McpTool` calcula un SHA-256 estable de servidor, nombre, descripción, input/output schema y flags de ejecución. El hash forma parte del action y resource de `ToolContext::permission`; las decisiones se guardan en el Permission system vendor. Cambiar el contrato cambia la identidad de permiso y fuerza aprobación nueva; no se mantiene un TrustStore legacy separado. El test de regresión cubre estabilidad y cambio del hash, pendiente de ejecución en la validación final.
