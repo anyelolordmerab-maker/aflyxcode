@@ -142,6 +142,18 @@ impl Engine {
             .resolve_workflow_session(session_id, directory, &spec)
             .await?;
         let sandbox = Sandbox::for_workspace(&root).map_err(|e| e.to_string())?;
+        if sandbox.capabilities().degraded {
+            self.app.bus.publish(
+                "workflow.sandbox.degraded",
+                json!({
+                    "workflowId": workflow_id,
+                    "runId": run_id,
+                    "effective": sandbox.capabilities().effective,
+                    "notes": sandbox.capabilities().notes,
+                }),
+                None,
+            );
+        }
         let effective_runtime = spec
             .max_runtime_seconds
             .min(sandbox.config().max_runtime_seconds);
