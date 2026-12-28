@@ -28,9 +28,8 @@ pub struct SkillArgs {
 }
 
 impl AflyxMcp {
-    pub fn new(root: PathBuf, engine: Arc<Engine>) -> anyhow::Result<Self> {
-        let root = std::fs::canonicalize(root)?;
-        Ok(Self { root, engine })
+    pub fn new(root: PathBuf, engine: Arc<Engine>) -> Self {
+        Self { root, engine }
     }
     fn resolve_existing(&self, raw: &str) -> anyhow::Result<PathBuf> {
         let p = Path::new(raw);
@@ -169,10 +168,18 @@ impl AflyxMcp {
 }
 
 pub async fn serve_stdio(root: PathBuf) -> anyhow::Result<()> {
+    let root = std::fs::canonicalize(root)?;
     let global = aflyx_util::Global::acquire()?;
     let runtime = Runtime::build(&global)?;
     let engine = aflyx_runtime::backend(&runtime).await;
-    let server = AflyxMcp::new(root, engine)?.serve(stdio()).await?;
+    let service = AflyxMcp::new(root, engine);
+    let server = match service.serve(stdio()).await {
+        Ok(server) => server,
+        Err(error) => {
+            aflyx_runtime::shutdown(&runtime).await;
+            return Err(error.into());
+        }
+    };
     let result = server.waiting().await;
     aflyx_runtime::shutdown(&runtime).await;
     result?;
