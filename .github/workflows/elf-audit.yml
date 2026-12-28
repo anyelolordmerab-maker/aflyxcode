@@ -37,7 +37,7 @@ jobs:
       - name: Checkout audited ref
         uses: actions/checkout@v7
         with:
-          ref: \${{ inputs.ref }}
+          ref: ${{ inputs.ref }}
           fetch-depth: 1
 
       - name: Install stable Rust and Android target
@@ -61,7 +61,7 @@ jobs:
           {
             echo "## Audit provenance"
             echo "- Commit: $(git rev-parse HEAD)"
-            echo "- Ref input: \${{ inputs.ref }}"
+            echo "- Ref input: ${{ inputs.ref }}"
             echo "- Rust: $(rustc --version)"
             echo "- Cargo: $(cargo --version)"
             echo "- Host: $(uname -a)"
@@ -76,14 +76,14 @@ jobs:
           set -euo pipefail
           # Una invocación Cargo y un solo runner: comparte compilaciones entre
           # CLI/TUI/runtime/server/tools/MCP/plugins/orchestration.
-          timeout -k 15s 75m cargo test --locked --all-targets \\
-            -p aflyx-cli \\
-            -p aflyx-tui \\
-            -p aflyx-runtime \\
-            -p aflyx-server \\
-            -p aflyx-tools \\
-            -p aflyx-mcp \\
-            -p aflyx-plugin \\
+          timeout -k 15s 75m cargo test --locked --all-targets \
+            -p aflyx-cli \
+            -p aflyx-tui \
+            -p aflyx-runtime \
+            -p aflyx-server \
+            -p aflyx-tools \
+            -p aflyx-mcp \
+            -p aflyx-plugin \
             -p aflyx-orchestration
 
       - name: Install pinned Android NDK and API 28 Bionic system image
@@ -94,16 +94,16 @@ jobs:
         run: |
           set -euo pipefail
           yes | sdkmanager --licenses >/dev/null
-          sdkmanager --install \\
-            "ndk;\${ANDROID_NDK_VERSION}" \\
+          sdkmanager --install \
+            "ndk;${ANDROID_NDK_VERSION}" \
             "system-images;android-28;google_apis;arm64-v8a"
           NDK="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION"
           TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          test -x "$TOOLCHAIN/aarch64-linux-android\${ANDROID_API}-clang"
+          test -x "$TOOLCHAIN/aarch64-linux-android${ANDROID_API}-clang"
           {
             echo "ANDROID_NDK_HOME=$NDK"
-            echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$TOOLCHAIN/aarch64-linux-android\${ANDROID_API}-clang"
-            echo "CC_aarch64_linux_android=$TOOLCHAIN/aarch64-linux-android\${ANDROID_API}-clang"
+            echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$TOOLCHAIN/aarch64-linux-android${ANDROID_API}-clang"
+            echo "CC_aarch64_linux_android=$TOOLCHAIN/aarch64-linux-android${ANDROID_API}-clang"
             echo "AR_aarch64_linux_android=$TOOLCHAIN/llvm-ar"
           } >> "$GITHUB_ENV"
 
@@ -128,7 +128,7 @@ jobs:
           grep -q 'AArch64' dist/elf-file.txt
           grep -q 'DYN (Position-Independent Executable file)' dist/elf-header.txt
           grep -q '/system/bin/linker64' dist/elf-program-headers.txt
-          if grep -Eqi 'libc\\.so\\.6|GLIBC_[0-9]' dist/elf-dynamic.txt; then
+          if grep -Eqi 'libc\.so\.6|GLIBC_[0-9]' dist/elf-dynamic.txt; then
             echo "::error::Se detectó una dependencia glibc en el ELF Android"
             exit 1
           fi
@@ -166,11 +166,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          docker run --rm --privileged --platform linux/arm64 \\
-            -v "$PWD/dist:/audit:ro" \\
-            -v "$ANDROID_SYSTEM_ROOT:/system:ro" \\
-            -e LD_LIBRARY_PATH=/system/lib64:/data/data/com.termux/files/usr/lib \\
-            termux/termux-docker:aarch64 \\
+          docker run --rm --privileged --platform linux/arm64 \
+            -v "$PWD/dist:/audit:ro" \
+            -v "$ANDROID_SYSTEM_ROOT:/system:ro" \
+            -e LD_LIBRARY_PATH=/system/lib64:/data/data/com.termux/files/usr/lib \
+            termux/termux-docker:aarch64 \
             bash -lc '
               set -euo pipefail
               test -x /system/bin/linker64
@@ -185,10 +185,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 .github/scripts/elf-pty-smoke.py \\
-            --image termux/termux-docker:aarch64 \\
-            --binary "$PWD/dist/aflyx" \\
-            --system-root "$ANDROID_SYSTEM_ROOT" \\
+          python3 .github/scripts/elf-pty-smoke.py \
+            --image termux/termux-docker:aarch64 \
+            --binary "$PWD/dist/aflyx" \
+            --system-root "$ANDROID_SYSTEM_ROOT" \
             --output dist/tui-pty-smoke.txt
 
       - name: Source and binary brand inventory
@@ -216,7 +216,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: aflyx-elf-functional-audit-\${{ github.run_id }}
+          name: aflyx-elf-functional-audit-${{ github.run_id }}
           path: dist/
           if-no-files-found: warn
           retention-days: 30
