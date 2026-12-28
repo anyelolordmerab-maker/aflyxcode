@@ -106,7 +106,7 @@ fn use_local_cli(argv: &[String]) -> bool {
             "new" | "port" | "reverse" | "diff" | "settings" | "checkpoint" | "lsp" | "agent"
                 | "plugins" | "skills" | "status" | "capabilities" | "workflows-export"
                 | "workflows-import" | "approve" | "mcp-tools" | "mcp-call" | "events" | "providers"
-                | "connect" | "pair" | "completions" | "acp-server" | "code" | "post" | "auth"
+                | "connect" | "pair" | "completions" | "code" | "post" | "auth"
         );
     }
     if cmd == "tui" && std::env::var_os("AFLYX_LEGACY_TUI").is_some() {
@@ -116,7 +116,7 @@ fn use_local_cli(argv: &[String]) -> bool {
         "new" | "port" | "reverse" | "diff" | "settings" | "checkpoint" | "lsp" | "agent"
         | "plugins" | "skills" | "status" | "capabilities" | "workflows-export"
         | "workflows-import" | "approve" | "mcp-tools" | "mcp-call" | "events" | "providers"
-        | "connect" | "pair" | "completions" | "acp-server" | "code" | "post" | "auth" => true,
+        | "connect" | "pair" | "completions" | "code" | "post" | "auth" => true,
         "models" | "stats" => argv.iter().any(|a| a == "--json"),
         "tui" => false,
         _ => false,
@@ -167,6 +167,8 @@ fn map_core_args(mut argv: Vec<String>) -> Vec<String> {
                 Some(vec!["workflow".to_string(), "run".to_string()])
             }
             "disable" => Some(vec!["workflow".to_string(), "disable".to_string()]),
+            // The old ACP server only echoed prompts; route the alias to the real vendor ACP adapter.
+            "acp-server" => Some(vec!["acp".to_string()]),
             "runs" => Some(vec!["workflow".to_string(), "runs".to_string()]),
             _ => None,
         };
@@ -247,6 +249,15 @@ mod tests {
             map_core_args(vec!["runs".into(), "wf_123".into()]),
             vec!["workflow".to_string(), "runs".to_string(), "wf_123".to_string()]
         );
+    }
+
+    #[test]
+    fn legacy_acp_server_alias_uses_vendor_acp_adapter() {
+        assert_eq!(
+            map_core_args(vec!["acp-server".into()]),
+            vec!["acp".to_string()]
+        );
+        assert!(!super::use_local_cli(&["acp-server".into()]));
     }
 
     #[test]
