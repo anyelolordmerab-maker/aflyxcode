@@ -55,19 +55,13 @@ impl AflyxMcp {
             Ok(location) => location,
             Err(error) => return format!("ERROR: {error}"),
         };
-        let file = match aflyx_backend::fs::read(&location, &location.key, &input.path) {
-            Ok(file) => file,
-            Err(error) => return format!("ERROR: {error}"),
-        };
-        if file.size > 2 * 1024 * 1024 {
-            return "ERROR: file exceeds 2 MiB".into();
-        }
-        match file.source {
-            aflyx_server::FsSource::Path(path) => match std::fs::read_to_string(path) {
-                Ok(content) => content,
-                Err(error) => format!("ERROR: {error}"),
-            },
-            _ => "ERROR: unsupported filesystem source".into(),
+        match aflyx_backend::fs::read_confined_text(
+            std::path::Path::new(&location.key),
+            &input.path,
+            2 * 1024 * 1024,
+        ) {
+            Ok(content) => content,
+            Err(error) => format!("ERROR: {error}"),
         }
     }
 
