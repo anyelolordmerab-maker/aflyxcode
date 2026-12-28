@@ -18,7 +18,7 @@ El paquete raíz legacy aflyx se excluye de las pruebas de workspace y del build
 
 ## Workflow principal: elf-audit.yml
 
-Se ejecuta únicamente por workflow_dispatch, con rama o SHA explícito. No se activa por push, sincronización de PR ni calendario. El PR B0 permanece Draft y la auditoría no se inicia por accidente.
+Se ejecuta por workflow_dispatch con rama o SHA explícito, o una sola vez cuando el PR B0 pasa explícitamente de Draft a Ready for review (pull_request.ready_for_review). No se activa por push, synchronize ni calendario. El PR permanece Draft durante la implementación.
 
 1. **Proveniencia:** registra el SHA real de checkout, referencia solicitada, Rust, Cargo y host.
 2. **Formato:** ejecuta cargo fmt --all --check.
@@ -27,7 +27,7 @@ Se ejecuta únicamente por workflow_dispatch, con rama o SHA explícito. No se a
 5. **Inspección ELF:** exige ELF64, AArch64, PIE/ET_DYN, intérprete /system/bin/linker64, ausencia de dependencias glibc, guarda cabeceras/tabla dinámica/atributos y calcula SHA-256.
 6. **QEMU:** registra QEMU/binfmt para ARM64 y descarga termux/termux-docker:aarch64.
 7. **Bionic/Termux:** ejecuta el mismo dist/aflyx dentro del contenedor Termux ARM64. El contenedor ya incluye Bionic, linker y bibliotecas AOSP; la auditoría comprueba /system/bin/linker64 y /system/lib64/libc.so. No monta una segunda imagen sobre /system, evitando ocultar las bibliotecas del propio contenedor.
-8. **CLI real:** ejecuta --version, --help y debug paths sobre el ELF exacto, con HOME/XDG aislados bajo /tmp.
+8. **CLI y servidor reales:** ejecuta --version, --help y debug paths sobre el ELF exacto, con HOME/XDG aislados bajo /tmp. Después arranca aflyx serve --port 0, obtiene la contraseña temporal, consulta /api/info con autenticación Bearer y comprueba el cierre mediante SIGTERM.
 9. **TUI real:** abre el mismo ELF sin argumentos en un PTY, envía navegación, cambia el tamaño de terminal, intenta cerrar limpiamente y conserva la transcripción. La prueba comprueba identidad AflyxCode y rechaza el título visible legacy OC |.
 10. **Marca:** inventaría coincidencias OpenCode/OC | en el código rastreado y el ELF. Las coincidencias legales, referencias de compatibilidad y nombres legítimos de proveedores se revisan por contexto; no se eliminan indiscriminadamente.
 11. **Informe y artefactos:** publica logs, proveniencia, inspección ELF, SHA-256, salidas CLI, transcripción PTY e inventario de marca, incluso si una etapa posterior falla. El informe indica outcome por gate, Run ID, SHA y duración.
