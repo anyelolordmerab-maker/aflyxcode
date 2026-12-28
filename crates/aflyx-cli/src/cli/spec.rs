@@ -351,7 +351,7 @@ pub fn root() -> Cmd {
     };
     let mut root = cmd(
         CLI_NAME,
-        "aflyx command line interface",
+        "AflyxCode command line interface",
         with(
             with(server_params(), permission_params()),
             vec![
