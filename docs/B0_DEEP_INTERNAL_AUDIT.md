@@ -175,3 +175,53 @@ B0 permanece abierto. Este documento añade hallazgos de código y criterios de 
 ## Actualización de implementación — lectura estable de archivos SCL
 
 En `crates/aflyx-plugin/src/skill_capabilities.rs` se sustituyó la lectura por pathname durante el hash por `read_skill_file_stable`. La función valida que la ruta sea un archivo regular no symlink, abre el handle, compara identidad del objeto antes y después, confirma confinamiento canónico, limita bytes y lee desde el handle ya abierto. Se comprueba de nuevo identidad, tamaño y mtime al terminar. Se añadió una prueba unitaria de lectura regular y rechazo de symlink. Esta prueba no se ha ejecutado. La enumeración descriptor-relative de directorios y la revalidación inmediatamente antes de ejecutar el handler siguen pendientes.
+
+
+## Actualización de investigación interna — 2026-12-28
+
+### 1. SCL: el manifiesto también debe quedar ligado al hash
+
+La primera corrección de TOCTOU hizo que los archivos del paquete se leyeran desde handles verificados, pero la revisión encontró que load() todavía leía SKILL.md mediante read_to_string(path) después de confined_path(). Eso permitía una discrepancia entre el manifiesto parseado y los bytes incluidos posteriormente en el hash.
+
+En el HEAD a2e3851e2be42731494760a82a3c54fa4fcf8da3:
+- load() lee el manifiesto con read_skill_file_stable().
+- content_hash_checked() vuelve a leer el paquete y exige que los bytes del manifiesto coincidan exactamente con los bytes parseados.
+- La carga falla si el manifiesto cambia entre ambas operaciones o no forma parte del árbol hasheado.
+- La confianza SCL ahora acepta únicamente scopes exactos; * y los scopes con wildcard se rechazan. La comprobación de confianza ya no interpreta wildcards.
+- Se añadieron pruebas unitarias para el desacuerdo manifiesto/hash y para el rechazo de scopes wildcard. No se ejecutaron.
+
+Esto cierra la discrepancia durante la carga; no resuelve todavía la revalidación del hash inmediatamente antes de ejecutar un handler, ni el registro real en Tool Registry/Runner.
+
+### 2. CLI: el alias plugins sigue siendo legacy deliberadamente
+
+La inspección de crates/aflyx/src/aflyx_main.rs confirma que:
+- use_local_cli() devuelve true para plugins.
+- La prueba legacy_connect_alias_and_vendor_auth_use_canonical_cli afirma expresamente que plugins list sigue en el CLI local.
+- map_core_args() no transforma plugins a plugin.
+- El CLI vendor sí ofrece plugin list/add/check/update/remove, pero el bridge community legacy no se ha migrado al ciclo de vida PluginHost.
+
+Por tanto, el alias plugins no está migrado. La decisión actual de mantenerlo temporalmente evita perder el importador/bridge community antes de portar los manifiestos y la configuración; no debe describirse como una redirección ya completada.
+
+### 3. Topología MCP: precisar el ejecutable responsable
+
+El Cargo.toml raíz declara dos binarios:
+- aflyx → crates/aflyx/src/aflyx_main.rs, que delega el CLI normal a aflyx-cli.
+- aflyxd → crates/aflyx/src/main.rs, que conserva Serve, Doctor, Mcp, Acp y AcpProbe legacy.
+
+La ruta crates/aflyx/src/mcp.rs::serve_stdio corresponde al comando aflyxd mcp, no al comando aflyx mcp. Ese servidor STDIO construye Global, Runtime y backend Engine propios. El CLI vendor aflyx mcp administra MCP saliente; no reemplaza todavía el servidor MCP entrante STDIO.
+
+La migración pendiente es mover el servidor entrante a una topología canónica (in-process o cliente STDIO autenticado del servidor local) y conservar el comando antiguo solo como adaptador durante la transición.
+
+### 4. ext_compat: bearer local no equivale a autorización por operación
+
+ext_compat::dispatch() valida crate::server::authorized() al principio, que comprueba Host loopback y bearer token. No hay una evaluación de policy::require() por ruta dentro de ese dispatcher. Después, muchas rutas consultan o mutan directamente state.store; otras lanzan procesos git, modifican archivos o llaman servicios externos.
+
+El alcance incluye estado de sesión, importación de conversaciones, conectores/OAuth, marketplace Git, webhooks, canales, worktrees, filesystem, credenciales, agentes, automatizaciones y operaciones de memoria. No se puede montar este router sobre aflyx-server ni considerarlo compatible sin una matriz método+ruta que asigne identidad, permiso, recurso, efectos, límites, auditoría y servicio canónico.
+
+La superficie legacy debe permanecer fuera del runtime final. Si se necesita compatibilidad temporal, cada operación debe pasar por NativeBackend/Engine y Permission vendor; el bearer loopback por sí solo no basta.
+
+### 5. Alcance real de aflyxd
+
+aflyxd continúa como binario compilable y su server::serve() abre Store::open, crea ModelRouter, AutomationEngine, Orchestrator, pools y estado propio, y registra tanto ext_compat como api_contract. Por ello, el runtime único no se puede afirmar a nivel de producto mientras ese entrypoint siga operativo como servidor paralelo.
+
+No se retira aún: primero se deben migrar las rutas y consumidores exclusivos, el servidor MCP entrante, ACP/config/lifecycle y los datos. Después se podrá convertir aflyxd en un shim autenticado o eliminarlo.
