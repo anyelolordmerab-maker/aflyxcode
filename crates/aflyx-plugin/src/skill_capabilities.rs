@@ -385,7 +385,7 @@ fn content_hash_checked(
             .replace('\\', "/");
         let bytes = read_skill_file_stable(&root, &file)?;
         if let Some((expected_path, expected_bytes)) = expected_manifest {
-            if file == expected_path {
+            if file.as_path() == expected_path {
                 expected_manifest_seen = true;
                 if bytes.as_slice() != expected_bytes {
                     return Err(ApiError::new(
@@ -709,9 +709,9 @@ pub async fn is_trusted(
         hash.to_ascii_lowercase().as_bytes(),
     );
     let scope_matches = scopes.is_some_and(|values| {
-        values.iter().any(|value| {
-            value.as_str().is_some_and(|scope| scope == required_scope)
-        })
+        values
+            .iter()
+            .any(|value| value.as_str().is_some_and(|scope| scope == required_scope))
     });
     Ok(hash_matches && scope_matches)
 }
