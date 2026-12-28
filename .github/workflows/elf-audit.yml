@@ -194,6 +194,7 @@ jobs:
             "$TERMUX_IMAGE" \
             sh -lc '
               set -eu
+              export LD_LIBRARY_PATH="$PREFIX/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
               mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME"
               test -x /system/bin/linker64
               test -s /system/lib64/libc.so
