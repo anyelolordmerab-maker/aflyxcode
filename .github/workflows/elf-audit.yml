@@ -100,6 +100,12 @@ jobs:
           timeout -k 15s 75m cargo test --locked --workspace --exclude aflyx --all-targets --no-fail-fast 2>&1 | tee dist/host-test.log
           echo "- Host test suite seconds: $((SECONDS-started))" | tee -a "$GITHUB_STEP_SUMMARY"
 
+      - name: Restore pinned Android NDK cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.ANDROID_HOME }}/ndk/${{ env.ANDROID_NDK_VERSION }}
+          key: aflyx-android-ndk-${{ env.ANDROID_NDK_VERSION }}-linux-x64
+
       - name: Install pinned Android NDK
         uses: android-actions/setup-android@v3
 
@@ -108,7 +114,11 @@ jobs:
         run: |
           set -euo pipefail
           yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager --install "ndk;${ANDROID_NDK_VERSION}"
+          if [[ ! -x "$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android${ANDROID_API}-clang" ]]; then
+            if [[ ! -x "$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android${ANDROID_API}-clang" ]]; then
+            sdkmanager --install "ndk;${ANDROID_NDK_VERSION}"
+          fi
+          fi
           NDK="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION"
           TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
           LINKER="$TOOLCHAIN/aarch64-linux-android${ANDROID_API}-clang"
