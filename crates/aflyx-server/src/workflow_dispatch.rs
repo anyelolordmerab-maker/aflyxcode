@@ -9,6 +9,21 @@ use serde_json::{Value, json};
 
 use crate::NativeBackend;
 
+/// A heartbeat must stop if its dispatcher future is cancelled or unwinds.
+struct AbortOnDrop(tokio::task::JoinHandle<()>);
+
+impl AbortOnDrop {
+    fn abort(&self) {
+        self.0.abort();
+    }
+}
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
 fn pending_approval(db: &Database, run_id: &str) -> anyhow::Result<Option<runs::Approval>> {
     let mut pending = runs::list_approvals(db, Some("pending"), Some(run_id), None, 5)?;
     Ok((!pending.is_empty()).then(|| pending.remove(0)))
@@ -40,7 +55,7 @@ pub async fn dispatch_created_workflow_run<B: NativeBackend + ?Sized>(
     let heartbeat_db = db.clone();
     let heartbeat_run_id = run_id.to_string();
     let heartbeat_workflow_id = workflow_id.to_string();
-    let heartbeat = tokio::spawn(async move {
+    let heartbeat = AbortOnDrop(tokio::spawn(async move {
         let mut interval = tokio::time::interval(std::time::Duration::from_secs(20));
         interval.tick().await;
         loop {
@@ -54,7 +69,7 @@ pub async fn dispatch_created_workflow_run<B: NativeBackend + ?Sized>(
                 }
             }
         }
-    });
+    }));
 
     let execution = backend
         .execute_workflow(
