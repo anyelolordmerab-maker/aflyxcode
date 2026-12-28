@@ -53,13 +53,22 @@ fn entry(path: String, kind: &str) -> Value {
 }
 
 /// `FileSystem.list`: direct children (files and directories), directories first.
-pub fn list(key: &str, input: Option<&str>) -> Result<Vec<Value>, ApiError> {
+pub fn list(loc: &Loc, key: &str, input: Option<&str>) -> Result<Vec<Value>, ApiError> {
     let base = Path::new(key);
     let shown = input.unwrap_or(".");
     let directory = paths::resolve(base, shown);
-    let meta = std::fs::metadata(&directory).map_err(|_| ApiError::directory_not_found(shown))?;
+    let missing = || ApiError::directory_not_found(shown);
+    if !paths::contains(base, &directory) {
+        return Err(missing());
+    }
+    let root = aflyx_util::fs::canonicalize(base).unwrap_or_else(|_| loc.directory().to_path_buf());
+    let directory = aflyx_util::fs::canonicalize(&directory).map_err(|_| missing())?;
+    if !paths::contains(&root, &directory) {
+        return Err(missing());
+    }
+    let meta = std::fs::metadata(&directory).map_err(|_| missing())?;
     if !meta.is_dir() {
-        return Err(ApiError::directory_not_found(shown));
+        return Err(missing());
     }
     let read = std::fs::read_dir(&directory).map_err(|e| ApiError::defect(e.to_string()))?;
     let mut items: Vec<(String, bool)> = Vec::new();
@@ -70,7 +79,7 @@ pub fn list(key: &str, input: Option<&str>) -> Result<Vec<Value>, ApiError> {
             continue;
         }
         let absolute = directory.join(item.file_name());
-        let mut relative = paths::relative(base, &absolute);
+        let mut relative = paths::relative(&root, &absolute);
         if relative.is_empty() {
             relative = ".".into();
         }
