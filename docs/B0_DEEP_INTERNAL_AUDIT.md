@@ -225,3 +225,8 @@ La superficie legacy debe permanecer fuera del runtime final. Si se necesita com
 aflyxd continúa como binario compilable y su server::serve() abre Store::open, crea ModelRouter, AutomationEngine, Orchestrator, pools y estado propio, y registra tanto ext_compat como api_contract. Por ello, el runtime único no se puede afirmar a nivel de producto mientras ese entrypoint siga operativo como servidor paralelo.
 
 No se retira aún: primero se deben migrar las rutas y consumidores exclusivos, el servidor MCP entrante, ACP/config/lifecycle y los datos. Después se podrá convertir aflyxd en un shim autenticado o eliminarlo.
+
+
+### 6. SCL: el hash se vuelve a verificar en el límite de uso
+
+En el HEAD a89700329fa3b5f1f25e432ff35dcd83dad9617a, SkillCapabilities expone verify_current(). Recalcula el hash completo del árbol y compara en tiempo constante contra el hash validado al cargar. La API permite que el futuro adaptador la ejecute antes de registrar y justo antes de ejecutar el handler; la integración todavía no está conectada, por lo que no se debe afirmar que los handlers estén protegidos en runtime.
