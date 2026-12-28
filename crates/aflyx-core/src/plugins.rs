@@ -737,6 +737,14 @@ impl Plugins {
         *self.api.write() = Some(api);
     }
 
+    /// The configured PluginApi, or the canonical CoreApi fallback used by PluginHost.
+    pub(crate) fn api(&self) -> Arc<dyn PluginApi> {
+        self.api
+            .read()
+            .clone()
+            .unwrap_or_else(|| Arc::new(CoreApi::new(self.me.clone())))
+    }
+
     pub fn set_tool_source(&self, source: Arc<dyn ToolSource>) {
         *self.tool_source.write() = Some(source);
     }
