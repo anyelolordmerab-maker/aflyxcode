@@ -166,7 +166,7 @@ jobs:
           grep -q 'AArch64' dist/elf-header.txt
           grep -q 'DYN (Position-Independent Executable file)' dist/elf-header.txt
           grep -q 'Requesting program interpreter: /system/bin/linker64' dist/elf-program-headers.txt
-          if grep -Eqi 'libc\.so\.6|GLIBC_[0-9]' dist/elf-dynamic.txt; then
+          if grep -Eqi 'libc\.so\.6|GLIBC_[0-9]' dist/elf-dynamic.txt dist/elf-version-info.txt; then
             echo "::error::Se detectó una dependencia glibc en el ELF Android"
             exit 1
           fi
