@@ -1623,4 +1623,50 @@ actions:
         assert!(!list_runs(&db, &wf.id, 10).unwrap().is_empty());
         assert!(start_run(&db, "missing").is_err());
     }
+
+    #[test]
+    fn manual_runs_are_exclusive_and_approval_holds_the_lease() {
+        let db = Database::memory().unwrap();
+        let wf = create_workflow(&db, SPEC, true, "").unwrap();
+        let first = start_run(&db, &wf.id).unwrap();
+
+        assert!(start_run(&db, &wf.id).is_err());
+        assert!(wait_for_approval(&db, &first).unwrap());
+        assert!(start_run(&db, &wf.id).is_err());
+
+        assert!(resume_run_lease(&db, &first).unwrap());
+        assert!(heartbeat_run(&db, &first).unwrap());
+        assert!(finish_run(&db, &first, true, None, None).unwrap());
+
+        let second = start_run(&db, &wf.id).unwrap();
+        assert_ne!(first, second);
+        assert!(finish_run(&db, &second, true, None, None).unwrap());
+    }
+
+    #[test]
+    fn stale_running_lease_is_recovered_after_process_crash() {
+        let db = Database::memory().unwrap();
+        let wf = create_workflow(&db, SPEC, true, "").unwrap();
+        let abandoned = start_run(&db, &wf.id).unwrap();
+        db.with(|c| {
+            c.execute(
+                "UPDATE aflyx_workflow_run_lease SET heartbeat_at = ?2 WHERE run_id = ?1",
+                params![abandoned, now() - RUN_LEASE_STALE_MS - 1],
+            )
+        })
+        .unwrap();
+
+        let next = start_run(&db, &wf.id).unwrap();
+        assert_ne!(abandoned, next);
+        let recovered = get_run(&db, &abandoned).unwrap().unwrap();
+        assert_eq!(recovered.success, Some(false));
+        assert!(
+            recovered
+                .error
+                .as_deref()
+                .unwrap_or_default()
+                .contains("lease expired")
+        );
+        assert!(finish_run(&db, &next, true, None, None).unwrap());
+    }
 }
