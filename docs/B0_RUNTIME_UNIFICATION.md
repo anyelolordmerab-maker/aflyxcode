@@ -708,3 +708,8 @@ La matriz completa de módulos y decisiones vendor-first está en [B0_LEGACY_CAP
 ## B0.16 — Secret providers externos
 
 Se portaron Bitwarden CLI, 1Password CLI y secret-tool al resolver canónico `aflyx-orchestration::secrets`. Cada fuente usa argumentos fijos (sin shell), valida referencias, hereda solo variables necesarias, limita el proceso a 10 s y la salida a 64 KiB, no incluye stderr ni secretos en errores y mantiene caché en memoria de 30 s. La resolución se mueve a `spawn_blocking` para no bloquear workers async. No se persisten valores secretos; la redacción del workflow se aplica al resultado y a errores/salidas.
+
+
+## B0.17 — Lectura MCP confinada sin carrera de symlink
+
+`workspace_read` ahora usa `aflyx_backend::fs::read_confined_text`: resuelve dentro de la Location canónica, abre el archivo, comprueba que el handle y la ruta confinada siguen identificando el mismo objeto (dev/inode en Unix, volume/file index en Windows) y lee desde ese handle con límite de bytes. Se rechazan symlink escapes, traversal, NUL, archivos no regulares y contenido mayor al límite. La enumeración de directorios MCP sigue siendo un gate TOCTOU pendiente.
