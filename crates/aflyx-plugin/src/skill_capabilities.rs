@@ -724,7 +724,10 @@ mod tests {
         let tools = tool_registrations(&registration).unwrap();
         assert_eq!(tools[0].name, "skill__demo__read_file");
         assert_eq!(tools[0].content_hash, "a".repeat(64));
-        assert_eq!(tool_scope("demo", "read_file", "read").unwrap(), "skill:demo:tool:read_file:read");
+        assert_eq!(
+            tool_scope("demo", "read_file", "read").unwrap(),
+            "skill:demo:tool:read_file:read"
+        );
     }
 
     #[test]
