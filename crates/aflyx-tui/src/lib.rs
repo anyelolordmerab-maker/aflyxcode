@@ -111,7 +111,7 @@ fn set_title(app: &App, last: &mut String) {
         return;
     }
     let title = match (&app.route, app.session()) {
-        (Route::Plugin(name), _) => format!("OC | {name}"),
+        (Route::Plugin(name), _) => format!("AflyxCode | {name}"),
         (_, s) => match s {
             Some(s)
                 if s.title.as_deref().is_some_and(|t| {
