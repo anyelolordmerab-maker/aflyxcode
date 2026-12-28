@@ -1914,17 +1914,17 @@ mod tests {
         };
         let info = service
             .create_with_stdin(
-                &invocation("IFS= read -r line; printf 'stdin:%s\\n' \\"$line\\"", dir.path(), 0),
+                &invocation("IFS= read -r line; printf 'stdin:%s\\n' \"$line\"", dir.path(), 0),
                 Metadata::new(),
                 &placement,
-                Some("hello from stdin\\n"),
+                Some("hello from stdin\n"),
             )
             .await
             .unwrap();
         let result = service.result(&info, 2000, 51200).await;
         assert_eq!(result.info.status, ShellStatus::Exited);
         assert_eq!(result.info.exit, Some(0));
-        assert_eq!(result.capture.unwrap().output, "stdin:hello from stdin\\n");
+        assert_eq!(result.capture.unwrap().output, "stdin:hello from stdin\n");
     }
 
     #[tokio::test]
