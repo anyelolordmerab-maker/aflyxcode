@@ -899,9 +899,9 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let root = directory.path();
         let manifest = root.join("SKILL.md");
-        std::fs::write(&manifest, "---\\nname: demo\\n---\\n").unwrap();
+        std::fs::write(&manifest, "---\nname: demo\n---\n").unwrap();
         let parsed_bytes = std::fs::read(&manifest).unwrap();
-        std::fs::write(&manifest, "---\\nname: replaced\\n---\\n").unwrap();
+        std::fs::write(&manifest, "---\nname: replaced\n---\n").unwrap();
         assert!(content_hash_checked(root, Some((&manifest, &parsed_bytes))).is_err());
     }
 
@@ -916,15 +916,15 @@ mod tests {
     #[test]
     fn signature_payload_only_excludes_frontmatter_metadata() {
         let document = concat!(
-            "---\\nname: demo\\nsignature: deadbeef\\npublic_key: cafebabe\\n",
-            "---\\n# Body\\nsignature: this is content\\npublic_key: also content\\n"
+            "---\nname: demo\nsignature: deadbeef\npublic_key: cafebabe\n",
+            "---\n# Body\nsignature: this is content\npublic_key: also content\n"
         );
         let payload = signature_payload(document);
         assert!(!payload.contains("signature: deadbeef"));
         assert!(!payload.contains("public_key: cafebabe"));
         assert!(payload.contains("signature: this is content"));
         assert!(payload.contains("public_key: also content"));
-        assert!(payload.contains("---\\n# Body"));
+        assert!(payload.contains("---\n# Body"));
     }
 
 }
