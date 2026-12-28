@@ -113,3 +113,15 @@ Se portaron Bitwarden CLI, 1Password CLI y secret-tool al resolver canónico `af
 ## B0.17 — Lectura MCP confinada sin carrera de symlink
 
 `workspace_read` ahora usa `aflyx_backend::fs::read_confined_text`: resuelve dentro de la Location canónica, abre el archivo, comprueba que el handle y la ruta confinada siguen identificando el mismo objeto (dev/inode en Unix, volume/file index en Windows) y lee desde ese handle con límite de bytes. Se rechazan symlink escapes, traversal, NUL, archivos no regulares y contenido mayor al límite. La enumeración MCP también abre el directorio y enumera por descriptor estable en Unix; Windows comprueba identidad del handle antes y después. Queda pendiente autorización explícita por sesión/Location y verificación en dispositivo Android físico.
+
+
+### Actualización de implementación — leases durables de workflows (28-12-2026)
+
+- Se añadió la migración `20261228000000_aflyx_workflow_run_lease`: una fila única por workflow, vinculada al run y con estados `created`, `running` y `waiting_approval`.
+- `start_run()` crea run y lease en una transacción SQLite `BEGIN IMMEDIATE`; otro proceso no puede iniciar un segundo run del mismo workflow mientras el lease esté vigente.
+- El dispatcher HTTP/MCP reclama el lease con una transición atómica; dos dispatches concurrentes del mismo run no pueden ejecutar a la vez. Mientras ejecuta, renueva heartbeat cada 20 segundos.
+- La espera de aprobación cambia el lease a `waiting_approval`, que no expira automáticamente; al reanudar, el dispatcher vuelve a reclamarlo. `finish_run()` cierra run y libera lease en la misma transacción.
+- Un lease `created/running` sin heartbeat durante 120 segundos se recupera al siguiente intento de inicio: el run abandonado queda registrado como fallido y se libera el lease. No se expiran aprobaciones pendientes.
+- El scheduler ya delega la ejecución al dispatcher canónico, en vez de ejecutar por un camino separado sin heartbeat/approval handoff.
+- Se añadieron pruebas unitarias para exclusión, persistencia durante aprobación y recuperación de lease abandonado. **No se han ejecutado**; requieren la validación consolidada final.
+
