@@ -10,7 +10,7 @@ use serde_yaml::Value as YamlValue;
 use aflyx_storage::Database;
 
 use crate::spec::WorkflowSpec;
-use crate::workflows::{create_workflow, list_workflows, spec_hash};
+use crate::workflows::{create_workflows_unapproved, list_workflows, spec_hash};
 
 const MAX_BUNDLE_BYTES: usize = 4 * 1024 * 1024;
 const MAX_WORKFLOWS: usize = 200;
@@ -105,18 +105,32 @@ pub fn import_yaml(
         };
         known.insert((workflow.directory, hash), workflow.id);
     }
-    let mut imported = Vec::with_capacity(prepared.len());
-    for (serialized, hash) in prepared {
-        let key = (directory.to_string(), hash);
-        if let Some(previous_id) = known.get(&key) {
-            imported.push(previous_id.clone());
+    let mut pending = std::collections::HashSet::new();
+    let mut new_specs = Vec::new();
+    let mut new_hashes = Vec::new();
+    for (serialized, hash) in &prepared {
+        let key = (directory.clone(), hash.clone());
+        if known.contains_key(&key) || !pending.insert(hash.clone()) {
             continue;
         }
-        let created = create_workflow(db, &serialized, false, &directory)?;
-        known.insert(key, created.id.clone());
-        imported.push(created.id);
+        new_specs.push((serialized.clone(), directory.clone()));
+        new_hashes.push(hash.clone());
     }
-    Ok(imported)
+
+    let created = create_workflows_unapproved(db, &new_specs)?;
+    for (hash, workflow) in new_hashes.into_iter().zip(created) {
+        known.insert((directory.clone(), hash), workflow.id);
+    }
+
+    prepared
+        .into_iter()
+        .map(|(_, hash)| {
+            known
+                .get(&(directory.clone(), hash))
+                .cloned()
+                .ok_or_else(|| anyhow::anyhow!("imported workflow identity was not recorded"))
+        })
+        .collect()
 }
 
 #[cfg(test)]
