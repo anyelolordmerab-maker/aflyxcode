@@ -19,9 +19,9 @@ fn pending_approval(db: &Database, run_id: &str) -> anyhow::Result<Option<runs::
 /// The function is deliberately transport-neutral. It is the only supported path for
 /// adapters to execute an Aflyx DAG run: it publishes lifecycle events, preserves pending
 /// approval checkpoints, and durably records terminal success/failure in the vendor database.
-pub async fn dispatch_created_workflow_run(
+pub async fn dispatch_created_workflow_run<B: NativeBackend + ?Sized>(
     db: &Database,
-    backend: &dyn NativeBackend,
+    backend: &B,
     workflow_id: &str,
     run_id: &str,
     session_id: Option<String>,
