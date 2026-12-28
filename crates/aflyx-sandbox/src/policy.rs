@@ -31,6 +31,8 @@ pub struct SandboxConfig {
     pub allow_network: bool,
     /// Programs allowed for structured execution. `"*"` allows any program.
     pub allow_commands: Vec<String>,
+    /// Termux:API commands require a separate exact allowlist; an empty list disables them.
+    pub allowed_termux_commands: Vec<String>,
     /// Additional environment variables forwarded when `minimal_environment` is enabled.
     pub env_allowlist: Vec<String>,
     /// Optional directory used as the parent for per-run scratch directories.
@@ -86,6 +88,7 @@ impl Default for SandboxConfig {
             minimal_environment: true,
             allow_network: false,
             allow_commands: vec!["*".to_string()],
+            allowed_termux_commands: Vec::new(),
             env_allowlist: Vec::new(),
             scratch_root: None,
             protect_policy_files: true,
@@ -129,6 +132,18 @@ impl SandboxConfig {
                 return Err(SandboxError::InvalidPolicy(
                     "allowCommands entries must be non-empty strings without NUL bytes".to_string(),
                 ));
+            }
+        }
+        for command in &self.allowed_termux_commands {
+            if command.len() > 64
+                || !command.starts_with("termux-")
+                || !command
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+            {
+                return Err(SandboxError::InvalidPolicy(format!(
+                    "allowedTermuxCommands entry {command:?} is not a valid Termux:API command"
+                )));
             }
         }
         for name in &self.env_allowlist {
@@ -353,6 +368,13 @@ impl SandboxConfig {
         false
     }
 
+    /// Whether a Termux:API command was explicitly enabled for this workspace.
+    pub fn allows_termux_command(&self, command: &str) -> bool {
+        self.allowed_termux_commands
+            .iter()
+            .any(|allowed| allowed == command)
+    }
+
     /// Whether arbitrary shell execution is allowed by `allowCommands`.
     pub fn allows_shell(&self) -> bool {
         self.allow_commands.iter().any(|entry| {
@@ -379,6 +401,21 @@ pub(crate) fn valid_env_name(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn termux_api_commands_are_disabled_until_exactly_allowlisted() {
+        let mut config = SandboxConfig::default();
+        assert!(!config.allows_termux_command("termux-toast"));
+        config.allowed_termux_commands.push("termux-toast".to_string());
+        assert!(config.allows_termux_command("termux-toast"));
+        assert!(!config.allows_termux_command("termux-sms-list"));
+        assert!(config.validate().is_ok());
+
+        config
+            .allowed_termux_commands
+            .push("../termux-sms-list".to_string());
+        assert!(config.validate().is_err());
+    }
 
     #[test]
     fn defaults_are_valid_and_scoped() {
