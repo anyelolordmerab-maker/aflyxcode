@@ -124,7 +124,7 @@ jobs:
                 [ -n "$bin" ] || continue
                 total=$((total+1))
                 echo "==> $bin"
-                if "$WORKSPACE_ROOT/$bin" --test-threads=1; then
+                if timeout -k 5s 10m "$WORKSPACE_ROOT/$bin" --test-threads=1; then
                   echo "TEST_BINARY_PASS=$bin"
                 else
                   status=$?
