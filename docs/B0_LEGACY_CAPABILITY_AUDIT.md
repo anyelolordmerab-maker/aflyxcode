@@ -1,0 +1,135 @@
+# B0 — Auditoría exhaustiva de capacidades legacy frente al vendor
+
+Fecha de auditoría estática: 2026-12-28. Rama de trabajo: `work/b0-runtime-unification-2026-12-27`.
+
+## Alcance y criterio
+
+Se inspeccionó el inventario de módulos Rust bajo `crates/aflyx/src` y se contrastaron los subsistemas relevantes con el runtime Rust vendor (`aflyx-core`, `aflyx-tools`, `aflyx-plugin`, `aflyx-mcp`, `aflyx-lsp`, `aflyx-git`, `aflyx-storage`, `aflyx-server`) y las extensiones Aflyx que ya usan ese runtime (`aflyx-orchestration`, `aflyx-backend`, `aflyx-runtime`).
+
+Decisiones permitidas:
+
+1. **Portar mejora:** el comportamiento legacy es mejor y el vendor carece de él; se integra dentro del subsistema vendor.
+2. **Extensión nativa:** el vendor no ofrece esa capacidad y tiene valor de producto; se implementa dentro del runtime canónico, usando su App/Database/Engine/permisos/lifecycle.
+3. **Paridad vendor:** no se mantiene una segunda implementación.
+4. **No portar:** la función no mejora el producto, contradice una decisión de seguridad/producto o es una implementación inferior.
+5. **Pendiente de evidencia:** no se elimina ni se declara paridad hasta completar comparación funcional y pruebas.
+
+La auditoría es estática; no demuestra que las rutas estén activas en runtime ni que el código compile. No se ejecutaron builds, tests, clippy, benchmarks ni workflows.
+
+## Cambios de portabilidad incorporados durante esta auditoría
+
+| Capacidad | Integración actual |
+|---|---|
+| Cron con zonas IANA y UTC±HH:MM | `aflyx-orchestration::cron` normaliza la API de dominio y reutiliza `aflyx-core::automation::time`; no conserva un parser cron paralelo. |
+| Workflows escritos por IA | Nuevo `aflyx-orchestration::authoring`: extrae JSON respetando cadenas/fences, usa `WorkflowSpec::parse` y exige `WorkflowSpec::validate` antes de devolver una spec. No persiste ni aprueba automáticamente. |
+| Seguridad de Skill Capability Layer | Nuevo `aflyx-plugin::skill_capabilities`: manifiestos YAML, rutas confinadas, límites de tamaño/cantidad, hash SHA-256 determinista, firma Ed25519 opcional, trust vinculado al hash y scopes por Location, revocación y auditoría append-only en KV vendor. Es una capa de validación/trust; todavía no registra ni ejecuta handlers. |
+| ACP | El alias legacy `acp-server` se redirige al adaptador ACP real del CLI vendor. El antiguo `acp_server.rs` solo devolvía el prompt recibido y no ejecutaba un agente; no se porta. |
+| Entornos de sesión | Persistencia vendor KV, recuperación y limpieza en eliminación; importador semántico idempotente para `session_environment`. |
+| Automatización shell | Allowlist de entorno host, timeout, terminación del árbol, serialización por runtime, revalidación de estado y pausa tras fallo dentro del executor vendor. |
+| MCP/workflows | Un dispatcher común para HTTP y MCP; MCP obtiene el backend canónico del mismo Runtime/Engine. |
+| Importación legacy | Archivo de recuperación no destructivo e importadores semánticos para tareas, workflows, memorias, eventos y entornos de sesión. |
+
+## Matriz de todos los módulos legacy inspeccionados
+
+| Módulo legacy | Capacidad encontrada | Contraste / decisión B0 |
+|---|---|---|
+| `acp.rs` | Cliente ACP de diagnóstico para iniciar un agente externo. | Mantener solo como adaptador/probe si el CLI vendor no ofrece la misma utilidad; no crear runtime ACP propio. El vendor ya incluye ACP v1 completo. |
+| `acp_server.rs` | Servidor JSON-RPC mínimo con sesiones en memoria; `session/prompt` devuelve el texto, no llama al modelo. | **No portar**; no es un agente funcional. Alias `acp-server` ahora dirige al ACP vendor real. |
+| `agent_loop.rs` | Loop de tool calls, progreso, MoA, arena, equipos y ejecución por objetivo. | Loop, llamadas, eventos y coordinación existen en Runner/Coordinator/Agents. MoA/arena/team requieren comparación de estrategia y calidad; no copiar un segundo loop. Candidato de extensión de estrategias dentro de `aflyx-core`. |
+| `agent_pool.rs` | Máquina de estados de subagentes, mensajes, parked/resume, notificaciones y persistencia JSON. | Vendor ya tiene Agents, subagent tools, Jobs, Sessions y Coordinator. Falta demostrar paridad de persistencia/reanudación/mensajería; candidato de gap, no mantener el pool paralelo. |
+| `agent_tools.rs` | Herramientas read/write/edit/shell/glob/grep/patch/webfetch/todo/skill y allowlists. | Vendor Registry/Tools/Permission/Location ya son autoridad. Portar únicamente una semántica específica que no tenga equivalente; eliminar dispatcher legacy después de migrar consumidores. |
+| `api_contract.rs` | Endpoints de compatibilidad OpenCode 2.4.3. | Vendor deriva de OpenCode 2.4.6 y tiene su propio API. Mantener compatibilidad documentada en el servidor vendor, no un router legacy. Verificar desviaciones 2.4.3/2.4.6 antes de retirar contratos públicos. |
+| `api_contract_generated.rs` | Esquemas generados de API legacy. | Regenerar desde el contrato canónico del servidor si hay consumidores; no mantener una segunda fuente de verdad. |
+| `automation.rs` | Scheduler legacy basado en Store y ejecución de procesos. | Reemplazado por vendor Automations y Workflow Scheduler Aflyx. Las garantías shell útiles se portaron al executor vendor. |
+| `checkpoints.rs` | Snapshots shadow-Git del workspace con rollback. | Vendor `aflyx-git::Snapshots`, worktrees y VCS cubren la responsabilidad. No crear un segundo repositorio Git oculto. Verificar diferencias de UX/retención antes de eliminar el consumidor legacy. |
+| `cli.rs` | Comandos y aliases de producto antiguos. | CLI vendor ya incluye workflow/task/memory/cron/MCP/ACP/plugin/session/security. Migrar aliases y comandos exclusivos; no conservar parser/handlers legacy como autoridad. |
+| `client.rs` | Cliente HTTP local con bearer token. | El CLI vendor tiene cliente/connection y el producto comparte Runtime; solo conservar un cliente de protocolo si un frontend externo lo necesita. |
+| `config.rs` | Config TOML legacy: servidor, DB, workspace, providers, budgets, automatización, MCP. | `aflyx-config` es autoridad. Migrar valores y precedencia; no cargar ambos sistemas en paralelo. |
+| `context_engine.rs` | Estimación de tokens, presupuesto, selección y conservación de mensajes/context files. | Vendor ContextUsage/Compaction/Runner es más profundo y conectado al provider. La preservación de fuente es requisito, pero no justifica duplicar el planner; comparar edge cases antes de descartar. |
+| `credentials.rs` | Perfiles de credenciales en archivo 0600, máscaras, import/export y prioridad de fuentes. | Vendor Integrations/Credentials/Vault es autoridad. Migrar perfiles y referencias; revisar que export/import y permisos de archivos tengan paridad. |
+| `cron.rs` | Cron 5 campos con IANA, UTC offsets y DST. | Ya reutiliza `aflyx-core::automation::time` desde `aflyx-orchestration::cron`; parser legacy no se conserva. |
+| `dashboard.rs` | Dashboard HTML y WebSocket de eventos del daemon. | Vendor Server + Web UI son base; confirmar si hay panel/stream de estado local que no esté cubierto. Si aporta UX, integrarlo como frontend del mismo backend, nunca otro servidor/estado. |
+| `error.rs` | Tipos de error HTTP legacy. | Usar errores del servidor vendor y errores tipados de cada dominio. Traducir solo en la frontera de compatibilidad. |
+| `ext_compat.rs` | Endpoints de producto Aflyx adicionales: sesiones, timeline, artifacts, conectores, webhooks y estado extendido. | No asumir paridad por compartir nombres. Cada ruta debe mapearse a endpoint/servicio vendor; las operaciones exclusivas se portan como handlers de `aflyx-server` usando NativeBackend/App. Este es uno de los gaps principales aún abiertos. |
+| `extensions.rs` | Descubrimiento de skills y manifiestos declarativos de plugins. | Vendor Skill discovery y PluginHost son autoridades. Los manifiestos de capacidades SCL se están portando al plugin crate; no mantener otro catálogo. |
+| `fuzzy.rs` | Ranking fuzzy UTF-16 y normalización Unicode. | Vendor TUI/search/utilidades tienen búsqueda propia. Portar solo si pruebas comparativas demuestran mejor ranking/compatibilidad UTF-16; pendiente de benchmark, no justifica un módulo paralelo. |
+| `hooks.rs` | `hooks.json` compatible con Claude Code, fases SessionStart/PreToolUse/PostToolUse/Stop, argv-only, timeout y deny. | Vendor Plugins ya dispone de lifecycle hooks con permisos y eventos más amplios. Falta determinar si el formato Claude `hooks.json` está soportado; candidato a adaptador de configuración hacia PluginHost, no a ejecutar hooks en otro loop. |
+| `keymap.rs` | Keybindings TUI legacy. | Vendor TUI/CLI owns input; migrar solo keybindings no representados por config vendor. |
+| `local_automation.rs` | DAG/acciones argv, deadlines, triggers, file fingerprint, límites de salida y kill de procesos. | Integrado como `aflyx-orchestration` sobre Database/Engine vendor; shell executor vendor endurecido. No conservar `local_automation::execute`. |
+| `lsp.rs` | Cliente JSON-RPC LSP y fallback textual simple. | Vendor `aflyx-lsp` tiene Manager/clients persistentes y herramienta LSP. El fallback antiguo no es mejor; retirar después de migrar comandos. |
+| `main.rs` | Binario `aflyxd` con servidor/daemon legacy y comandos MCP/ACP. | Migrar entrypoints a Runtime canónico. Retirar `aflyxd` solo cuando config, API, MCP, ACP, lifecycle y datos tengan paridad; no borrar el binario `aflyx`. |
+| `mcp.rs` | Servidor MCP entrante con workspace/workflow tools. | Migrado a Runtime/Engine vendor y dispatcher compartido con HTTP; quedan gates de autorización filesystem. |
+| `mcp_auth.rs` | OAuth 2.1 PKCE, state CSRF, trust por servidor+hash de manifiesto y scopes. | Vendor MCP Manager soporta conexiones y autenticación propias; el search estático no demuestra paridad PKCE/trust hash. Gap de seguridad a cerrar en `aflyx-mcp`, sin un segundo auth store. |
+| `mcp_client.rs` | MCP saliente lazy, conexiones reutilizadas, idle reap y herramientas paginadas. | Vendor `aflyx-mcp::McpManager/McpPool` es autoridad. Comparar límites/idle cleanup y migrar solo diferencias útiles. |
+| `memory.rs` | Tipos de memoria explícitos, drafts validados y perfil de memoria. | Migradores Aflyx usan memoria vendor y su storage. Revisar validación de draft/consentimiento como política del dominio, no como Store nuevo. |
+| `models.rs` | Tipos de chat/modelo propios. | Vendor `aflyx-ai` y schema son fuentes canónicas; no duplicar DTOs internos. |
+| `monetization.rs` | Licencias Ed25519, pagos QvaPay/facturación y comisiones marketplace. | No es requisito del runtime B0 y la comercialización sigue abierta. No portar ni añadir pagos/telemetría comercial sin decisión de producto explícita. |
+| `orchestrator.rs` | Cola de tareas, claims, heartbeat, budget y estados. | Migrado a tareas vendor `aflyx-orchestration`/Database; verificar consumidores y eliminar Store viejo al final. |
+| `pairing.rs` | Sync P2P TCP propio con token y JSONL; no wire-compatible con iroh. | Vendor Machines/transfer/worktree son autoridad. El protocolo propio es inferior y añade superficie; no portar. |
+| `platform.rs` | Webhook HMAC, notificaciones de canales, backend commands y updater. | Webhook se integra con workflow server; canales/updater son capacidades de distribución/integraciones, no B0 runtime. Mantener como candidatos de extensión tras comparar con integrations vendor. |
+| `plugin_bridge.rs` | Traducción de manifests de plugins comunitarios a MCP/skills. | Vendor PluginHost/Config ya gestiona plugins. Portar solo importadores de formatos concretos que aporten compatibilidad y produzcan config vendor; no conservar bridge como runtime. |
+| `policy.rs` | Bearer token y scopes coarse para API legacy. | Vendor server/permission policy es autoridad y más granular. No portar el modelo coarse. |
+| `prompt.rs` | Slash commands, mentions, rangos de archivos y fuzzy completions. | Vendor Prompt/CLI/TUI/Runner ya resuelve comandos y contexto. Falta comparar mentions/rangos; cualquier gap debe integrarse en vendor prompt/attachment. |
+| `providers.rs` | Cliente HTTP provider, streaming SSE, tool calls y costes. | Vendor `aflyx-ai` transport/catalog/provider adapters es autoridad; no duplicar HTTP clients ni router. |
+| `pty_pool.rs` | Pool PTY con ring buffer y lectura/escritura. | Vendor App/PTYs/PersistentPty y ShellService son autoridad; no mantener pool legacy. |
+| `qr.rs` | Generación QR para pairing. | No aporta valor sin protocolo de pairing aprobado; no portar el pairing custom. |
+| `repo_map.rs` | Parser heurístico de símbolos y outline. | Vendor project index/symbol/search tiene mejor arquitectura; parser textual legacy no sustituye AST/LSP. No portar sin evidencia de mejora. |
+| `router.rs` | Selección y fallback de modelos legacy. | Vendor Models/AI routing/Provider reload es autoridad. No duplicar routing. |
+| `sandbox.rs` | Plan heurístico bwrap/sandbox-exec y allowlist de hosts. | Vendor `aflyx-sandbox` y policy son autoridad; el planner antiguo no prueba aislamiento real. No portar un fallback que pueda dar falsa seguridad. |
+| `secrets.rs` | Fetch desde Bitwarden, 1Password y secret-tool con allowlist y caché TTL. | `aflyx-orchestration::secrets` soporta env/file references y redacción, pero no se ha demostrado paridad con gestores externos. Gap candidato: integrar providers con argv tipado, timeout, redacción y cache TTL en el resolver vendor. |
+| `server.rs` | Servidor HTTP legacy y rutas de producto. | Sustituido por `aflyx-server` + `aflyx-backend`; migrar rutas exclusivas, luego retirar servidor. |
+| `session_phases.rs` | Estado UI efímero: cola/stash, aprobación, tabs, rewind/redo, agent/model variants y preferencias. | Vendor Sessions/Inbox/Forms/Permissions/TUI y durable events son autoridades. No persistir todo este estado en un segundo Store; mapear solo interacciones UX que falten al TUI vendor. |
+| `settings.rs` | Config por capas, temas, preferencias UI y validación. | Vendor config schema/fold y TUI config son autoridades. Migrar settings y temas útiles; retirar archivos/config legacy duplicados. |
+| `settings_catalog.rs` | Catálogo de providers/models y parser de cuota. | Vendor Models/Catalog/UsageLimits es autoridad. Portar solo proveedores/modelos que realmente falten, no mantener catálogo duplicado. |
+| `skill_layer.rs` | SCL: tools/commands/resources/workflows/hooks/setup/deps, namespaces, firma, hash trust y auditoría. | Parte de validación/firma/trust/audit se ha portado a `aflyx-plugin::skill_capabilities`. Falta conectar la carga al catálogo de skills, registrar tools en Runner Registry y ejecutar únicamente mediante Permission/Sandbox/Engine vendor. No se conserva el ejecutor legacy. |
+| `store.rs` | SQLite legacy de sesiones, tareas, workflows, eventos, credenciales y settings. | Importadores semánticos y archivo no destructivo. No es una autoridad en el producto final; retirar después de migración/consumidores. |
+| `supervisor.rs` | PID file, start/stop/status/logs del daemon. | Vendor CLI service/runtime lifecycle es autoridad. Integrar únicamente UX faltante sin supervisor alternativo. |
+| `telemetry.rs` | Exportación OTLP/OpenTelemetry. | **No portar**: la decisión del producto es sin telemetría por defecto. Diagnóstico y auditoría locales no deben enviar datos. |
+| `tool_registry.rs` | Catálogo lazy de schemas, discovery y deny. | Vendor Registry/ToolDefinition/Plugin transforms es autoridad. Comparar coste de carga; si falta lazy schema, implementarlo en Registry vendor. |
+| `tools/api.rs` | Fachada para herramientas de port/reverse/diff/templates/plugins/skills. | Migrar solo comandos que sigan siendo parte del producto; no conservar fachada/dispatcher. |
+| `tools/codemode.rs` | Intérprete DSL de Code Mode en Rust, con límites de pasos/output/tool calls. | Vendor CodeMode existe y está conectado a Runner, pero depende de su backend propio. El intérprete Rust puede ser un modo nativo reducido útil si evita runtime externo sin debilitar aislamiento; requiere comparación semántica y diseño de integración en `aflyx-codemode`. Candidato importante, no integrado aún. |
+| `tools/diffview.rs` | Parser/render unificado y side-by-side. | Vendor TUI/diff tools y Git son autoridades. Portar solo renderer si se demuestra mejor UX/precisión; no duplicar git diff parser. |
+| `tools/port.rs` | Wrapper de `rust-anything` para planificar ports. | Utilidad de desarrollo opcional, no runtime. Puede ser plugin/tool independiente, no B0. |
+| `tools/reverse.rs` | Identificación básica de binarios, headers y strings. | Utilidad especializada ausente del core vendor; no es mejora del runtime agente por sí sola. Candidato a plugin opcional de análisis binario, no al core. |
+| `tools/scaffold.rs` | Generación de skeletons de plugins/skills. | Vendor CLI/plugin SDK gestiona plugins, pero scaffold UX puede faltar. Portar como comando del CLI vendor después de asegurar el formato de manifiesto final. |
+| `tools/templates.rs` | Plantillas offline para CLI/API/daemon/MCP/TUI. | No debe generar servidores/runtimes paralelos al producto; puede vivir como plantilla de proyecto externo en CLI si sigue siendo deseado. |
+| `tui.rs` | TUI completa legacy con paneles, tabs, dialogs y settings. | Vendor `aflyx-tui` es la TUI principal. No mantener dos TUI. Portar diferencias UX específicas tras comparación visual/funcional. |
+| `tui/anim.rs` | Animaciones de TUI. | Componente de presentación; integrar solo si vendor TUI carece de equivalente y no perjudica Termux. |
+| `tui/images.rs` | Imágenes/video frames/OCR y protocolos Kitty/iTerm2/Sixel. | Vendor attachments/media/video y TUI; comparar capacidades de render terminal. Gap potencial de inline image preview, no otro TUI. |
+| `tui/render.rs` | Renderizado de componentes TUI. | Vendor TUI renderer es autoridad; no portar renderer completo. |
+| `tui/sidebar.rs` | Sidebar de sesiones y navegación. | Vendor TUI/session list es autoridad; portar solo información Aflyx útil que falte. |
+| `tui/terminal.rs` | Integración de terminal TUI. | Vendor PTY/ShellService/TUI es autoridad. |
+| `tui/trajectory.rs` | Visualización de trayectoria/estado del agente. | Vendor events/steps/tool outputs pueden soportar esto; gap UX a evaluar dentro de vendor TUI. |
+| `voice.rs` | Grabación WAV mediante Termux:API. | Capacidad Android específica, no está demostrado que vendor tenga captura local equivalente. Candidato a adaptador Android opt-in; no introducir permiso/micrófono genérico ni bloquear otros targets. |
+| `workflow_authoring.rs` | Extrae JSON de respuesta LLM y valida spec. | Portado a `aflyx-orchestration::authoring`, usando parser/validator canónico. Falta conectar al flujo de creación asistida del CLI/API/agent. |
+| `workflows_io.rs` | Bundle YAML import/export. | CLI vendor ya ofrece `workflow export/import` sobre el dominio canónico; no conservar el Store legacy. |
+| `workspace.rs` | FS workspace con límites de tamaño y path confinement. | Vendor Location/Filesystem/Permission/Sandbox es autoridad; el MCP legacy usa Location, pero falta completar autorización y protección TOCTOU descriptor-relative. |
+
+## Gaps de portabilidad que bloquean el cierre de B0
+
+Estos son los únicos candidatos que deben seguir recibiendo trabajo antes de declarar B0 terminado:
+
+1. **Skill Capability Layer completa:** conectar el módulo nuevo al descubrimiento de skills, añadir tools namespaced al Registry del Runner, validar trust/hash/scopes antes de ofrecerlas y ejecutar handlers solo mediante Permission/Sandbox/ShellService vendor. Las operaciones setup/hooks/workflows requieren consentimiento explícito y no deben ejecutarse al descubrir una skill.
+2. **MCP OAuth/trust:** comparar `mcp_auth.rs` con `aflyx-mcp`; portar PKCE/state y trust de manifiesto solo si el vendor no tiene el equivalente. Guardar todo en el almacenamiento/credenciales vendor, nunca en un TrustStore legacy.
+3. **Hooks de compatibilidad:** soportar `hooks.json` de Claude Code como fuente/config traducida a los hooks vendor, con timeout, argv-only, permisos y eventos; no crear un hook runner paralelo.
+4. **Secret providers externos:** integrar Bitwarden/1Password/secret-tool como fuentes tipadas del resolver vendor, con binarios allowlisted, argumentos no-shell, timeout, TTL, redacción y no logging.
+5. **Agentes:** medir si Agents/Coordinator/Jobs del vendor cubren parked/resume, mensajes bidireccionales, persistencia y estrategias MoA/arena/team. Si falta, portar estrategias al Coordinator/Runner, no el AgentPool legacy.
+6. **Code Mode Rust reducido:** decidir si la DSL de `tools/codemode.rs` aporta un modo local seguro que el Code Mode vendor no ofrece; si sí, integrar como backend alternativo dentro de `aflyx-codemode`, no como tool runtime separado.
+7. **Rutas API exclusivas:** enumerar cada ruta de `ext_compat.rs` y `api_contract.rs`, mapearla a un servicio vendor y portar solo las operaciones sin equivalente a `aflyx-server`/NativeBackend.
+8. **Filesystem MCP:** autorización por sesión/Location y operaciones descriptor-relative para eliminar TOCTOU; canonicalize/starts_with solo es contención adicional, no el límite de seguridad final.
+9. **Consumers/data cleanup:** migrar consumidores de memoria/eventos/config/credenciales y sesiones; retirar legacy DB/daemon/CLI/server una vez paridad y migración demostradas.
+10. **Compatibilidad de datos:** formas y permisos históricos que no tienen equivalente durable no se convierten en aprobaciones o forms activos. Se conservan en archivo recuperable con procedencia.
+
+## No portar al runtime canónico
+
+- Telemetría OTLP por defecto.
+- Monetización/pagos/marketplace financiero sin decisión comercial explícita.
+- Protocolo P2P custom no compatible con iroh.
+- Sandboxing heurístico legacy cuando vendor tiene un subsistema de sandbox con contratos más fuertes.
+- Shadow-Git checkpoint store, PTY pool, router/providers, Store, servidor HTTP, TUI o permission system paralelos.
+- ACP server legacy que no ejecutaba el modelo.
+- Código muerto o módulos no conectados solo porque existen.
+
+## Criterio de cierre
+
+B0 solo puede marcarse completo cuando los gaps anteriores estén resueltos o documentados como no-portables con evidencia, los consumidores legacy hayan migrado, los datos estén archivados/importados, el binario `aflyx` use un solo Runtime/Engine/Database y no exista autoridad legacy paralela. La validación consolidada se ejecutará una sola vez al final, con autorización expresa; este documento no equivale a validación.
