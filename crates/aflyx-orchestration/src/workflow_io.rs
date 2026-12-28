@@ -76,6 +76,10 @@ pub fn import_yaml(
         bundle.workflows.len() <= MAX_WORKFLOWS,
         "too many workflows in bundle (maximum {MAX_WORKFLOWS})"
     );
+    let directory = std::fs::canonicalize(directory)
+        .map_err(|error| anyhow::anyhow!("workflow import directory is invalid: {error}"))?;
+    anyhow::ensure!(directory.is_dir(), "workflow import directory is not a directory");
+    let directory = directory.to_string_lossy().into_owned();
 
     let mut prepared = Vec::with_capacity(bundle.workflows.len());
     for (index, raw) in bundle.workflows.into_iter().enumerate() {
@@ -141,7 +145,9 @@ workflows:
     #[test]
     fn imports_legacy_yaml_into_vendor_domain_without_enabling_or_approving() {
         let db = database();
-        let ids = import_yaml(&db, legacy_bundle(), "/workspace").unwrap();
+        let workspace = tempfile::tempdir().unwrap();
+        let directory = workspace.path().to_str().unwrap();
+        let ids = import_yaml(&db, legacy_bundle(), directory).unwrap();
         assert_eq!(ids.len(), 1);
         let workflow = get_workflow(&db, &ids[0]).unwrap().unwrap();
         assert!(!workflow.enabled);
@@ -150,7 +156,7 @@ workflows:
         assert!(!spec.enabled);
         assert_eq!(spec.name, "legacy-greeting");
 
-        let repeated = import_yaml(&db, legacy_bundle(), "/workspace").unwrap();
+        let repeated = import_yaml(&db, legacy_bundle(), directory).unwrap();
         assert_eq!(repeated, ids);
         assert_eq!(list_workflows(&db).unwrap().len(), 1);
     }
@@ -158,6 +164,8 @@ workflows:
     #[test]
     fn vendor_yaml_roundtrip_preserves_full_spec_and_graph_fields() {
         let db = database();
+        let workspace = tempfile::tempdir().unwrap();
+        let directory = workspace.path().to_str().unwrap();
         let source = r#"version: 2
 workflows:
   - name: vendor-greeting
@@ -172,7 +180,7 @@ workflows:
       greeting: hello
     secrets: []
 "#;
-        let ids = import_yaml(&db, source, "/workspace").unwrap();
+        let ids = import_yaml(&db, source, directory).unwrap();
         let exported = export_yaml(&db).unwrap();
         assert!(exported.contains("version: 2"));
         assert!(exported.contains("vendor-greeting"));
@@ -186,7 +194,7 @@ workflows:
         );
         let imported_again = database();
         assert_eq!(
-            import_yaml(&imported_again, &exported, "/workspace").unwrap().len(),
+            import_yaml(&imported_again, &exported, directory).unwrap().len(),
             1
         );
     }
@@ -194,11 +202,11 @@ workflows:
     #[test]
     fn rejects_unknown_bundle_versions_and_oversized_inputs() {
         let db = database();
-        assert!(import_yaml(&db, "version: 9\nworkflows: []\n", "/workspace").is_err());
+        assert!(import_yaml(&db, "version: 9\nworkflows: []\n", std::env::temp_dir().to_str().unwrap()).is_err());
         assert!(import_yaml(
             &db,
             &format!("{}{}", " ".repeat(MAX_BUNDLE_BYTES), " "),
-            "/workspace"
+            std::env::temp_dir().to_str().unwrap()
         )
         .is_err());
     }
