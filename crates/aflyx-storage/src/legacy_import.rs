@@ -456,7 +456,7 @@ pub fn inspect_legacy_sessions(
                 return Ok(0);
             }
             let sql = format!(
-                "SELECT COUNT(*) FROM aflyx_legacy_source.\\"{table}\\" t
+                "SELECT COUNT(*) FROM aflyx_legacy_source.\"{table}\" t
                  LEFT JOIN aflyx_legacy_source.sessions s ON s.id = t.session_id
                  WHERE s.id IS NULL"
             );
@@ -466,7 +466,7 @@ pub fn inspect_legacy_sessions(
             if !has_table(table)? {
                 return Ok(0);
             }
-            let sql = format!("SELECT \\"{column}\\" FROM aflyx_legacy_source.\\"{table}\\"");
+            let sql = format!("SELECT \"{column}\" FROM aflyx_legacy_source.\"{table}\"");
             let mut statement = connection.prepare(&sql)?;
             let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
             let mut malformed = 0u64;
@@ -566,19 +566,19 @@ mod tests {
         assert_eq!(report.sessions_with_location_hint, 1);
         assert_eq!(report.sessions_without_location_hint, 1);
         assert_eq!(report.metadata_rows, 1);
-        assert_eq!(report.inbox_rows, 1);
-        assert_eq!(report.form_rows, 1);
-        assert_eq!(report.permission_rows, 1);
-        assert_eq!(report.instruction_rows, 1);
+        assert_eq!(report.inbox_rows, 2);
+        assert_eq!(report.form_rows, 2);
+        assert_eq!(report.permission_rows, 2);
+        assert_eq!(report.instruction_rows, 2);
         assert_eq!(report.environment_rows, 2);
         assert_eq!(report.orphan_inbox_rows, 1);
-        assert_eq!(report.orphan_form_rows, 0);
-        assert_eq!(report.orphan_permission_rows, 0);
+        assert_eq!(report.orphan_form_rows, 1);
+        assert_eq!(report.orphan_permission_rows, 1);
         assert_eq!(report.orphan_instruction_rows, 1);
         assert_eq!(report.orphan_environment_rows, 1);
         assert_eq!(report.malformed_inbox_json, 1);
-        assert_eq!(report.malformed_form_json, 0);
-        assert_eq!(report.malformed_permission_json, 0);
+        assert_eq!(report.malformed_form_json, 1);
+        assert_eq!(report.malformed_permission_json, 1);
         assert_eq!(report.malformed_environment_json, 1);
 
         let source_db = rusqlite::Connection::open(&source).unwrap();
