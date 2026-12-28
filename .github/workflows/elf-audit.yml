@@ -38,7 +38,7 @@ env:
 
 jobs:
   audit:
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.pull_request.head.ref == 'work/b0-runtime-unification-2026-12-27' }}
+    if: ${{ github.event_name == 'workflow_dispatch' || github.head_ref == 'work/b0-runtime-unification-2026-12-27' }}
     outputs:
       audited_sha: ${{ steps.provenance.outputs.sha }}
     name: Host suites + exact Android ELF + Termux/Bionic/QEMU
@@ -79,7 +79,7 @@ jobs:
         id: provenance
         shell: bash
         env:
-          AUDIT_REF: ${{ inputs.ref || github.event.pull_request.head.ref || github.ref }}
+          AUDIT_REF: ${{ inputs.ref || github.head_ref || github.ref }}
         run: |
           set -euo pipefail
           mkdir -p dist
