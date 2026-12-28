@@ -41,12 +41,22 @@ jobs:
 
       - uses: android-actions/setup-android@v3
 
+      - name: Restore pinned Android NDK cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.ANDROID_HOME }}/ndk/${{ env.ANDROID_NDK_VERSION }}
+          key: aflyx-android-ndk-${{ env.ANDROID_NDK_VERSION }}-linux-x64
+
       - name: Install pinned NDK
         shell: bash
         run: |
           set -euo pipefail
           yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager --install "ndk;${ANDROID_NDK_VERSION}"
+          if [[ ! -x "$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android${ANDROID_API}-clang" ]]; then
+            if [[ ! -x "$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android${ANDROID_API}-clang" ]]; then
+            sdkmanager --install "ndk;${ANDROID_NDK_VERSION}"
+          fi
+          fi
           NDK="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION"
           TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
           LINKER="$TOOLCHAIN/aarch64-linux-android${ANDROID_API}-clang"
