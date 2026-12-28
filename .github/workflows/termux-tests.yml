@@ -1,8 +1,13 @@
 name: termux-tests
 
-# Suite ARM64 cruzada manual. No es el build ELF de producto ni corre por push.
+# Reusable ARM64/Bionic suite, called as the final job of elf-audit.yml.
 on:
-  workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        description: "Exact branch or commit to test"
+        required: true
+        type: string
 
 concurrency:
   group: aflyx-termux-workspace-tests
@@ -28,6 +33,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.ref }}
           fetch-depth: 1
 
       - uses: dtolnay/rust-toolchain@stable
@@ -36,7 +42,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: aflyx-termux-workspace-tests
+          shared-key: aflyx-elf-functional-audit
           save-if: true
           cache-on-failure: true
 
