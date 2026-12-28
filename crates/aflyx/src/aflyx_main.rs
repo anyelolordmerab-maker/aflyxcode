@@ -96,12 +96,19 @@ fn use_local_cli(argv: &[String]) -> bool {
     if argv.is_empty() {
         return !(std::io::stdin().is_terminal() && std::io::stdout().is_terminal());
     }
-    if argv.iter().any(|a| a == "--help" || a == "-h") {
-        return true;
-    }
     let Some(cmd) = extract_command(argv) else {
+        // Root help remains on the compatibility CLI until the remaining legacy commands are migrated.
         return true;
     };
+    if argv.iter().any(|a| a == "--help" || a == "-h") {
+        return matches!(
+            cmd,
+            "new" | "port" | "reverse" | "diff" | "settings" | "checkpoint" | "lsp" | "agent"
+                | "plugins" | "skills" | "status" | "capabilities" | "workflows-export"
+                | "workflows-import" | "approve" | "mcp-tools" | "mcp-call" | "events" | "providers"
+                | "connect" | "pair" | "completions" | "acp-server" | "code" | "post" | "auth"
+        );
+    }
     if cmd == "tui" && std::env::var_os("AFLYX_LEGACY_TUI").is_some() {
         return true;
     }
