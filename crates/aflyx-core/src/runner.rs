@@ -3696,28 +3696,6 @@ impl aflyx_tools::registry::ExecuteHooks for CoreHooks {
         if let Some(found) = self.snapshot.direct_tool(tool) {
             *input = found.prepare_input(std::mem::take(input));
         }
-        let hook_context = aflyx_plugin::command_hooks::HookContext {
-            workspace: ctx.worktree.clone(),
-            session_id: ctx.session_id.clone(),
-            tool: tool.clone(),
-            agent: ctx.agent.clone(),
-        };
-        let hook_root = ctx.worktree.clone();
-        let command_hooks = tokio::task::spawn_blocking(move || {
-            aflyx_plugin::command_hooks::run_phase(
-                &hook_root,
-                aflyx_plugin::command_hooks::HookPhase::PreToolUse,
-                &hook_context,
-            )
-        })
-        .await
-        .map_err(|error| aflyx_tools::ToolError::new(error.to_string()))?
-        .map_err(|error| aflyx_tools::ToolError::new(error.to_string()))?;
-        if !command_hooks.allowed {
-            return Err(aflyx_tools::ToolError::new(format!(
-                "tool {tool} was denied by a workspace pre-tool hook"
-            )));
-        }
         if !self
             .plugins
             .has_hook(&self.key, "tool.execute.before", None)
@@ -3929,32 +3907,6 @@ impl aflyx_tools::registry::ExecuteHooks for CoreHooks {
                 input,
                 r.output.as_ref(),
             );
-        }
-        let hook_context = aflyx_plugin::command_hooks::HookContext {
-            workspace: ctx.worktree.clone(),
-            session_id: ctx.session_id.clone(),
-            tool: tool.to_string(),
-            agent: ctx.agent.clone(),
-        };
-        let hook_root = ctx.worktree.clone();
-        let command_hooks = tokio::task::spawn_blocking(move || {
-            aflyx_plugin::command_hooks::run_phase(
-                &hook_root,
-                aflyx_plugin::command_hooks::HookPhase::PostToolUse,
-                &hook_context,
-            )
-        })
-        .await;
-        match command_hooks {
-            Ok(Ok(_)) => {}
-            Ok(Err(error)) => {
-                *result = Err(aflyx_tools::ToolError::new(error.to_string()));
-                return;
-            }
-            Err(error) => {
-                *result = Err(aflyx_tools::ToolError::new(error.to_string()));
-                return;
-            }
         }
         if !self.plugins.has_hook(&self.key, "tool.execute.after", None) {
             return;
