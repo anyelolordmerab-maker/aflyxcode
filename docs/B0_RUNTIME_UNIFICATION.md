@@ -25,9 +25,9 @@ Asegurar que CLI, TUI, servidor, agentes, herramientas y dominios AflyxCode usen
 3. Runtime conserva una única instancia backend Engine mediante tokio::sync::OnceCell; backend() y serve() reutilizan esa instancia.
 4. aflyx_backend::serve_engine enlaza HTTP sobre el Engine ya inicializado sin reconstruirlo.
 5. Inicio del servidor centralizado en aflyx_runtime::serve.
-4. Apagado de plugins y transporte de modelos centralizado en aflyx_runtime::shutdown.
-5. aflyx-cli delega build, serve y shutdown en aflyx-runtime.
-6. aflyx-storage::legacy_import añade una importación atómica e idempotente que archiva las filas del SQLite antiguo en tablas aflyx_legacy_* y conserva el SQL de esquema de origen. El fichero de origen no se modifica ni se elimina.
+6. Apagado de plugins y transporte de modelos centralizado en aflyx_runtime::shutdown.
+7. aflyx-cli delega build, serve y shutdown en aflyx-runtime.
+8. aflyx-storage::legacy_import añade una importación atómica e idempotente que archiva las filas del SQLite antiguo en tablas aflyx_legacy_* y conserva el SQL de esquema de origen. El fichero de origen no se modifica ni se elimina.
 
 ## Importante: archivo histórico no equivale a migración semántica
 
