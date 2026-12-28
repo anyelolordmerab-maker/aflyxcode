@@ -1,8 +1,11 @@
 name: vendor-elf
 
-# Validación automática única al sacar B0 de draft.
-# No corre en push ni en cada actualización del PR.
+# Build one vendor-only Android/Bionic ELF on an explicitly named commit.
+# Ordinary branch pushes and PR synchronization do not start builds.
 on:
+  push:
+    branches:
+      - work/b0-runtime-unification-2026-12-27
   pull_request:
     branches:
       - integration3
@@ -24,14 +27,14 @@ env:
 
 jobs:
   build:
-    if: github.event.pull_request.head.ref == 'work/b0-runtime-unification-2026-12-27'
+    if: (github.event_name == 'push' && github.event.head_commit.message == 'ci: build vendor ELF once') || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'work/b0-runtime-unification-2026-12-27')
     name: Build vendor CLI ELF (Android ARM64/Bionic)
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.sha }}
 
       - name: Install Rust target
         uses: dtolnay/rust-toolchain@stable
