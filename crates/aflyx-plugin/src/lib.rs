@@ -11,6 +11,7 @@ pub mod npm;
 pub mod process;
 pub mod protocol;
 pub mod storage;
+pub mod skill_capabilities;
 pub mod supervisor;
 pub mod zip;
 
