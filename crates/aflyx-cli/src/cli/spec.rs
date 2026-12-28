@@ -459,6 +459,22 @@ pub fn root() -> Cmd {
             ],
         ),
         group(
+            "migrate",
+            "Migrate legacy AflyxCode data into the canonical vendor database",
+            vec![
+                cmd(
+                    "legacy",
+                    "Archive and semantically import a legacy SQLite database without modifying its source",
+                    vec![arg(
+                        "database",
+                        "database",
+                        "Path to the legacy Aflyx SQLite database",
+                        ArgMode::Required,
+                    )],
+                ),
+            ],
+        ),
+        group(
             "auth",
             "manage integrations and credentials",
             vec![
