@@ -368,3 +368,40 @@ jobs:
     uses: ./.github/workflows/termux-tests.yml
     with:
       ref: ${{ inputs.ref || github.event.pull_request.head.sha || github.sha }}
+
+  final-report:
+    name: Consolidated audit result
+    if: always()
+    needs: [audit, termux-qemu]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Summarize both audit gates
+        shell: bash
+        env:
+          AUDIT_RESULT: ${{ needs.audit.result }}
+          TERMUX_RESULT: ${{ needs.termux-qemu.result }}
+          AUDITED_SHA: ${{ inputs.ref || github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$AUDIT_RESULT" == "success" && "$TERMUX_RESULT" == "success" ]]; then
+            overall="PASS"
+          else
+            overall="FAIL_OR_INCOMPLETE"
+          fi
+          {
+            echo "# AflyxCode consolidated ELF audit"
+            echo "- Overall: $overall"
+            echo "- Run ID: $GITHUB_RUN_ID"
+            echo "- Requested ref/SHA: $AUDITED_SHA"
+            echo "- ELF/host/CLI/TUI job: $AUDIT_RESULT"
+            echo "- Full Termux/Bionic/QEMU test job: $TERMUX_RESULT"
+            echo "- Physical-device Termux validation: NOT RUN"
+          } | tee final-audit-result.md
+          cat final-audit-result.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish consolidated result
+        uses: actions/upload-artifact@v4
+        with:
+          name: aflyx-consolidated-audit-result-${{ github.run_id }}
+          path: final-audit-result.md
+          retention-days: 30
