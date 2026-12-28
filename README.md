@@ -4,10 +4,9 @@
 servidor local, sesiones persistentes, herramientas, MCP, plugins, skills y
 automatizaciones. Está pensado para funcionar igual en escritorio y en Android/Termux.
 
-## Binarios
+## Ejecutable de producto
 
-- `aflyx`: interfaz completa de línea de comandos y TUI interactiva.
-- `aflyxd`: daemon/servidor local de AflyxCode con API HTTP, workflows y automatizaciones.
+- `aflyx`: único ejecutable de producto. Integra CLI, TUI y servidor local; `aflyx serve` inicia la API HTTP canónica, sesiones, workflows y automatizaciones. No se distribuye un daemon paralelo `aflyxd`.
 
 ## Capacidades principales
 
@@ -24,10 +23,9 @@ automatizaciones. Está pensado para funcionar igual en escritorio y en Android/
 
 ```bash
 cargo fmt --all -- --check
-cargo check --all-targets
-cargo clippy --all-targets -- -D warnings
-cargo test --all-targets
-cargo build --release --bins
+cargo clippy --locked --workspace --exclude aflyx --all-targets -- -D warnings
+cargo test --locked --workspace --exclude aflyx --all-targets
+cargo build --locked --release -p aflyx-cli --bin aflyx_cli
 ```
 
 ## Uso rápido
@@ -39,15 +37,14 @@ aflyx
 # Ayuda de la CLI
 aflyx --help
 
-# Verificar entorno del daemon
-aflyxd doctor
+# Diagnosticar rutas de configuración y datos
+aflyx debug paths
 
 # Levantar el servidor local de AflyxCode
 aflyx serve
 ```
 
-En Termux, instala los binarios compilados para `aarch64-linux-android` y colócalos
-en `$PREFIX/bin` o en un directorio bajo `$HOME`; no es necesario root.
+Para Android/Termux, compila el paquete aflyx-cli para `aarch64-linux-android` y distribuye el ejecutable como `$PREFIX/bin/aflyx`. El build de producto excluye el paquete raíz legacy.
 
 ### Seguridad de ejecución y Termux
 
