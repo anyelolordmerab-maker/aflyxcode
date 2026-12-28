@@ -1,0 +1,571 @@
+//! Secure native support for Aflyx Skill Capability Layer manifests.
+//!
+//! This module ports the useful legacy SCL guarantees into the vendor plugin
+//! crate: confined capability paths, deterministic content hashes, optional
+//! Ed25519 signatures, explicit hash-bound trust, and append-only audit events.
+//! It deliberately does not create another skill loader or execute handlers;
+//! the canonical runtime remains responsible for registration, permissions,
+//! sandboxing, execution and lifecycle.
+
+use std::path::{Component, Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use aflyx_util::version;
+use ed25519_dalek::{Signature, Verifier, VerifyingKey};
+use rand::RngCore;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+
+use crate::api::{ApiError, PluginApi};
+use crate::protocol::LocationRef;
+
+/// Maximum number of files included in a skill content hash.
+pub const MAX_SKILL_FILES: usize = 4096;
+/// Maximum total bytes hashed for one skill package.
+pub const MAX_SKILL_BYTES: u64 = 32 * 1024 * 1024;
+/// Maximum bytes read from one skill file.
+pub const MAX_SKILL_FILE_BYTES: u64 = 8 * 1024 * 1024;
+/// Maximum declared capabilities of each manifest category.
+pub const MAX_CAPABILITIES_PER_KIND: usize = 128;
+
+/// A skill's optional executable capability declaration.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct CapabilityManifest {
+    #[serde(default)]
+    pub tools: Vec<CapabilityTool>,
+    #[serde(default)]
+    pub commands: Vec<CapabilityCommand>,
+    #[serde(default)]
+    pub resources: Vec<String>,
+    #[serde(default)]
+    pub workflows: Vec<String>,
+    #[serde(default)]
+    pub hooks: Vec<CapabilityHook>,
+    #[serde(default)]
+    pub setup: Vec<CapabilitySetup>,
+    #[serde(default)]
+    pub dependencies: CapabilityDependencies,
+}
+
+/// A tool declared by a skill.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CapabilityTool {
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    pub handler: String,
+    #[serde(default = "default_schema")]
+    pub input_schema: Value,
+    #[serde(default = "default_timeout")]
+    pub timeout: u64,
+    #[serde(default = "default_side_effect")]
+    pub side_effect: String,
+    #[serde(default = "default_runtime")]
+    pub runtime: String,
+}
+
+/// A command declared by a skill.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CapabilityCommand {
+    pub name: String,
+    pub handler: String,
+    #[serde(default)]
+    pub description: String,
+}
+
+/// A lifecycle hook declared by a skill.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CapabilityHook {
+    pub event: String,
+    pub handler: String,
+    #[serde(default = "default_timeout")]
+    pub timeout: u64,
+}
+
+/// An explicit setup action; consent is data and must be enforced by the caller.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CapabilitySetup {
+    pub run: String,
+    #[serde(default)]
+    pub consent: bool,
+    #[serde(default)]
+    pub description: String,
+}
+
+/// External prerequisites declared by a skill.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct CapabilityDependencies {
+    #[serde(default)]
+    pub binaries: Vec<String>,
+    #[serde(default)]
+    pub env: Vec<String>,
+}
+
+/// A validated skill capability package, bound to its content hash.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SkillCapabilities {
+    pub skill_id: String,
+    pub root: PathBuf,
+    pub content_hash: String,
+    pub manifest: CapabilityManifest,
+}
+
+#[derive(Deserialize)]
+struct SkillFrontmatter {
+    #[serde(default)]
+    capabilities: Option<CapabilityManifest>,
+    #[serde(default)]
+    signature: Option<String>,
+    #[serde(default)]
+    public_key: Option<String>,
+}
+
+fn default_schema() -> Value {
+    json!({"type":"object","properties":{},"additionalProperties":false})
+}
+fn default_timeout() -> u64 {
+    30
+}
+fn default_side_effect() -> String {
+    "read".into()
+}
+fn default_runtime() -> String {
+    "shell".into()
+}
+
+/// Extracts YAML frontmatter from a Markdown skill document.
+pub fn frontmatter(text: &str) -> Result<&str, ApiError> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let text = text.strip_prefix("---").ok_or_else(|| {
+        ApiError::new("skill document must begin with YAML frontmatter")
+    })?;
+    let text = text.strip_prefix("\r\n").or_else(|| text.strip_prefix('\n')).unwrap_or(text);
+    let end = text
+        .split_inclusive('\n')
+        .scan(0usize, |offset, line| {
+            let start = *offset;
+            *offset += line.len();
+            Some((start, line))
+        })
+        .find_map(|(start, line)| {
+            let trimmed = line.trim();
+            (trimmed == "---" || trimmed == "...").then_some(start)
+        })
+        .ok_or_else(|| ApiError::new("skill YAML frontmatter has no closing delimiter"))?;
+    Ok(&text[..end])
+}
+
+/// Returns the signed content, excluding only signature metadata lines.
+pub fn signature_payload(text: &str) -> String {
+    text.lines()
+        .filter(|line| {
+            let line = line.trim_start();
+            !line.starts_with("signature:") && !line.starts_with("public_key:")
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Verifies optional Ed25519 frontmatter metadata. A partial signature pair is invalid.
+pub fn verify_signature(text: &str) -> Result<(), ApiError> {
+    let yaml = frontmatter(text)?;
+    let metadata: SkillFrontmatter =
+        serde_yaml::from_str(yaml).map_err(|error| ApiError::new(format!("invalid skill frontmatter: {error}")))?;
+    match (metadata.signature, metadata.public_key) {
+        (None, None) => Ok(()),
+        (Some(signature), Some(public_key)) => {
+            let key_bytes = hex::decode(public_key.trim())
+                .map_err(|_| ApiError::new("skill public_key must be hexadecimal"))?;
+            let key_bytes: [u8; 32] = key_bytes
+                .try_into()
+                .map_err(|_| ApiError::new("skill public_key must contain 32 bytes"))?;
+            let key = VerifyingKey::from_bytes(&key_bytes)
+                .map_err(|_| ApiError::new("skill public key is invalid"))?;
+            let signature_bytes = hex::decode(signature.trim())
+                .map_err(|_| ApiError::new("skill signature must be hexadecimal"))?;
+            let signature_bytes: [u8; 64] = signature_bytes
+                .try_into()
+                .map_err(|_| ApiError::new("skill signature must contain 64 bytes"))?;
+            key.verify(
+                signature_payload(text).as_bytes(),
+                &Signature::from_bytes(&signature_bytes),
+            )
+            .map_err(|_| ApiError::new("skill Ed25519 signature verification failed"))
+        }
+        _ => Err(ApiError::new(
+            "skill signature and public_key must be provided together",
+        )),
+    }
+}
+
+fn validate_name(name: &str) -> Result<(), ApiError> {
+    if name.is_empty()
+        || name.len() > 64
+        || !name
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'_' | b'-'))
+    {
+        return Err(ApiError::new(format!("invalid skill capability name: {name}")));
+    }
+    Ok(())
+}
+
+/// Resolves an existing relative path inside a skill directory, rejecting traversal and symlink escapes.
+pub fn confined_path(root: &Path, relative: &str) -> Result<PathBuf, ApiError> {
+    let relative_path = Path::new(relative);
+    if relative.is_empty() || relative.len() > 1024 || relative.contains('\0') || relative_path.is_absolute() {
+        return Err(ApiError::new("skill capability path must be a non-empty relative path"));
+    }
+    if relative_path.components().any(|component| {
+        !matches!(component, Component::Normal(_) | Component::CurDir)
+    }) {
+        return Err(ApiError::new("skill capability path contains a forbidden component"));
+    }
+    let canonical_root = root
+        .canonicalize()
+        .map_err(|error| ApiError::new(format!("cannot resolve skill root: {error}")))?;
+    let candidate = canonical_root.join(relative_path);
+    let canonical = candidate
+        .canonicalize()
+        .map_err(|error| ApiError::new(format!("skill capability file does not exist: {error}")))?;
+    if !canonical.starts_with(&canonical_root) {
+        return Err(ApiError::new("skill capability path escapes its skill directory"));
+    }
+    if !canonical.is_file() {
+        return Err(ApiError::new("skill capability path must reference a regular file"));
+    }
+    Ok(canonical)
+}
+
+/// Hashes a skill tree deterministically. Symlinks are rejected rather than followed.
+pub fn content_hash(root: &Path) -> Result<String, ApiError> {
+    let root = root
+        .canonicalize()
+        .map_err(|error| ApiError::new(format!("cannot resolve skill root: {error}")))?;
+    let mut files = Vec::new();
+    let mut pending = vec![root.clone()];
+    while let Some(directory) = pending.pop() {
+        let entries = std::fs::read_dir(&directory)
+            .map_err(|error| ApiError::new(format!("cannot read skill directory: {error}")))?;
+        for entry in entries {
+            let entry = entry.map_err(|error| ApiError::new(format!("cannot read skill entry: {error}")))?;
+            let path = entry.path();
+            let metadata = std::fs::symlink_metadata(&path)
+                .map_err(|error| ApiError::new(format!("cannot inspect skill entry: {error}")))?;
+            if metadata.file_type().is_symlink() {
+                return Err(ApiError::new("skill packages containing symlinks are not supported"));
+            }
+            if metadata.is_dir() {
+                pending.push(path);
+            } else if metadata.is_file() {
+                if metadata.len() > MAX_SKILL_FILE_BYTES {
+                    return Err(ApiError::new("skill file exceeds the per-file hash limit"));
+                }
+                files.push(path);
+                if files.len() > MAX_SKILL_FILES {
+                    return Err(ApiError::new("skill package contains too many files"));
+                }
+            }
+        }
+    }
+    files.sort();
+    let mut total = 0u64;
+    let mut hasher = Sha256::new();
+    for file in files {
+        let relative = file
+            .strip_prefix(&root)
+            .map_err(|_| ApiError::new("skill file escaped canonical root"))?
+            .to_string_lossy()
+            .replace('\\', "/");
+        let bytes = std::fs::read(&file)
+            .map_err(|error| ApiError::new(format!("cannot read skill file: {error}")))?;
+        total = total.saturating_add(bytes.len() as u64);
+        if total > MAX_SKILL_BYTES {
+            return Err(ApiError::new("skill package exceeds the total hash limit"));
+        }
+        hasher.update((relative.len() as u64).to_be_bytes());
+        hasher.update(relative.as_bytes());
+        hasher.update((bytes.len() as u64).to_be_bytes());
+        hasher.update(bytes);
+    }
+    Ok(hex::encode(hasher.finalize()))
+}
+
+/// Loads and validates the capability manifest for a discovered skill directory.
+pub fn load(root: &Path, instruction_file: &Path, skill_id: &str) -> Result<Option<SkillCapabilities>, ApiError> {
+    validate_name(skill_id)?;
+    let instruction_file = confined_path(
+        root,
+        instruction_file
+            .strip_prefix(root)
+            .map_err(|_| ApiError::new("skill instruction file is outside its root"))?
+            .to_str()
+            .ok_or_else(|| ApiError::new("skill instruction path is not UTF-8"))?,
+    )?;
+    let text = std::fs::read_to_string(&instruction_file)
+        .map_err(|error| ApiError::new(format!("cannot read skill instructions: {error}")))?;
+    let yaml = frontmatter(&text)?;
+    let metadata: SkillFrontmatter =
+        serde_yaml::from_str(yaml).map_err(|error| ApiError::new(format!("invalid skill frontmatter: {error}")))?;
+    let Some(manifest) = metadata.capabilities else {
+        return Ok(None);
+    };
+    for count in [
+        manifest.tools.len(),
+        manifest.commands.len(),
+        manifest.resources.len(),
+        manifest.workflows.len(),
+        manifest.hooks.len(),
+        manifest.setup.len(),
+        manifest.dependencies.binaries.len(),
+        manifest.dependencies.env.len(),
+    ] {
+        if count > MAX_CAPABILITIES_PER_KIND {
+            return Err(ApiError::new("skill capability manifest exceeds item limits"));
+        }
+    }
+    for tool in &manifest.tools {
+        validate_name(&tool.name)?;
+        confined_path(root, &tool.handler)?;
+        if tool.timeout == 0 || tool.timeout > 300 {
+            return Err(ApiError::new(format!("skill tool timeout out of range: {}", tool.name)));
+        }
+        if !matches!(tool.side_effect.as_str(), "read" | "write" | "network") {
+            return Err(ApiError::new(format!("invalid side_effect for skill tool {}", tool.name)));
+        }
+        if !matches!(tool.runtime.as_str(), "shell" | "python" | "node") {
+            return Err(ApiError::new(format!("unsupported runtime for skill tool {}", tool.name)));
+        }
+        if !tool.input_schema.is_object() {
+            return Err(ApiError::new(format!("input_schema for {} must be an object", tool.name)));
+        }
+    }
+    for command in &manifest.commands {
+        validate_name(&command.name)?;
+        confined_path(root, &command.handler)?;
+    }
+    for resource in &manifest.resources {
+        confined_path(root, resource)?;
+    }
+    for workflow in &manifest.workflows {
+        confined_path(root, workflow)?;
+    }
+    for hook in &manifest.hooks {
+        if hook.event.trim().is_empty() || hook.event.len() > 128 {
+            return Err(ApiError::new("skill hook event is invalid"));
+        }
+        if hook.timeout == 0 || hook.timeout > 300 {
+            return Err(ApiError::new("skill hook timeout is out of range"));
+        }
+        confined_path(root, &hook.handler)?;
+    }
+    for setup in &manifest.setup {
+        confined_path(root, &setup.run)?;
+    }
+    for binary in &manifest.dependencies.binaries {
+        if binary.is_empty()
+            || binary.len() > 128
+            || !binary.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
+        {
+            return Err(ApiError::new("skill dependency binary name is invalid"));
+        }
+    }
+    for variable in &manifest.dependencies.env {
+        if variable.is_empty()
+            || variable.len() > 128
+            || !variable.bytes().all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit() || byte == b'_')
+        {
+            return Err(ApiError::new("skill dependency environment name is invalid"));
+        }
+    }
+    verify_signature(&text)?;
+    let hash = content_hash(root)?;
+    Ok(Some(SkillCapabilities {
+        skill_id: skill_id.to_string(),
+        root: root.canonicalize().map_err(|error| ApiError::new(error.to_string()))?,
+        content_hash: hash,
+        manifest,
+    }))
+}
+
+fn storage_prefix(location: &LocationRef) -> String {
+    let location_hash = hex::encode(Sha256::digest(location.key().as_bytes()));
+    format!(
+        "{}skill-capabilities/{location_hash}/",
+        crate::storage::namespace("aflyx.skill-capabilities")
+    )
+}
+
+fn valid_scope(scope: &str) -> bool {
+    !scope.is_empty()
+        && scope.len() <= 128
+        && scope
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b':' | b'.' | b'_' | b'-' | b'*'))
+}
+
+/// Stores explicit trust for one exact skill hash and capability scope set in vendor plugin KV.
+pub async fn trust(
+    api: &dyn PluginApi,
+    location: &LocationRef,
+    skill_id: &str,
+    hash: &str,
+    scopes: Vec<String>,
+) -> Result<(), ApiError> {
+    validate_name(skill_id)?;
+    if hash.len() != 64 || !hash.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(ApiError::new("skill trust requires a SHA-256 content hash"));
+    }
+    if scopes.is_empty() || scopes.len() > MAX_CAPABILITIES_PER_KIND || scopes.iter().any(|s| !valid_scope(s)) {
+        return Err(ApiError::new("skill trust requires a bounded, valid capability scope set"));
+    }
+    let key = format!("{}trust/{skill_id}", storage_prefix(location));
+    api.storage_set(
+        &key,
+        json!({"hash":hash.to_ascii_lowercase(),"scopes":scopes,"trusted_at_ms":now_ms()}),
+    )
+    .await
+}
+
+/// Returns true only when the stored trust is bound to the exact current content hash.
+pub async fn is_trusted(
+    api: &dyn PluginApi,
+    location: &LocationRef,
+    skill_id: &str,
+    hash: &str,
+    required_scope: &str,
+) -> Result<bool, ApiError> {
+    validate_name(skill_id)?;
+    if !valid_scope(required_scope) {
+        return Err(ApiError::new("invalid requested skill capability scope"));
+    }
+    let key = format!("{}trust/{skill_id}", storage_prefix(location));
+    let Some(record) = api.storage_get(&key).await? else {
+        return Ok(false);
+    };
+    let trusted_hash = record.get("hash").and_then(Value::as_str).unwrap_or_default();
+    let scopes = record.get("scopes").and_then(Value::as_array);
+    let hash_matches = constant_time_eq(trusted_hash.as_bytes(), hash.to_ascii_lowercase().as_bytes());
+    let scope_matches = scopes.is_some_and(|values| {
+        values.iter().any(|value| {
+            value.as_str().is_some_and(|scope| {
+                scope == "*" || scope == required_scope
+                    || (scope.ends_with(".*") && required_scope.starts_with(&scope[..scope.len() - 1]))
+            })
+        })
+    });
+    Ok(hash_matches && scope_matches)
+}
+
+/// Revokes all trust previously granted to one skill in one location.
+pub async fn revoke(api: &dyn PluginApi, location: &LocationRef, skill_id: &str) -> Result<bool, ApiError> {
+    validate_name(skill_id)?;
+    let key = format!("{}trust/{skill_id}", storage_prefix(location));
+    let existed = api.storage_get(&key).await?.is_some();
+    api.storage_remove(&key).await?;
+    Ok(existed)
+}
+
+/// Appends a redacted audit event to the vendor plugin KV namespace.
+pub async fn audit(
+    api: &dyn PluginApi,
+    location: &LocationRef,
+    skill_id: &str,
+    hash: &str,
+    operation: &str,
+    outcome: &str,
+) -> Result<(), ApiError> {
+    validate_name(skill_id)?;
+    if operation.is_empty() || operation.len() > 128 || outcome.is_empty() || outcome.len() > 128 {
+        return Err(ApiError::new("invalid skill audit event"));
+    }
+    let mut nonce = [0u8; 8];
+    rand::thread_rng().fill_bytes(&mut nonce);
+    let key = format!(
+        "{}audit/{:020}-{}",
+        storage_prefix(location),
+        now_ms(),
+        hex::encode(nonce)
+    );
+    api.storage_set(
+        &key,
+        json!({
+            "skill_id": skill_id,
+            "content_hash": hash,
+            "operation": operation,
+            "outcome": outcome,
+            "at_ms": now_ms(),
+            "runtime_version": version::VERSION,
+        }),
+    )
+    .await
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis()
+        .min(u64::MAX as u128) as u64
+}
+
+fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
+    if left.len() != right.len() {
+        return false;
+    }
+    left.iter()
+        .zip(right)
+        .fold(0u8, |difference, (a, b)| difference | (a ^ b))
+        == 0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ed25519_dalek::{Signer, SigningKey};
+
+    #[test]
+    fn skill_manifest_is_validated_and_hash_changes_with_content() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        std::fs::create_dir(root.join("handlers")).unwrap();
+        std::fs::write(root.join("handlers/read.sh"), "printf safe").unwrap();
+        let document = "---\nname: demo\ncapabilities:\n  tools:\n    - name: read_file\n      handler: handlers/read.sh\n      side_effect: read\n      runtime: shell\n---\n# Demo\n";
+        let instruction = root.join("SKILL.md");
+        std::fs::write(&instruction, document).unwrap();
+        let first = load(root, &instruction, "demo").unwrap().unwrap();
+        assert_eq!(first.manifest.tools.len(), 1);
+        std::fs::write(root.join("handlers/read.sh"), "printf changed").unwrap();
+        let second = load(root, &instruction, "demo").unwrap().unwrap();
+        assert_ne!(first.content_hash, second.content_hash);
+    }
+
+    #[test]
+    fn rejects_traversal_and_symlinks() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("skill");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::write(directory.path().join("outside"), "no").unwrap();
+        assert!(confined_path(&root, "../outside").is_err());
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(directory.path().join("outside"), root.join("link")).unwrap();
+            assert!(content_hash(&root).is_err());
+        }
+    }
+
+    #[test]
+    fn verifies_ed25519_signature_and_rejects_partial_pair() {
+        let signing = SigningKey::from_bytes(&[7u8; 32]);
+        let payload = "---\nname: demo\ncapabilities: {}\n---\n# Demo";
+        let signature = signing.sign(payload.as_bytes());
+        let signed = format!(
+            "---\nname: demo\ncapabilities: {{}}\npublic_key: {}\nsignature: {}\n---\n# Demo",
+            hex::encode(signing.verifying_key().to_bytes()),
+            hex::encode(signature.to_bytes())
+        );
+        assert!(verify_signature(&signed).is_ok());
+        assert!(verify_signature("---\nname: demo\nsignature: deadbeef\n---\n").is_err());
+    }
+}
