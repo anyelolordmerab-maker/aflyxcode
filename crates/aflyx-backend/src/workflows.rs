@@ -451,6 +451,11 @@ pub(crate) fn build_invocation(
             ))
         }
         Action::TermuxApi { command, args } => {
+            if !sandbox.config().allows_termux_command(command) {
+                return Err(format!(
+                    "Termux:API command {command:?} is not explicitly allowlisted in .aflyx/policy.json"
+                ));
+            }
             let wrapped = sandbox
                 .wrap_program(command, args, Path::new("."))
                 .map_err(|e| e.to_string())?;
