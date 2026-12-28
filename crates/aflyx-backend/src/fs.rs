@@ -1,6 +1,7 @@
 //! `fs.*` (`core/src/filesystem.ts`, `core/src/filesystem/search.ts`).
 
 use std::cmp::Ordering;
+use std::io::Read;
 use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 
 use aflyx_git::paths;
@@ -40,6 +41,72 @@ pub fn read(loc: &Loc, key: &str, input: &str) -> Result<FsFile, ApiError> {
         mime: mime_type(&real),
         source: FsSource::Path(real),
     })
+}
+
+/// Reads a location-relative UTF-8 file through an already-open handle and verifies that the
+/// handle still identifies the confined path after open. This closes the symlink-swap window
+/// between canonicalization and the actual read for MCP file access.
+pub fn read_confined_text(
+    loc: &Loc,
+    key: &str,
+    input: &str,
+    max_bytes: u64,
+) -> Result<String, ApiError> {
+    let missing = || ApiError::file_not_found(input);
+    if input.contains('\\0') {
+        return Err(missing());
+    }
+    let base = Path::new(key);
+    let root = aflyx_util::fs::canonicalize(base)
+        .or_else(|_| aflyx_util::fs::canonicalize(loc.directory()))
+        .map_err(|_| missing())?;
+    let requested = Path::new(input);
+    let relative = if requested.is_absolute() {
+        requested.strip_prefix(&root).map_err(|_| missing())?
+    } else {
+        requested
+    };
+    let resolved = aflyx_sandbox::confinement::resolve_from_canonical(&root, relative)
+        .map_err(|_| missing())?;
+    let file = std::fs::File::open(&resolved).map_err(|_| missing())?;
+    let opened = file.metadata().map_err(|_| missing())?;
+    if !opened.is_file() || opened.len() > max_bytes {
+        return Err(missing());
+    }
+    let after_open = aflyx_util::fs::canonicalize(&resolved).map_err(|_| missing())?;
+    if !paths::contains(&root, &after_open) {
+        return Err(missing());
+    }
+    let path_metadata = std::fs::metadata(&after_open).map_err(|_| missing())?;
+    if !same_file_identity(&opened, &path_metadata) {
+        return Err(missing());
+    }
+    let mut bytes = Vec::new();
+    file.take(max_bytes.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(|_| missing())?;
+    if bytes.len() as u64 > max_bytes {
+        return Err(missing());
+    }
+    String::from_utf8(bytes).map_err(|_| missing())
+}
+
+#[cfg(unix)]
+fn same_file_identity(opened: &std::fs::Metadata, path: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    opened.dev() == path.dev() && opened.ino() == path.ino()
+}
+
+#[cfg(windows)]
+fn same_file_identity(opened: &std::fs::Metadata, path: &std::fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    opened.volume_serial_number() == path.volume_serial_number()
+        && opened.file_index() == path.file_index()
+}
+
+#[cfg(not(any(unix, windows)))]
+fn same_file_identity(_opened: &std::fs::Metadata, _path: &std::fs::Metadata) -> bool {
+    false
 }
 
 /// `FSUtil.mimeType` (`mime-types.lookup` or `application/octet-stream`).
@@ -201,6 +268,18 @@ pub fn find(
 mod confinement_tests {
     use super::*;
     use tempfile::tempdir;
+
+    #[test]
+    fn confined_text_read_uses_open_file_identity_and_limit() {
+        let root = tempdir().unwrap();
+        let loc = crate::locations::Loc::test(root.path());
+        std::fs::write(root.path().join("safe.txt"), "safe content").unwrap();
+        assert_eq!(
+            read_confined_text(&loc, root.path().to_str().unwrap(), "safe.txt", 1024).unwrap(),
+            "safe content"
+        );
+        assert!(read_confined_text(&loc, root.path().to_str().unwrap(), "safe.txt", 3).is_err());
+    }
 
     #[test]
     fn directory_listing_rejects_parent_traversal() {
