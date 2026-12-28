@@ -175,7 +175,10 @@ workflows:
             &get_workflow(&db, &ids[0]).unwrap().unwrap().spec,
         )
         .unwrap();
-        assert_eq!(spec.vars.get("greeting").and_then(serde_json::Value::as_str), None);
+        assert_eq!(
+            spec.vars.get("greeting").and_then(serde_json::Value::as_str),
+            Some("hello")
+        );
         let imported_again = database();
         assert_eq!(
             import_yaml(&imported_again, &exported, "/workspace").unwrap().len(),
