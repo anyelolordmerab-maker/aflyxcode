@@ -42,12 +42,14 @@ The following are acceptance failures:
 ## 4. Verified MCP migration facts
 
 The current branch has:
-- `aflyx-runtime::Runtime` as the composition root for `App` and the session runner;
+- `aflyx-runtime::Runtime` as the composition root for `App` and the session runner, with one backend `Engine` cached per runtime via `OnceCell`;
 - `aflyx-runtime::backend` constructing the canonical backend Engine over that exact App/runner graph;
 - `aflyx-mcp` as the vendor-side outbound MCP client, pool, manager, transport and OAuth implementation;
 - a distinct inbound STDIO MCP adapter in `crates/aflyx/src/mcp.rs`, which now receives the canonical Engine and no longer opens the legacy Store;
 - workflow listing and execution through vendor-backed workflow storage and the shared HTTP/MCP workflow dispatcher;
-- workspace listing/reading through vendor filesystem services and skills/plugins through vendor location catalogs/operations.
+- workspace listing/reading through vendor filesystem services and skills/plugins through vendor location catalogs/operations;
+- durable `session_environment` storage in the vendor KV namespace and an explicit, idempotent `aflyx migrate legacy <database>` command that archives before semantic import;
+- unattended shell hardening in the vendor automation executor: nine-variable host allowlist plus `CI=1`, five-minute timeout, ShellService process-tree termination, per-runtime serialization, row revalidation after lock acquisition and pause-on-failure.
 
 The outbound MCP client is not an inbound MCP server. Reusing its manager as though it supplied the server role would be incorrect. MCP filesystem confinement is improved, but per-session authorization and TOCTOU-safe descriptor-relative access remain open security acceptance items.
 
@@ -65,6 +67,14 @@ Required behavior:
 7. No independent Store, database, scheduler, agent runner or policy authority is created.
 
 The product's canonical server and MCP adapter must have an explicit lifecycle owner. If the MCP transport cannot safely share the same in-process Engine, it must be a thin authenticated client of the canonical local server—not a second runtime.
+
+## 5.1 Remaining security and migration gates
+
+- Session environment values are durable in the owner-restricted vendor SQLite database, but are not cryptographically encrypted. They do not yet satisfy the encrypted-vault requirement.
+- MCP filesystem access is confined to the resolved Location, but per-session authorization and descriptor-relative TOCTOU protection remain open.
+- The unattended shell lock is per runtime instance. A durable cross-process lock for manual invocations remains open; the vendor leader lease covers scheduled automation loops.
+- Session/message records and auxiliary forms/permission history without a proven vendor semantic equivalent remain archived rather than being converted into executable history or permanent grants.
+- Legacy automation guarantees have been integrated into the vendor shell executor where safe; the old executor must not remain as a second execution authority.
 
 ## 6. Migration order and deletion gate
 
