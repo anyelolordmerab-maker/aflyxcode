@@ -40,7 +40,7 @@ fn schema_fingerprint(info: &McpToolInfo) -> String {
         "idempotent": info.idempotent,
     });
     let bytes = serde_json::to_vec(&contract).unwrap_or_default();
-    format!("{:x}", Sha256::digest(bytes))
+    hex::encode(Sha256::digest(bytes))
 }
 
 /// A discovered MCP tool.
@@ -136,9 +136,9 @@ impl Tool for McpTool {
         let resource = format!("mcp-tool-schema:{fingerprint}");
         let metadata = meta(vec![
             ("input", args.clone()),
-            ("server", json!(self.info.server)),
-            ("tool", json!(self.info.name)),
-            ("schemaHash", json!(fingerprint)),
+            ("server", json!(&self.info.server)),
+            ("tool", json!(&self.info.name)),
+            ("schemaHash", json!(&fingerprint)),
         ]);
         if let Err(error) = ctx
             .host
