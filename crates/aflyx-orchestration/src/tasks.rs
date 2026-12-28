@@ -215,11 +215,12 @@ pub fn create_task_with_options(
                 params![id, dependency],
             )?;
         }
-        c.query_row(
+        let task = c.query_row(
             &format!("SELECT {TASK_COLS} FROM aflyx_task WHERE id = ?1"),
             params![id],
             task_from_row,
-        )
+        )?;
+        Ok(task)
     })
     .map_err(Into::into)
 }
