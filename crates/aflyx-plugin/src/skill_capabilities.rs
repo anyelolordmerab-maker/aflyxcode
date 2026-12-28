@@ -10,7 +10,6 @@
 use std::path::{Component, Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use aflyx_util::version;
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
@@ -496,7 +495,7 @@ pub async fn audit(
             "operation": operation,
             "outcome": outcome,
             "at_ms": now_ms(),
-            "runtime_version": version::VERSION,
+            "runtime_version": env!("CARGO_PKG_VERSION"),
         }),
     )
     .await
