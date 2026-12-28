@@ -129,7 +129,13 @@ fn read_config_text(path: &Path) -> anyhow::Result<String> {
 }
 
 fn parse_config_value(text: &str) -> anyhow::Result<Value> {
-    let (value, errors) = jsonc_edit::parse(text, ParseOptions::default());
+    let (value, errors) = jsonc_edit::parse(
+        text,
+        ParseOptions {
+            allow_trailing_comma: true,
+            ..Default::default()
+        },
+    );
     if !errors.is_empty() {
         anyhow::bail!("invalid Aflyx JSONC configuration: {errors:?}");
     }
@@ -168,7 +174,7 @@ fn write_mcp_server(
         .and_then(|value| value.get("servers"))
         .and_then(|value| value.get(server_name));
     match existing {
-        Some(existing) if !replace => {
+        Some(_) if !replace => {
             anyhow::bail!("MCP server {server_name} is already configured");
         }
         Some(existing)
@@ -524,7 +530,13 @@ fn apply_with_mode(name: &str, replace: bool) -> anyhow::Result<Translation> {
             description,
             handler,
         } => {
-            write_skill(&config_root, name, description, handler, replace)?;
+            write_skill(
+                config.parent().unwrap_or(&config_root),
+                name,
+                description,
+                handler,
+                replace,
+            )?;
         }
         Translation::DisabledJs { .. } => {}
     }
@@ -544,11 +556,18 @@ pub fn update(name: &str) -> anyhow::Result<Translation> {
 /// Elimina únicamente registros exactos y skills marcados como creados por este importador.
 pub fn remove(name: &str) -> anyhow::Result<()> {
     let found = find_plugin(name);
-    let config_root = match &found {
-        Some((dir, _)) => config_root_for_plugin(dir)?,
-        None => crate::settings::config_dir()?,
-    };
-    let config = resolve_config_path(&config_root);
+    let mut config_roots = Vec::new();
+    if let Some((dir, _)) = &found {
+        config_roots.push(config_root_for_plugin(dir)?);
+    } else {
+        if let Ok(workspace) = std::env::current_dir() {
+            config_roots.push(workspace);
+        }
+        config_roots.push(crate::settings::config_dir()?);
+    }
+    config_roots.sort();
+    config_roots.dedup();
+
     let mut server_names = vec![name.to_string()];
     let mut skill_names = vec![name.to_string()];
     if let Some((dir, manifest)) = found {
@@ -558,32 +577,40 @@ pub fn remove(name: &str) -> anyhow::Result<()> {
             Translation::DisabledJs { .. } => {}
         }
     }
-    let text = read_config_text(&config)?;
-    let value = parse_config_value(&text)?;
-    if let Some(servers) = value
-        .get("mcp")
-        .and_then(|value| value.get("servers"))
-        .and_then(Value::as_object)
-    {
-        for (server_name, server) in servers {
-            if server
-                .get("aflyxCommunityPlugin")
-                .and_then(Value::as_str)
-                == Some(name)
-            {
-                server_names.push(server_name.clone());
-            }
-        }
-    }
     server_names.sort();
     server_names.dedup();
-    for server_name in server_names {
-        let _ = remove_mcp_server(&config, name, &server_name)?;
-    }
     skill_names.sort();
     skill_names.dedup();
-    for skill_name in skill_names {
-        let _ = remove_generated_skill(&config_root, &skill_name)?;
+
+    for config_root in config_roots {
+        let config = resolve_config_path(&config_root);
+        let text = read_config_text(&config)?;
+        let value = parse_config_value(&text)?;
+        let mut names = server_names.clone();
+        if let Some(servers) = value
+            .get("mcp")
+            .and_then(|value| value.get("servers"))
+            .and_then(Value::as_object)
+        {
+            for (server_name, server) in servers {
+                if server
+                    .get("aflyxCommunityPlugin")
+                    .and_then(Value::as_str)
+                    == Some(name)
+                {
+                    names.push(server_name.clone());
+                }
+            }
+        }
+        names.sort();
+        names.dedup();
+        for server_name in names {
+            let _ = remove_mcp_server(&config, name, &server_name)?;
+        }
+        let skill_root = config.parent().unwrap_or(&config_root);
+        for skill_name in &skill_names {
+            let _ = remove_generated_skill(skill_root, skill_name)?;
+        }
     }
     Ok(())
 }
