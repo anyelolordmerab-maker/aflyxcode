@@ -352,7 +352,8 @@ impl ServerConfig {
         Sha256::digest(bytes)
             .iter()
             .map(|byte| format!("{byte:02x}"))
-            .collect::<String>()
+            .collect::<Vec<_>>()
+            .join("")
     }
 
     pub fn disabled(&self) -> bool {
