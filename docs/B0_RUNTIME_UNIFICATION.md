@@ -685,3 +685,16 @@ No se ejecutaron builds, tests, benchmarks ni workflows después de estos cambio
 - Las sesiones/mensajes y los estados auxiliares que no tienen equivalencia semántica demostrada siguen archivados; no se convierten artificialmente en mensajes ejecutables ni permisos permanentes.
 
 El bloque de cifrado de secretos y la migración semántica restante de sesiones siguen siendo gates de aceptación.
+
+
+## B0.14 — Endurecimiento de shell unattended vendor
+
+Se integraron al executor vendor las garantías de seguridad verificables del executor legacy, sin conservar su ejecución paralela:
+
+- Cuando una automatización shell no tiene un entorno explícito de sesión, hereda únicamente `PATH`, `HOME`, `TMPDIR`, `PREFIX`, `TERM`, `LANG`, `LC_ALL`, `ANDROID_ROOT`, `ANDROID_DATA` y `CI=1`; no hereda tokens, claves ni variables arbitrarias del proceso.
+- Un entorno explícito de sesión sigue siendo una sustitución completa y se obtiene de la persistencia vendor.
+- Cada ejecución shell unattended tiene un límite de 300 segundos. El ShellService vendor registra el timeout y termina el árbol de procesos.
+- Se conserva el límite de salida vendor (configuración de líneas/bytes).
+- Los comandos shell unattended se serializan dentro de una instancia de Automations. Tras esperar el lock, se vuelve a leer la fila y se omite la ejecución si fue pausada, eliminada, editada o ya avanzó.
+
+Pendiente: un lock durable compartido por procesos para invocaciones manuales concurrentes y la política explícita de pausa/recuperación después de fallos. El scheduler vendor ya usa su lease de líder para las ejecuciones programadas; el lock nuevo no se debe describir como lock global entre procesos.
