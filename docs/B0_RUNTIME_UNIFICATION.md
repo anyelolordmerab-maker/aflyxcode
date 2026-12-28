@@ -604,3 +604,8 @@ Los scopes legacy pueden sobrevivir temporalmente como una capa de compatibilida
 - Añadir pruebas de autorización negativa, path traversal/symlinks, abuso de plugins/MCP, secretos en logs y operaciones concurrentes durante la validación consolidada autorizada.
 
 Esta sección es auditoría de arquitectura y criterio de aceptación; no declara completada la integración Zero Trust ni reemplaza la revisión de cada handler.
+
+
+### B0.11 — Contrato obligatorio de runtime único
+
+El contrato normativo completo está en [B0_SINGLE_RUNTIME_ACCEPTANCE.md](B0_SINGLE_RUNTIME_ACCEPTANCE.md). Este documento fija el criterio de aceptación: `aflyx-runtime` es el único composition root; los frontends y protocolos son adaptadores o clientes, nunca runtimes alternativos. Los schedulers especializados pueden conservar dominios distintos, pero comparten App, Database, Engine, permisos, aprobaciones, ejecución y lifecycle. La migración MCP entrante debe recibir el Engine canónico o actuar como cliente autenticado del servidor local; no puede abrir Store ni ejecutar workflows legacy. El contrato también define las rutas prohibidas y el gate de retirada del código antiguo. Es una especificación de aceptación, no una declaración de implementación completada.
