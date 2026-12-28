@@ -29,7 +29,7 @@ def main() -> int:
         "-e", "XDG_CACHE_HOME=/tmp/aflyx-cache",
         "-e", "TERM=xterm-256color",
         args.image, "sh", "-lc",
-        'mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME" && exec /audit/aflyx',
+        'export LD_LIBRARY_PATH="$PREFIX/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"; mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME" && exec /audit/aflyx',
     ]
 
     pid, fd = pty.fork()
