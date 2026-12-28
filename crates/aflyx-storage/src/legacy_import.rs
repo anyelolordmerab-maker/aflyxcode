@@ -392,7 +392,7 @@ pub fn inspect_legacy_sessions(
                 |row| row.get(0),
             )
         };
-        let count = |table: &str| -> anyhow::Result<u64> {
+        let count = |table: &str| -> rusqlite::Result<u64> {
             if !has_table(table)? {
                 return Ok(0);
             }
@@ -413,7 +413,7 @@ pub fn inspect_legacy_sessions(
         } else {
             messages
         };
-        let role_count = |role: &str| -> anyhow::Result<u64> {
+        let role_count = |role: &str| -> rusqlite::Result<u64> {
             if !has_table("messages")? {
                 return Ok(0);
             }
@@ -531,7 +531,7 @@ mod tests {
                 "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name LIKE 'aflyx_legacy_%'",
                 [],
                 |row| row.get(0),
-            ).map_err(Into::into)
+            )
         }).unwrap();
         assert_eq!(destination_tables, 0);
     }
