@@ -164,6 +164,10 @@ pub(crate) fn routes() -> Vec<(&'static str, MethodRouter<Arc<App>>)> {
                 .post(add_dependency)
                 .delete(remove_dependency),
         ),
+        // Legacy /v1 memory wire compatibility; persistence and lifecycle remain vendor-owned.
+        ("/v1/memory", post(legacy_remember_memory)),
+        ("/v1/memory/search", post(legacy_search_memory)),
+        ("/v1/memory/{id}/forget", post(legacy_forget_memory)),
         (
             "/api/memory",
             get(list_or_search_memory).post(remember_memory),
@@ -1239,6 +1243,88 @@ async fn remember_memory(State(app): State<Arc<App>>, Json(body): Json<Value>) -
     ) {
         Ok(mem) => ok(json!(mem)),
         Err(e) => domain_or_internal(e),
+    }
+}
+
+async fn legacy_remember_memory(
+    State(app): State<Arc<App>>,
+    Json(body): Json<Value>,
+) -> Response {
+    let Some(scope) = body.get("scope").and_then(Value::as_str) else {
+        return bad("scope is required");
+    };
+    let Some(scope_id) = body.get("scope_id").and_then(Value::as_str) else {
+        return bad("scope_id is required");
+    };
+    let Some(content) = body.get("content").and_then(Value::as_str) else {
+        return bad("content is required");
+    };
+    let kind = body.get("kind").and_then(Value::as_str).unwrap_or("fact");
+    let source = body.get("source").and_then(Value::as_str).unwrap_or("user");
+    let confidence = match body.get("confidence") {
+        None => 1.0,
+        Some(value) => match value.as_f64() {
+            Some(value) if value.is_finite() && (0.0..=1.0).contains(&value) => value,
+            _ => return bad("confidence must be a finite number between 0 and 1"),
+        },
+    };
+    let expires_at = match body.get("expires_at") {
+        None | Some(Value::Null) => None,
+        Some(value) => match value.as_i64() {
+            Some(value) => Some(value),
+            None => return bad("expires_at must be an integer timestamp"),
+        },
+    };
+    match aflyx_orchestration::memory::remember(
+        &app.db, scope, scope_id, kind, content, source, confidence, expires_at,
+    ) {
+        Ok(memory) => ok(json!({
+            "id": memory.id,
+            "stored": true,
+            "consent_required": true
+        })),
+        Err(error) => domain_or_internal(error),
+    }
+}
+
+async fn legacy_search_memory(
+    State(app): State<Arc<App>>,
+    Json(body): Json<Value>,
+) -> Response {
+    let Some(scope) = body.get("scope").and_then(Value::as_str) else {
+        return bad("scope is required");
+    };
+    let Some(scope_id) = body.get("scope_id").and_then(Value::as_str) else {
+        return bad("scope_id is required");
+    };
+    let query = body.get("query").and_then(Value::as_str).unwrap_or("");
+    let limit = match body.get("limit") {
+        None => 20,
+        Some(value) => match value.as_u64() {
+            Some(value) => value.clamp(1, 200) as u32,
+            None => return bad("limit must be a positive integer"),
+        },
+    };
+    match aflyx_orchestration::memory::search_memories(
+        &app.db,
+        query,
+        Some(scope),
+        Some(scope_id),
+        limit,
+    ) {
+        Ok(memories) => ok(json!({ "memories": memories })),
+        Err(error) => domain_or_internal(error),
+    }
+}
+
+async fn legacy_forget_memory(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+) -> Response {
+    match aflyx_orchestration::memory::forget_memory(&app.db, &id) {
+        Ok(true) => ok(json!({ "id": id, "forgotten": true })),
+        Ok(false) => error(StatusCode::NOT_FOUND, "memory not found"),
+        Err(error) => domain_or_internal(error),
     }
 }
 
