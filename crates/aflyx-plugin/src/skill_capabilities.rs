@@ -644,6 +644,15 @@ mod tests {
     }
 
     #[test]
+    fn capability_namespaces_are_stable_and_validated() {
+        assert_eq!(
+            namespaced("demo-skill", "read-file").unwrap(),
+            "skill__demo_skill__read_file"
+        );
+        assert!(namespaced("Unsafe Skill", "read-file").is_err());
+    }
+
+    #[test]
     fn rejects_traversal_and_symlinks() {
         let directory = tempfile::tempdir().unwrap();
         let root = directory.path().join("skill");
