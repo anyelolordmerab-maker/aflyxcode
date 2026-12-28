@@ -220,7 +220,7 @@ jobs:
                 password=$(sed -n "s/^server password //p" /tmp/aflyx-server.log | head -n 1)
                 if [ -n "$url" ] && [ -n "$password" ]; then break; fi
                 if ! kill -0 "$server_pid" 2>/dev/null; then
-                  cat /tmp/aflyx-server.log
+                  sed -E 's/^server password .*/server password [REDACTED]/' /tmp/aflyx-server.log
                   exit 1
                 fi
                 sleep 0.5
