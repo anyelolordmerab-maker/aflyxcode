@@ -420,6 +420,7 @@ mod tests {
     fn tool(name: &str) -> McpTool {
         McpTool::new(McpToolInfo {
             server: "direct".into(),
+            server_identity: "direct-config-v1".into(),
             name: name.into(),
             description: None,
             input_schema: None,
