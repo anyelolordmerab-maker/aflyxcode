@@ -59,3 +59,6 @@ incluirse en el repositorio.
 
 MIT. Incluye componentes de terceros bajo licencias permisivas; consulta
 `THIRD_PARTY_NOTICES.md` y la carpeta `licenses/`.
+
+
+B0: [Runtime unification](docs/B0_RUNTIME_UNIFICATION.md) · [Legacy capability audit](docs/B0_LEGACY_CAPABILITY_AUDIT.md)
