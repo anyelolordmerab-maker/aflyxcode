@@ -148,7 +148,7 @@ fn read_directory_confined(
     shown: &str,
 ) -> Result<std::fs::ReadDir, ApiError> {
     let missing = || ApiError::directory_not_found(shown);
-    #[cfg(any(target_os = "linux", target_os = "android"))]
+    #[cfg(unix)]
     {
         use std::os::fd::AsRawFd;
 
@@ -156,7 +156,12 @@ fn read_directory_confined(
         if !handle.metadata().map_err(|_| missing())?.is_dir() {
             return Err(missing());
         }
-        let descriptor_path = PathBuf::from(format!("/proc/self/fd/{}", handle.as_raw_fd()));
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        let descriptor_root = "/proc/self/fd";
+        #[cfg(not(any(target_os = "linux", target_os = "android")))]
+        let descriptor_root = "/dev/fd";
+        let descriptor_path =
+            PathBuf::from(format!("{descriptor_root}/{}", handle.as_raw_fd()));
         let opened_path = aflyx_util::fs::canonicalize(&descriptor_path).map_err(|_| missing())?;
         if !paths::contains(root, &opened_path) {
             return Err(missing());
@@ -166,11 +171,35 @@ fn read_directory_confined(
         drop(handle);
         Ok(entries)
     }
-    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    #[cfg(windows)]
+    {
+        let handle = std::fs::File::open(directory).map_err(|_| missing())?;
+        let opened = handle.metadata().map_err(|_| missing())?;
+        if !opened.is_dir() {
+            return Err(missing());
+        }
+        let canonical = aflyx_util::fs::canonicalize(directory).map_err(|_| missing())?;
+        if !paths::contains(root, &canonical) {
+            return Err(missing());
+        }
+        let metadata = std::fs::metadata(&canonical).map_err(|_| missing())?;
+        if !same_file_identity(&opened, &metadata) {
+            return Err(missing());
+        }
+        let entries =
+            std::fs::read_dir(&canonical).map_err(|error| ApiError::defect(error.to_string()))?;
+        let after = aflyx_util::fs::canonicalize(directory).map_err(|_| missing())?;
+        let after_metadata = std::fs::metadata(after).map_err(|_| missing())?;
+        if !same_file_identity(&opened, &after_metadata) {
+            return Err(missing());
+        }
+        Ok(entries)
+    }
+    #[cfg(not(any(unix, windows)))]
     {
         let _ = (root, directory);
         Err(ApiError::defect(
-            "descriptor-confined MCP directory listing is unavailable on this target",
+            "descriptor-confined directory listing is unavailable on this target",
         ))
     }
 }
