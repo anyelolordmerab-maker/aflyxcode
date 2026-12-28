@@ -492,6 +492,13 @@ pub fn import_legacy_events(
         }
         drop(statement);
 
+        if !events.is_empty() {
+            connection.execute(
+                "INSERT OR IGNORE INTO event_sequence (aggregate_id,seq,owner_id)
+                 VALUES (?1,0,NULL)",
+                params![aggregate_id],
+            )?;
+        }
         let mut sequence = 0_i64;
         for (cursor, id, timestamp, kind, payload) in &events {
             sequence += 1;
@@ -514,9 +521,7 @@ pub fn import_legacy_events(
         }
         if !events.is_empty() {
             connection.execute(
-                "INSERT INTO event_sequence (aggregate_id,seq,owner_id)
-                 VALUES (?1,?2,NULL)
-                 ON CONFLICT(aggregate_id) DO UPDATE SET seq=excluded.seq",
+                "UPDATE event_sequence SET seq=?2 WHERE aggregate_id=?1",
                 params![aggregate_id, sequence],
             )?;
         }
