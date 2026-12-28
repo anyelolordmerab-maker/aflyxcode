@@ -450,8 +450,10 @@ pub async fn workflow(global: &Global, input: &Input, sub: &str) -> anyhow::Resu
                 }
             }
             "import-yaml" => {
-                let file = required(input.str("file"), "file")?;
-                let yaml = read_source(&file)?;
+                let yaml = match input.str("file") {
+                    Some(file) => read_source(&file)?,
+                    None => read_source("-")?,
+                };
                 let directory = input.str("directory").unwrap_or_else(cwd);
                 let body = json!({ "yaml": yaml, "directory": directory });
                 print_json(
