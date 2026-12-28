@@ -1,9 +1,13 @@
 //! MCP server exposing read-only workspace context and previously approved workflows.
-use crate::{
-    config::AutomationConfig,
-    local_automation::{self, RuntimePolicy},
-    store::Store,
+use aflyx_backend::Engine;
+use aflyx_orchestration::workflows;
+use aflyx_runtime::Runtime;
+use aflyx_server::workflow_dispatch::dispatch_created_workflow_run;
+use rmcp::{
+    handler::server::wrapper::Parameters, schemars, tool, tool_router, transport::stdio, ServiceExt,
 };
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use rmcp::{
     handler::server::wrapper::Parameters, schemars, tool, tool_router, transport::stdio, ServiceExt,
 };
@@ -12,8 +16,7 @@ use std::path::{Path, PathBuf};
 #[derive(Clone)]
 pub struct AflyxMcp {
     root: PathBuf,
-    store: Store,
-    policy: RuntimePolicy,
+    engine: Arc<Engine>,
 }
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
 pub struct PathArgs {
@@ -29,28 +32,13 @@ pub struct SkillArgs {
 }
 
 impl AflyxMcp {
-    pub fn new(root: PathBuf, store: Store, cfg: AutomationConfig) -> anyhow::Result<Self> {
+    pub fn new(root: PathBuf, engine: Arc<Engine>) -> anyhow::Result<Self> {
         let root = std::fs::canonicalize(root)?;
-        let policy = RuntimePolicy {
-            workspace_root: root.clone(),
-            allowed_executables: cfg.allowed_executables,
-            allowed_termux_commands: cfg.allowed_termux_commands,
-            max_runtime_seconds: cfg.max_runtime_seconds,
-            max_actions: 32,
-        };
-        Ok(Self {
-            root,
-            store,
-            policy,
-        })
+        Ok(Self { root, engine })
     }
     fn resolve_existing(&self, raw: &str) -> anyhow::Result<PathBuf> {
         let p = Path::new(raw);
-        let p = if p.is_absolute() {
-            p.to_path_buf()
-        } else {
-            self.root.join(p)
-        };
+        let p = if p.is_absolute() { p.to_path_buf() } else { self.root.join(p) };
         let p = std::fs::canonicalize(p)?;
         if !p.starts_with(&self.root) {
             anyhow::bail!("path escapes the configured workspace");
@@ -93,11 +81,11 @@ impl AflyxMcp {
         }
     }
 
-    #[tool(description = "List local workflows and whether each one has explicit user approval.")]
+    #[tool(description = "List vendor-backed local workflows and their approval/enabled state.")]
     fn local_workflows_list(&self) -> String {
-        match self.store.list_local_workflows() {
-            Ok(v) => serde_json::to_string(&v).unwrap_or_else(|_| "[]".into()),
-            Err(e) => format!("ERROR: {e}"),
+        match workflows::list_workflows(&self.engine.app.db) {
+            Ok(items) => serde_json::to_string(&items).unwrap_or_else(|_| "[]".into()),
+            Err(error) => format!("ERROR: {error}"),
         }
     }
 
@@ -155,57 +143,42 @@ impl AflyxMcp {
         serde_json::to_string(&entries).unwrap_or_else(|_| "[]".into())
     }
 
-    #[tool(
-        description = "Run a previously approved and enabled local workflow. This cannot create or approve workflows; approval must happen in AflyxCode first."
-    )]
+    #[tool(description = "Run a previously approved and enabled workflow through the canonical AflyxCode runtime.")]
     async fn local_workflow_run(&self, Parameters(input): Parameters<WorkflowArgs>) -> String {
-        let spec = match self.store.load_local_workflow(&input.workflow_id) {
-            Ok(Some(v)) => v,
-            Ok(None) => return "ERROR: workflow missing, disabled or not approved".into(),
-            Err(e) => return format!("ERROR: {e}"),
+        let db = &self.engine.app.db;
+        let workflow = match workflows::get_workflow(db, &input.workflow_id) {
+            Ok(Some(workflow)) if workflow.approved && workflow.enabled => workflow,
+            Ok(_) => return "ERROR: workflow missing, disabled or not approved".into(),
+            Err(error) => return format!("ERROR: {error}"),
         };
-        let mut run_guard = match self.store.begin_local_workflow_run(&input.workflow_id) {
-            Ok(v) => crate::store::RuntimeLockGuard::new(self.store.clone(), v),
-            Err(e) => return format!("ERROR: {e}"),
+        let directory = if workflow.directory.trim().is_empty() {
+            self.root.to_string_lossy().into_owned()
+        } else {
+            workflow.directory.clone()
         };
-        let run = run_guard.run_id().to_owned();
-        match local_automation::execute(&spec, &self.policy).await {
-            Ok(result) => {
-                let value = serde_json::to_value(&result).unwrap_or_default();
-                let finished =
-                    self.store
-                        .finish_local_workflow_run(&run, result.success, &value, "");
-                run_guard.completed(finished.is_ok());
-                if let Err(e) = finished {
-                    tracing::error!(run=%run,error=%e,"could not finish local workflow run");
-                }
-                serde_json::to_string(&result).unwrap_or_else(|_| format!("run_id={run}"))
-            }
-            Err(e) => {
-                let finished = self.store.finish_local_workflow_run(
-                    &run,
-                    false,
-                    &serde_json::json!({}),
-                    &e.to_string(),
-                );
-                run_guard.completed(finished.is_ok());
-                if let Err(finish_error) = finished {
-                    tracing::error!(run=%run,error=%finish_error,"could not finish failed local workflow run");
-                }
-                format!("ERROR: run_id={run}: {e}")
-            }
+        if !Path::new(&directory).is_dir() {
+            return "ERROR: workflow directory does not exist".into();
+        }
+        let run_id = match workflows::start_run(db, &input.workflow_id) {
+            Ok(run_id) => run_id,
+            Err(error) => return format!("ERROR: {error}"),
+        };
+        match dispatch_created_workflow_run(
+            db, self.engine.as_ref(), &input.workflow_id, &run_id, None, directory,
+        ).await {
+            Ok(result) => serde_json::to_string(&result).unwrap_or_else(|_| format!("run_id={run_id}")),
+            Err(error) => format!("ERROR: run_id={run_id}: {error}"),
         }
     }
 }
 
-pub async fn serve_stdio(root: PathBuf, db: PathBuf, cfg: AutomationConfig) -> anyhow::Result<()> {
-    let store = Store::open(&db)?;
-    let _ = store.recover_interrupted_local_workflows(
-        chrono::Utc::now().timestamp(),
-        cfg.max_runtime_seconds as i64 + 60,
-    )?;
-    let server = AflyxMcp::new(root, store, cfg)?;
-    let running = server.serve(stdio()).await?;
-    running.waiting().await?;
+pub async fn serve_stdio(root: PathBuf) -> anyhow::Result<()> {
+    let global = aflyx_util::Global::acquire()?;
+    let runtime = Runtime::build(&global)?;
+    let engine = Engine::with_runner(runtime.runner.clone());
+    let server = AflyxMcp::new(root, engine)?.serve(stdio()).await?;
+    let result = server.waiting().await;
+    Runtime::shutdown(&runtime).await;
+    result?;
     Ok(())
 }
