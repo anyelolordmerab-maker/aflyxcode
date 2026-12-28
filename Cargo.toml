@@ -17,6 +17,9 @@ path = "crates/aflyx/src/aflyx_main.rs"
 aflyx-cli = { path = "crates/aflyx-cli" }
 aflyx-server = { path = "crates/aflyx-server" }
 aflyx-runtime = { path = "crates/aflyx-runtime" }
+aflyx-backend = { path = "crates/aflyx-backend" }
+aflyx-orchestration = { path = "crates/aflyx-orchestration" }
+aflyx-util = { path = "crates/aflyx-util" }
 mimalloc = { version = "0.1", default-features = false }
 futures = "0.3"
 ratatui = "0.30.2"
