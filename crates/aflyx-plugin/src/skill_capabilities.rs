@@ -58,6 +58,8 @@ pub struct CapabilityTool {
     pub input_schema: Value,
     #[serde(default = "default_timeout")]
     pub timeout: u64,
+    #[serde(default = "default_args_mode")]
+    pub args: String,
     #[serde(default = "default_side_effect")]
     pub side_effect: String,
     #[serde(default = "default_runtime")]
@@ -71,6 +73,8 @@ pub struct CapabilityCommand {
     pub handler: String,
     #[serde(default)]
     pub description: String,
+    #[serde(default = "default_timeout")]
+    pub timeout: u64,
 }
 
 /// A lifecycle hook declared by a skill.
@@ -125,6 +129,9 @@ fn default_schema() -> Value {
 }
 fn default_timeout() -> u64 {
     30
+}
+fn default_args_mode() -> String {
+    "json-stdin".into()
 }
 fn default_side_effect() -> String {
     "read".into()
@@ -291,6 +298,46 @@ pub fn content_hash(root: &Path) -> Result<String, ApiError> {
     Ok(hex::encode(hasher.finalize()))
 }
 
+/// Returns the canonical namespaced tool identifier used for skill-provided tools.
+pub fn namespaced(skill: &str, tool: &str) -> Result<String, ApiError> {
+    validate_name(skill)?;
+    validate_name(tool)?;
+    Ok(format!(
+        "skill__{}__{}",
+        skill.replace('-', "_"),
+        tool.replace('-', "_")
+    ))
+}
+
+fn binary_on_path(binary: &str) -> bool {
+    if binary.is_empty()
+        || binary.contains('/')
+        || binary.contains('\\\\')
+        || binary.contains('\\0')
+    {
+        return false;
+    }
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    std::env::split_paths(&path).any(|directory| {
+        let candidate = directory.join(binary);
+        let Ok(metadata) = std::fs::metadata(candidate) else {
+            return false;
+        };
+        if !metadata.is_file() {
+            return false;
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            metadata.permissions().mode() & 0o111 != 0
+        }
+        #[cfg(not(unix))]
+        {
+            true
+        }
+    })
+}
+
 /// Loads and validates the capability manifest for a discovered skill directory.
 pub fn load(root: &Path, instruction_file: &Path, skill_id: &str) -> Result<Option<SkillCapabilities>, ApiError> {
     validate_name(skill_id)?;
@@ -336,6 +383,9 @@ pub fn load(root: &Path, instruction_file: &Path, skill_id: &str) -> Result<Opti
         if !matches!(tool.runtime.as_str(), "shell" | "python" | "node") {
             return Err(ApiError::new(format!("unsupported runtime for skill tool {}", tool.name)));
         }
+        if !matches!(tool.args.as_str(), "json-stdin" | "argv") {
+            return Err(ApiError::new(format!("unsupported args mode for skill tool {}", tool.name)));
+        }
         if !tool.input_schema.is_object() {
             return Err(ApiError::new(format!("input_schema for {} must be an object", tool.name)));
         }
@@ -343,6 +393,9 @@ pub fn load(root: &Path, instruction_file: &Path, skill_id: &str) -> Result<Opti
     for command in &manifest.commands {
         validate_name(&command.name)?;
         confined_path(root, &command.handler)?;
+        if command.timeout == 0 || command.timeout > 300 {
+            return Err(ApiError::new(format!("skill command timeout out of range: {}", command.name)));
+        }
     }
     for resource in &manifest.resources {
         confined_path(root, resource)?;
@@ -368,6 +421,13 @@ pub fn load(root: &Path, instruction_file: &Path, skill_id: &str) -> Result<Opti
             || !binary.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
         {
             return Err(ApiError::new("skill dependency binary name is invalid"));
+        }
+    }
+    for binary in &manifest.dependencies.binaries {
+        if !binary_on_path(binary) {
+            return Err(ApiError::new(format!(
+                "required skill dependency is missing from PATH: {binary}"
+            )));
         }
     }
     for variable in &manifest.dependencies.env {
