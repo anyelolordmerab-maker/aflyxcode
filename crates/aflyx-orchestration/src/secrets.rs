@@ -155,9 +155,12 @@ fn validate_external_key(provider: &str, key: &str) -> Result<(), String> {
         return Err(format!("invalid {provider} secret reference"));
     }
     let valid = match provider {
-        "bitwarden" => key
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.')),
+        "bitwarden" => {
+            key.as_bytes()[0].is_ascii_alphanumeric()
+                && key
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+        }
         "onepassword" => {
             key.starts_with("op://")
                 && key[5..].split('/').count() >= 3
