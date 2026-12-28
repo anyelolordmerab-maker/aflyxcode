@@ -272,3 +272,14 @@ La segunda pasada comparó el despacho antiguo de `crates/aflyx/src/api_contract
 - `session_meta` es un almacén genérico de pares clave/valor. Solo claves cuyo significado, tipo, límites y efecto estén demostrados pueden migrarse a campos vendor; el resto no se activa.
 - El API legacy de sesión puede crear sesiones sin ubicación histórica. El API vendor exige resolver una ubicación por petición y controla el alcance de la operación. Las sesiones sin ubicación verificable siguen en archivo hasta que exista una política explícita.
 - Esta pasada es auditoría estática de contratos y código; no se ejecutaron builds, tests ni workflows. No demuestra todavía paridad de cliente ni autoriza retirar el servidor antiguo.
+
+
+#### Preflight ampliado de datos auxiliares
+
+`inspect_legacy_sessions` ahora informa también, sin exponer payloads ni valores sensibles:
+
+- filas huérfanas de inbox, forms, permission requests, instructions y environment cuyo `session_id` no existe;
+- payloads JSON malformados en inbox/forms/permissions;
+- valores JSON malformados en `session_environment`.
+
+Estos contadores son diagnósticos, no una política de reparación. Las filas huérfanas o malformadas no se descartan ni se corrigen automáticamente: permanecen en la fuente y deben quedar en el archivo de recuperación o bloquear la migración semántica correspondiente. La prueba de inspección incorpora fixtures huérfanos y JSON inválido, además de verificar que el origen no cambia. Sigue sin ejecutarse hasta la validación consolidada autorizada.
