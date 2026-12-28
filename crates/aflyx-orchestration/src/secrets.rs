@@ -1,8 +1,8 @@
 //! Secretos por referencia para workflows: nunca se guardan en la spec ni en la base.
 //!
 //! Cada referencia declara un nombre lógico y una fuente (`env`, `file` relativo al
-//! workspace o un gestor externo allowlisted). La resolución es explícita en tiempo de ejecución y el resultado se
-//! inyecta en `$secrets.<nombre>`; los valores se redactan de errores y salidas.
+//! workspace o un gestor externo allowlisted). La resolución es explícita en tiempo de
+//! ejecución y el resultado se inyecta en `$secrets.<nombre>`; los valores se redactan.
 
 use std::collections::BTreeMap;
 use std::io::Read;
