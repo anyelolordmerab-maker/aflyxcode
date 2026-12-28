@@ -361,3 +361,10 @@ jobs:
           path: dist/
           if-no-files-found: warn
           retention-days: 30
+
+  termux-qemu:
+    name: Full non-legacy test harnesses on Termux/Bionic ARM64
+    needs: audit
+    uses: ./.github/workflows/termux-tests.yml
+    with:
+      ref: ${{ inputs.ref || github.event.pull_request.head.sha || github.sha }}
