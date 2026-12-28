@@ -17,8 +17,8 @@ automatizaciones. Está pensado para funcionar igual en escritorio y en Android/
 - Persistencia SQLite, checkpoints y reanudación de sesiones.
 - Proveedores OpenAI-compatible, Anthropic, Gemini, OpenCode Zen y otros configurables.
 - MCP cliente/servidor, plugins, skills y comandos personalizados.
-- Automatizaciones y workflows con aprobación explícita y ejecución segura.
-- Build nativo multiplataforma, incluido Termux/aarch64.
+- Automatizaciones y workflows con gates de aprobación y políticas de ejecución; el aislamiento efectivo depende del perfil y de las capacidades disponibles en el sistema.
+- Objetivo de build nativo multiplataforma, incluido Android/Termux `aarch64-linux-android`; las capacidades de aislamiento kernel varían según la plataforma.
 
 ## Compilar y verificar
 
@@ -48,6 +48,14 @@ aflyx serve
 
 En Termux, instala los binarios compilados para `aarch64-linux-android` y colócalos
 en `$PREFIX/bin` o en un directorio bajo `$HOME`; no es necesario root.
+
+### Seguridad de ejecución y Termux
+
+- Los workflows vendor leen la política de workspace desde `.aflyx/policy.json`.
+- `allowedTermuxCommands` usa coincidencia exacta y está vacío por defecto. Cada comando de Termux API debe autorizarse individualmente; la lista legacy `automation.allowed_termux_commands` no se migra automáticamente.
+- `allowCommands` todavía tiene el valor predeterminado amplio `["*"]`. Configura una lista explícita de ejecutables antes de ejecutar workflows no confiables.
+- El perfil `workspace` puede degradarse a confinamiento de rutas del workspace cuando no hay bwrap/Landlock. Ese fallback **no es un sandbox kernel**: no garantiza bloquear el acceso a otras rutas del sistema ni la red.
+- El perfil `strict` falla cerrado cuando no puede establecer el aislamiento requerido. En Android/Termux no presupongas que bwrap o Landlock están disponibles. No ejecutes código no confiable si el resultado informa aislamiento degradado.
 
 ## Datos y configuración
 
