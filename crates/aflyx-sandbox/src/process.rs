@@ -1070,7 +1070,7 @@ pub fn run_confined(request: &ExecRequest) -> Result<i32, SandboxError> {
 
 #[cfg(unix)]
 fn apply_resource_limits(limits: &ResourceLimits, cpu_seconds: u64) {
-    fn set(resource: libc::__rlimit_resource_t, soft: u64, hard: u64) {
+    let set = |resource, soft: u64, hard: u64| {
         let limit = libc::rlimit {
             rlim_cur: soft as libc::rlim_t,
             rlim_max: hard as libc::rlim_t,
@@ -1080,7 +1080,7 @@ fn apply_resource_limits(limits: &ResourceLimits, cpu_seconds: u64) {
         unsafe {
             libc::setrlimit(resource as _, &limit);
         }
-    }
+    };
     set(libc::RLIMIT_CPU, cpu_seconds, cpu_seconds.saturating_add(1));
     if !limits.allow_core_dumps {
         set(libc::RLIMIT_CORE, 0, 0);
