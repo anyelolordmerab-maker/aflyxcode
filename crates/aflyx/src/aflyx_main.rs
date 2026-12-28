@@ -103,7 +103,7 @@ fn use_local_cli(argv: &[String]) -> bool {
     if argv.iter().any(|a| a == "--help" || a == "-h") {
         return matches!(
             cmd,
-            "new" | "port" | "reverse" | "diff" | "settings" | "checkpoint" | "lsp" | "agent"
+            "new" | "port" | "reverse" | "diff" | "settings" | "checkpoint" | "agent"
                 | "plugins" | "skills" | "status" | "capabilities"
                 | "mcp-tools" | "mcp-call" | "events" | "providers"
                 | "pair" | "completions" | "code" | "post"
@@ -113,7 +113,7 @@ fn use_local_cli(argv: &[String]) -> bool {
         return true;
     }
     match cmd {
-        "new" | "port" | "reverse" | "diff" | "settings" | "checkpoint" | "lsp" | "agent"
+        "new" | "port" | "reverse" | "diff" | "settings" | "checkpoint" | "agent"
         | "plugins" | "skills" | "status" | "capabilities"
         | "mcp-tools" | "mcp-call" | "events" | "providers"
         | "pair" | "completions" | "code" | "post" => true,
@@ -276,6 +276,15 @@ mod tests {
             vec!["workflow".to_string(), "approve".to_string(), "wf_123".to_string()]
         );
         assert!(!super::use_local_cli(&["approve".into()]));
+    }
+
+    #[test]
+    fn legacy_lsp_command_uses_vendor_lsp_client() {
+        assert!(!super::use_local_cli(&["lsp".into(), "status".into()]));
+        assert_eq!(
+            map_core_args(vec!["lsp".into(), "query".into(), "hover".into(), "file.rs".into()]),
+            vec!["lsp".to_string(), "query".to_string(), "hover".to_string(), "file.rs".to_string()]
+        );
     }
 
     #[test]
