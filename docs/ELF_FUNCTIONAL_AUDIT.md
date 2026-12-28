@@ -44,6 +44,17 @@ Las pruebas de aflyx-tools ejercitan el ShellService vendor. La suite existente 
 
 Estas pruebas se ejecutan en host en elf-audit.yml y, si el test harness cruza correctamente, también dentro de la suite ampliada termux-tests.yml. No se afirma que un agente real con proveedor remoto haya ejecutado todos los comandos de usuario. Los tests mock, políticas de permisos, allowlists, sandbox, MCP y dispatch se cubren por sus respectivos paquetes; los límites de aislamiento se reportan aparte.
 
+## Cobertura adversarial ya incluida en las suites
+
+La invocación completa del workspace ejecuta, entre otras, estas pruebas existentes:
+
+- CLI/E2E: rechazo y conservación de configuración de servicio inválida; cancelación de ejecución por señal; cancelación de lectura stdin abierta por SIGTERM/SIGINT; streaming de texto/herramientas con proveedor mock; directorio de proceso; token OSC 7577 sin filtración a procesos hijos.
+- Seguridad CLI: round-trip de política/contexto; confinamiento rootless de sandbox y ejecución; auditoría/edición de políticas.
+- Auth del servidor: credenciales Basic/query, verificación y expiración de tokens, cookies same-origin, desafíos de navegación, códigos de pairing de un solo uso, alcance de file tickets y límites de caché.
+- ShellService: orden intercalado stdout/stderr, timeout, terminación por eliminación, orden de eventos killed/deleted, truncamiento de captura, salida UTF-8 incompleta y stdin superior a 1 MiB.
+
+La fase Bionic/QEMU añade pruebas de proceso real sobre el ELF: linker y bibliotecas disponibles, arranque CLI, paths, servidor HTTP, rechazo de peticiones sin contraseña o con contraseña incorrecta, aceptación de credenciales válidas, cierre SIGTERM y TUI en PTY. Los tests no sustituyen un pentest independiente ni validan servicios Android ausentes en Termux Docker.
+
 ## Optimización de coste y duración
 
 - La ejecución completa solo corre por dispatch manual o por la transición explícita del PR B0 a Ready for review. Ningún push ni synchronize consume Actions.
