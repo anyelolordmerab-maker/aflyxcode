@@ -389,20 +389,22 @@ impl Engine {
     pub fn environment(
         &self,
         session_id: &str,
-    ) -> Option<std::collections::HashMap<String, String>> {
+    ) -> Result<Option<std::collections::HashMap<String, String>>, ApiError> {
         if let Some(environment) = self.app.environments.lock().get(session_id).cloned() {
-            return Some(environment);
+            return Ok(Some(environment));
         }
         match self.app.db.session_environment_get(session_id) {
             Ok(Some(environment)) => {
-                self.app.environments.lock().insert(session_id.to_string(), environment.clone());
-                Some(environment)
+                self.app
+                    .environments
+                    .lock()
+                    .insert(session_id.to_string(), environment.clone());
+                Ok(Some(environment))
             }
-            Ok(None) => None,
-            Err(error) => {
-                tracing::warn!(session_id, %error, "failed to load durable session environment");
-                None
-            }
+            Ok(None) => Ok(None),
+            Err(error) => Err(ApiError::defect(format!(
+                "failed to load durable session environment: {error}"
+            ))),
         }
     }
 
@@ -417,9 +419,12 @@ impl Engine {
 
     pub fn session(&self, id: &str) -> Result<SessionInfo, ApiError> {
         match self.app.db.session_get(id) {
-            Ok(Some(s)) => Ok(s),
+            Ok(Some(session)) => {
+                let _ = self.environment(id)?;
+                Ok(session)
+            }
             Ok(None) => Err(ApiError::session_not_found(id)),
-            Err(e) => Err(ApiError::defect(e.to_string())),
+            Err(error) => Err(ApiError::defect(error.to_string())),
         }
     }
 
