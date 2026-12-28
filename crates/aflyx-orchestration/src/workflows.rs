@@ -1253,7 +1253,7 @@ actions:
         assert!(!workflow.approved);
         assert!(!workflow.enabled);
         assert_eq!(workflow.revision, 1);
-        assert_eq!(list_workflow_versions(&db, &workflow.id, 10).unwrap().len(), 1);
+        assert_eq!(crate::runs::list_workflow_versions(&db, &workflow.id, 10).unwrap().len(), 1);
     }
 
     #[test]
