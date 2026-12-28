@@ -226,7 +226,8 @@ jobs:
               trap cleanup EXIT
               url=""
               password=""
-              for attempt in $(seq 1 60); do
+              attempt=0
+              while [ "$attempt" -lt 60 ]; do
                 url=$(sed -n "s/^server listening on //p" /tmp/aflyx-server.log | head -n 1)
                 password=$(sed -n "s/^server password //p" /tmp/aflyx-server.log | head -n 1)
                 if [ -n "$url" ] && [ -n "$password" ]; then break; fi
@@ -235,30 +236,37 @@ jobs:
                   exit 1
                 fi
                 sleep 0.5
+                attempt=$((attempt + 1))
               done
               test -n "$url"
               test -n "$password"
               no_auth_code=""
-              for attempt in $(seq 1 20); do
+              attempt=0
+              while [ "$attempt" -lt 20 ]; do
                 no_auth_code=$(curl -sS -o /tmp/aflyx-no-auth.json -w "%{http_code}" "$url/api/info" || true)
                 [ "$no_auth_code" = "401" ] && break
                 sleep 0.25
+                attempt=$((attempt + 1))
               done
               test "$no_auth_code" = "401"
               bad_auth_code=""
-              for attempt in $(seq 1 20); do
+              attempt=0
+              while [ "$attempt" -lt 20 ]; do
                 bad_auth_code=$(curl -sS -o /tmp/aflyx-bad-auth.json -w "%{http_code}" \
                   -u "aflyx:deliberately-wrong" "$url/api/info" || true)
                 [ "$bad_auth_code" = "401" ] && break
                 sleep 0.25
+                attempt=$((attempt + 1))
               done
               test "$bad_auth_code" = "401"
               http_code=""
-              for attempt in $(seq 1 30); do
+              attempt=0
+              while [ "$attempt" -lt 30 ]; do
                 http_code=$(curl -sS -o /tmp/aflyx-server-info.json -w "%{http_code}" \
                   -u "aflyx:$password" "$url/api/info" || true)
                 [ "$http_code" = "200" ] && break
                 sleep 0.5
+                attempt=$((attempt + 1))
               done
               test "$http_code" = "200"
               printf 'unauthenticated=%s\nwrong_password=%s\nvalid_password=%s\n' \
