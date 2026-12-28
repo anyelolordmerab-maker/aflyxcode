@@ -318,7 +318,11 @@ fn same_file_identity(_left: &std::fs::Metadata, _right: &std::fs::Metadata) -> 
 }
 
 /// Hashes a skill tree deterministically. Symlinks are rejected rather than followed.
-pub fn content_hash(root: &Path) -> Result<String, ApiError> {
+/// When loading a manifest, its bytes must still match the stable read used for parsing.
+fn content_hash_checked(
+    root: &Path,
+    expected_manifest: Option<(&Path, &[u8])>,
+) -> Result<String, ApiError> {
     let root = root
         .canonicalize()
         .map_err(|error| ApiError::new(format!("cannot resolve skill root: {error}")))?;
@@ -352,6 +356,7 @@ pub fn content_hash(root: &Path) -> Result<String, ApiError> {
     files.sort();
     let mut total = 0u64;
     let mut hasher = Sha256::new();
+    let mut expected_manifest_seen = false;
     for file in files {
         let relative = file
             .strip_prefix(&root)
@@ -359,6 +364,16 @@ pub fn content_hash(root: &Path) -> Result<String, ApiError> {
             .to_string_lossy()
             .replace('\\', "/");
         let bytes = read_skill_file_stable(&root, &file)?;
+        if let Some((expected_path, expected_bytes)) = expected_manifest {
+            if file == expected_path {
+                expected_manifest_seen = true;
+                if bytes.as_slice() != expected_bytes {
+                    return Err(ApiError::new(
+                        "skill manifest changed between parsing and package hashing",
+                    ));
+                }
+            }
+        }
         total = total.saturating_add(bytes.len() as u64);
         if total > MAX_SKILL_BYTES {
             return Err(ApiError::new("skill package exceeds the total hash limit"));
@@ -368,7 +383,17 @@ pub fn content_hash(root: &Path) -> Result<String, ApiError> {
         hasher.update((bytes.len() as u64).to_be_bytes());
         hasher.update(bytes);
     }
+    if expected_manifest.is_some() && !expected_manifest_seen {
+        return Err(ApiError::new(
+            "skill manifest is not part of the hashed package",
+        ));
+    }
     Ok(hex::encode(hasher.finalize()))
+}
+
+/// Hashes a skill tree without a separately parsed manifest.
+pub fn content_hash(root: &Path) -> Result<String, ApiError> {
+    content_hash_checked(root, None)
 }
 
 /// Tool metadata that a vendor Registry adapter can register after trust/policy checks.
@@ -467,16 +492,22 @@ pub fn load(
     skill_id: &str,
 ) -> Result<Option<SkillCapabilities>, ApiError> {
     validate_name(skill_id)?;
-    let instruction_file = confined_path(
-        root,
-        instruction_file
-            .strip_prefix(root)
-            .map_err(|_| ApiError::new("skill instruction file is outside its root"))?
-            .to_str()
-            .ok_or_else(|| ApiError::new("skill instruction path is not UTF-8"))?,
-    )?;
-    let text = std::fs::read_to_string(&instruction_file)
-        .map_err(|error| ApiError::new(format!("cannot read skill instructions: {error}")))?;
+    let relative_instruction = instruction_file
+        .strip_prefix(root)
+        .map_err(|_| ApiError::new("skill instruction file is outside its root"))?
+        .to_str()
+        .ok_or_else(|| ApiError::new("skill instruction path is not UTF-8"))?
+        .to_string();
+    let canonical_root = root
+        .canonicalize()
+        .map_err(|error| ApiError::new(format!("cannot resolve skill root: {error}")))?;
+    let instruction_file = confined_path(&canonical_root, &relative_instruction)?;
+    // Read the manifest from the same verified-handle path used by package hashing. A pathname
+    // reopen after confined_path could allow the parsed capabilities to differ from the hashed
+    // package if the manifest were replaced between those operations.
+    let manifest_bytes = read_skill_file_stable(&canonical_root, &instruction_file)?;
+    let text = String::from_utf8(manifest_bytes.clone())
+        .map_err(|error| ApiError::new(format!("skill instructions are not UTF-8: {error}")))?;
     let yaml = frontmatter(&text)?;
     let metadata: SkillFrontmatter =
         serde_yaml::from_str(yaml)
@@ -576,10 +607,13 @@ pub fn load(
         }
     }
     verify_signature(&text)?;
-    let hash = content_hash(root)?;
+    let hash = content_hash_checked(
+        &canonical_root,
+        Some((&instruction_file, &manifest_bytes)),
+    )?;
     Ok(Some(SkillCapabilities {
         skill_id: skill_id.to_string(),
-        root: root.canonicalize().map_err(|error| ApiError::new(error.to_string()))?,
+        root: canonical_root,
         content_hash: hash,
         manifest,
     }))
@@ -596,10 +630,13 @@ fn storage_prefix(location: &LocationRef) -> String {
 fn valid_scope(scope: &str) -> bool {
     !scope.is_empty()
         && scope.len() <= 128
+        // Trust is intentionally exact-scope only. Wildcards let one approval silently
+        // authorize future tools or side effects that did not exist when the user approved it.
+        && !scope.contains('*')
         && scope
             .bytes()
             .all(|byte| {
-                byte.is_ascii_alphanumeric() || matches!(byte, b':' | b'.' | b'_' | b'-' | b'*')
+                byte.is_ascii_alphanumeric() || matches!(byte, b':' | b'.' | b'_' | b'-')
             })
 }
 
@@ -653,11 +690,7 @@ pub async fn is_trusted(
     );
     let scope_matches = scopes.is_some_and(|values| {
         values.iter().any(|value| {
-            value.as_str().is_some_and(|scope| {
-                scope == "*" || scope == required_scope
-                    || (scope.ends_with(".*")
-                        && required_scope.starts_with(&scope[..scope.len() - 1]))
-            })
+            value.as_str().is_some_and(|scope| scope == required_scope)
         })
     });
     Ok(hash_matches && scope_matches)
@@ -839,4 +872,23 @@ mod tests {
         assert!(verify_signature(&signed).is_ok());
         assert!(verify_signature("---\nname: demo\nsignature: deadbeef\n---\n").is_err());
     }
+    #[test]
+    fn manifest_bytes_must_match_the_package_hash_input() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        let manifest = root.join("SKILL.md");
+        std::fs::write(&manifest, "---\\nname: demo\\n---\\n").unwrap();
+        let parsed_bytes = std::fs::read(&manifest).unwrap();
+        std::fs::write(&manifest, "---\\nname: replaced\\n---\\n").unwrap();
+        assert!(content_hash_checked(root, Some((&manifest, &parsed_bytes))).is_err());
+    }
+
+    #[test]
+    fn skill_trust_scopes_reject_wildcards() {
+        assert!(valid_scope("skill:demo:tool:read_file:read"));
+        assert!(!valid_scope("*"));
+        assert!(!valid_scope("skill:demo:*"));
+        assert!(!valid_scope("skill:demo:tool:*"));
+    }
+
 }
