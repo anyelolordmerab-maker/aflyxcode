@@ -106,12 +106,16 @@ impl Drop for Screen {
     }
 }
 
+fn plugin_terminal_title(name: &str) -> String {
+    format!("AflyxCode | {name}")
+}
+
 fn set_title(app: &App, last: &mut String) {
     if !app.config.terminal_title() {
         return;
     }
     let title = match (&app.route, app.session()) {
-        (Route::Plugin(name), _) => format!("AflyxCode | {name}"),
+        (Route::Plugin(name), _) => plugin_terminal_title(name),
         (_, s) => match s {
             Some(s)
                 if s.title.as_deref().is_some_and(|t| {
@@ -385,4 +389,17 @@ pub async fn run(opts: TuiOptions) -> anyhow::Result<i32> {
         println!("{e}");
     }
     Ok(0)
+}
+
+#[cfg(test)]
+mod title_tests {
+    use super::plugin_terminal_title;
+
+    #[test]
+    fn plugin_terminal_title_uses_aflyxcode_product_identity() {
+        assert_eq!(
+            plugin_terminal_title("example"),
+            "AflyxCode | example"
+        );
+    }
 }
