@@ -1,19 +1,20 @@
 name: verify
 
+# Validación deliberada: no se ejecuta en cada push/actualización del PR.
+# Ejecutar manualmente cuando el bloque de implementación esté consolidado.
 on:
-  pull_request:
   workflow_dispatch:
     inputs:
       ref:
-        description: "Rama o SHA a verificar (lanzar antes el workflow `preflight`)"
+        description: "Rama o SHA a verificar"
         required: true
-        default: integration3
+        default: work/b0-runtime-unification-2026-12-27
 
 permissions:
   contents: read
 
 concurrency:
-  group: verify-${{ github.ref }}
+  group: verify-${{ github.workflow }}-${{ inputs.ref || github.ref }}
   cancel-in-progress: true
 
 env:
@@ -22,71 +23,13 @@ env:
   CARGO_PROFILE_TEST_DEBUG: "0"
   CARGO_PROFILE_DEV_CODEGEN_UNITS: "256"
   CARGO_PROFILE_TEST_CODEGEN_UNITS: "256"
+  CARGO_BUILD_JOBS: "2"
 
 jobs:
-  tests:
-    name: test (${{ matrix.name }})
+  validate:
+    name: consolidated Rust validation
     runs-on: ubuntu-latest
-    timeout-minutes: 12
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: orchestration
-            package: aflyx-orchestration
-            build: cargo test --locked -p aflyx-orchestration --lib --no-run
-            test: timeout -k 5s 180s cargo test --locked -p aflyx-orchestration --lib
-          - name: sandbox2
-            package: aflyx-sandbox
-            build: cargo test --locked -p aflyx-sandbox --lib --no-run
-            test: timeout -k 5s 180s cargo test --locked -p aflyx-sandbox --lib
-          - name: core
-            package: aflyx-core
-            build: cargo test --locked -p aflyx-core --lib --no-run
-            test: timeout -k 5s 180s cargo test --locked -p aflyx-core --lib project_context
-          - name: lsp
-            package: aflyx-lsp
-            build: cargo test --locked -p aflyx-lsp --lib --test lsp_flow --no-run
-            test: timeout -k 5s 180s cargo test --locked -p aflyx-lsp --lib --test lsp_flow
-          - name: mcp
-            package: aflyx-mcp
-            build: cargo test --locked -p aflyx-mcp --lib --test stdio --no-run
-            test: timeout -k 5s 180s cargo test --locked -p aflyx-mcp --lib --test stdio
-          - name: server
-            package: aflyx-server
-            build: cargo test --locked -p aflyx-server --test stream --test orchestration --test lsp --no-run
-            test: timeout -k 5s 180s cargo test --locked -p aflyx-server --test stream --test orchestration --test lsp
-          - name: backend
-            package: aflyx-backend
-            build: cargo test --locked -p aflyx-backend --test client_mcp --test credential_events --test v2_2_5 --test workflows --no-run
-            test: timeout -k 5s 180s cargo test --locked -p aflyx-backend --test client_mcp --test credential_events --test v2_2_5 --test workflows
-          - name: cli
-            package: aflyx-cli
-            build: cargo test --locked -p aflyx-cli --test security --test lsp --test golden --test review --no-run
-            test: timeout -k 5s 180s cargo test --locked -p aflyx-cli --test security --test lsp --test golden --test review
-          - name: review
-            package: aflyx-review
-            build: cargo test --locked -p aflyx-review --no-run
-            test: timeout -k 5s 120s cargo test --locked -p aflyx-review
-          - name: tui
-            package: aflyx-tui
-            build: cargo test --locked -p aflyx-tui --lib --no-run
-            test: timeout -k 5s 120s cargo test --locked -p aflyx-tui --lib home_
-          - name: orchestration2
-            package: aflyx-cli
-            build: cargo test --locked -p aflyx-cli --test orchestration --no-run
-            test: timeout -k 5s 180s cargo test --locked -p aflyx-cli --test orchestration
-          - name: visual-workflows
-            package: aflyx-tui
-            build: cargo test --locked -p aflyx-tui --lib --no-run
-            test: |
-              timeout -k 5s 120s cargo test --locked -p aflyx-tui --lib orchestration_tests
-              timeout -k 5s 120s cargo test --locked -p aflyx-tui --lib workflow_canvas
-              timeout -k 5s 120s cargo test --locked -p aflyx-tui --lib policy_editor
-          - name: binaries
-            package: workspace
-            build: cargo build --locked --workspace --bins
-            test: echo "binaries compiled"
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
         with:
@@ -97,38 +40,36 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: aflyx-rust
-          # Un solo job guarda la caché de dependencias; aunque los tests
-          # fallen, las dependencias compiladas ya sirven a la siguiente corrida.
-          save-if: ${{ matrix.name == 'server' }}
+          save-if: true
           cache-on-failure: true
 
-      - name: Fast linker (mold)
+      # Un solo runner/target evita que 13 jobs recompilen en paralelo.
+      # Cada suite se compila y ejecuta en la misma invocación de Cargo.
+      - name: Build and run consolidated test suites
         shell: bash
-        # Va después de rust-cache para no alterar la clave compartida.
         run: |
           set -euo pipefail
-          if ! command -v mold >/dev/null 2>&1; then
-            sudo apt-get install -y -qq mold || {
-              sudo apt-get update -qq
-              sudo apt-get install -y -qq mold
-            }
-          fi
-          sudo ln -sf "$(command -v mold)" /usr/local/bin/ld.mold
-          cat > "$RUNNER_TEMP/mold-cc" <<'EOF'
-          #!/bin/sh
-          exec /usr/bin/cc -fuse-ld=mold "$@"
-          EOF
-          chmod +x "$RUNNER_TEMP/mold-cc"
-          echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=$RUNNER_TEMP/mold-cc" >> "$GITHUB_ENV"
 
-      - name: Build test binaries
-        shell: bash
-        run: |
-          set -euo pipefail
-          ${{ matrix.build }}
+          run_suite() {
+            local label="$1"
+            shift
+            echo "::group::${label}"
+            timeout -k 10s 600s "$@"
+            echo "::endgroup::"
+          }
 
-      - name: Run tests
-        shell: bash
-        run: |
-          set -euo pipefail
-          ${{ matrix.test }}
+          run_suite "orchestration" cargo test --locked -p aflyx-orchestration --lib
+          run_suite "sandbox" cargo test --locked -p aflyx-sandbox --lib
+          run_suite "core project context" cargo test --locked -p aflyx-core --lib project_context
+          run_suite "LSP" cargo test --locked -p aflyx-lsp --lib --test lsp_flow
+          run_suite "MCP" cargo test --locked -p aflyx-mcp --lib --test stdio
+          run_suite "server" cargo test --locked -p aflyx-server --test stream --test orchestration --test lsp
+          run_suite "backend" cargo test --locked -p aflyx-backend --test client_mcp --test credential_events --test v2_2_5 --test workflows
+          run_suite "CLI" cargo test --locked -p aflyx-cli --test security --test lsp --test golden --test review
+          run_suite "review" cargo test --locked -p aflyx-review
+          run_suite "TUI home" cargo test --locked -p aflyx-tui --lib home_
+          run_suite "CLI orchestration" cargo test --locked -p aflyx-cli --test orchestration
+          run_suite "TUI orchestration" cargo test --locked -p aflyx-tui --lib orchestration_tests
+          run_suite "TUI workflow canvas" cargo test --locked -p aflyx-tui --lib workflow_canvas
+          run_suite "TUI policy editor" cargo test --locked -p aflyx-tui --lib policy_editor
+          run_suite "workspace binaries" cargo build --locked --workspace --bins
