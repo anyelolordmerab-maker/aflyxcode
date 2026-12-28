@@ -673,6 +673,36 @@ impl ShellService {
             .await
     }
 
+    /// Run a local prepared invocation with bounded piped stdin. The daemon protocol does not
+    /// carry stdin, so this path intentionally spawns through the same canonical ShellService.
+    pub async fn create_with_stdin(
+        self: &Arc<Self>,
+        invocation: &ShellInvocation,
+        metadata: Metadata,
+        placement: &Placement,
+        stdin: Option<&str>,
+    ) -> Result<ShellInfo, String> {
+        let mut invocation = invocation.clone();
+        if placement.workspace_id.is_none() {
+            invocation.cwd = resolve(&placement.directory, &invocation.cwd);
+        }
+        if let Some(input) = stdin {
+            if input.len() > 1024 * 1024 {
+                return Err("shell stdin exceeds the 1 MiB limit".into());
+            }
+            self.spawn_in(
+                &invocation,
+                metadata,
+                &placement.project_id,
+                None,
+                Some(input),
+            )
+            .await
+        } else {
+            self.create(&invocation, metadata, placement).await
+        }
+    }
+
     /// Spawn a prepared invocation. Returns once the process is registered.
     pub async fn spawn(
         self: &Arc<Self>,
@@ -680,7 +710,7 @@ impl ShellService {
         metadata: Metadata,
         project_id: &str,
     ) -> Result<ShellInfo, String> {
-        self.spawn_in(invocation, metadata, project_id, None).await
+        self.spawn_in(invocation, metadata, project_id, None, None).await
     }
 
     /// [`ShellService::spawn`], its output path prefixed with this server's environment (`local:/…`), for a command
@@ -692,7 +722,7 @@ impl ShellService {
         project_id: &str,
         environment: &str,
     ) -> Result<ShellInfo, String> {
-        self.spawn_in(invocation, metadata, project_id, Some(environment))
+        self.spawn_in(invocation, metadata, project_id, Some(environment), None)
             .await
     }
 
@@ -702,6 +732,7 @@ impl ShellService {
         metadata: Metadata,
         project_id: &str,
         prefix: Option<&str>,
+        stdin: Option<&str>,
     ) -> Result<ShellInfo, String> {
         let id = aflyx_schema::id::shell();
         let dir = self.output_dir(project_id);
@@ -714,7 +745,7 @@ impl ShellService {
             .current_dir(&invocation.cwd)
             .env_clear()
             .envs(&invocation.env)
-            .stdin(Stdio::null());
+            .stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() });
         // stdout and stderr share one pipe, so the output keeps the order the command wrote it in (two pipes read
         // by two tasks could swap chunks written back to back, like `echo out; echo err >&2`).
         let (reader, writer) = std::io::pipe().map_err(|e| e.to_string())?;
@@ -729,6 +760,17 @@ impl ShellService {
         // it left running with the pipe) is gone.
         drop(command);
         let mut child = spawned.map_err(|e| e.to_string())?;
+        if let Some(input) = stdin {
+            let mut pipe = child
+                .stdin
+                .take()
+                .ok_or_else(|| "shell stdin pipe was not created".to_string())?;
+            let input = input.to_owned();
+            tokio::spawn(async move {
+                use tokio::io::AsyncWriteExt;
+                let _ = pipe.write_all(input.as_bytes()).await;
+            });
+        }
         let pid = child.id();
         #[cfg(windows)]
         let job = child
