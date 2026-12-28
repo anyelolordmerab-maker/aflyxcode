@@ -148,8 +148,8 @@ impl Engine {
                 json!({
                     "workflowId": workflow_id,
                     "runId": run_id,
-                    "effective": sandbox.capabilities().effective,
-                    "notes": sandbox.capabilities().notes,
+                    "effective": sandbox.capabilities().effective.clone(),
+                    "notes": sandbox.capabilities().notes.clone(),
                 }),
                 None,
             );
