@@ -56,8 +56,6 @@ fn engine(app: Arc<App>, runner: Option<Arc<aflyx_core::runner::Engine>>) -> Arc
     }
 }
 
-/// [`run_server`] that also returns the engine, so the CLI can call
-/// [`Engine::prepare_pty_handoff`] on service stop/restart.
 /// Initialize vendor backend services for an adapter that does not bind HTTP.
 ///
 /// The supplied Engine must come from the canonical runtime composition root. This installs
