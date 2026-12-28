@@ -1350,7 +1350,7 @@ impl Automations {
             self.pause_with(row, now, &missing());
             return Ok(());
         }
-        // Advance on launch, so the next timer slot or event can start before this command exits.
+        // Advance on launch; the runtime shell lock keeps later shell runs queued until this one settles.
         let mut values = vec![
             ("run_count", Sql::Integer(run)),
             ("last_run_at", Sql::Integer(now)),
@@ -1370,10 +1370,24 @@ impl Automations {
             };
             let Some(me) = this.upgrade() else { return };
             // A late completion must not replace a newer run's result or the reason the automation paused.
+            // A failed unattended shell is paused until a user reviews and resumes it.
             let result = me.db.with(|c| {
                 c.execute(
-                    "UPDATE automation SET last_outcome = ?, last_output = ?, time_updated = ? WHERE id = ? AND run_count = ? AND status != 'paused'",
-                    rusqlite::params![if fired { "fired" } else { "failed" }, code::bounded_output(&output), me.clock.now(), id, run],
+                    "UPDATE automation
+                     SET last_outcome = ?, last_output = ?,
+                         failures = CASE WHEN ? = 1 THEN 0 ELSE failures + 1 END,
+                         status = CASE WHEN ? = 1 THEN status ELSE 'paused' END,
+                         retry_at = NULL, time_updated = ?
+                     WHERE id = ? AND run_count = ? AND status != 'paused'",
+                    rusqlite::params![
+                        if fired { "fired" } else { "failed" },
+                        code::bounded_output(&output),
+                        if fired { 1 } else { 0 },
+                        if fired { 1 } else { 0 },
+                        me.clock.now(),
+                        id,
+                        run
+                    ],
                 )
             });
             if let Err(e) = result {
