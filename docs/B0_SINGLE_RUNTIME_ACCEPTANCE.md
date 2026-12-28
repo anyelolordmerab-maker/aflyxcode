@@ -43,12 +43,13 @@ The following are acceptance failures:
 
 The current branch has:
 - `aflyx-runtime::Runtime` as the composition root for `App` and the session runner;
-- `aflyx-runtime::serve` returning the canonical `aflyx_backend::Engine`;
+- `aflyx-runtime::backend` constructing the canonical backend Engine over that exact App/runner graph;
 - `aflyx-mcp` as the vendor-side outbound MCP client, pool, manager, transport and OAuth implementation;
-- an inbound STDIO MCP server in `crates/aflyx/src/mcp.rs` that still owns a legacy `Store`;
-- a legacy MCP workflow tool that calls `local_automation::execute` and records runs in legacy workflow tables.
+- a distinct inbound STDIO MCP adapter in `crates/aflyx/src/mcp.rs`, which now receives the canonical Engine and no longer opens the legacy Store;
+- workflow listing and execution through vendor-backed workflow storage and the shared HTTP/MCP workflow dispatcher;
+- workspace listing/reading through vendor filesystem services and skills/plugins through vendor location catalogs/operations.
 
-The outbound MCP client is not an inbound MCP server. Reusing its manager as though it supplied the server role would be incorrect.
+The outbound MCP client is not an inbound MCP server. Reusing its manager as though it supplied the server role would be incorrect. MCP filesystem confinement is improved, but per-session authorization and TOCTOU-safe descriptor-relative access remain open security acceptance items.
 
 ## 5. Required inbound MCP target
 
