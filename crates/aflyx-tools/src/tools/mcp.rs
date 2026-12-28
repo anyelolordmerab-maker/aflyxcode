@@ -627,7 +627,7 @@ mod tests {
                 "input": input,
                 "server": "direct",
                 "tool": "search",
-                "schemaHash": fingerprint
+                "schemaHash": &fingerprint
             })
         };
         assert_eq!(requests[0].action, expected_action);
