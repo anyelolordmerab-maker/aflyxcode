@@ -1163,7 +1163,7 @@ pub fn start_run(db: &Database, workflow_id: &str) -> Result<String> {
             )
             .optional()?;
         if let Some((active_run, state, heartbeat)) = active {
-            if state == "running" && heartbeat < ts.saturating_sub(RUN_LEASE_STALE_MS) {
+            if matches!(state.as_str(), "created" | "running")\n                && heartbeat < ts.saturating_sub(RUN_LEASE_STALE_MS)\n            {
                 c.execute(
                     "UPDATE aflyx_local_workflow_run
                      SET finished_at = ?2, success = 0, error = 'run lease expired after owner process stopped'
@@ -1189,7 +1189,7 @@ pub fn start_run(db: &Database, workflow_id: &str) -> Result<String> {
         )?;
         c.execute(
             "INSERT INTO aflyx_workflow_run_lease (workflow_id, run_id, state, heartbeat_at)
-             VALUES (?1, ?2, 'running', ?3)",
+             VALUES (?1, ?2, 'created', ?3)",
             params![workflow_id, run_id, ts],
         )?;
         Ok(run_id)
@@ -1225,7 +1225,7 @@ pub fn resume_run_lease(db: &Database, run_id: &str) -> Result<bool> {
     let changed = db.with(|c| {
         c.execute(
             "UPDATE aflyx_workflow_run_lease SET state = 'running', heartbeat_at = ?2
-             WHERE run_id = ?1",
+             WHERE run_id = ?1 AND state IN ('created', 'waiting_approval')",
             params![run_id, now()],
         )
     })?;
