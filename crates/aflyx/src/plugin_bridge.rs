@@ -268,7 +268,7 @@ fn remove_mcp_server(config: &Path, plugin_name: &str, server_name: &str) -> any
 /// Nombres declarados en aflyx.json del proyecto (plugins de comunidad).
 /// Lee también opencode.json como alias oculto de compatibilidad.
 pub fn project_plugins(workspace: &std::path::Path) -> Vec<String> {
-    let path = ["aflyx.json", "opencode.json"]
+    let path = ["aflyx.json", "aflyx.jsonc", "opencode.json", "opencode.jsonc"]
         .iter()
         .map(|name| workspace.join(name))
         .find(|path| path.is_file());
@@ -278,9 +278,18 @@ pub fn project_plugins(workspace: &std::path::Path) -> Vec<String> {
     let Ok(text) = std::fs::read_to_string(path) else {
         return Vec::new();
     };
-    let Ok(value) = serde_json::from_str::<Value>(&text) else {
+    let (Some(value), errors) = jsonc_edit::parse(
+        &text,
+        ParseOptions {
+            allow_trailing_comma: true,
+            ..Default::default()
+        },
+    ) else {
         return Vec::new();
     };
+    if !errors.is_empty() {
+        return Vec::new();
+    }
     value
         .get("plugin")
         .or_else(|| value.get("plugins"))
