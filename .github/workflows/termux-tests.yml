@@ -41,6 +41,8 @@ jobs:
         run: |
           {
             echo "Commit: $(git rev-parse HEAD)"
+            echo "Run ID: $GITHUB_RUN_ID"
+            echo "Run attempt: $GITHUB_RUN_ATTEMPT"
             echo "Rust: $(rustc --version)"
             echo "Cargo: $(cargo --version)"
             echo "NDK: $ANDROID_NDK_VERSION"
@@ -160,7 +162,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: aflyx-termux-workspace-tests-${{ github.run_id }}
+          name: aflyx-termux-workspace-tests-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             termux-qemu-tests.log
             termux-cross-compile.log
