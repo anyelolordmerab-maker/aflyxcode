@@ -2583,7 +2583,7 @@ impl McpManager {
         let entry = Arc::new(AttachedEntry {
             id,
             connection: connection.clone(),
-            tools: Mutex::new(attached_tools(name, listed)),
+            tools: Mutex::new(attached_tools(name, &format!("attached:{id}"), listed)),
         });
         self.inner
             .attached
@@ -2639,7 +2639,7 @@ impl McpManager {
         else {
             return;
         };
-        *entry.tools.lock() = attached_tools(name, listed);
+        *entry.tools.lock() = attached_tools(name, &format!("attached:{}", entry.id), listed);
         self.publish(McpEvent::ToolsChanged {
             server: name.to_string(),
         });
@@ -2685,7 +2685,7 @@ impl McpManager {
         if let Ok(Ok(listed)) =
             tokio::time::timeout(FALLBACK_LIST_TIMEOUT, next.connection.tools()).await
         {
-            *next.tools.lock() = attached_tools(name, listed);
+            *next.tools.lock() = attached_tools(name, &format!("attached:{}", next.id), listed);
         }
         // Readers may have seen the stored tools in the meantime, so compare against both.
         let current = next.tools.lock().clone();
@@ -2725,10 +2725,14 @@ fn tool_call_error(server: &str, tool: &str, owner: &str, error: &McpError) -> M
     }
 }
 
-fn attached_tools(name: &str, listed: Vec<serde_json::Map<String, Value>>) -> Vec<Tool> {
+fn attached_tools(
+    name: &str,
+    server_identity: &str,
+    listed: Vec<serde_json::Map<String, Value>>,
+) -> Vec<Tool> {
     listed
         .into_iter()
-        .filter_map(|raw| Tool::from_raw(name, None, raw))
+        .filter_map(|raw| Tool::from_raw(name, server_identity, None, raw))
         .collect()
 }
 
