@@ -1,0 +1,87 @@
+name: vendor-elf
+
+# Baseline build del CLI vendor aislado. Solo manual: nunca se dispara por push/PR.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Rama o SHA exacto a compilar
+        required: true
+        default: work/b0-runtime-unification-2026-12-27
+        type: string
+      target:
+        description: ABI/target del ELF
+        required: true
+        default: aarch64-linux-android
+        type: choice
+        options:
+          - aarch64-linux-android
+          - x86_64-unknown-linux-gnu
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vendor-elf-${{ inputs.ref }}-${{ inputs.target }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_RELEASE_DEBUG: "0"
+  CARGO_BUILD_JOBS: "2"
+
+jobs:
+  build:
+    name: Build vendor CLI ELF (${{ inputs.target }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Install Rust target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ inputs.target }}
+
+      - name: Install Android NDK
+        if: inputs.target == 'aarch64-linux-android'
+        uses: android-actions/setup-android@v3
+
+      - name: Configure Android NDK linker
+        if: inputs.target == 'aarch64-linux-android'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager "ndk;27.2.12479018"
+          NDK="$ANDROID_HOME/ndk/27.2.12479018"
+          TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          test -x "$TOOLCHAIN/aarch64-linux-android24-clang"
+          echo "ANDROID_NDK_HOME=$NDK" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$TOOLCHAIN/aarch64-linux-android24-clang" >> "$GITHUB_ENV"
+          echo "CC_aarch64_linux_android=$TOOLCHAIN/aarch64-linux-android24-clang" >> "$GITHUB_ENV"
+          echo "AR_aarch64_linux_android=$TOOLCHAIN/llvm-ar" >> "$GITHUB_ENV"
+
+      - name: Build vendor-only CLI binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --locked --release -p aflyx-cli --bin aflyx_cli --target "${{ inputs.target }}"
+          ELF="target/${{ inputs.target }}/release/aflyx_cli"
+          test -s "$ELF"
+          file "$ELF"
+          readelf -h "$ELF"
+          if [ "${{ inputs.target }}" = "aarch64-linux-android" ]; then
+            readelf -l "$ELF" | grep -E 'Requesting program interpreter|/system/bin/linker64' || true
+          fi
+          mkdir -p dist
+          cp "$ELF" "dist/aflyx-vendor-${{ inputs.target }}"
+
+      - name: Upload vendor ELF
+        uses: actions/upload-artifact@v4
+        with:
+          name: aflyx-vendor-elf-${{ inputs.target }}
+          path: dist/aflyx-vendor-${{ inputs.target }}
+          if-no-files-found: error
+          retention-days: 14
