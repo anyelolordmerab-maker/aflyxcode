@@ -455,7 +455,11 @@ pub fn translate(name: &str, manifest: &Value, dir: &Path) -> Translation {
             Some(_) => return disabled(name, dir, "MCP args debe ser un array de strings"),
         };
         if validate_mcp_spec(name, server_name, &command, &args).is_err() {
-            return disabled(name, dir, "MCP command/name/args no pasa la validación de importación");
+            return disabled(
+                name,
+                dir,
+                "MCP command/name/args no pasa la validación de importación",
+            );
         }
         return Translation::Mcp {
             name: server_name.clone(),
@@ -541,14 +545,18 @@ fn write_skill(
             if !marker_metadata
                 .is_some_and(|metadata| metadata.is_file() && !metadata.file_type().is_symlink())
             {
-                anyhow::bail!("refusing to overwrite a skill not created by the community plugin importer");
+                anyhow::bail!(
+                    "refusing to overwrite a skill not created by the community plugin importer"
+                );
             }
             let marker_value = std::fs::read_to_string(&marker)?;
             if marker_value != format!("plugin={plugin_name}\n") {
                 anyhow::bail!("refusing to overwrite a skill owned by another community plugin");
             }
             if !replace {
-                anyhow::bail!("skill {name} is already registered; use plugins update after reviewing its manifest");
+                anyhow::bail!(
+                    "skill {name} is already registered; use plugins update after reviewing its manifest"
+                );
             }
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -713,7 +721,9 @@ pub fn remove(name: &str) -> anyhow::Result<()> {
         let plugin_dir = found
             .as_ref()
             .map(|(dir, _)| dir.as_path())
-            .filter(|dir| config_root_for_plugin(dir).ok().as_deref() == Some(config_root.as_path()));
+            .filter(|dir| {
+                config_root_for_plugin(dir).ok().as_deref() == Some(config_root.as_path())
+            });
         let skill_root = skill_config_root(&config_root, plugin_dir)?;
         let text = read_config_text(&config)?;
         let value = parse_config_value(&text)?;
@@ -766,7 +776,13 @@ mod tests {
                 args: vec!["mcp".into(), "serve".into()],
             }
         );
-        let skill = json!({"commands": [{"name": "hola", "description": "saluda", "handler": "echo hola"}]});
+        let skill = json!({
+            "commands": [{
+                "name": "hola",
+                "description": "saluda",
+                "handler": "echo hola"
+            }]
+        });
         assert_eq!(
             translate("demo", &skill, root.path()),
             Translation::Skill {
@@ -819,7 +835,11 @@ mod tests {
     fn mcp_import_is_disabled_and_jsonc_values_cannot_inject_properties() {
         let root = temp_root();
         let config = root.path().join("aflyx.jsonc");
-        std::fs::write(&config, "{\n  // preserve this comment\n  \"mcp\": { \"servers\": {} }\n}\n").unwrap();
+        std::fs::write(
+            &config,
+            "{\n  // preserve this comment\n  \"mcp\": { \"servers\": {} }\n}\n",
+        )
+        .unwrap();
         let args = vec!["--flag".to_string(), "x\"\n\"evil\": true".to_string()];
         write_mcp_server(&config, "demo", &"a".repeat(64), "demo", "node", &args, false).unwrap();
         let text = std::fs::read_to_string(&config).unwrap();
@@ -853,7 +873,18 @@ mod tests {
         let config = root.path().join("aflyx.json");
         std::fs::write(
             &config,
-            r#"{"mcp":{"servers":{"demo":{"type":"local","command":["old"],"disabled":false,"aflyxCommunityPlugin":"demo"}}}}"#,
+            r#"{
+                "mcp": {
+                    "servers": {
+                        "demo": {
+                            "type": "local",
+                            "command": ["old"],
+                            "disabled": false,
+                            "aflyxCommunityPlugin": "demo"
+                        }
+                    }
+                }
+            }"#,
         )
         .unwrap();
         write_mcp_server(&config, "demo", &"b".repeat(64), "demo", "node", &[], true).unwrap();
@@ -871,7 +902,18 @@ mod tests {
             r#"{"mcp":{"servers":{"demo":{"type":"local","command":["user"]}}}}"#,
         )
         .unwrap();
-        assert!(write_mcp_server(&user_config, "demo", &"b".repeat(64), "demo", "node", &[], true).is_err());
+        assert!(
+            write_mcp_server(
+                &user_config,
+                "demo",
+                &"b".repeat(64),
+                "demo",
+                "node",
+                &[],
+                true
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -880,7 +922,21 @@ mod tests {
         let config = root.path().join("aflyx.json");
         std::fs::write(
             &config,
-            r#"{"mcp":{"servers":{"demo":{"type":"local","command":["one"],"aflyxCommunityPlugin":"demo"},"other":{"type":"local","command":["two"]}}}}"#,
+            r#"{
+                "mcp": {
+                    "servers": {
+                        "demo": {
+                            "type": "local",
+                            "command": ["one"],
+                            "aflyxCommunityPlugin": "demo"
+                        },
+                        "other": {
+                            "type": "local",
+                            "command": ["two"]
+                        }
+                    }
+                }
+            }"#,
         )
         .unwrap();
         assert!(remove_mcp_server(&config, "demo", "demo").unwrap());
