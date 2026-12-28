@@ -24,6 +24,7 @@ env:
   CARGO_PROFILE_TEST_DEBUG: "0"
   CARGO_PROFILE_RELEASE_DEBUG: "0"
   CARGO_BUILD_JOBS: "2"
+  RUST_TEST_THREADS: "2"
   ANDROID_TARGET: aarch64-linux-android
   ANDROID_API: "24"
   ANDROID_NDK_VERSION: 27.2.12479018
@@ -78,7 +79,7 @@ jobs:
           # legacy "aflyx". Una invocación evita recompilar dependencias en jobs.
           started=$SECONDS
           set -o pipefail
-          timeout -k 15s 75m cargo test --locked --workspace --exclude aflyx --all-targets 2>&1 | tee dist/host-test.log
+          timeout -k 15s 75m cargo test --locked --workspace --exclude aflyx --all-targets --no-fail-fast 2>&1 | tee dist/host-test.log
           echo "- Host test suite seconds: $((SECONDS-started))" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Install pinned Android NDK and API 28 Bionic system image
