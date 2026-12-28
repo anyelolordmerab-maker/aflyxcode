@@ -39,6 +39,8 @@ env:
 jobs:
   audit:
     if: ${{ github.event_name == 'workflow_dispatch' || github.event.pull_request.head.ref == 'work/b0-runtime-unification-2026-12-27' }}
+    outputs:
+      audited_sha: ${{ steps.provenance.outputs.sha }}
     name: Host suites + exact Android ELF + Termux/Bionic/QEMU
     runs-on: ubuntu-latest
     timeout-minutes: 150
@@ -74,6 +76,7 @@ jobs:
           PYTHONPYCACHEPREFIX="$RUNNER_TEMP/pycache" python3 -m py_compile .github/scripts/elf-pty-smoke.py
 
       - name: Record audited revision and start time
+        id: provenance
         shell: bash
         env:
           AUDIT_REF: ${{ inputs.ref || github.event.pull_request.head.ref || github.ref }}
@@ -81,6 +84,7 @@ jobs:
           set -euo pipefail
           mkdir -p dist
           echo "AUDIT_STARTED_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           {
             echo "## Audit provenance"
             echo "- Commit: $(git rev-parse HEAD)"
@@ -380,7 +384,7 @@ jobs:
         env:
           AUDIT_RESULT: ${{ needs.audit.result }}
           TERMUX_RESULT: ${{ needs.termux-qemu.result }}
-          AUDITED_SHA: ${{ inputs.ref || github.event.pull_request.head.sha || github.sha }}
+          AUDITED_SHA: ${{ needs.audit.outputs.audited_sha || inputs.ref || github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
           if [[ "$AUDIT_RESULT" == "success" && "$TERMUX_RESULT" == "success" ]]; then
