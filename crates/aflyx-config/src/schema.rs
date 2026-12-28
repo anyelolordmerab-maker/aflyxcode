@@ -861,6 +861,12 @@ pub struct McpLocal {
     /// per location).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pool: Option<bool>,
+    /// Provenance marker for the community-plugin importer; it grants no tool permissions.
+    #[serde(
+        rename = "aflyxCommunityPlugin",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub community_plugin: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -926,6 +932,7 @@ impl Decode for McpServer {
                 timeout: opt(o, "timeout")?,
                 protocol: opt(o, "protocol")?,
                 pool: opt(o, "pool")?,
+                community_plugin: opt(o, "aflyxCommunityPlugin")?,
             })),
             "remote" => Some(McpServer::Remote(McpRemote {
                 url: req(o, "url")?,
