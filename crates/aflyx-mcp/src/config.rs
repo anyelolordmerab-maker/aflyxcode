@@ -134,6 +134,13 @@ pub struct LocalConfig {
     /// becomes "auto", and "legacy" never shares. Defaults to false.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pool: Option<bool>,
+    /// Provenance marker for the community-plugin importer; it grants no tool permissions.
+    #[serde(
+        default,
+        rename = "aflyxCommunityPlugin",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub community_plugin: Option<String>,
 }
 
 /// `Mcp.OAuthConfig` (snake_case keys).
