@@ -8,6 +8,8 @@ on:
       - work/b0-runtime-unification-2026-12-27
     paths:
       - .github/workflows/vendor-elf.yml
+      - Cargo.toml
+      - crates/aflyx-*/Cargo.toml
 
 permissions:
   contents: read
