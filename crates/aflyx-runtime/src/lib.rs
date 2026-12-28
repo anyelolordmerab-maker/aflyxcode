@@ -37,7 +37,11 @@ pub fn build_with_database(
     let app = App::new(global.clone(), db, aflyx_util::version::VERSION);
     let services = aflyx_core::services::default_services(&app);
     let runner = aflyx_core::runner::Engine::new(app.clone(), &services);
-    Ok(Runtime { app, runner, backend: tokio::sync::OnceCell::new() })
+    Ok(Runtime {
+        app,
+        runner,
+        backend: tokio::sync::OnceCell::new(),
+    })
 }
 
 /// Construct the canonical backend engine for non-HTTP adapters such as MCP STDIO.
@@ -45,12 +49,17 @@ pub fn build_with_database(
 /// This uses the exact App and runner owned by Runtime. It does not open another database,
 /// construct another runner, or start a second server.
 pub async fn backend(runtime: &Runtime) -> Arc<aflyx_backend::Engine> {
-    runtime.backend.get_or_init(|| async {
-        let engine = aflyx_backend::build_engine(runtime.app.clone(), Some(runtime.runner.clone()));
-        aflyx_backend::initialize(&engine, &aflyx_server::ServerOptions::default()).await;
-        aflyx_backend::start_background_services(&engine);
-        engine
-    }).await.clone()
+    runtime
+        .backend
+        .get_or_init(|| async {
+            let engine =
+                aflyx_backend::build_engine(runtime.app.clone(), Some(runtime.runner.clone()));
+            aflyx_backend::initialize(&engine, &aflyx_server::ServerOptions::default()).await;
+            aflyx_backend::start_background_services(&engine);
+            engine
+        })
+        .await
+        .clone()
 }
 
 /// Start the canonical server over this runtime. All HTTP/API adapters must be mounted by the
@@ -73,7 +82,6 @@ pub async fn shutdown(runtime: &Runtime) {
     runtime.app.plugins.shutdown().await;
     runtime.app.model_transport.shutdown().await;
 }
-
 
 /// Auditable result of the explicit legacy database migration. The archive is preserved even
 /// when a domain importer rejects malformed or unsupported rows.
@@ -98,8 +106,10 @@ pub fn import_legacy_data(
     let destination = &runtime.app.db;
     let archive = aflyx_storage::legacy_import::import_legacy_database(destination, source)?;
     let tasks = aflyx_storage::legacy_import::import_legacy_tasks(destination, source)?;
-    let workflows = aflyx_orchestration::legacy_import::import_legacy_workflows(destination, source)?;
-    let memories = aflyx_orchestration::legacy_import::import_legacy_memories(destination, source)?;
+    let workflows =
+        aflyx_orchestration::legacy_import::import_legacy_workflows(destination, source)?;
+    let memories =
+        aflyx_orchestration::legacy_import::import_legacy_memories(destination, source)?;
     let events = aflyx_orchestration::legacy_import::import_legacy_events(destination, source)?;
     let session_environments =
         aflyx_orchestration::legacy_import::import_legacy_session_environments(destination, source)?;
