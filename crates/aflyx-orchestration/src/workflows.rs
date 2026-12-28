@@ -1136,6 +1136,10 @@ fn state_json_for_file(workspace: &str, relative: &std::path::Path, fingerprint:
     serde_json::json!({ "fingerprint": fingerprint }).to_string()
 }
 
+const RUN_LEASE_STALE_MS: i64 = 120_000;
+
+/// Create a manual run and acquire its cross-process workflow lease atomically.
+/// A waiting-approval lease is never expired automatically: it must be resumed or cancelled.
 pub fn start_run(db: &Database, workflow_id: &str) -> Result<String> {
     let run_id = aflyx_schema::id::ascending("wfr");
     let ts = now();
@@ -1150,14 +1154,82 @@ pub fn start_run(db: &Database, workflow_id: &str) -> Result<String> {
         if exists.is_none() {
             return Err(error::not_found("workflow not found"));
         }
+
+        let active: Option<(String, String, i64)> = c
+            .query_row(
+                "SELECT run_id, state, heartbeat_at FROM aflyx_workflow_run_lease WHERE workflow_id = ?1",
+                params![workflow_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?;
+        if let Some((active_run, state, heartbeat)) = active {
+            if state == "running" && heartbeat < ts.saturating_sub(RUN_LEASE_STALE_MS) {
+                c.execute(
+                    "UPDATE aflyx_local_workflow_run
+                     SET finished_at = ?2, success = 0, error = 'run lease expired after owner process stopped'
+                     WHERE id = ?1 AND finished_at IS NULL",
+                    params![active_run, ts],
+                )?;
+                c.execute(
+                    "DELETE FROM aflyx_workflow_run_lease WHERE workflow_id = ?1 AND run_id = ?2",
+                    params![workflow_id, active_run],
+                )?;
+            } else {
+                anyhow::bail!(
+                    "workflow already has an active run ({state}): {active_run}"
+                );
+            }
+        }
+
         c.execute(
-            "INSERT INTO aflyx_local_workflow_run \
-             (id, workflow_id, started_at, finished_at, success, result_json, error) \
+            "INSERT INTO aflyx_local_workflow_run
+             (id, workflow_id, started_at, finished_at, success, result_json, error)
              VALUES (?1, ?2, ?3, NULL, NULL, NULL, NULL)",
             params![run_id, workflow_id, ts],
         )?;
+        c.execute(
+            "INSERT INTO aflyx_workflow_run_lease (workflow_id, run_id, state, heartbeat_at)
+             VALUES (?1, ?2, 'running', ?3)",
+            params![workflow_id, run_id, ts],
+        )?;
         Ok(run_id)
     })
+}
+
+/// Refresh the lease while a workflow is actively executing.
+pub fn heartbeat_run(db: &Database, run_id: &str) -> Result<bool> {
+    let changed = db.with(|c| {
+        c.execute(
+            "UPDATE aflyx_workflow_run_lease SET heartbeat_at = ?2
+             WHERE run_id = ?1 AND state = 'running'",
+            params![run_id, now()],
+        )
+    })?;
+    Ok(changed > 0)
+}
+
+/// Keep the workflow exclusively claimed while an approval is pending.
+pub fn wait_for_approval(db: &Database, run_id: &str) -> Result<bool> {
+    let changed = db.with(|c| {
+        c.execute(
+            "UPDATE aflyx_workflow_run_lease SET state = 'waiting_approval', heartbeat_at = ?2
+             WHERE run_id = ?1",
+            params![run_id, now()],
+        )
+    })?;
+    Ok(changed > 0)
+}
+
+/// Resume an existing approval-paused run or refresh its running lease.
+pub fn resume_run_lease(db: &Database, run_id: &str) -> Result<bool> {
+    let changed = db.with(|c| {
+        c.execute(
+            "UPDATE aflyx_workflow_run_lease SET state = 'running', heartbeat_at = ?2
+             WHERE run_id = ?1",
+            params![run_id, now()],
+        )
+    })?;
+    Ok(changed > 0)
 }
 
 pub fn finish_run(
@@ -1171,15 +1243,18 @@ pub fn finish_run(
         Some(value) => Some(serde_json::to_string(&value).map_err(|e| anyhow::anyhow!(e))?),
         None => None,
     };
-    let changed = db.with(|c| {
-        c.execute(
-            "UPDATE aflyx_local_workflow_run \
-             SET finished_at = ?2, success = ?3, result_json = ?4, error = ?5 \
+    db.immediate(|c| {
+        let changed = c.execute(
+            "UPDATE aflyx_local_workflow_run
+             SET finished_at = ?2, success = ?3, result_json = ?4, error = ?5
              WHERE id = ?1 AND finished_at IS NULL",
             params![id, now(), success as i64, result_json, error_text],
-        )
-    })?;
-    Ok(changed > 0)
+        )?;
+        if changed > 0 {
+            c.execute("DELETE FROM aflyx_workflow_run_lease WHERE run_id = ?1", params![id])?;
+        }
+        Ok(changed > 0)
+    })
 }
 
 pub fn get_run(db: &Database, id: &str) -> Result<Option<WorkflowRun>> {
