@@ -698,3 +698,8 @@ Se integraron al executor vendor las garantías de seguridad verificables del ex
 - Los comandos shell unattended se serializan dentro de una instancia de Automations. Tras esperar el lock, se vuelve a leer la fila y se omite la ejecución si fue pausada, eliminada, editada o ya avanzó.
 
 Pendiente: un lock durable compartido por procesos para invocaciones manuales concurrentes. El scheduler vendor ya usa su lease de líder para las ejecuciones programadas; el lock nuevo serializa shell unattended dentro de una instancia, no es un lock global entre procesos.
+
+
+## B0.15 — Auditoría exhaustiva de capacidades legacy
+
+La matriz completa de módulos y decisiones vendor-first está en [B0_LEGACY_CAPABILITY_AUDIT.md](B0_LEGACY_CAPABILITY_AUDIT.md). Identifica explícitamente los gaps restantes: SCL runtime wiring, MCP OAuth/trust, hooks.json compatibility, external secret providers, agent pool/strategies, Rust Code Mode, API routes exclusivas, filesystem MCP TOCTOU y retirada de consumidores legacy. No se declara paridad por similitud de nombres.
