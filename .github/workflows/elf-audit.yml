@@ -350,7 +350,6 @@ jobs:
             echo "## Consolidated audit report"
             echo "- Run ID: $GITHUB_RUN_ID"
             echo "- Run attempt: $GITHUB_RUN_ATTEMPT"
-            echo "- Run attempt: $GITHUB_RUN_ATTEMPT"
             echo "- Audited SHA: $(git rev-parse HEAD 2>/dev/null || echo unavailable)"
             echo "- Total elapsed seconds: $((end-start))"
             echo "- Formatting: ${{ steps.fmt.outcome || 'not-run' }}"
