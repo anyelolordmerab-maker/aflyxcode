@@ -214,6 +214,29 @@ workflows:
     }
 
     #[test]
+    fn validates_every_workflow_before_inserting_the_bundle() {
+        let db = database();
+        let workspace = tempfile::tempdir().unwrap();
+        let bundle = r#"version: 1
+workflows:
+  - name: valid-first
+    trigger:
+      type: manual
+    actions:
+      - kind: delay
+        milliseconds: 10
+    max_runtime_seconds: 30
+  - name: invalid-second
+    trigger:
+      type: unsupported
+    actions: []
+    max_runtime_seconds: 30
+"#;
+        assert!(import_yaml(&db, bundle, workspace.path().to_str().unwrap()).is_err());
+        assert!(list_workflows(&db).unwrap().is_empty());
+    }
+
+    #[test]
     fn rejects_unknown_bundle_versions_and_oversized_inputs() {
         let db = database();
         assert!(import_yaml(
