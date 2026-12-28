@@ -52,20 +52,27 @@ fn entry(path: String, kind: &str) -> Value {
     json!({"path": path, "type": kind})
 }
 
+/// Resolve a requested directory without allowing lexical traversal or canonical symlink escape.
+fn confined_directory(root: &Path, shown: &str) -> Result<PathBuf, ApiError> {
+    let missing = || ApiError::directory_not_found(shown);
+    let requested = paths::resolve(root, shown);
+    if !paths::contains(root, &requested) {
+        return Err(missing());
+    }
+    let canonical_root = aflyx_util::fs::canonicalize(root).map_err(|_| missing())?;
+    let directory = aflyx_util::fs::canonicalize(&requested).map_err(|_| missing())?;
+    if !paths::contains(&canonical_root, &directory) {
+        return Err(missing());
+    }
+    Ok(directory)
+}
+
 /// `FileSystem.list`: direct children (files and directories), directories first.
 pub fn list(loc: &Loc, key: &str, input: Option<&str>) -> Result<Vec<Value>, ApiError> {
     let base = Path::new(key);
     let shown = input.unwrap_or(".");
-    let directory = paths::resolve(base, shown);
-    let missing = || ApiError::directory_not_found(shown);
-    if !paths::contains(base, &directory) {
-        return Err(missing());
-    }
     let root = aflyx_util::fs::canonicalize(base).unwrap_or_else(|_| loc.directory().to_path_buf());
-    let directory = aflyx_util::fs::canonicalize(&directory).map_err(|_| missing())?;
-    if !paths::contains(&root, &directory) {
-        return Err(missing());
-    }
+    let directory = confined_directory(&root, shown)?;
     let meta = std::fs::metadata(&directory).map_err(|_| missing())?;
     if !meta.is_dir() {
         return Err(missing());
@@ -186,4 +193,29 @@ pub fn find(
             )
         })
         .collect()
+}
+
+#[cfg(test)]
+mod confinement_tests {
+    use super::*;
+    use tempfile::tempdir;
+
+    #[test]
+    fn directory_listing_rejects_parent_traversal() {
+        let root = tempdir().unwrap();
+        let outside = tempdir().unwrap();
+        let relative = format!("../{}", outside.path().file_name().unwrap().to_string_lossy());
+        assert!(confined_directory(root.path(), &relative).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn directory_listing_rejects_symlink_escape() {
+        use std::os::unix::fs::symlink;
+
+        let root = tempdir().unwrap();
+        let outside = tempdir().unwrap();
+        symlink(outside.path(), root.path().join("escape")).unwrap();
+        assert!(confined_directory(root.path(), "escape").is_err());
+    }
 }
