@@ -52,7 +52,7 @@ pub fn read_confined_text(
     max_bytes: u64,
 ) -> Result<String, ApiError> {
     let missing = || ApiError::file_not_found(input);
-    if input.contains('\\0') {
+    if input.contains('\0') {
         return Err(missing());
     }
     let root = aflyx_sandbox::confinement::canonical_workspace(root)
