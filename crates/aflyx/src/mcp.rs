@@ -80,7 +80,7 @@ impl AflyxMcp {
     }
 
     #[tool(
-        description = "List discovered Agent Skills metadata. Full SKILL.md instructions are not loaded until requested by name."
+        description = "List skills resolved by the vendor location catalog, including built-in, configured and plugin-provided skills."
     )]
     async fn skills_list(&self) -> String {
         let location = match self.engine.locations.get(&self.root.to_string_lossy()).await {
@@ -107,7 +107,7 @@ impl AflyxMcp {
     }
 
     #[tool(
-        description = "List discovered declarative plugin manifests. Discovery does not install or execute plugins."
+        description = "List plugin operations resolved from the vendor location configuration; this does not install or execute plugins."
     )]
     async fn plugins_list(&self) -> String {
         let location = match self.engine.locations.get(&self.root.to_string_lossy()).await {
