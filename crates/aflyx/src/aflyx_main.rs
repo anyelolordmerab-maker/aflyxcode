@@ -204,6 +204,20 @@ mod tests {
     use super::map_core_args;
 
     #[test]
+    fn legacy_migration_command_and_help_use_the_vendor_cli() {
+        assert!(!use_local_cli(&[
+            "migrate".into(),
+            "legacy".into(),
+            "/data/legacy.sqlite".into(),
+        ]));
+        assert!(!use_local_cli(&[
+            "migrate".into(),
+            "legacy".into(),
+            "--help".into(),
+        ]));
+    }
+
+    #[test]
     fn legacy_workflow_aliases_use_the_vendor_cli() {
         assert_eq!(
             map_core_args(vec!["workflows".into()]),
