@@ -10,6 +10,7 @@ on:
       - .github/workflows/vendor-elf.yml
       - Cargo.toml
       - crates/aflyx-*/Cargo.toml
+      - crates/aflyx-*/src/**
 
 permissions:
   contents: read
