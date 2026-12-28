@@ -63,13 +63,15 @@ jobs:
 
       - name: Record audited revision and toolchain
         shell: bash
+        env:
+          AUDIT_REF: ${{ inputs.ref || github.event.pull_request.head.ref || github.ref }}
         run: |
           set -euo pipefail
           mkdir -p dist
           {
             echo "## Audit provenance"
             echo "- Commit: $(git rev-parse HEAD)"
-            echo "- Requested ref: ${{ inputs.ref || github.event.pull_request.head.ref || github.ref }}"
+            echo "- Requested ref: $AUDIT_REF"
             echo "- Rust: $(rustc --version)"
             echo "- Cargo: $(cargo --version)"
             echo "- Host: $(uname -a)"
