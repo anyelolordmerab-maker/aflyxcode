@@ -59,7 +59,8 @@ async fn execute_claimed(engine: &Arc<Engine>, claimed: ClaimedWorkflow) {
     match executed {
         Ok(result) => {
             let success = result["success"].as_bool().unwrap_or(false);
-            if success {
+            let waiting_approval = result["status"].as_str() == Some("waiting_approval");
+            if success && !waiting_approval {
                 if let aflyx_orchestration::spec::Trigger::DropFolder { path, .. } =
                     &drop_trigger
                 {
