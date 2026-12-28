@@ -125,7 +125,7 @@ struct SkillFrontmatter {
 }
 
 fn default_schema() -> Value {
-    json!({"type":"object","properties":{},"additionalProperties":false})
+    json!({"type":"object","properties":{}})
 }
 fn default_timeout() -> u64 {
     30
@@ -595,6 +595,7 @@ mod tests {
         std::fs::write(&instruction, document).unwrap();
         let first = load(root, &instruction, "demo").unwrap().unwrap();
         assert_eq!(first.manifest.tools.len(), 1);
+        assert_eq!(first.manifest.tools[0].args, "json-stdin");
         std::fs::write(root.join("handlers/read.sh"), "printf changed").unwrap();
         let second = load(root, &instruction, "demo").unwrap().unwrap();
         assert_ne!(first.content_hash, second.content_hash);
