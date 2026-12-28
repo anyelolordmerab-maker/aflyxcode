@@ -785,86 +785,18 @@ async fn execute_created_run(
     session_id: Option<String>,
     directory: String,
 ) -> Response {
-    let db = &app.db;
-    app.backend.publish_event(
-        "workflow.run.started",
-        json!({
-            "id": run_id,
-            "workflowId": workflow_id,
-            "directory": directory,
-        }),
-    );
-    let executed = app
-        .backend
-        .execute_workflow(workflow_id.clone(), run_id.clone(), session_id, directory)
-        .await;
-    match executed {
-        Ok(result) => {
-            if let Ok(Some(approval)) = pending_approval(db, &run_id) {
-                app.backend.publish_event(
-                    "workflow.approval.requested",
-                    json!({
-                        "runId": run_id,
-                        "workflowId": workflow_id,
-                        "approval": approval,
-                    }),
-                );
-                let result_json = serde_json::to_value(&result).ok();
-                let mut data = result_json.unwrap_or_else(|| json!({}));
-                if let Some(object) = data.as_object_mut() {
-                    object.insert("id".to_string(), json!(run_id));
-                    object.insert("status".to_string(), json!("waiting_approval"));
-                    object.insert("approval".to_string(), json!(approval));
-                }
-                return ok(data);
-            }
-            let success = result.success;
-            let error_text = result.error.clone();
-            let result_json = serde_json::to_value(&result).ok();
-            if let Err(e) = aflyx_orchestration::workflows::finish_run(
-                db,
-                &run_id,
-                success,
-                result_json.clone(),
-                error_text.as_deref(),
-            ) {
-                tracing::error!(workflow_run = %run_id, error = %e, "failed to persist workflow run");
-            }
-            if success {
-                app.backend.publish_event(
-                    "workflow.run.succeeded",
-                    json!({"id": run_id, "workflowId": workflow_id}),
-                );
-            } else {
-                app.backend.publish_event(
-                    "workflow.run.failed",
-                    json!({
-                        "id": run_id,
-                        "workflowId": workflow_id,
-                        "error": error_text,
-                    }),
-                );
-            }
-            let mut data = result_json.unwrap_or_else(|| json!({}));
-            if let Some(object) = data.as_object_mut() {
-                object.insert("id".to_string(), json!(run_id));
-            }
-            ok(data)
-        }
+    match crate::workflow_dispatch::dispatch_created_workflow_run(
+        &app.db,
+        app.backend.as_ref(),
+        &workflow_id,
+        &run_id,
+        session_id,
+        directory,
+    )
+    .await
+    {
+        Ok(data) => ok(data),
         Err(message) => {
-            if let Err(e) =
-                aflyx_orchestration::workflows::finish_run(db, &run_id, false, None, Some(&message))
-            {
-                tracing::error!(workflow_run = %run_id, error = %e, "failed to persist failed workflow run");
-            }
-            app.backend.publish_event(
-                "workflow.run.failed",
-                json!({
-                    "id": run_id,
-                    "workflowId": workflow_id,
-                    "error": message,
-                }),
-            );
             let status = if message.contains("directory")
                 || message.contains("session")
                 || message.contains("not approved")
