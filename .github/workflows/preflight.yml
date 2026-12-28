@@ -1,24 +1,20 @@
 name: preflight
 
-# Gate rápido (sin código máquina, solo checks): lista TODOS los errores de
-# compilación estáticos y de tests que harían fallar verify antes de lanzarlo.
+# Comprobación estática manual. No se dispara por pushes.
 on:
   workflow_dispatch:
     inputs:
       ref:
         description: Ref a verificar
         required: false
-        default: integration3
+        default: work/b0-runtime-unification-2026-12-27
         type: string
-  push:
-    branches:
-      - 'integration**'
 
 permissions:
   contents: read
 
 concurrency:
-  group: preflight-${{ github.ref }}
+  group: preflight-${{ github.workflow }}-${{ inputs.ref || github.ref }}
   cancel-in-progress: true
 
 env:
@@ -31,7 +27,7 @@ env:
 jobs:
   preflight:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         with:
@@ -43,11 +39,8 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          # Reutiliza la caché de dependencias de verify, pero no la guarda:
-          # preflight solo genera metadata (check) y no debe envenenar la caché
-          # que usan los jobs de tests para enlazar.
           shared-key: aflyx-rust
-          save-if: "false"
+          save-if: false
 
       - name: Formato
         run: cargo fmt --all --check
