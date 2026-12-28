@@ -90,6 +90,9 @@ def main() -> int:
             timed_out = True
             try:
                 os.kill(pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            try:
                 _, status = os.waitpid(pid, 0)
             except ChildProcessError:
                 status = 0
