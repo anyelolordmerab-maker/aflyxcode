@@ -38,6 +38,14 @@ pub fn build_with_database(
     Ok(Runtime { app, runner })
 }
 
+/// Construct the canonical backend engine for non-HTTP adapters such as MCP STDIO.
+///
+/// This uses the exact App and runner owned by Runtime. It does not open another database,
+/// construct another runner, or start a second server.
+pub fn backend(runtime: &Runtime) -> Arc<aflyx_backend::Engine> {
+    aflyx_backend::Engine::with_runner(runtime.runner.clone())
+}
+
 /// Start the canonical server over this runtime. All HTTP/API adapters must be mounted by the
 /// server/backend composition; callers must not create another App, database, or runner.
 pub async fn serve(
