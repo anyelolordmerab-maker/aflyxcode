@@ -106,6 +106,26 @@ fn config_root_for_plugin(plugin_dir: &Path) -> anyhow::Result<PathBuf> {
     crate::settings::config_dir()
 }
 
+fn skill_config_root(config_root: &Path, plugin_dir: Option<&Path>) -> anyhow::Result<PathBuf> {
+    let cwd = std::env::current_dir()?.canonicalize()?;
+    if let Some(plugin_dir) = plugin_dir {
+        for relative in [".aflyx/plugins", ".opencode/plugin"] {
+            let root = cwd.join(relative);
+            if let Ok(root) = root.canonicalize()
+                && plugin_dir.starts_with(&root)
+            {
+                return Ok(cwd.join(".aflyx"));
+            }
+        }
+        return Ok(config_root.to_path_buf());
+    }
+    if config_root.canonicalize().ok().as_deref() == Some(cwd.as_path()) {
+        Ok(cwd.join(".aflyx"))
+    } else {
+        Ok(config_root.to_path_buf())
+    }
+}
+
 fn resolve_config_path(dir: &Path) -> PathBuf {
     let candidates = [
         dir.join("aflyx.json"),
@@ -573,7 +593,7 @@ fn apply_with_mode(name: &str, replace: bool) -> anyhow::Result<Translation> {
             handler,
         } => {
             write_skill(
-                config.parent().unwrap_or(&config_root),
+                &skill_config_root(&config_root, Some(&dir))?,
                 name,
                 skill_name,
                 description,
@@ -626,6 +646,11 @@ pub fn remove(name: &str) -> anyhow::Result<()> {
 
     for config_root in config_roots {
         let config = resolve_config_path(&config_root);
+        let plugin_dir = found
+            .as_ref()
+            .map(|(dir, _)| dir.as_path())
+            .filter(|dir| config_root_for_plugin(dir).ok().as_deref() == Some(config_root.as_path()));
+        let skill_root = skill_config_root(&config_root, plugin_dir)?;
         let text = read_config_text(&config)?;
         let value = parse_config_value(&text)?;
         let mut names = server_names.clone();
@@ -649,7 +674,6 @@ pub fn remove(name: &str) -> anyhow::Result<()> {
         for server_name in names {
             let _ = remove_mcp_server(&config, name, &server_name)?;
         }
-        let skill_root = config.parent().unwrap_or(&config_root);
         for skill_name in &skill_names {
             let _ = remove_generated_skill(skill_root, name, skill_name)?;
         }
