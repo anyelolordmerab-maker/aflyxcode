@@ -261,6 +261,8 @@ jobs:
                 sleep 0.5
               done
               test "$http_code" = "200"
+              printf 'unauthenticated=%s\\nwrong_password=%s\\nvalid_password=%s\\n' \
+                "$no_auth_code" "$bad_auth_code" "$http_code" > /results/server-auth-status.txt
               grep -q '"version"' /tmp/aflyx-server-info.json
               cp /tmp/aflyx-server-info.json /results/server-info.json
               sed -E 's/^server password .*/server password [REDACTED]/' /tmp/aflyx-server.log > /results/server-startup.log
@@ -275,6 +277,7 @@ jobs:
               trap - EXIT
               echo "BIONIC_LINKER=PASS"
               echo "CLI_VERSION_HELP_DEBUG_PATHS=PASS"
+              echo "SERVER_AUTH_HTTP unauthenticated=$no_auth_code wrong_password=$bad_auth_code valid_password=$http_code"
               echo "SERVER_START_AUTH_NEGATIVE_AND_POSITIVE_GRACEFUL_SHUTDOWN=PASS"
             ' 2>&1 | tee dist/bionic-cli-smoke.txt
           docker_status=${PIPESTATUS[0]}
