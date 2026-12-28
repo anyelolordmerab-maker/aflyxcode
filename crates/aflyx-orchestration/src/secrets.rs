@@ -433,6 +433,13 @@ mod tests {
         .is_err());
         assert!(SecretRef {
             name: "API".into(),
+            source: "bitwarden".into(),
+            key: "--help".into(),
+        }
+        .validate()
+        .is_err());
+        assert!(SecretRef {
+            name: "API".into(),
             source: "onepassword".into(),
             key: "op://vault/../password".into(),
         }
