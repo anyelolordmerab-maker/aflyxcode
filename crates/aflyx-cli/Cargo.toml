@@ -73,10 +73,6 @@ aflyx-tunnel = { path = "../aflyx-tunnel", features = ["fake"] }
 name = "aflyx_cli"
 path = "src/bin/aflyx_cli.rs"
 
-# Product entrypoint: same integrated AflyxCode application, published as `aflyx`.
-[[bin]]
-name = "aflyx"
-path = "src/bin/aflyx_cli.rs"
 
 [lib]
 name = "aflyx_cli"
