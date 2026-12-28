@@ -73,3 +73,42 @@ pub async fn shutdown(runtime: &Runtime) {
     runtime.app.plugins.shutdown().await;
     runtime.app.model_transport.shutdown().await;
 }
+
+
+/// Auditable result of the explicit legacy database migration. The archive is preserved even
+/// when a domain importer rejects malformed or unsupported rows.
+#[derive(Debug)]
+pub struct LegacyMigrationReport {
+    pub archive: aflyx_storage::legacy_import::LegacyImportReport,
+    pub tasks: aflyx_storage::legacy_import::LegacyTaskImportReport,
+    pub workflows: aflyx_orchestration::legacy_import::LegacyWorkflowImportReport,
+    pub memories: aflyx_orchestration::legacy_import::LegacyMemoryImportReport,
+    pub events: aflyx_orchestration::legacy_import::LegacyEventImportReport,
+    pub session_environments:
+        aflyx_orchestration::legacy_import::LegacySessionEnvironmentImportReport,
+}
+
+/// Explicitly archive a legacy SQLite database, then migrate every currently supported semantic
+/// domain into the vendor database. This is never called implicitly during runtime startup.
+/// Re-running is safe: each domain importer is idempotent and existing vendor values win.
+pub fn import_legacy_data(
+    runtime: &Runtime,
+    source: &std::path::Path,
+) -> anyhow::Result<LegacyMigrationReport> {
+    let destination = &runtime.app.db;
+    let archive = aflyx_storage::legacy_import::import_legacy_database(destination, source)?;
+    let tasks = aflyx_storage::legacy_import::import_legacy_tasks(destination, source)?;
+    let workflows = aflyx_orchestration::legacy_import::import_legacy_workflows(destination, source)?;
+    let memories = aflyx_orchestration::legacy_import::import_legacy_memories(destination, source)?;
+    let events = aflyx_orchestration::legacy_import::import_legacy_events(destination, source)?;
+    let session_environments =
+        aflyx_orchestration::legacy_import::import_legacy_session_environments(destination, source)?;
+    Ok(LegacyMigrationReport {
+        archive,
+        tasks,
+        workflows,
+        memories,
+        events,
+        session_environments,
+    })
+}
