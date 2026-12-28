@@ -47,8 +47,7 @@ pub fn read(loc: &Loc, key: &str, input: &str) -> Result<FsFile, ApiError> {
 /// handle still identifies the confined path after open. This closes the symlink-swap window
 /// between canonicalization and the actual read for MCP file access.
 pub fn read_confined_text(
-    loc: &Loc,
-    key: &str,
+    root: &Path,
     input: &str,
     max_bytes: u64,
 ) -> Result<String, ApiError> {
@@ -56,9 +55,7 @@ pub fn read_confined_text(
     if input.contains('\\0') {
         return Err(missing());
     }
-    let base = Path::new(key);
-    let root = aflyx_util::fs::canonicalize(base)
-        .or_else(|_| aflyx_util::fs::canonicalize(loc.directory()))
+    let root = aflyx_sandbox::confinement::canonical_workspace(root)
         .map_err(|_| missing())?;
     let requested = Path::new(input);
     let relative = if requested.is_absolute() {
@@ -272,13 +269,12 @@ mod confinement_tests {
     #[test]
     fn confined_text_read_uses_open_file_identity_and_limit() {
         let root = tempdir().unwrap();
-        let loc = crate::locations::Loc::test(root.path());
         std::fs::write(root.path().join("safe.txt"), "safe content").unwrap();
         assert_eq!(
-            read_confined_text(&loc, root.path().to_str().unwrap(), "safe.txt", 1024).unwrap(),
+            read_confined_text(root.path(), "safe.txt", 1024).unwrap(),
             "safe content"
         );
-        assert!(read_confined_text(&loc, root.path().to_str().unwrap(), "safe.txt", 3).is_err());
+        assert!(read_confined_text(root.path(), "safe.txt", 3).is_err());
     }
 
     #[test]
