@@ -107,10 +107,9 @@ fn use_local_cli(argv: &[String]) -> bool {
     }
     match cmd {
         "new" | "port" | "reverse" | "diff" | "settings" | "checkpoint" | "lsp" | "agent"
-        | "plugins" | "skills" | "status" | "capabilities" | "workflows" | "workflow-create"
-        | "workflow-validate" | "workflows-export" | "workflows-import" | "approve"
-        | "workflow-run" | "run-workflow" | "mcp-tools" | "mcp-call" | "disable" | "runs"
-        | "events" | "providers" | "connect" | "pair" | "completions" | "acp-server" | "code"
+        | "plugins" | "skills" | "status" | "capabilities" | "workflows-export" | "workflows-import"
+        | "approve" | "mcp-tools" | "mcp-call" | "events" | "providers" | "connect" | "pair"
+        | "completions" | "acp-server" | "code"
         | "post" | "auth" => true,
         "models" | "stats" => argv.iter().any(|a| a == "--json"),
         "tui" => false,
@@ -118,7 +117,59 @@ fn use_local_cli(argv: &[String]) -> bool {
     }
 }
 
+fn command_index(argv: &[String]) -> Option<usize> {
+    let value_flags = [
+        "--config",
+        "--server",
+        "--prompt",
+        "--log-level",
+        "--session",
+        "-s",
+        "--effort",
+        "--completions",
+    ];
+    let mut i = 0;
+    while i < argv.len() {
+        let arg = &argv[i];
+        if arg == "--" {
+            return (i + 1 < argv.len()).then_some(i + 1);
+        }
+        if value_flags.contains(&arg.as_str()) {
+            i += 2;
+            continue;
+        }
+        if arg.starts_with('-') {
+            i += 1;
+            continue;
+        }
+        return Some(i);
+    }
+    None
+}
+
 fn map_core_args(mut argv: Vec<String>) -> Vec<String> {
+    // Move the legacy Aflyx workflow aliases onto the vendor-backed CLI. The
+    // target commands call /api/workflow and execute through the shared Engine;
+    // do not route these operations through the old Store or local executor.
+    if let Some(pos) = command_index(&argv) {
+        let alias = argv[pos].as_str();
+        let mapped = match alias {
+            "workflows" => Some(vec!["workflow".to_string(), "list".to_string()]),
+            "workflow-create" => Some(vec!["workflow".to_string(), "create".to_string()]),
+            "workflow-validate" => Some(vec!["workflow".to_string(), "validate".to_string()]),
+            "workflow-run" | "run-workflow" => {
+                Some(vec!["workflow".to_string(), "run".to_string()])
+            }
+            "disable" => Some(vec!["workflow".to_string(), "disable".to_string()]),
+            "runs" => Some(vec!["workflow".to_string(), "runs".to_string()]),
+            _ => None,
+        };
+        if let Some(mut prefix) = mapped {
+            prefix.extend(argv.drain(pos + 1..));
+            argv.truncate(pos);
+            argv.extend(prefix);
+        }
+    }
     if let Some(pos) = argv.iter().position(|a| a == "tui") {
         argv.remove(pos);
     }
