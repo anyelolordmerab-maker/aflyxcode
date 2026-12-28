@@ -274,6 +274,7 @@ impl Engine {
             self.app.jobs.cancel_session(id);
             self.app.model_transport.close(id);
             let children = store::children(&self.app.db, id).map_err(defect)?;
+            self.app.db.session_environment_remove(id).map_err(defect)?;
             self.app.environments.lock().remove(id);
             let location = self.session(id)?.location;
             self.app
@@ -1922,10 +1923,13 @@ impl Engine {
         variables: IndexMap<String, String>,
     ) -> Result<(), ApiError> {
         self.session(id)?;
+        let variables: std::collections::HashMap<String, String> =
+            variables.into_iter().collect();
+        self.app.db.session_environment_set(id, &variables).map_err(defect)?;
         self.app
             .environments
             .lock()
-            .insert(id.to_string(), variables.into_iter().collect());
+            .insert(id.to_string(), variables);
         Ok(())
     }
 }
