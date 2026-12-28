@@ -402,3 +402,22 @@ La revisión estática del dispatcher encuentra 96 brazos de ruta en el match pr
 6. Cuando no queden consumidores de las rutas legacy, eliminar ext_compat, contract_extra, su Store y su servidor; no convertirlos en un segundo NativeBackend.
 
 La matriz debe ampliarse con evidencia de cada handler y pruebas negativas por ruta antes de migrar una operación. La presencia de un endpoint vendor con nombre parecido no demuestra equivalencia semántica ni autorización correcta.
+
+
+### 11. Revisión de módulos legacy de alto riesgo
+
+La lectura de hooks.rs, skill_layer.rs, mcp_auth.rs, pairing.rs, agent_pool.rs, plugin_bridge.rs y local_automation.rs encontró diferencias adicionales:
+
+- hooks.rs documentaba sandbox, pero Hook::run solo usa Command::new + argv, env_clear y timeout. No llama a aflyx-sandbox ni Permission; wait_timeout mata solo el hijo directo y wait_with_output acumula stdout/stderr sin límite. No portar este executor.
+- skill_layer.rs verifica un hash de skill, pero el TrustStore legacy no liga autorización a cada tool/scope. El bloque side_effect != "read" está vacío. El handler se ejecuta con shell/python/node, hereda el entorno del proceso, captura la salida completa antes de truncarla y timeout mata solo el hijo directo. El hash por sí solo no hace seguro el executor; no restaurarlo.
+- mcp_auth::TrustStore guarda scopes, pero is_trusted(server, hash) solo compara hash y no consulta scopes. No portar esa autoridad; usar Permission vendor y contrato/hash por herramienta.
+- pairing.rs envía el token en el handshake TCP en texto claro y sincroniza JSONL sin TLS, integridad autenticada ni límite total de bytes. No portar el protocolo custom; usar el transporte seguro del vendor o diseñar un protocolo autenticado con threat model.
+- AgentPool::stop() solo cambia el estado a Killed; no conserva un JoinHandle ni cancela el hilo/HTTP request. El subagente es un loop HTTP paralelo, no un Agent/Runner vendor. No portar el pool; usar agentes/subagents del Engine con CancellationToken y lifecycle del vendor.
+- plugin_bridge tenía tres fallos: plugins check llamaba apply() y mutaba config; apply() serializaba TOML por interpolación de strings y habilitaba el servidor inmediatamente; rm() editaba líneas y podía dejar tablas rotas. Ahora check es read-only, TOML se edita con toml_edit, Add crea MCP disabled sin allowed_tools/pass_env, Update revoca enabled/grants/env, Rm elimina tablas exactas y skills solo si llevan el marker del importador. Los manifiestos multi-MCP/multi-command se rechazan en vez de importar solo el primero. Se añadieron pruebas; no se ejecutaron.
+- local_automation legacy sí tenía allowlist de ejecutables (default cargo/git/node/npm/bun/python3), allowlist Termux vacía por defecto, argv directo, límite de acciones/runtime, escritura atómica y process-group termination en Unix. No se debe perder esa política. El WorkflowSpec vendor tiene acciones equivalentes y más capacidades, pero SandboxConfig default usa allowCommands=["*"]; es más permisivo que el RuntimePolicy antiguo.
+- La política vendor ahora añade allowedTermuxCommands exacto y vacío por defecto; Action::TermuxApi falla si el comando no está listado. Esto recupera la barrera sensible de Termux sin copiar el executor legacy. Aún falta decidir cómo migrar allowed_executables a allowCommands sin romper la experiencia de shell interactiva.
+- Sandbox::wrap_program puede devolver isolation=workspace-confined y degraded=true si no hay bwrap/Landlock. En ese fallback el proceso puede acceder a rutas del sistema fuera del workspace y la red no queda bloqueada. El adaptador de workflows usa solo WrappedShell.command y descarta degraded/notes. El resultado de ejecución debe exponer esta degradación o exigir Strict para contenido no confiable.
+
+### 12. Cobertura de inventario y verificación
+
+El inventario recursivo de crates/aflyx/src contiene 73 archivos Rust. La matriz B0_LEGACY_CAPABILITY_AUDIT.md ahora tiene 73 filas, sin archivos omitidos ni filas duplicadas (incluye aflyx_main.rs y tools/mod.rs). El dispatcher ext_compat tiene 96 brazos de ruta en el match principal; se añadieron además las rutas auxiliares de dashboard y contract_extra al inventario. La matriz clasifica destino vendor, extensión nativa o no-port, pero cada handler de las rutas aún requiere revisión de semántica y permisos antes de retirarlo.
