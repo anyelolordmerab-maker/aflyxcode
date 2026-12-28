@@ -50,6 +50,7 @@ The current branch has:
 - workspace listing/reading through vendor filesystem services and skills/plugins through vendor location catalogs/operations;
 - durable `session_environment` storage in the vendor KV namespace and an explicit, idempotent `aflyx migrate legacy <database>` command that archives before semantic import;
 - unattended shell hardening in the vendor automation executor: nine-variable host allowlist plus `CI=1`, five-minute timeout, ShellService process-tree termination, per-runtime serialization, row revalidation after lock acquisition and pause-on-failure.
+- YAML workflow bundles are imported/exported by the vendor WorkflowSpec domain (legacy v1 and vendor v2), with deduplication and no automatic enable/approval.
 
 The outbound MCP client is not an inbound MCP server. Reusing its manager as though it supplied the server role would be incorrect. MCP filesystem confinement is improved, but per-session authorization and TOCTOU-safe descriptor-relative access remain open security acceptance items.
 
