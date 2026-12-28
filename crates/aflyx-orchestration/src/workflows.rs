@@ -1163,7 +1163,8 @@ pub fn start_run(db: &Database, workflow_id: &str) -> Result<String> {
             )
             .optional()?;
         if let Some((active_run, state, heartbeat)) = active {
-            if matches!(state.as_str(), "created" | "running")\n                && heartbeat < ts.saturating_sub(RUN_LEASE_STALE_MS)\n            {
+            if matches!(state.as_str(), "created" | "running")
+                && heartbeat < ts.saturating_sub(RUN_LEASE_STALE_MS)\n            {
                 c.execute(
                     "UPDATE aflyx_local_workflow_run
                      SET finished_at = ?2, success = 0, error = 'run lease expired after owner process stopped'
@@ -1220,7 +1221,7 @@ pub fn wait_for_approval(db: &Database, run_id: &str) -> Result<bool> {
     Ok(changed > 0)
 }
 
-/// Resume an existing approval-paused run or refresh its running lease.
+/// Claim a newly created run or resume an approval-paused run. A running lease cannot be claimed twice.
 pub fn resume_run_lease(db: &Database, run_id: &str) -> Result<bool> {
     let changed = db.with(|c| {
         c.execute(
