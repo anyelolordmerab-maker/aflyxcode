@@ -29,7 +29,7 @@ pub struct SandboxConfig {
     pub max_output_bytes: usize,
     pub minimal_environment: bool,
     pub allow_network: bool,
-    /// Programs allowed for structured execution. `"*"` allows any program.
+    /// Programs allowed for structured execution. An empty list denies all programs and shell execution; `"*"` is explicit unrestricted access.
     pub allow_commands: Vec<String>,
     /// Termux:API commands require a separate exact allowlist; an empty list disables them.
     pub allowed_termux_commands: Vec<String>,
@@ -87,7 +87,7 @@ impl Default for SandboxConfig {
             max_output_bytes: 1_048_576,
             minimal_environment: true,
             allow_network: false,
-            allow_commands: vec!["*".to_string()],
+            allow_commands: Vec::new(),
             allowed_termux_commands: Vec::new(),
             env_allowlist: Vec::new(),
             scratch_root: None,
@@ -120,11 +120,6 @@ impl SandboxConfig {
         if self.max_output_bytes == 0 || self.max_output_bytes > 64 * 1024 * 1024 {
             return Err(SandboxError::InvalidPolicy(
                 "maxOutputBytes must be between 1 and 67108864".to_string(),
-            ));
-        }
-        if self.allow_commands.is_empty() {
-            return Err(SandboxError::InvalidPolicy(
-                "allowCommands must contain at least one program or \"*\"".to_string(),
             ));
         }
         for command in &self.allow_commands {
@@ -401,6 +396,16 @@ pub(crate) fn valid_env_name(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn default_policy_denies_programs_and_shells_until_explicitly_allowlisted() {
+        let config = SandboxConfig::default();
+        config.validate().unwrap();
+        assert!(config.allow_commands.is_empty());
+        assert!(!config.allows_shell());
+        assert!(!config.allows_program("sh"));
+        assert!(!config.allows_program("git"));
+    }
 
     #[test]
     fn termux_api_commands_are_disabled_until_exactly_allowlisted() {
