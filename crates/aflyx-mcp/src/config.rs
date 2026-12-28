@@ -746,13 +746,18 @@ mod tests {
             "type": "local",
             "command": ["node", "server.js"],
             "disabled": true,
-            "aflyxCommunityPlugin": "demo"
+            "aflyxCommunityPlugin": "demo",
+            "aflyxCommunityPluginManifestHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
         }))
         .unwrap();
         let ServerConfig::Local(local) = &config else {
             panic!("expected local MCP server");
         };
         assert_eq!(local.community_plugin.as_deref(), Some("demo"));
+        assert_eq!(
+            local.community_plugin_manifest_hash.as_deref(),
+            Some("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+        );
         assert_eq!(local.disabled, Some(true));
         let encoded = serde_json::to_value(config).unwrap();
         assert_eq!(
