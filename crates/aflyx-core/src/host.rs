@@ -1,6 +1,6 @@
 //! `ToolHost` implementation: how tools call back into core.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -235,6 +235,92 @@ impl ToolHost for CoreHost {
                     message: blocked.to_string(),
                 },
             })
+    }
+
+    async fn skill_capability_resolve(
+        &self,
+        root: &Path,
+        expected_hash: &str,
+        handler: &str,
+    ) -> Result<PathBuf, String> {
+        let current_hash = aflyx_plugin::skill_capabilities::content_hash(root)
+            .map_err(|error| error.to_string())?;
+        if current_hash != expected_hash {
+            return Err("skill package changed after capability registration".into());
+        }
+        aflyx_plugin::skill_capabilities::confined_path(root, handler)
+            .map_err(|error| error.to_string())
+    }
+
+    async fn skill_capability_is_trusted(
+        &self,
+        skill_id: &str,
+        content_hash: &str,
+        scope: &str,
+    ) -> Result<bool, String> {
+        let key = self
+            .location
+            .as_deref()
+            .ok_or_else(|| "skill capabilities require a Location".to_string())?;
+        let location = aflyx_plugin::LocationRef::new(key.to_string());
+        let api = self.app.plugins.api();
+        aflyx_plugin::skill_capabilities::is_trusted(
+            api.as_ref(),
+            &location,
+            skill_id,
+            content_hash,
+            scope,
+        )
+        .await
+        .map_err(|error| error.to_string())
+    }
+
+    async fn skill_capability_grant(
+        &self,
+        skill_id: &str,
+        content_hash: &str,
+        scope: &str,
+    ) -> Result<(), String> {
+        let key = self
+            .location
+            .as_deref()
+            .ok_or_else(|| "skill capabilities require a Location".to_string())?;
+        let location = aflyx_plugin::LocationRef::new(key.to_string());
+        let api = self.app.plugins.api();
+        aflyx_plugin::skill_capabilities::grant_scope(
+            api.as_ref(),
+            &location,
+            skill_id,
+            content_hash,
+            scope,
+        )
+        .await
+        .map_err(|error| error.to_string())
+    }
+
+    async fn skill_capability_audit(
+        &self,
+        skill_id: &str,
+        content_hash: &str,
+        operation: &str,
+        outcome: &str,
+    ) -> Result<(), String> {
+        let key = self
+            .location
+            .as_deref()
+            .ok_or_else(|| "skill capability audit requires a Location".to_string())?;
+        let location = aflyx_plugin::LocationRef::new(key.to_string());
+        let api = self.app.plugins.api();
+        aflyx_plugin::skill_capabilities::audit(
+            api.as_ref(),
+            &location,
+            skill_id,
+            content_hash,
+            operation,
+            outcome,
+        )
+        .await
+        .map_err(|error| error.to_string())
     }
 
     async fn ask_form(&self, request: FormRequest) -> Result<FormResponse, String> {
