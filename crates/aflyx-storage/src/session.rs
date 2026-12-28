@@ -266,3 +266,62 @@ impl Database {
         })
     }
 }
+
+
+/// Durable namespace for session-scoped environment variables. Values are stored in the
+/// owner-only vendor SQLite database and never written to logs.
+const SESSION_ENVIRONMENT_PREFIX: &str = "aflyx/session-environment/";
+
+impl Database {
+    fn session_environment_key(session_id: &str) -> String {
+        format!("{SESSION_ENVIRONMENT_PREFIX}{session_id}")
+    }
+
+    pub fn session_environment_get(
+        &self,
+        session_id: &str,
+    ) -> anyhow::Result<Option<std::collections::HashMap<String, String>>> {
+        let Some(value) = self.kv_get(&Self::session_environment_key(session_id))? else {
+            return Ok(None);
+        };
+        Ok(Some(serde_json::from_value(value)?))
+    }
+
+    pub fn session_environment_set(
+        &self,
+        session_id: &str,
+        variables: &std::collections::HashMap<String, String>,
+    ) -> anyhow::Result<()> {
+        let value = serde_json::to_value(variables)?;
+        self.kv_set(&Self::session_environment_key(session_id), &value)
+    }
+
+    pub fn session_environment_remove(&self, session_id: &str) -> anyhow::Result<()> {
+        self.kv_remove(&Self::session_environment_key(session_id))
+    }
+}
+
+#[cfg(test)]
+mod session_environment_tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    #[test]
+    fn session_environment_is_durable_and_isolated_by_session() {
+        let db = Database::memory().unwrap();
+        let first = HashMap::from([
+            ("LANG".to_string(), "C.UTF-8".to_string()),
+            ("TOKEN".to_string(), "sensitive-value".to_string()),
+        ]);
+        let second = HashMap::from([("LANG".to_string(), "en_US.UTF-8".to_string())]);
+
+        db.session_environment_set("ses-first", &first).unwrap();
+        db.session_environment_set("ses-second", &second).unwrap();
+
+        assert_eq!(db.session_environment_get("ses-first").unwrap(), Some(first));
+        assert_eq!(db.session_environment_get("ses-second").unwrap(), Some(second));
+        db.session_environment_remove("ses-first").unwrap();
+        assert_eq!(db.session_environment_get("ses-first").unwrap(), None);
+        assert!(db.session_environment_get("ses-second").unwrap().is_some());
+    }
+}
