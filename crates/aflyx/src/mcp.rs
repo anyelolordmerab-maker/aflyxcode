@@ -115,13 +115,7 @@ impl AflyxMcp {
             Err(error) => return format!("ERROR: {error}"),
         };
         let operations = aflyx_core::plugins::operations(&location.location);
-        let entries = operations.into_iter().map(|operation| match operation {
-            aflyx_plugin::Operation::Add { target, options, .. } =>
-                serde_json::json!({"operation":"add","target":target,"options":options}),
-            aflyx_plugin::Operation::Remove { target } =>
-                serde_json::json!({"operation":"remove","target":target}),
-        }).collect::<Vec<_>>();
-        serde_json::to_string(&entries).unwrap_or_else(|_| "[]".into())
+        serde_json::to_string(&operations).unwrap_or_else(|_| "[]".into())
     }
 
     #[tool(description = "Run a previously approved and enabled workflow through the canonical AflyxCode runtime.")]
