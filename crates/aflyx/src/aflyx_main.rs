@@ -162,8 +162,8 @@ fn map_core_args(mut argv: Vec<String>) -> Vec<String> {
         let mapped = match alias {
             "workflows" => Some(vec!["workflow".to_string(), "list".to_string()]),
             "workflow-create" => Some(vec!["workflow".to_string(), "create".to_string()]),
-            "workflows-export" => Some(vec!["workflow".to_string(), "export".to_string()]),
-            "workflows-import" => Some(vec!["workflow".to_string(), "import".to_string()]),
+            "workflows-export" => Some(vec!["workflow".to_string(), "export-yaml".to_string()]),
+            "workflows-import" => Some(vec!["workflow".to_string(), "import-yaml".to_string()]),
             "workflow-validate" => Some(vec!["workflow".to_string(), "validate".to_string()]),
             "workflow-run" | "run-workflow" => {
                 Some(vec!["workflow".to_string(), "run".to_string()])
@@ -259,11 +259,11 @@ mod tests {
     fn legacy_workflow_bundle_aliases_use_vendor_workflow_commands() {
         assert_eq!(
             map_core_args(vec!["workflows-export".into()]),
-            vec!["workflow".to_string(), "export".to_string()]
+            vec!["workflow".to_string(), "export-yaml".to_string()]
         );
         assert_eq!(
             map_core_args(vec!["workflows-import".into(), "bundle.yaml".into()]),
-            vec!["workflow".to_string(), "import".to_string(), "bundle.yaml".to_string()]
+            vec!["workflow".to_string(), "import-yaml".to_string(), "bundle.yaml".to_string()]
         );
         assert!(!super::use_local_cli(&["workflows-export".into()]));
         assert!(!super::use_local_cli(&["workflows-import".into()]));
