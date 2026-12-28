@@ -54,6 +54,14 @@ jobs:
           save-if: true
           cache-on-failure: true
 
+      - name: Validate workflow YAML and PTY smoke script before expensive work
+        shell: bash
+        run: |
+          set -euo pipefail
+          ruby -e 'require "yaml"; ARGV.each { |path| YAML.parse_file(path); puts "#{path}: YAML syntax PASS" }' \
+            .github/workflows/elf-audit.yml .github/workflows/termux-tests.yml
+          PYTHONPYCACHEPREFIX="$RUNNER_TEMP/pycache" python3 -m py_compile .github/scripts/elf-pty-smoke.py
+
       - name: Record audited revision and start time
         shell: bash
         env:
