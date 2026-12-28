@@ -227,7 +227,7 @@ jobs:
               http_code=""
               for attempt in $(seq 1 30); do
                 http_code=$(curl -sS -o /tmp/aflyx-server-info.json -w "%{http_code}" \
-                  -H "Authorization: Bearer $password" "$url/api/info" || true)
+                  -u "aflyx:$password" "$url/api/info" || true)
                 [ "$http_code" = "200" ] && break
                 sleep 0.5
               done
