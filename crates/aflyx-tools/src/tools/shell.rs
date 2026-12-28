@@ -841,6 +841,12 @@ impl Tool for ShellTool {
         let machine = placed
             .as_ref()
             .and_then(|(_, target, _)| target.machine.clone());
+        let working_local = placed
+            .as_ref()
+            .is_none_or(|(_, _, working)| working.is_local());
+        if input.stdin.is_some() && (machine.is_some() || !working_local) {
+            return Err(ToolError::new("shell stdin is supported only for local commands"));
+        }
         let shell = match &machine {
             Some(machine) => machine.shell(),
             None => Self::compatible_shell(&ctx),
@@ -932,12 +938,6 @@ impl Tool for ShellTool {
             fields.push(("background", json!(true)));
         }
         let metadata = meta(fields);
-        let working_local = placed
-            .as_ref()
-            .is_none_or(|(_, _, working)| working.is_local());
-        if input.stdin.is_some() && (machine.is_some() || !working_local) {
-            return Err(ToolError::new("shell stdin is supported only for local commands"));
-        }
         // Project sandbox policy: when the worktree has `.aflyx/policy.json`, every local
         // shell command is wrapped with the rootless fail-closed sandbox (workspace
         // confinement, allowlist, minimal environment and available kernel isolation).
