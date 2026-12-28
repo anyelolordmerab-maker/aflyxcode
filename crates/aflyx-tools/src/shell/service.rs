@@ -1646,7 +1646,10 @@ mod tests {
             command: command.into(),
             cwd: cwd.to_string_lossy().into_owned(),
             timeout,
-            shell: "/bin/sh".into(),
+            shell: crate::util::which("sh", None)
+                .unwrap_or_else(|| PathBuf::from("/bin/sh"))
+                .to_string_lossy()
+                .into_owned(),
             env: std::env::vars().collect(),
         }
     }
