@@ -357,6 +357,15 @@ pub struct LegacySessionInspectionReport {
     pub permission_rows: u64,
     pub instruction_rows: u64,
     pub environment_rows: u64,
+    pub orphan_inbox_rows: u64,
+    pub orphan_form_rows: u64,
+    pub orphan_permission_rows: u64,
+    pub orphan_instruction_rows: u64,
+    pub orphan_environment_rows: u64,
+    pub malformed_inbox_json: u64,
+    pub malformed_form_json: u64,
+    pub malformed_permission_json: u64,
+    pub malformed_environment_json: u64,
 }
 
 /// Inspect legacy session data without changing either database.
@@ -442,6 +451,33 @@ pub fn inspect_legacy_sessions(
             0
         };
         let auxiliary = |table: &str| count(table);
+        let orphan_auxiliary = |table: &str| -> rusqlite::Result<u64> {
+            if !has_table(table)? || !has_table("sessions")? {
+                return Ok(0);
+            }
+            let sql = format!(
+                "SELECT COUNT(*) FROM aflyx_legacy_source.\\"{table}\\" t
+                 LEFT JOIN aflyx_legacy_source.sessions s ON s.id = t.session_id
+                 WHERE s.id IS NULL"
+            );
+            Ok(connection.query_row(&sql, [], |row| row.get::<_, i64>(0))?.max(0) as u64)
+        };
+        let malformed_json = |table: &str, column: &str| -> rusqlite::Result<u64> {
+            if !has_table(table)? {
+                return Ok(0);
+            }
+            let sql = format!("SELECT \\"{column}\\" FROM aflyx_legacy_source.\\"{table}\\"");
+            let mut statement = connection.prepare(&sql)?;
+            let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
+            let mut malformed = 0u64;
+            for row in rows {
+                let value = row?;
+                if serde_json::from_str::<serde_json::Value>(&value).is_err() {
+                    malformed = malformed.saturating_add(1);
+                }
+            }
+            Ok(malformed)
+        };
         Ok(LegacySessionInspectionReport {
             source: source_key.clone(),
             sessions,
@@ -460,6 +496,15 @@ pub fn inspect_legacy_sessions(
             permission_rows: auxiliary("session_permissions")?,
             instruction_rows: auxiliary("session_instructions")?,
             environment_rows: auxiliary("session_environment")?,
+            orphan_inbox_rows: orphan_auxiliary("session_inbox")?,
+            orphan_form_rows: orphan_auxiliary("session_forms")?,
+            orphan_permission_rows: orphan_auxiliary("session_permissions")?,
+            orphan_instruction_rows: orphan_auxiliary("session_instructions")?,
+            orphan_environment_rows: orphan_auxiliary("session_environment")?,
+            malformed_inbox_json: malformed_json("session_inbox", "payload")?,
+            malformed_form_json: malformed_json("session_forms", "payload")?,
+            malformed_permission_json: malformed_json("session_permissions", "payload")?,
+            malformed_environment_json: malformed_json("session_environment", "value")?,
         })
     });
 
@@ -501,7 +546,11 @@ mod tests {
              INSERT INTO session_forms VALUES ('f1','s1','open','{}',20);
              INSERT INTO session_permissions VALUES ('p1','s1','pending','{}',20);
              INSERT INTO session_instructions VALUES ('s1','system','Be safe',20);
-             INSERT INTO session_environment VALUES ('s1','{}',20);",
+             INSERT INTO session_environment VALUES ('s1','{}',20), ('missing','not-json',21);
+             INSERT INTO session_inbox VALUES ('i-orphan','missing','pending','not-json',21);
+             INSERT INTO session_forms VALUES ('f-orphan','missing','open','not-json',21);
+             INSERT INTO session_permissions VALUES ('p-orphan','missing','pending','not-json',21);
+             INSERT INTO session_instructions VALUES ('missing','orphan','x',21);",
         ).unwrap();
         drop(source_db);
 
@@ -521,7 +570,16 @@ mod tests {
         assert_eq!(report.form_rows, 1);
         assert_eq!(report.permission_rows, 1);
         assert_eq!(report.instruction_rows, 1);
-        assert_eq!(report.environment_rows, 1);
+        assert_eq!(report.environment_rows, 2);
+        assert_eq!(report.orphan_inbox_rows, 1);
+        assert_eq!(report.orphan_form_rows, 0);
+        assert_eq!(report.orphan_permission_rows, 0);
+        assert_eq!(report.orphan_instruction_rows, 1);
+        assert_eq!(report.orphan_environment_rows, 1);
+        assert_eq!(report.malformed_inbox_json, 1);
+        assert_eq!(report.malformed_form_json, 0);
+        assert_eq!(report.malformed_permission_json, 0);
+        assert_eq!(report.malformed_environment_json, 1);
 
         let source_db = rusqlite::Connection::open(&source).unwrap();
         let remaining: i64 = source_db.query_row("SELECT COUNT(*) FROM messages", [], |row| row.get(0)).unwrap();
