@@ -703,3 +703,8 @@ Pendiente: un lock durable compartido por procesos para invocaciones manuales co
 ## B0.15 — Auditoría exhaustiva de capacidades legacy
 
 La matriz completa de módulos y decisiones vendor-first está en [B0_LEGACY_CAPABILITY_AUDIT.md](B0_LEGACY_CAPABILITY_AUDIT.md). Identifica explícitamente los gaps restantes: SCL runtime wiring, MCP OAuth/trust, hooks.json compatibility, external secret providers, agent pool/strategies, Rust Code Mode, API routes exclusivas, filesystem MCP TOCTOU y retirada de consumidores legacy. No se declara paridad por similitud de nombres.
+
+
+## B0.16 — Secret providers externos
+
+Se portaron Bitwarden CLI, 1Password CLI y secret-tool al resolver canónico `aflyx-orchestration::secrets`. Cada fuente usa argumentos fijos (sin shell), valida referencias, hereda solo variables necesarias, limita el proceso a 10 s y la salida a 64 KiB, no incluye stderr ni secretos en errores y mantiene caché en memoria de 30 s. La resolución se mueve a `spawn_blocking` para no bloquear workers async. No se persisten valores secretos; la redacción del workflow se aplica al resultado y a errores/salidas.
