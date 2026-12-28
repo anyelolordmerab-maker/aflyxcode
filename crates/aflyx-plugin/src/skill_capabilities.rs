@@ -180,15 +180,20 @@ pub fn frontmatter(text: &str) -> Result<&str, ApiError> {
     Ok(&text[..end])
 }
 
-/// Returns the signed content, excluding only signature metadata lines.
+/// Returns the signed content, excluding only top-level signature metadata in YAML frontmatter.
+/// Body text with the same labels remains signed; a document cannot hide arbitrary instructions
+/// from its signature by placing metadata-looking lines after the closing delimiter.
 pub fn signature_payload(text: &str) -> String {
-    text.lines()
-        .filter(|line| {
-            let line = line.trim_start();
-            !line.starts_with("signature:") && !line.starts_with("public_key:")
-        })
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let Ok(yaml) = frontmatter(text) else {
+        return text.to_string();
+    };
+    let signed_yaml = yaml
+        .lines()
+        .filter(|line| !line.starts_with("signature:") && !line.starts_with("public_key:"))
         .collect::<Vec<_>>()
-        .join("\n")
+        .join("\n");
+    format!("{signed_yaml}{}", &text[yaml.len()..])
 }
 
 /// Verifies optional Ed25519 frontmatter metadata. A partial signature pair is invalid.
@@ -906,6 +911,19 @@ mod tests {
         assert!(!valid_scope("*"));
         assert!(!valid_scope("skill:demo:*"));
         assert!(!valid_scope("skill:demo:tool:*"));
+    }
+
+    #[test]
+    fn signature_payload_only_excludes_frontmatter_metadata() {
+        let document = concat!(
+            "---\\nname: demo\\nsignature: deadbeef\\npublic_key: cafebabe\\n",
+            "---\\n# Body\\nsignature: this is content\\npublic_key: also content\\n"
+        );
+        let payload = signature_payload(document);
+        assert!(!payload.contains("signature: deadbeef"));
+        assert!(!payload.contains("public_key: cafebabe"));
+        assert!(payload.contains("signature: this is content"));
+        assert!(payload.contains("public_key: also content"));
     }
 
 }
