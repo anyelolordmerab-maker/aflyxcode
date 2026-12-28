@@ -13,6 +13,8 @@ use aflyx_util::Global;
 pub struct Runtime {
     pub app: Arc<App>,
     pub runner: Arc<aflyx_core::runner::Engine>,
+    /// The one backend Engine for this process. All protocol adapters share this instance.
+    backend: tokio::sync::OnceCell<Arc<aflyx_backend::Engine>>,
 }
 
 /// Open the channel database and construct the core runtime + session runner.
@@ -35,7 +37,7 @@ pub fn build_with_database(
     let app = App::new(global.clone(), db, aflyx_util::version::VERSION);
     let services = aflyx_core::services::default_services(&app);
     let runner = aflyx_core::runner::Engine::new(app.clone(), &services);
-    Ok(Runtime { app, runner })
+    Ok(Runtime { app, runner, backend: tokio::sync::OnceCell::new() })
 }
 
 /// Construct the canonical backend engine for non-HTTP adapters such as MCP STDIO.
@@ -43,10 +45,12 @@ pub fn build_with_database(
 /// This uses the exact App and runner owned by Runtime. It does not open another database,
 /// construct another runner, or start a second server.
 pub async fn backend(runtime: &Runtime) -> Arc<aflyx_backend::Engine> {
-    let engine = aflyx_backend::build_engine(runtime.app.clone(), Some(runtime.runner.clone()));
-    aflyx_backend::initialize(&engine, &aflyx_server::ServerOptions::default()).await;
-    aflyx_backend::start_background_services(&engine);
-    engine
+    runtime.backend.get_or_init(|| async {
+        let engine = aflyx_backend::build_engine(runtime.app.clone(), Some(runtime.runner.clone()));
+        aflyx_backend::initialize(&engine, &aflyx_server::ServerOptions::default()).await;
+        aflyx_backend::start_background_services(&engine);
+        engine
+    }).await.clone()
 }
 
 /// Start the canonical server over this runtime. All HTTP/API adapters must be mounted by the
@@ -58,12 +62,9 @@ pub async fn serve(
     aflyx_server::RunningServer,
     Arc<aflyx_backend::Engine>,
 )> {
-    aflyx_backend::start(
-        runtime.app.clone(),
-        Some(runtime.runner.clone()),
-        options,
-    )
-    .await
+    let engine = backend(runtime).await;
+    let server = aflyx_backend::serve_engine(engine.clone(), options).await?;
+    Ok((server, engine))
 }
 
 /// Shut down process-owned plugin and model transports after the server has stopped accepting
