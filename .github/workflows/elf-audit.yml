@@ -1,6 +1,6 @@
 name: elf-functional-audit
 
-# Solo ejecución manual: no consume minutos durante pushes ni sincronizaciones de PR.
+# Manual o al señalar explícitamente B0 listo; nunca por push ni sincronización de PR.
 on:
   # Único disparo automático: señal explícita de que B0 está listo para revisión.
   # Los pushes y synchronize del PR no consumen minutos.
