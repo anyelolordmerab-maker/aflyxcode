@@ -197,13 +197,13 @@ jobs:
             -v "$PWD/dist:/audit:ro" \
             -v "$RUNNER_TEMP/aflyx-termux-results:/results" \
             -e HOME=/tmp/aflyx-home \
-            -e XDG_CONFIG_HOME=/tmp/aflyx-config \
-            -e XDG_DATA_HOME=/tmp/aflyx-data \
-            -e XDG_CACHE_HOME=/tmp/aflyx-cache \
             "$TERMUX_IMAGE" \
             sh -lc '
               set -eu
               export LD_LIBRARY_PATH="$PREFIX/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+              export XDG_CONFIG_HOME=/tmp/aflyx-config
+              export XDG_DATA_HOME=/tmp/aflyx-data
+              export XDG_CACHE_HOME=/tmp/aflyx-cache
               mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME"
               test -x /system/bin/linker64
               test -s /system/lib64/libc.so
