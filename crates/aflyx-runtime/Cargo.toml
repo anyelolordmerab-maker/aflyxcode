@@ -12,6 +12,7 @@ aflyx-core = { path = "../aflyx-core" }
 aflyx-server = { path = "../aflyx-server" }
 aflyx-backend = { path = "../aflyx-backend" }
 anyhow.workspace = true
+tokio.workspace = true
 
 [lints]
 workspace = true
