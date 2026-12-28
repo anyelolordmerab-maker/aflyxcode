@@ -36,9 +36,11 @@ pub fn export_yaml(db: &Database) -> anyhow::Result<String> {
     );
     let mut workflows = Vec::with_capacity(rows.len());
     for row in rows {
-        workflows.push(WorkflowSpec::parse(&row.spec).map_err(|error| {
+        let mut spec = WorkflowSpec::parse(&row.spec).map_err(|error| {
             anyhow::anyhow!("stored workflow {} is invalid: {error}", row.id)
-        })?);
+        })?;
+        spec.enabled = row.enabled;
+        workflows.push(spec);
     }
     serde_yaml::to_string(&WorkflowBundleV2 {
         version: 2,
@@ -72,6 +74,15 @@ pub fn import_yaml(
     );
 
     let existing = list_workflows(db)?;
+    let mut known = existing
+        .into_iter()
+        .map(|workflow| {
+            (
+                (workflow.directory, spec_hash(&workflow.spec)),
+                workflow.id,
+            )
+        })
+        .collect::<std::collections::HashMap<_, _>>();
     let mut imported = Vec::with_capacity(bundle.workflows.len());
     for (index, raw) in bundle.workflows.into_iter().enumerate() {
         let mut spec: WorkflowSpec = serde_yaml::from_value(raw)
@@ -81,14 +92,13 @@ pub fn import_yaml(
             .map_err(|error| anyhow::anyhow!("workflows[{index}] failed validation: {error}"))?;
         let serialized = serde_json::to_string(&spec)?;
         let hash = spec_hash(&serialized);
-        if let Some(previous) = existing
-            .iter()
-            .find(|workflow| workflow.directory == directory && spec_hash(&workflow.spec) == hash)
-        {
-            imported.push(previous.id.clone());
+        let key = (directory.to_string(), hash);
+        if let Some(previous_id) = known.get(&key) {
+            imported.push(previous_id.clone());
             continue;
         }
         let created = create_workflow(db, &serialized, false, directory)?;
+        known.insert(key, created.id.clone());
         imported.push(created.id);
     }
     Ok(imported)
@@ -159,7 +169,7 @@ workflows:
             &get_workflow(&db, &ids[0]).unwrap().unwrap().spec,
         )
         .unwrap();
-        assert_eq!(spec.vars.get("greeting").and_then(YamlValue::as_str), None);
+        assert_eq!(spec.vars.get("greeting").and_then(serde_json::Value::as_str), None);
         let imported_again = database();
         assert_eq!(
             import_yaml(&imported_again, &exported, "/workspace").unwrap().len(),
