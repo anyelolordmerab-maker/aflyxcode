@@ -1552,6 +1552,14 @@ mod tests {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&scratch, std::fs::Permissions::from_mode(0o700)).unwrap();
         }
+        std::fs::create_dir_all(root.join(".aflyx")).unwrap();
+        let mut policy = serde_json::to_value(SandboxConfig::default()).unwrap();
+        policy["allowCommands"] = serde_json::json!(["sh"]);
+        std::fs::write(
+            root.join(".aflyx/policy.json"),
+            serde_json::to_vec(&policy).unwrap(),
+        )
+        .unwrap();
         let request = ExecRequest {
             workspace: root.clone(),
             scratch,
