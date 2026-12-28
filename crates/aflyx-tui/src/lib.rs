@@ -397,9 +397,6 @@ mod title_tests {
 
     #[test]
     fn plugin_terminal_title_uses_aflyxcode_product_identity() {
-        assert_eq!(
-            plugin_terminal_title("example"),
-            "AflyxCode | example"
-        );
+        assert_eq!(plugin_terminal_title("example"), "AflyxCode | example");
     }
 }
