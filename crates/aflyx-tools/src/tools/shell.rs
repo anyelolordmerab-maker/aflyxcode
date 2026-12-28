@@ -58,6 +58,7 @@ pub fn description_for(shell: Option<&str>, code_mode: bool) -> String {
         [
             "Quote file paths containing spaces or special characters.",
             "Prefer dedicated tools over shell commands when possible.",
+            "Optional stdin is piped separately and is not placed in the command line.",
             "When output is large, the full result is saved to a file and a truncated preview is returned.",
             "Rely on automatic truncation unless filtering the output is more useful.",
         ]
@@ -280,6 +281,7 @@ struct Input {
     workdir: Option<String>,
     timeout: Option<u64>,
     background: Option<bool>,
+    stdin: Option<String>,
 }
 
 /// Appends `dirname(rg)` to the `PATH` variable, whatever its case, with the platform's delimiter.
@@ -772,6 +774,14 @@ impl Tool for ShellTool {
 
     async fn execute(&self, input: Value, ctx: ToolContext) -> Result<ToolResult, ToolError> {
         let input: Input = decode(input)?;
+        if let Some(stdin) = input.stdin.as_ref() {
+            if stdin.len() > MAX_STDIN_BYTES {
+                return Err(ToolError::new("shell stdin exceeds the 1 MiB limit"));
+            }
+            if input.background == Some(true) {
+                return Err(ToolError::new("shell stdin is not supported for background commands"));
+            }
+        }
         // Listens for the user's stop for the whole call, starting before the command does, so a stop always reaches
         // this tool instead of interrupting it, even while the command starts.
         let listener = ctx.stop.listen();
@@ -924,6 +934,9 @@ impl Tool for ShellTool {
         let working_local = placed
             .as_ref()
             .is_none_or(|(_, _, working)| working.is_local());
+        if input.stdin.is_some() && (machine.is_some() || !working_local) {
+            return Err(ToolError::new("shell stdin is supported only for local commands"));
+        }
         // Project sandbox policy: when the worktree has `.aflyx/policy.json`, every local
         // shell command is wrapped with the rootless fail-closed sandbox (workspace
         // confinement, allowlist, minimal environment and available kernel isolation).
@@ -990,7 +1003,16 @@ impl Tool for ShellTool {
                     )
                     .await
             }
-            None => self.service.create(&invocation, metadata, &placement).await,
+            None => {
+                self.service
+                    .create_with_stdin(
+                        &invocation,
+                        metadata,
+                        &placement,
+                        input.stdin.as_deref(),
+                    )
+                    .await
+            },
         };
         let info =
             created.map_err(|m| ToolError::with_cause(leaf.clone(), ErrorCause::Error(m)))?;
