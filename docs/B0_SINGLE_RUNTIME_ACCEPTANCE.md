@@ -52,7 +52,7 @@ The current branch has:
 - unattended shell hardening in the vendor automation executor: nine-variable host allowlist plus `CI=1`, five-minute timeout, ShellService process-tree termination, per-runtime serialization, row revalidation after lock acquisition and pause-on-failure.
 - YAML workflow bundles are imported/exported by the vendor WorkflowSpec domain (legacy v1 and vendor v2), with deduplication and no automatic enable/approval.
 
-The outbound MCP client is not an inbound MCP server. Reusing its manager as though it supplied the server role would be incorrect. MCP filesystem confinement is improved, but per-session authorization and TOCTOU-safe descriptor-relative access remain open security acceptance items.
+The outbound MCP client is not an inbound MCP server. Reusing its manager as though it supplied the server role would be incorrect. MCP filesystem reads/listing now use verified handles or stable Unix descriptors; explicit per-session authorization and Android physical verification remain open security acceptance items.
 
 ## 5. Required inbound MCP target
 
@@ -72,7 +72,7 @@ The product's canonical server and MCP adapter must have an explicit lifecycle o
 ## 5.1 Remaining security and migration gates
 
 - Session environment values are durable in the owner-restricted vendor SQLite database, but are not cryptographically encrypted. They do not yet satisfy the encrypted-vault requirement.
-- MCP filesystem access is confined to the resolved Location, but per-session authorization and descriptor-relative TOCTOU protection remain open.
+- MCP filesystem access is confined to the resolved Location and uses handle/descriptor identity checks; explicit per-session authorization and Android physical verification remain open.
 - The unattended shell lock is per runtime instance. A durable cross-process lock for manual invocations remains open; the vendor leader lease covers scheduled automation loops.
 - Session/message records and auxiliary forms/permission history without a proven vendor semantic equivalent remain archived rather than being converted into executable history or permanent grants.
 - Legacy automation guarantees have been integrated into the vendor shell executor where safe; the old executor must not remain as a second execution authority.
