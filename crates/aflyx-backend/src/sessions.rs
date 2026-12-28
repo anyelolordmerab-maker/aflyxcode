@@ -274,8 +274,6 @@ impl Engine {
             self.app.jobs.cancel_session(id);
             self.app.model_transport.close(id);
             let children = store::children(&self.app.db, id).map_err(defect)?;
-            self.app.db.session_environment_remove(id).map_err(defect)?;
-            self.app.environments.lock().remove(id);
             let location = self.session(id)?.location;
             self.app
                 .bus
@@ -283,6 +281,8 @@ impl Engine {
                     session_id: id.into(),
                 })
                 .map_err(|e| defect_chain(e))?;
+            self.app.db.session_environment_remove(id).map_err(defect)?;
+            self.app.environments.lock().remove(id);
             // Forms and permission requests left behind are settled at the session's location (#68080).
             self.app.settle_interactions(id, Some(location));
             store::remove_aggregate(&self.app.db, id).map_err(defect)?;
