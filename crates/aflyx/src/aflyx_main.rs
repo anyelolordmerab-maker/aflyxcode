@@ -104,9 +104,9 @@ fn use_local_cli(argv: &[String]) -> bool {
         return matches!(
             cmd,
             "new" | "port" | "reverse" | "diff" | "settings" | "checkpoint" | "lsp" | "agent"
-                | "plugins" | "skills" | "status" | "capabilities"
+                | "skills" | "status" | "capabilities"
                 | "approve" | "mcp-tools" | "mcp-call" | "events" | "providers"
-                | "connect" | "pair" | "completions" | "code" | "post" | "auth"
+                | "pair" | "completions" | "code" | "post"
         );
     }
     if cmd == "tui" && std::env::var_os("AFLYX_LEGACY_TUI").is_some() {
@@ -114,9 +114,9 @@ fn use_local_cli(argv: &[String]) -> bool {
     }
     match cmd {
         "new" | "port" | "reverse" | "diff" | "settings" | "checkpoint" | "lsp" | "agent"
-        | "plugins" | "skills" | "status" | "capabilities"
+        | "skills" | "status" | "capabilities"
         | "approve" | "mcp-tools" | "mcp-call" | "events" | "providers"
-        | "connect" | "pair" | "completions" | "code" | "post" | "auth" => true,
+        | "pair" | "completions" | "code" | "post" => true,
         "models" | "stats" => argv.iter().any(|a| a == "--json"),
         "tui" => false,
         _ => false,
@@ -171,6 +171,8 @@ fn map_core_args(mut argv: Vec<String>) -> Vec<String> {
             "disable" => Some(vec!["workflow".to_string(), "disable".to_string()]),
             // The old ACP server only echoed prompts; route the alias to the real vendor ACP adapter.
             "acp-server" => Some(vec!["acp".to_string()]),
+            "plugins" => Some(vec!["plugin".to_string()]),
+            "connect" => Some(vec!["auth".to_string(), "login".to_string()]),
             "runs" => Some(vec!["workflow".to_string(), "runs".to_string()]),
             _ => None,
         };
@@ -209,12 +211,12 @@ mod tests {
 
     #[test]
     fn legacy_migration_command_and_help_use_the_vendor_cli() {
-        assert!(!use_local_cli(&[
+        assert!(!super::use_local_cli(&[
             "migrate".into(),
             "legacy".into(),
             "/data/legacy.sqlite".into(),
         ]));
-        assert!(!use_local_cli(&[
+        assert!(!super::use_local_cli(&[
             "migrate".into(),
             "legacy".into(),
             "--help".into(),
@@ -265,6 +267,20 @@ mod tests {
         );
         assert!(!super::use_local_cli(&["workflows-export".into()]));
         assert!(!super::use_local_cli(&["workflows-import".into()]));
+    }
+
+    #[test]
+    fn legacy_plugin_and_auth_commands_use_vendor_cli() {
+        assert_eq!(
+            map_core_args(vec!["plugins".into(), "list".into()]),
+            vec!["plugin".to_string(), "list".to_string()]
+        );
+        assert_eq!(
+            map_core_args(vec!["connect".into(), "github".into()]),
+            vec!["auth".to_string(), "login".to_string(), "github".to_string()]
+        );
+        assert!(!super::use_local_cli(&["plugins".into()]));
+        assert!(!super::use_local_cli(&["auth".into(), "list".into()]));
     }
 
     #[test]
