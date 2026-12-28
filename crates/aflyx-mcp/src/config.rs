@@ -764,6 +764,12 @@ mod tests {
             encoded.get("aflyxCommunityPlugin").and_then(Value::as_str),
             Some("demo")
         );
+        assert_eq!(
+            encoded
+                .get("aflyxCommunityPluginManifestHash")
+                .and_then(Value::as_str),
+            Some("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+        );
     }
 
     #[test]
