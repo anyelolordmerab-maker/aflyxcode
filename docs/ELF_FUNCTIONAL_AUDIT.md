@@ -55,7 +55,7 @@ Estas pruebas se ejecutan en host en elf-audit.yml y, si el test harness cruza c
 - CARGO_BUILD_JOBS=2 y RUST_TEST_THREADS=2 limitan presión de CPU/memoria.
 - El NDK se instala sin descargar un Android system image completo.
 - Termux Docker ya aporta runtime Bionic; se evita el coste de descargar, convertir, montar y desmontar una segunda imagen.
-- La suite ARM64 completa permanece separada y secuencial; no se crea una matriz que multiplique builds.
+- La suite ARM64 completa permanece separada y secuencial; no se crea una matriz que multiplique builds. Los tests Shell resuelven sh desde PATH para no asumir /bin/sh, que Termux Docker no proporciona.
 - Los límites de tiempo y los artefactos if: always() facilitan el diagnóstico sin repetir runs.
 
 ## Interpretación y límites obligatorios
