@@ -287,6 +287,7 @@ mod tests {
     fn mcp_schema_fingerprint_is_stable_and_changes_with_contract() {
         let mut info = McpToolInfo {
             server: "trusted-server".into(),
+            server_identity: "trusted-server-config-v1".into(),
             name: "read_file".into(),
             description: Some("Read a file".into()),
             input_schema: Some(json!({
@@ -299,6 +300,9 @@ mod tests {
         };
         let original = schema_fingerprint(&info);
         assert_eq!(original, schema_fingerprint(&info));
+        let mut changed_server = info.clone();
+        changed_server.server_identity = "updated-server-config".into();
+        assert_ne!(original, schema_fingerprint(&changed_server));
         info.input_schema = Some(json!({
             "type": "object",
             "properties": {
@@ -319,6 +323,7 @@ mod tests {
         assert_eq!(derive_output(Some(json!(1)), "x", false), json!(1));
         let tool = McpTool::new(McpToolInfo {
             server: "s".into(),
+            server_identity: "s-config-v1".into(),
             name: "t".into(),
             description: None,
             input_schema: None,
