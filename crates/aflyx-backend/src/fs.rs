@@ -277,6 +277,18 @@ mod confinement_tests {
         assert!(read_confined_text(root.path(), "safe.txt", 3).is_err());
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn confined_text_read_rejects_symlink_escape() {
+        use std::os::unix::fs::symlink;
+
+        let root = tempdir().unwrap();
+        let outside = tempdir().unwrap();
+        std::fs::write(outside.path().join("secret.txt"), "not for MCP").unwrap();
+        symlink(outside.path().join("secret.txt"), root.path().join("escape.txt")).unwrap();
+        assert!(read_confined_text(root.path(), "escape.txt", 1024).is_err());
+    }
+
     #[test]
     fn directory_listing_rejects_parent_traversal() {
         let root = tempdir().unwrap();
