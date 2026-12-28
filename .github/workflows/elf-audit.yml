@@ -74,17 +74,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # Una invocación Cargo y un solo runner: comparte compilaciones entre
-          # CLI/TUI/runtime/server/tools/MCP/plugins/orchestration.
-          timeout -k 15s 75m cargo test --locked --all-targets \
-            -p aflyx-cli \
-            -p aflyx-tui \
-            -p aflyx-runtime \
-            -p aflyx-server \
-            -p aflyx-tools \
-            -p aflyx-mcp \
-            -p aflyx-plugin \
-            -p aflyx-orchestration
+          # Prueba todos los paquetes del workspace excepto el paquete raíz
+          # legacy "aflyx". Una invocación evita recompilar dependencias en jobs.
+          started=$SECONDS
+          set -o pipefail
+          timeout -k 15s 75m cargo test --locked --workspace --exclude aflyx --all-targets 2>&1 | tee dist/host-test.log
+          echo "- Host test suite seconds: $((SECONDS-started))" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Install pinned Android NDK and API 28 Bionic system image
         uses: android-actions/setup-android@v3
@@ -112,8 +107,10 @@ jobs:
         run: |
           set -euo pipefail
           # No se compila el paquete raíz legacy ni aflyxd.
-          cargo build --locked --release -p aflyx-cli --bin aflyx_cli --target "$ANDROID_TARGET"
+          started=$SECONDS
+          cargo build --locked --release -p aflyx-cli --bin aflyx_cli --target "$ANDROID_TARGET" 2>&1 | tee dist/android-release-build.log
           install -D -m 0755 "target/$ANDROID_TARGET/release/aflyx_cli" dist/aflyx
+          echo "- Android release build seconds: $((SECONDS-started))" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Audit ELF headers, ABI, interpreter, dependencies and digest
         shell: bash
