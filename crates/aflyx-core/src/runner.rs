@@ -1274,6 +1274,7 @@ impl Engine {
             let _ = registry.add(Arc::new(aflyx_tools::tools::mcp::McpTool::new(
                 aflyx_tools::tools::mcp::McpToolInfo {
                     server: t.server.clone(),
+                    server_identity: t.server_identity.clone(),
                     name: t.name.clone(),
                     description: t.description.clone(),
                     input_schema: t.input_schema.clone(),
