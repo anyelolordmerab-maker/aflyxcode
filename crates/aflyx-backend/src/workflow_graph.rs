@@ -145,7 +145,13 @@ impl Engine {
         let effective_runtime = spec
             .max_runtime_seconds
             .min(sandbox.config().max_runtime_seconds);
-        let secret_values = secrets::resolve_secrets(&spec.secrets, &root)?;
+        let secret_refs = spec.secrets.clone();
+        let secret_root = root.clone();
+        let secret_values = tokio::task::spawn_blocking(move || {
+            secrets::resolve_secrets(&secret_refs, &secret_root)
+        })
+        .await
+        .map_err(|error| error.to_string())??;
         let graph = match &spec.graph {
             Some(graph) => graph.clone(),
             None => WorkflowGraph::from_actions(&spec.actions)?,
@@ -880,8 +886,14 @@ impl GraphRuntime<'_> {
                     )));
                 }
                 let spec = WorkflowSpec::parse(&target.spec).map_err(|e| gerr(e.to_string()))?;
-                let child_secrets = secrets::resolve_secrets(&spec.secrets, self.root)
-                    .map_err(|e| gerr(e.to_string()))?;
+                let secret_refs = spec.secrets.clone();
+                let secret_root = self.root.to_path_buf();
+                let child_secrets = tokio::task::spawn_blocking(move || {
+                    secrets::resolve_secrets(&secret_refs, &secret_root)
+                })
+                .await
+                .map_err(|error| gerr(error.to_string()))?
+                .map_err(gerr)?;
                 let child_graph = match &spec.graph {
                     Some(graph) => graph.clone(),
                     None => WorkflowGraph::from_actions(&spec.actions)
@@ -1493,8 +1505,14 @@ impl GraphRuntime<'_> {
                     ));
                 }
                 let spec = WorkflowSpec::parse(&target.spec).map_err(|e| gerr(e.to_string()))?;
-                let child_secrets = secrets::resolve_secrets(&spec.secrets, self.root)
-                    .map_err(|e| gerr(e.to_string()))?;
+                let secret_refs = spec.secrets.clone();
+                let secret_root = self.root.to_path_buf();
+                let child_secrets = tokio::task::spawn_blocking(move || {
+                    secrets::resolve_secrets(&secret_refs, &secret_root)
+                })
+                .await
+                .map_err(|error| gerr(error.to_string()))?
+                .map_err(gerr)?;
                 let child_graph = match &spec.graph {
                     Some(graph) => graph.clone(),
                     None => WorkflowGraph::from_actions(&spec.actions)
