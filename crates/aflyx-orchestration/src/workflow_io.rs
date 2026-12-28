@@ -77,6 +77,18 @@ pub fn import_yaml(
         "too many workflows in bundle (maximum {MAX_WORKFLOWS})"
     );
 
+    let mut prepared = Vec::with_capacity(bundle.workflows.len());
+    for (index, raw) in bundle.workflows.into_iter().enumerate() {
+        let mut spec: WorkflowSpec = serde_yaml::from_value(raw)
+            .map_err(|error| anyhow::anyhow!("workflows[{index}] is invalid: {error}"))?;
+        spec.enabled = false;
+        spec.validate()
+            .map_err(|error| anyhow::anyhow!("workflows[{index}] failed validation: {error}"))?;
+        let serialized = serde_json::to_string(&spec)?;
+        let hash = spec_hash(&serialized);
+        prepared.push((serialized, hash));
+    }
+
     let existing = list_workflows(db)?;
     let mut known = std::collections::HashMap::new();
     for workflow in existing {
@@ -89,15 +101,8 @@ pub fn import_yaml(
         };
         known.insert((workflow.directory, hash), workflow.id);
     }
-    let mut imported = Vec::with_capacity(bundle.workflows.len());
-    for (index, raw) in bundle.workflows.into_iter().enumerate() {
-        let mut spec: WorkflowSpec = serde_yaml::from_value(raw)
-            .map_err(|error| anyhow::anyhow!("workflows[{index}] is invalid: {error}"))?;
-        spec.enabled = false;
-        spec.validate()
-            .map_err(|error| anyhow::anyhow!("workflows[{index}] failed validation: {error}"))?;
-        let serialized = serde_json::to_string(&spec)?;
-        let hash = spec_hash(&serialized);
+    let mut imported = Vec::with_capacity(prepared.len());
+    for (serialized, hash) in prepared {
         let key = (directory.to_string(), hash);
         if let Some(previous_id) = known.get(&key) {
             imported.push(previous_id.clone());
