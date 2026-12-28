@@ -1244,7 +1244,8 @@ mod tests {
     #[test]
     fn fallback_is_honest_about_isolation_and_environment() {
         let dir = tempfile::tempdir().unwrap();
-        let config = SandboxConfig::default();
+        let mut config = SandboxConfig::default();
+        config.allow_commands = vec!["*".to_string()];
         let sandbox = sandbox_with_caps(dir.path(), config, no_caps());
         let wrapped = sandbox.wrap_shell("printf ok").unwrap();
         assert_eq!(wrapped.isolation, "workspace-confined");
@@ -1279,7 +1280,8 @@ mod tests {
     #[test]
     fn bwrap_wrapping_enforces_namespaces_env_and_network_policy() {
         let dir = tempfile::tempdir().unwrap();
-        let config = SandboxConfig::default();
+        let mut config = SandboxConfig::default();
+        config.allow_commands = vec!["*".to_string()];
         let mut caps = no_caps();
         caps.bwrap_path = Some("/usr/bin/bwrap".to_string());
         caps.effective = "bwrap".to_string();
@@ -1320,6 +1322,7 @@ mod tests {
         );
 
         let mut permissive = SandboxConfig::default();
+        permissive.allow_commands = vec!["*".to_string()];
         permissive.allow_network = true;
         let sandbox = sandbox_with_caps(dir.path(), permissive, sandbox.caps.clone());
         let wrapped = sandbox.wrap_shell("echo hi").unwrap();
@@ -1440,7 +1443,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = canonical_workspace(dir.path()).unwrap();
         std::fs::create_dir(root.join("sub")).unwrap();
-        let sandbox = sandbox_with_caps(dir.path(), SandboxConfig::default(), no_caps());
+        let mut config = SandboxConfig::default();
+        config.allow_commands = vec!["sh".to_string()];
+        let sandbox = sandbox_with_caps(dir.path(), config, no_caps());
         let sub = root.join("sub");
         let wrapped = sandbox
             .wrap_shell_at_env(
@@ -1503,7 +1508,9 @@ mod tests {
     fn wrap_program_env_preserves_terminal_markers() {
         let dir = tempfile::tempdir().unwrap();
         let root = canonical_workspace(dir.path()).unwrap();
-        let sandbox = sandbox_with_caps(dir.path(), SandboxConfig::default(), no_caps());
+        let mut config = SandboxConfig::default();
+        config.allow_commands = vec!["sh".to_string()];
+        let sandbox = sandbox_with_caps(dir.path(), config, no_caps());
         let wrapped = sandbox
             .wrap_program_env(
                 "sh",
@@ -1568,6 +1575,7 @@ mod tests {
         std::fs::create_dir_all(root.join(".aflyx")).unwrap();
         let mut policy = serde_json::to_value(SandboxConfig::default()).unwrap();
         policy["limits"]["maxOpenFiles"] = serde_json::json!(64);
+        policy["allowCommands"] = serde_json::json!(["sh"]);
         std::fs::write(
             root.join(".aflyx/policy.json"),
             serde_json::to_vec(&policy).unwrap(),
