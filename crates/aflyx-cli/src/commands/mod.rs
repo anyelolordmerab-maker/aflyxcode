@@ -4,6 +4,7 @@ pub(crate) mod auth;
 pub mod lsp;
 pub mod machine;
 pub mod mcp;
+pub mod migration;
 pub mod orchestration;
 pub mod plugin;
 pub mod review;
@@ -85,6 +86,7 @@ pub async fn dispatch(global: &Global, inv: &Invocation) -> anyhow::Result<i32> 
         "session delete" => session::delete(global, input).await,
         "session export" => session::export(global, input).await,
         "session import" => session::import(global, input).await,
+        "migrate legacy" => migration::legacy(global, input),
         "auth list" => auth::list(global, input).await,
         "auth login" | "login" => auth::login(global, input).await,
         "auth logout" => auth::logout(global, input).await,
