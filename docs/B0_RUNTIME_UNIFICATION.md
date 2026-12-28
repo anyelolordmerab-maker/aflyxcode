@@ -718,3 +718,19 @@ Se portaron Bitwarden CLI, 1Password CLI y secret-tool al resolver canónico `af
 ## B0.19 — Workflow YAML bundles en el dominio vendor
 
 La importación/exportación YAML ya no usa el Store ni el executor legacy. `aflyx-orchestration::workflow_io` acepta bundles v1 lineales legacy y v2 con `WorkflowSpec` completo, valida todos los specs antes de crear registros, normaliza estado efectivo a disabled/unapproved, canoniza el workspace y deduplica por spec+directory. La exportación produce v2 con DAG, variables y referencias de secretos. Los endpoints `/api/workflow/export-yaml` e `/api/workflow/import-yaml` y los comandos `workflow export-yaml`/`import-yaml` usan el mismo dominio vendor; los aliases `workflows-export/import` mantienen la semántica YAML y el import por stdin.
+
+
+## B0.20 — Auditoría interna profunda de seguridad y migración
+
+La revisión de implementación de sesiones, credenciales, MCP, SCL y `ext_compat` se amplía en [B0_DEEP_INTERNAL_AUDIT.md](B0_DEEP_INTERNAL_AUDIT.md). Los hallazgos que requieren trabajo de código son: 
+
+- `session_environment` y la tabla vendor de credenciales almacenan JSON sin cifrado de contenido; los permisos `0600` no son un vault.
+- El MCP STDIO ejecutado como proceso independiente construye su propio Runtime; no comparte automáticamente el Engine del servidor HTTP. Debe ser in-process o cliente autenticado del servidor.
+- Las herramientas MCP aún necesitan identidad/principal explícito y evaluación de Permission por herramienta, Location y sesión.
+- La firma SCL con clave incluida en el propio paquete no acredita identidad del publicador; la confianza efectiva actual es el hash y los scopes aprobados por Location.
+- El recorrido de hash SCL comprueba symlinks antes de volver a abrir rutas; debe migrarse a lectura desde handles con verificación de identidad para cerrar TOCTOU.
+- `ext_compat` todavía valida bearer legacy y opera sobre `state.store`; requiere migración endpoint por endpoint a Engine/NativeBackend y permisos vendor.
+- `tool_registrations` genera metadatos, pero aún no es una implementación de `Tool` conectada al Registry/Runner.
+- La importación actual no migra semánticamente sesiones/mensajes, inbox, media, relaciones de fork ni estados auxiliares sin equivalencia demostrada.
+
+Estos hallazgos no se resuelven con documentación ni con el archivo SQLite de recuperación. B0 permanece abierto; no se autoriza retirar legacy ni declarar paridad hasta completar las integraciones y sus pruebas de aceptación.
