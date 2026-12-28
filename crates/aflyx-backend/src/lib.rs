@@ -33,6 +33,17 @@ use std::sync::Arc;
 use aflyx_core::app::App;
 pub use engine::Engine;
 
+/// Build the backend Engine over the supplied canonical App/runner graph.
+///
+/// Used by the runtime composition root for non-HTTP adapters. The same initialization path
+/// is used by the HTTP server; callers must not construct Engine directly.
+pub fn build_engine(
+    app: Arc<App>,
+    runner: Option<Arc<aflyx_core::runner::Engine>>,
+) -> Arc<Engine> {
+    engine(app, runner)
+}
+
 fn engine(app: Arc<App>, runner: Option<Arc<aflyx_core::runner::Engine>>) -> Arc<Engine> {
     match runner {
         Some(r) => {
