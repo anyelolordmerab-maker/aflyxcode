@@ -27,22 +27,52 @@ pub async fn dispatch_created_workflow_run<B: NativeBackend + ?Sized>(
     session_id: Option<String>,
     directory: String,
 ) -> Result<Value, String> {
+    workflows::resume_run_lease(db, run_id)
+        .map_err(|error| format!("cannot acquire workflow run lease: {error}"))?
+        .then_some(())
+        .ok_or_else(|| "workflow run lease is missing or no longer owned by this run".to_string())?;
+
     backend.publish_event(
         "workflow.run.started",
         json!({ "id": run_id, "workflowId": workflow_id, "directory": directory }),
     );
 
-    match backend
+    let heartbeat_db = db.clone();
+    let heartbeat_run_id = run_id.to_string();
+    let heartbeat = tokio::spawn(async move {
+        let mut interval = tokio::time::interval(std::time::Duration::from_secs(20));
+        interval.tick().await;
+        loop {
+            interval.tick().await;
+            match workflows::heartbeat_run(&heartbeat_db, &heartbeat_run_id) {
+                Ok(true) => {}
+                Ok(false) => break,
+                Err(error) => {
+                    tracing::error!(workflow_run = %heartbeat_run_id, error = %error, "workflow lease heartbeat failed");
+                    break;
+                }
+            }
+        }
+    });
+
+    let execution = backend
         .execute_workflow(
             workflow_id.to_string(),
             run_id.to_string(),
             session_id,
             directory,
         )
-        .await
-    {
+        .await;
+    heartbeat.abort();
+
+    match execution {
         Ok(result) => {
             if let Ok(Some(approval)) = pending_approval(db, run_id) {
+                if !workflows::wait_for_approval(db, run_id).map_err(|error| error.to_string())? {
+                    let message = "workflow approval handoff lost its durable run lease".to_string();
+                    let _ = workflows::finish_run(db, run_id, false, None, Some(&message));
+                    return Err(message);
+                }
                 backend.publish_event(
                     "workflow.approval.requested",
                     json!({ "runId": run_id, "workflowId": workflow_id, "approval": approval }),
