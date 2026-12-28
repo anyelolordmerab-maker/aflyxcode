@@ -533,6 +533,7 @@ version = "2.4.6"
 dependencies = [
  "aflyx-backend",
  "aflyx-core",
+ "aflyx-orchestration",
  "aflyx-server",
  "aflyx-storage",
  "aflyx-util",
