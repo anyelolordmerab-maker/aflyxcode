@@ -723,3 +723,154 @@ mod tests {
     }
 
 }
+
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LegacySessionEnvironmentImportReport {
+    pub source: String,
+    pub environments_imported: u64,
+    pub invalid_rows: u64,
+    pub preserved_existing: u64,
+    pub already_imported: bool,
+}
+
+/// Imports legacy session environments into the vendor session-environment KV namespace.
+/// Existing vendor values win; malformed legacy JSON is counted and remains recoverable in the
+/// untouched source database and its row-preserving archive.
+pub fn import_legacy_session_environments(
+    destination: &Database,
+    source: &Path,
+) -> Result<LegacySessionEnvironmentImportReport> {
+    anyhow::ensure!(source.is_file(), "legacy database does not exist: {}", source.display());
+    let source = source.canonicalize()?;
+    if destination.path.exists() {
+        anyhow::ensure!(
+            source != destination.path.canonicalize()?,
+            "source and destination databases must differ"
+        );
+    }
+    let source_key = source.to_string_lossy().into_owned();
+    destination.with(|connection| {
+        connection.execute(
+            "ATTACH DATABASE ?1 AS aflyx_legacy_environments",
+            params![source_key],
+        )?;
+        Ok(())
+    })?;
+
+    let imported = destination.immediate(|connection| {
+        connection.execute_batch(
+            "CREATE TABLE IF NOT EXISTS aflyx_legacy_domain_imports (
+                source_path TEXT NOT NULL,
+                domain TEXT NOT NULL,
+                imported_at_ms INTEGER NOT NULL,
+                primary_count INTEGER NOT NULL,
+                relation_count INTEGER NOT NULL,
+                PRIMARY KEY(source_path, domain)
+            )",
+        )?;
+        let previous = connection.query_row(
+            "SELECT primary_count, relation_count FROM aflyx_legacy_domain_imports
+             WHERE source_path=?1 AND domain='session_environments'",
+            params![source_key],
+            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
+        ).optional()?;
+        if let Some((count, invalid)) = previous {
+            return Ok(LegacySessionEnvironmentImportReport {
+                source: source_key.clone(),
+                environments_imported: count.max(0) as u64,
+                invalid_rows: invalid.max(0) as u64,
+                preserved_existing: 0,
+                already_imported: true,
+            });
+        }
+
+        let exists: bool = connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM aflyx_legacy_environments.sqlite_master
+             WHERE type='table' AND name='session_environment')",
+            [],
+            |row| row.get(0),
+        )?;
+        if !exists {
+            connection.execute(
+                "INSERT INTO aflyx_legacy_domain_imports
+                 VALUES (?1,'session_environments',?2,0,0)",
+                params![source_key, aflyx_schema::id::now_ms() as i64],
+            )?;
+            return Ok(LegacySessionEnvironmentImportReport {
+                source: source_key.clone(),
+                environments_imported: 0,
+                invalid_rows: 0,
+                preserved_existing: 0,
+                already_imported: false,
+            });
+        }
+
+        let mut statement = connection.prepare(
+            "SELECT session_id, value, updated_at
+             FROM aflyx_legacy_environments.session_environment ORDER BY session_id",
+        )?;
+        let rows = statement.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, i64>(2)?,
+            ))
+        })?;
+        let mut imported_count = 0_u64;
+        let mut invalid_count = 0_u64;
+        let mut preserved_count = 0_u64;
+        for row in rows {
+            let (session_id, raw, updated_at) = row?;
+            let variables: std::collections::HashMap<String, String> =
+                match serde_json::from_str(&raw) {
+                    Ok(value) => value,
+                    Err(_) => {
+                        invalid_count += 1;
+                        continue;
+                    }
+                };
+            let key = format!("aflyx/session-environment/{session_id}");
+            let value = serde_json::to_string(&variables)?;
+            let updated_ms = updated_at.saturating_mul(1000);
+            let changed = connection.execute(
+                "INSERT INTO kv (key,value,time_created,time_updated)
+                 VALUES (?1,?2,?3,?3) ON CONFLICT(key) DO NOTHING",
+                params![key, value, updated_ms],
+            )?;
+            if changed == 1 {
+                imported_count += 1;
+            } else {
+                preserved_count += 1;
+            }
+        }
+        drop(statement);
+        connection.execute(
+            "INSERT INTO aflyx_legacy_domain_imports
+             VALUES (?1,'session_environments',?2,?3,?4)",
+            params![
+                source_key,
+                aflyx_schema::id::now_ms() as i64,
+                imported_count as i64,
+                invalid_count as i64
+            ],
+        )?;
+        Ok(LegacySessionEnvironmentImportReport {
+            source: source_key.clone(),
+            environments_imported: imported_count,
+            invalid_rows: invalid_count,
+            preserved_existing: preserved_count,
+            already_imported: false,
+        })
+    });
+
+    let detached = destination.with(|connection| {
+        connection.execute_batch("DETACH DATABASE aflyx_legacy_environments")?;
+        Ok(())
+    });
+    match (imported, detached) {
+        (Ok(report), Ok(())) => Ok(report),
+        (Err(error), _) => Err(error),
+        (Ok(_), Err(error)) => Err(error.into()),
+    }
+}
