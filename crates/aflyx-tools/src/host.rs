@@ -3,7 +3,7 @@
 //! unavailable, so integration can be incremental.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use aflyx_schema::{Metadata, ModelRef};
 use async_trait::async_trait;
@@ -753,6 +753,48 @@ pub trait ToolHost: Send + Sync {
     /// `Npm.which(pkg)` (may install the package).
     async fn npm_which(&self, _package: &str) -> Option<String> {
         None
+    }
+
+    // ---------------------------------------------------------------- verified skill capabilities
+    /// Re-hash a registered skill package and resolve one handler beneath its canonical root.
+    async fn skill_capability_resolve(
+        &self,
+        _root: &Path,
+        _expected_hash: &str,
+        _handler: &str,
+    ) -> Result<PathBuf, String> {
+        Err(unsupported("verified skill capabilities"))
+    }
+
+    /// Whether the exact skill content hash and capability scope are trusted in this Location.
+    async fn skill_capability_is_trusted(
+        &self,
+        _skill_id: &str,
+        _content_hash: &str,
+        _scope: &str,
+    ) -> Result<bool, String> {
+        Err(unsupported("verified skill capabilities"))
+    }
+
+    /// Persist one exact capability scope after a matching vendor Permission rule is saved.
+    async fn skill_capability_grant(
+        &self,
+        _skill_id: &str,
+        _content_hash: &str,
+        _scope: &str,
+    ) -> Result<(), String> {
+        Err(unsupported("verified skill capabilities"))
+    }
+
+    /// Append a redacted audit event to the Location-scoped plugin KV store.
+    async fn skill_capability_audit(
+        &self,
+        _skill_id: &str,
+        _content_hash: &str,
+        _operation: &str,
+        _outcome: &str,
+    ) -> Result<(), String> {
+        Err(unsupported("verified skill capabilities"))
     }
 
     // ---------------------------------------------------------------- file change notifications
