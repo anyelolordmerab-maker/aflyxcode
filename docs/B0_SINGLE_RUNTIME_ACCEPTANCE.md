@@ -97,3 +97,8 @@ B0 cannot be marked complete until the consolidated review demonstrates:
 - negative authorization, concurrency, cancellation and restart cases are covered by the final authorized validation.
 
 This document is an architecture gate, not a claim that the MCP migration or B0 implementation is complete.
+
+
+## 5.2 Auditoría de portabilidad legacy
+
+La lista exhaustiva de módulos y su disposición se mantiene en [B0_LEGACY_CAPABILITY_AUDIT.md](B0_LEGACY_CAPABILITY_AUDIT.md). Los gaps enumerados allí bloquean la aceptación B0; no se permite cerrar por mera documentación si el comportamiento sigue sin integrarse.
