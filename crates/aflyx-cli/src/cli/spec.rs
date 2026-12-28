@@ -1031,8 +1031,15 @@ fn orchestration_workflow_cmd() -> Cmd {
                 "import-yaml",
                 "Import a legacy or vendor YAML workflow bundle (always disabled and unapproved)",
                 vec![
-                    arg("file", "file", "YAML bundle path or - (defaults to stdin)", ArgMode::Optional),
-                    string("directory", "directory").desc("Workspace directory for imported workflows").p(),
+                    arg(
+                        "file",
+                        "file",
+                        "YAML bundle path or - (defaults to stdin)",
+                        ArgMode::Optional,
+                    ),
+                    string("directory", "directory")
+                        .desc("Workspace directory for imported workflows")
+                        .p(),
                 ],
             ),
         ],
