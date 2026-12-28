@@ -106,11 +106,21 @@ pub async fn start(
 ) -> anyhow::Result<(aflyx_server::RunningServer, Arc<Engine>)> {
     let engine = engine(app, runner);
     initialize(&engine, &opts).await;
-    let server =
-        aflyx_server::serve(engine.clone() as Arc<dyn aflyx_server::Backend>, opts).await?;
-    server.set_ready();
+    let server = serve_engine(engine.clone(), opts).await?;
     start_background_services(&engine);
     Ok((server, engine))
+}
+
+/// Bind HTTP over an already initialized canonical Engine. The composition root owns Engine
+/// construction and initialization; this function only attaches the HTTP transport.
+pub async fn serve_engine(
+    engine: Arc<Engine>,
+    opts: aflyx_server::ServerOptions,
+) -> anyhow::Result<aflyx_server::RunningServer> {
+    let server =
+        aflyx_server::serve(engine as Arc<dyn aflyx_server::Backend>, opts).await?;
+    server.set_ready();
+    Ok(server)
 }
 
 /// Installs the pinned `aflyx-pty` binary in the background when it is missing, so the managed service runs
