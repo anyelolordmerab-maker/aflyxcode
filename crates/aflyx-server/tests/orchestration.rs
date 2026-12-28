@@ -588,6 +588,60 @@ async fn memory_http_validation_fts_scope_expiry_and_supersede() {
 }
 
 #[tokio::test]
+async fn legacy_memory_routes_delegate_to_vendor_memory_domain() {
+    let h = harness(Some(PASSWORD));
+    let created = h
+        .req(
+            "POST",
+            "/v1/memory",
+            Some(json!({
+                "scope": "project",
+                "scope_id": "legacy-project",
+                "content": "legacy memory is stored by the vendor domain",
+                "kind": "fact",
+                "source": "user",
+                "confidence": 0.9
+            })),
+        )
+        .await;
+    assert_eq!(created.status, StatusCode::OK);
+    let id = created.json()["data"]["id"].as_str().unwrap().to_string();
+    assert_eq!(created.json()["data"]["stored"], true);
+    assert_eq!(created.json()["data"]["consent_required"], true);
+
+    let searched = h
+        .req(
+            "POST",
+            "/v1/memory/search",
+            Some(json!({
+                "scope": "project",
+                "scope_id": "legacy-project",
+                "query": "vendor domain",
+                "limit": 10
+            })),
+        )
+        .await;
+    assert_eq!(searched.status, StatusCode::OK);
+    assert_eq!(searched.json()["data"]["memories"][0]["id"], id);
+
+    let invalid = h
+        .req(
+            "POST",
+            "/v1/memory/search",
+            Some(json!({"scope": "project", "scope_id": "legacy-project", "limit": 0})),
+        )
+        .await;
+    assert_eq!(invalid.status, StatusCode::BAD_REQUEST);
+
+    let forgotten = h
+        .req("POST", &format!("/v1/memory/{id}/forget"), None)
+        .await;
+    assert_eq!(forgotten.status, StatusCode::OK);
+    assert_eq!(forgotten.json()["data"]["forgotten"], true);
+    assert_eq!(forgotten.json()["data"]["id"], id);
+}
+
+#[tokio::test]
 async fn cron_auth_and_legacy_experimental_routes_http() {
     let h = harness(Some(PASSWORD));
     let r = h.get("/api/cron/next?expression=*%20*%20*%20*%20*").await;
