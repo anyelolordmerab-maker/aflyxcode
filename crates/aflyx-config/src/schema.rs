@@ -2530,17 +2530,28 @@ mod community_plugin_tests {
             "type": "local",
             "command": ["node", "server.js"],
             "disabled": true,
-            "aflyxCommunityPlugin": "demo"
+            "aflyxCommunityPlugin": "demo",
+            "aflyxCommunityPluginManifestHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
         });
         let decoded = McpServer::decode(&input).unwrap();
         let McpServer::Local(local) = &decoded else {
             panic!("expected local MCP server");
         };
         assert_eq!(local.community_plugin.as_deref(), Some("demo"));
+        assert_eq!(
+            local.community_plugin_manifest_hash.as_deref(),
+            Some("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+        );
         let output = serde_json::to_value(decoded).unwrap();
         assert_eq!(
             output.get("aflyxCommunityPlugin").and_then(Value::as_str),
             Some("demo")
+        );
+        assert_eq!(
+            output
+                .get("aflyxCommunityPluginManifestHash")
+                .and_then(Value::as_str),
+            Some("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
         );
     }
 }
