@@ -27,10 +27,10 @@ Do not bind this version to `0.0.0.0` or publish it through a public tunnel for 
 
 ## Local runtime v0.6
 
-- Workflows stay disabled until a separate approval call. Manual run and scheduler both require approved+enabled state. A SQLite global runtime lock permits only one local automation run at a time across the legacy scheduler, local workflows, server and MCP child processes. Stale locks are recovered after the configured runtime plus a safety margin.
-- Process execution uses direct argv and an executable-name allowlist; never accept shell fragments. This is not a kernel sandbox.
-- MCP stdio is a local child-process integration, not a network endpoint. It exposes workspace-bounded read/list and the ability to trigger workflows that have already received explicit approval in AflyxCode; it cannot execute arbitrary process commands directly.
-- Termux API access is disabled unless each command is explicitly listed in `allowed_termux_commands`. Do not add SMS, call log, contacts, location, microphone, camera, or other sensitive device APIs to a generic agent allowlist.
+- Legacy local_automation workflows stay disabled until a separate approval call and use a SQLite global runtime_lock for that legacy execution path. This lock does not cover vendor workflows::start_run() or the separate Runtime created by aflyxd mcp; vendor runs still need a durable per-workflow lock.
+- Legacy local_automation uses direct argv and RuntimePolicy executable allowlists. Vendor workflow execution uses aflyx-sandbox and .aflyx/policy.json; when no policy exists, allowCommands defaults to ["*"], which permits all structured executables and shell. Workspace profile can degrade to workspace-confined execution without kernel isolation; that fallback does not block network or prevent a child from accessing arbitrary OS paths. Strict profile fails closed when bwrap/Landlock isolation is unavailable.
+- MCP stdio is a local child-process integration, not a network endpoint. aflyxd mcp uses vendor Engine for workspace-bounded read/list and can trigger previously approved workflows; it cannot execute arbitrary process commands directly. It still creates a separate Runtime instead of acting as an authenticated client of the HTTP server, and its workflow start path is not covered by the legacy runtime_lock.
+- Legacy Termux API access is disabled unless each command is explicitly listed in automation.allowed_termux_commands. Vendor workflows now also require an exact allowedTermuxCommands entry in .aflyx/policy.json; the vendor list defaults empty. Do not add SMS, call log, contacts, location, microphone, camera, or other sensitive device APIs to a generic agent allowlist.
 - Output capture is bounded and processes have deadlines; OS-level resource limits and process-tree termination are still required.
 - Path canonicalization does not fully prevent TOCTOU races in hostile workspaces. Use a kernel sandbox and descriptor-relative operations before accepting untrusted projects.
 - Plugin manifests and skills are data, not trust. Do not execute plugin code or skill scripts merely because they are discovered. Verify source, version, permissions, and user approval.
@@ -70,3 +70,18 @@ Do not bind this version to `0.0.0.0` or publish it through a public tunnel for 
 - La configuración MCP es una frontera de confianza local: un administrador del archivo puede declarar ejecutables y endpoints. No debe aceptarse una configuración de un repositorio no confiable sin revisión.
 - El proceso hijo no está aislado por sandbox de kernel; hereda los permisos del usuario de `aflyxd`. `cwd` no es una frontera de seguridad. Las variables pasadas al hijo pueden exponer secretos a ese servidor.
 - El pool mantiene conexiones reutilizables con recolección de inactividad a cinco minutos. No hay integración automática de tools en el bucle del modelo. Las llamadas directas generan eventos de auditoría SQLite sin almacenar argumentos ni secretos. La salida stdio se comprueba después de que rmcp deserializa la respuesta; el límite no evita por completo una asignación transitoria grande proveniente de un servidor MCP local malicioso.
+
+
+## B0 migration security status (2026-12-28)
+
+The older sections above describe different legacy and vendor execution paths; they must not be read as proof that all boundaries are already unified.
+
+- The vendor scheduler has a leader lease and scheduled DAG claims are transactional, but manual vendor workflow starts, webhook starts and retries call start_run() without a durable per-workflow lock. A pending approval must retain the lock; active execution needs heartbeat/recovery.
+- The legacy Store runtime_lock protects only legacy local_automation. It is not a substitute for the vendor lock and must not be carried forward as a second authority.
+- Vendor SandboxConfig now has allowedTermuxCommands with exact matching and an empty default. TermuxApi actions are denied unless the command is listed. The old global automation.allowlisted_termux_commands is not automatically migrated into each workspace policy.
+- Vendor SandboxConfig still defaults allowCommands to ["*"]. This is broader than legacy RuntimePolicy.allowed_executables. It requires a product decision and migration strategy; do not silently claim executable allowlist parity.
+- Sandbox WrappedShell exposes isolation/degraded/notes, but the workflow adapter currently forwards only the command string. The user-facing run result therefore does not reliably surface workspace-confined fallback or network-blocking limitations.
+- On Android/Termux, do not assume bwrap or Landlock is available. If neither is usable, Workspace profile is not a kernel sandbox and does not block network; use Strict when untrusted code must fail closed, or do not run it.
+- ext_compat is still registered by aflyxd serve. It checks loopback Host/bearer but does not apply vendor Permission per route and still calls the legacy Store or external side effects.
+- The SCL capability validator is not yet connected to Tool Registry/Runner. Its old executor must not be restored: it does not enforce side-effect scopes and launches shell/python/node without the vendor sandbox.
+- Vendor credential.value and session_environment KV values are plaintext JSON at rest. SQLite owner-only permissions are not encryption; both need the shared Vault migration before B0 can claim secret-at-rest protection.
