@@ -308,6 +308,55 @@ pub fn content_hash(root: &Path) -> Result<String, ApiError> {
     Ok(hex::encode(hasher.finalize()))
 }
 
+/// Tool metadata that a vendor Registry adapter can register after trust/policy checks.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ToolRegistration {
+    pub name: String,
+    pub description: String,
+    pub parameters: Value,
+    pub handler: String,
+    pub runtime: String,
+    pub timeout: u64,
+    pub args: String,
+    pub side_effect: String,
+    pub content_hash: String,
+}
+
+/// Produces namespaced tool definitions from a validated package. This does not grant trust or
+/// execute anything; the caller must check the package hash/scope and use the canonical Runner.
+pub fn tool_registrations(
+    capabilities: &SkillCapabilities,
+) -> Result<Vec<ToolRegistration>, ApiError> {
+    capabilities
+        .manifest
+        .tools
+        .iter()
+        .map(|tool| {
+            Ok(ToolRegistration {
+                name: namespaced(&capabilities.skill_id, &tool.name)?,
+                description: format!("[{}] {}", capabilities.skill_id, tool.description),
+                parameters: tool.input_schema.clone(),
+                handler: tool.handler.clone(),
+                runtime: tool.runtime.clone(),
+                timeout: tool.timeout,
+                args: tool.args.clone(),
+                side_effect: tool.side_effect.clone(),
+                content_hash: capabilities.content_hash.clone(),
+            })
+        })
+        .collect()
+}
+
+/// A trust scope for one declared tool and its declared side-effect class.
+pub fn tool_scope(skill_id: &str, tool_name: &str, side_effect: &str) -> Result<String, ApiError> {
+    validate_name(skill_id)?;
+    validate_name(tool_name)?;
+    if !matches!(side_effect, "read" | "write" | "network") {
+        return Err(ApiError::new("invalid skill tool side-effect scope"));
+    }
+    Ok(format!("skill:{skill_id}:tool:{tool_name}:{side_effect}"))
+}
+
 /// Returns the canonical namespaced tool identifier used for skill-provided tools.
 pub fn namespaced(skill: &str, tool: &str) -> Result<String, ApiError> {
     validate_name(skill)?;
@@ -650,6 +699,32 @@ mod tests {
             "skill__demo_skill__read_file"
         );
         assert!(namespaced("Unsafe Skill", "read-file").is_err());
+    }
+
+    #[test]
+    fn tool_registration_carries_hash_and_side_effect_scope() {
+        let registration = SkillCapabilities {
+            skill_id: "demo".into(),
+            root: PathBuf::from("/tmp/demo"),
+            content_hash: "a".repeat(64),
+            manifest: CapabilityManifest {
+                tools: vec![CapabilityTool {
+                    name: "read_file".into(),
+                    description: "Read a file".into(),
+                    handler: "read.sh".into(),
+                    input_schema: json!({"type":"object"}),
+                    timeout: 15,
+                    args: "json-stdin".into(),
+                    side_effect: "read".into(),
+                    runtime: "shell".into(),
+                }],
+                ..CapabilityManifest::default()
+            },
+        };
+        let tools = tool_registrations(&registration).unwrap();
+        assert_eq!(tools[0].name, "skill__demo__read_file");
+        assert_eq!(tools[0].content_hash, "a".repeat(64));
+        assert_eq!(tool_scope("demo", "read_file", "read").unwrap(), "skill:demo:tool:read_file:read");
     }
 
     #[test]
