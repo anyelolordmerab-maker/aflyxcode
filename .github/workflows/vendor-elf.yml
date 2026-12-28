@@ -73,7 +73,7 @@ jobs:
           file "$ELF"
           readelf -h "$ELF"
           if [ "${{ inputs.target }}" = "aarch64-linux-android" ]; then
-            readelf -l "$ELF" | grep -E 'Requesting program interpreter|/system/bin/linker64' || true
+            readelf -l "$ELF" | grep -F '/system/bin/linker64'
           fi
           mkdir -p dist
           cp "$ELF" "dist/aflyx-vendor-${{ inputs.target }}"
