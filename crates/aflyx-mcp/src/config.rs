@@ -766,4 +766,34 @@ mod tests {
         );
     }
 
+    #[test]
+    fn permission_identity_tracks_command_and_plugin_manifest_but_not_secret_values() {
+        let config = |secret: &str, command: &str, manifest_hash: &str| {
+            serde_json::from_value::<ServerConfig>(serde_json::json!({
+                "type": "local",
+                "command": [command, "server.js"],
+                "environment": {"TOKEN": secret},
+                "aflyxCommunityPlugin": "demo",
+                "aflyxCommunityPluginManifestHash": manifest_hash
+            }))
+            .unwrap()
+        };
+        let original = config("secret-one", "node", &"a".repeat(64));
+        let secret_rotated = config("secret-two", "node", &"a".repeat(64));
+        let command_changed = config("secret-one", "bun", &"a".repeat(64));
+        let manifest_changed = config("secret-one", "node", &"b".repeat(64));
+        assert_eq!(
+            original.permission_identity(),
+            secret_rotated.permission_identity()
+        );
+        assert_ne!(
+            original.permission_identity(),
+            command_changed.permission_identity()
+        );
+        assert_ne!(
+            original.permission_identity(),
+            manifest_changed.permission_identity()
+        );
+    }
+
 }
