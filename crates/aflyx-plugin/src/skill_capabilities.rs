@@ -7,6 +7,7 @@
 //! the canonical runtime remains responsible for registration, permissions,
 //! sandboxing, execution and lifecycle.
 
+use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -253,6 +254,69 @@ pub fn confined_path(root: &Path, relative: &str) -> Result<PathBuf, ApiError> {
     Ok(canonical)
 }
 
+/// Reads one package file through a stable handle. The path is checked before and after open;
+/// the bytes are read from the opened handle, never by reopening the pathname after validation.
+fn read_skill_file_stable(root: &Path, path: &Path) -> Result<Vec<u8>, ApiError> {
+    let invalid = || ApiError::new("skill package changed while its content was being verified");
+    let before = std::fs::symlink_metadata(path).map_err(|_| invalid())?;
+    if before.file_type().is_symlink() || !before.is_file() || before.len() > MAX_SKILL_FILE_BYTES {
+        return Err(invalid());
+    }
+    let file = std::fs::File::open(path).map_err(|_| invalid())?;
+    let opened = file.metadata().map_err(|_| invalid())?;
+    let after = std::fs::symlink_metadata(path).map_err(|_| invalid())?;
+    let canonical = path.canonicalize().map_err(|_| invalid())?;
+    let canonical_metadata = std::fs::metadata(&canonical).map_err(|_| invalid())?;
+    if after.file_type().is_symlink()
+        || !after.is_file()
+        || !canonical.starts_with(root)
+        || !same_file_identity(&before, &opened)
+        || !same_file_identity(&opened, &after)
+        || !same_file_identity(&opened, &canonical_metadata)
+    {
+        return Err(invalid());
+    }
+    let initial_len = opened.len();
+    let initial_modified = opened.modified().ok();
+    let mut bytes = Vec::new();
+    file.take(MAX_SKILL_FILE_BYTES.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(|_| invalid())?;
+    let final_handle = std::fs::File::open(path).map_err(|_| invalid())?;
+    let final_metadata = final_handle.metadata().map_err(|_| invalid())?;
+    let final_path = std::fs::symlink_metadata(path).map_err(|_| invalid())?;
+    if bytes.len() as u64 > MAX_SKILL_FILE_BYTES
+        || final_path.file_type().is_symlink()
+        || !same_file_identity(&opened, &final_metadata)
+        || !same_file_identity(&opened, &final_path)
+        || final_metadata.len() != initial_len
+        || final_metadata.modified().ok() != initial_modified
+    {
+        return Err(invalid());
+    }
+    Ok(bytes)
+}
+
+#[cfg(unix)]
+fn same_file_identity(left: &std::fs::Metadata, right: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    left.dev() == right.dev() && left.ino() == right.ino()
+}
+
+#[cfg(windows)]
+fn same_file_identity(left: &std::fs::Metadata, right: &std::fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    matches!(
+        (left.volume_serial_number(), left.file_index(), right.volume_serial_number(), right.file_index()),
+        (Some(lv), Some(li), Some(rv), Some(ri)) if lv == rv && li == ri
+    )
+}
+
+#[cfg(not(any(unix, windows)))]
+fn same_file_identity(_left: &std::fs::Metadata, _right: &std::fs::Metadata) -> bool {
+    false
+}
+
 /// Hashes a skill tree deterministically. Symlinks are rejected rather than followed.
 pub fn content_hash(root: &Path) -> Result<String, ApiError> {
     let root = root
@@ -294,8 +358,7 @@ pub fn content_hash(root: &Path) -> Result<String, ApiError> {
             .map_err(|_| ApiError::new("skill file escaped canonical root"))?
             .to_string_lossy()
             .replace('\\', "/");
-        let bytes = std::fs::read(&file)
-            .map_err(|error| ApiError::new(format!("cannot read skill file: {error}")))?;
+        let bytes = read_skill_file_stable(&root, &file)?;
         total = total.saturating_add(bytes.len() as u64);
         if total > MAX_SKILL_BYTES {
             return Err(ApiError::new("skill package exceeds the total hash limit"));
