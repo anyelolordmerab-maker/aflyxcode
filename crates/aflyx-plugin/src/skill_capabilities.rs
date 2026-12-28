@@ -137,8 +137,8 @@ fn default_runtime() -> String {
 pub fn frontmatter(text: &str) -> Result<&str, ApiError> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let text = text
-        .strip_prefix("---\\r\\n")
-        .or_else(|| text.strip_prefix("---\\n"))
+        .strip_prefix("---\r\n")
+        .or_else(|| text.strip_prefix("---\n"))
         .ok_or_else(|| ApiError::new("skill document must begin with a YAML frontmatter delimiter"))?;
     let end = text
         .split_inclusive('\n')
