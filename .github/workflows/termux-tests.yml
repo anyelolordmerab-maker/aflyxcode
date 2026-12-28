@@ -1,19 +1,13 @@
 name: termux-tests
 
+# Prueba costosa y específica de Android/Bionic: solo ejecución manual.
+# No se lanza por calendario ni como consecuencia de verify.
 on:
   workflow_dispatch:
-  schedule:
-    - cron: "0 6 * * *"
-  workflow_run:
-    workflows: ["verify"]
-    types: [completed]
-    branches: [integration3]
 
-# Sin cancel-in-progress: una ejecución qemu completa calienta la caché;
-# cancelarla a mitad la deja siempre fría.
 concurrency:
   group: termux-tests
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -21,17 +15,13 @@ permissions:
 jobs:
   termux-qemu:
     name: termux aarch64 (tests con qemu)
-    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
-        with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
       # La compilación es nativa en el host (x86_64) apuntando al target
-      # aarch64-linux-android. Antes se compilaba TODO dentro del rootfs
-      # emulado: 5-15x más lento. Aquí qemu sólo EJECUTA los binarios.
+      # aarch64-linux-android. QEMU sólo ejecuta los binarios.
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android
@@ -94,7 +84,6 @@ jobs:
             -e PREFIX=/data/data/com.termux/files/usr \
             termux/termux-docker:aarch64 bash -lc '
               set -euo pipefail
-              # Los binarios enlazados con el NDK piden /system/bin/linker64.
               mkdir -p /system/bin /system/lib64
               LINKER="$(find /ndk-sysroot/usr/lib/aarch64-linux-android -name linker64 -print -quit)"
               if [ -n "$LINKER" ]; then
