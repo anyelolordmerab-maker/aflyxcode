@@ -537,6 +537,7 @@ dependencies = [
  "aflyx-storage",
  "aflyx-util",
  "anyhow",
+ "tokio",
 ]
 
 [[package]]
