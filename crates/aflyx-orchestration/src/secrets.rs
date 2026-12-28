@@ -381,6 +381,55 @@ mod tests {
     }
 
     #[test]
+    fn external_vault_sources_use_fixed_provider_commands_and_strict_references() {
+        let bitwarden = SecretRef {
+            name: "API".into(),
+            source: "bitwarden".into(),
+            key: "9f1e2d3c".into(),
+        };
+        let onepassword = SecretRef {
+            name: "API".into(),
+            source: "onepassword".into(),
+            key: "op://Engineering/Aflyx/API-Token".into(),
+        };
+        let secret_tool = SecretRef {
+            name: "API".into(),
+            source: "secret-tool".into(),
+            key: "service=aflyx".into(),
+        };
+        bitwarden.validate().unwrap();
+        onepassword.validate().unwrap();
+        secret_tool.validate().unwrap();
+        assert!(SecretRef {
+            name: "API".into(),
+            source: "bitwarden".into(),
+            key: "../../etc/passwd".into(),
+        }
+        .validate()
+        .is_err());
+        assert!(SecretRef {
+            name: "API".into(),
+            source: "onepassword".into(),
+            key: "op://vault/../password".into(),
+        }
+        .validate()
+        .is_err());
+        assert_eq!(
+            provider_command("bitwarden", "item-123").unwrap(),
+            ("bw", vec!["get".into(), "password".into(), "item-123".into()])
+        );
+        assert_eq!(
+            provider_command("onepassword", "op://vault/item/field").unwrap(),
+            ("op", vec!["read".into(), "op://vault/item/field".into()])
+        );
+        assert_eq!(
+            provider_command("secret-tool", "service=aflyx").unwrap(),
+            ("secret-tool", vec!["lookup".into(), "service".into(), "aflyx".into()])
+        );
+        assert!(provider_command("sh", "-c").is_err());
+    }
+
+    #[test]
     fn resolves_env_and_file_and_missing_fails_closed() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("token.txt"), "file-secret-123\n").unwrap();
