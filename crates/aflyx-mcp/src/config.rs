@@ -743,12 +743,13 @@ mod tests {
     }
     #[test]
     fn community_plugin_provenance_roundtrips_without_granting_permissions() {
+        let manifest_hash = "a".repeat(64);
         let config: ServerConfig = serde_json::from_value(serde_json::json!({
             "type": "local",
             "command": ["node", "server.js"],
             "disabled": true,
             "aflyxCommunityPlugin": "demo",
-            "aflyxCommunityPluginManifestHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            "aflyxCommunityPluginManifestHash": manifest_hash.clone()
         }))
         .unwrap();
         let ServerConfig::Local(local) = &config else {
@@ -757,7 +758,7 @@ mod tests {
         assert_eq!(local.community_plugin.as_deref(), Some("demo"));
         assert_eq!(
             local.community_plugin_manifest_hash.as_deref(),
-            Some("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+            Some(manifest_hash.as_str())
         );
         assert_eq!(local.disabled, Some(true));
         let encoded = serde_json::to_value(config).unwrap();
