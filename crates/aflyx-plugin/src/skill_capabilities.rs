@@ -193,7 +193,7 @@ pub fn signature_payload(text: &str) -> String {
         .filter(|line| !line.starts_with("signature:") && !line.starts_with("public_key:"))
         .collect::<Vec<_>>()
         .join("\n");
-    format!("{signed_yaml}{}", &text[yaml.len()..])
+    format!("{signed_yaml}\n{}", &text[yaml.len()..])
 }
 
 /// Verifies optional Ed25519 frontmatter metadata. A partial signature pair is invalid.
@@ -924,6 +924,7 @@ mod tests {
         assert!(!payload.contains("public_key: cafebabe"));
         assert!(payload.contains("signature: this is content"));
         assert!(payload.contains("public_key: also content"));
+        assert!(payload.contains("---\\n# Body"));
     }
 
 }
