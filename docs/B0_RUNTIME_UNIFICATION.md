@@ -646,3 +646,29 @@ No se mantiene código por antigüedad, similitud o compatibilidad interna. No s
 4. No se han ejecutado builds, tests, benchmarks, CI ni workflows. La validación consolidada sigue pendiente de completar B0 y recibir autorización expresa.
 
 No declarar B0 ni MCP completos hasta cerrar esos gaps y la auditoría de todos los consumidores legacy.
+
+
+## B0.12 — MCP sobre servicios de Location y catálogos vendor
+
+La migración MCP de esta rama ya no abre el Store antiguo ni mantiene una segunda ejecución de workflows. El adaptador STDIO recibe el Engine canónico y ahora:
+
+- Resuelve la raíz de trabajo mediante `Engine.locations.get`, por lo que usa el mismo ciclo de vida y la misma `Location` que el servidor.
+- Lista directorios y lee archivos mediante `aflyx-backend::fs`; no ejecuta operaciones directas desde el adaptador MCP.
+- `fs.list` aplica confinamiento léxico y canónico al igual que `fs.read`, rechazando traversal y symlinks que salgan de la raíz.
+- Obtiene Skills del catálogo vendor `Engine::skills`, no del descubridor legacy de Skills.
+- Expone operaciones de plugins calculadas por `aflyx_core::plugins::operations`; el adaptador no crea un catálogo paralelo de plugins.
+- Valida la Location del workflow antes de crear el run y despacha por el servicio compartido con HTTP.
+
+### Límites de seguridad todavía abiertos
+
+El confinamiento de rutas no elimina por sí solo las carreras TOCTOU frente a procesos hostiles que cambien symlinks concurrentemente. Tampoco equivale a una decisión de permisos de sesión: MCP STDIO sigue siendo un adaptador local y necesita una auditoría explícita de su modelo de confianza/autorización antes de considerarse completo. No se debe presentar la lectura MCP como autorización granular por usuario.
+
+### Gaps B0 que siguen pendientes
+
+- Persistencia durable y protegida de `session_environment`; el mapa actual del vendor es en memoria. No persistir valores potencialmente secretos en claro como atajo.
+- Migración semántica de sesiones/mensajes y estados auxiliares; el archivo SQLite conserva datos para recuperación, pero no sustituye la migración por dominio.
+- Recuperar en el executor vendor las garantías de automatización legacy que aportan seguridad: entorno limpio/allowlist, límites de tiempo/salida, terminación de grupo de procesos, bloqueo durable y política de fallo. No conservar el executor legacy.
+- Auditoría endpoint por endpoint de permisos, sandbox, credenciales, memoria, eventos, tareas, workflows y configuración.
+- Inventario comparativo final de Skills/plugins y retirada de descubridores legacy que ya no aporten una capacidad diferenciada.
+
+No se ejecutaron builds, tests, benchmarks ni workflows después de estos cambios.
