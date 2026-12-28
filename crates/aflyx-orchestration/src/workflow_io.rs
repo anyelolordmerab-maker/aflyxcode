@@ -42,11 +42,15 @@ pub fn export_yaml(db: &Database) -> anyhow::Result<String> {
         spec.enabled = row.enabled;
         workflows.push(spec);
     }
-    serde_yaml::to_string(&WorkflowBundleV2 {
+    let yaml = serde_yaml::to_string(&WorkflowBundleV2 {
         version: 2,
         workflows,
-    })
-    .map_err(Into::into)
+    })?;
+    anyhow::ensure!(
+        yaml.len() <= MAX_BUNDLE_BYTES,
+        "workflow bundle exceeds {MAX_BUNDLE_BYTES} bytes"
+    );
+    Ok(yaml)
 }
 
 /// Imports version 1 legacy linear bundles or version 2 vendor bundles.
