@@ -674,3 +674,14 @@ El confinamiento de rutas no elimina por sí solo las carreras TOCTOU frente a p
 - Inventario comparativo final de Skills/plugins y retirada de descubridores legacy que ya no aporten una capacidad diferenciada.
 
 No se ejecutaron builds, tests, benchmarks ni workflows después de estos cambios.
+
+
+## B0.13 — Persistencia y migración de session_environment
+
+- `aflyx-backend::Engine::set_environment` persiste el mapa en el namespace `aflyx/session-environment/{session_id}` de la tabla KV vendor y actualiza la caché en memoria.
+- `Engine::environment` recupera de SQLite cuando la caché aún no contiene la sesión; al eliminar una sesión se elimina también su entrada KV.
+- La persistencia usa los permisos de archivo del Database vendor (archivo y sidecars restringidos al propietario). **No es cifrado criptográfico**: no se considera un vault cifrado ni satisface por sí sola el requisito final de secretos cifrados.
+- `aflyx_runtime::import_legacy_data` es el punto explícito y no automático de migración. Primero archiva el SQLite original sin modificarlo y luego ejecuta importadores idempotentes para tareas, workflows, memorias, journal de eventos y entornos de sesión. Los valores vendor existentes prevalecen; JSON inválido se informa y permanece recuperable en el origen/archivo.
+- Las sesiones/mensajes y los estados auxiliares que no tienen equivalencia semántica demostrada siguen archivados; no se convierten artificialmente en mensajes ejecutables ni permisos permanentes.
+
+El bloque de cifrado de secretos y la migración semántica restante de sesiones siguen siendo gates de aceptación.
