@@ -1636,6 +1636,7 @@ actions:
         assert!(start_run(&db, &wf.id).is_err());
 
         assert!(resume_run_lease(&db, &wf.id, &first).unwrap());
+        assert!(!resume_run_lease(&db, &wf.id, &first).unwrap());
         assert!(heartbeat_run(&db, &wf.id, &first).unwrap());
         assert!(finish_run(&db, &first, true, None, None).unwrap());
 
