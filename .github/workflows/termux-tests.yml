@@ -73,12 +73,12 @@ jobs:
           started=$SECONDS
           cargo test --locked --workspace --exclude aflyx --all-targets \
             --target aarch64-linux-android --no-run --message-format=json \
-            2>&1 | tee /tmp/cargo-test-messages.log
+            2>&1 | tee termux-cross-compile.log
           python3 - <<'PY'
           import json
           from pathlib import Path
           bins = []
-          for line in Path('/tmp/cargo-test-messages.log').read_text().splitlines():
+          for line in Path('termux-cross-compile.log').read_text().splitlines():
               try:
                   msg = json.loads(line)
               except json.JSONDecodeError:
@@ -143,6 +143,7 @@ jobs:
           name: aflyx-termux-workspace-tests-${{ github.run_id }}
           path: |
             termux-qemu-tests.log
+            termux-cross-compile.log
             .testbins
           if-no-files-found: warn
           retention-days: 30
