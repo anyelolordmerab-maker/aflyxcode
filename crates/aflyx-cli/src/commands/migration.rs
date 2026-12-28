@@ -7,9 +7,7 @@ use crate::term::{EOL, write_stdout};
 /// Explicit, local-only migration into the canonical vendor database.
 pub fn legacy(global: &Global, input: &Input) -> anyhow::Result<i32> {
     let source = input
-        .args
-        .first()
-        .and_then(|value| value.as_str())
+        .str("database")
         .filter(|value| !value.trim().is_empty())
         .ok_or_else(|| anyhow::anyhow!("legacy database path is required"))?;
     let runtime = aflyx_runtime::build(global)?;
