@@ -32,6 +32,7 @@ pub fn name(server: &str, tool: &str) -> String {
 fn schema_fingerprint(info: &McpToolInfo) -> String {
     let contract = json!({
         "server": &info.server,
+        "serverIdentity": &info.server_identity,
         "name": &info.name,
         "description": &info.description,
         "inputSchema": &info.input_schema,
@@ -47,6 +48,7 @@ fn schema_fingerprint(info: &McpToolInfo) -> String {
 #[derive(Debug, Clone, PartialEq)]
 pub struct McpToolInfo {
     pub server: String,
+    pub server_identity: String,
     pub name: String,
     pub description: Option<String>,
     pub input_schema: Option<Value>,
