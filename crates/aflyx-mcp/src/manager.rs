@@ -473,9 +473,7 @@ impl Entry {
         *self.tagged.lock() = Some(listed.clone());
         listed
             .iter()
-            .filter_map(|tool| {
-                Tool::from_raw(name, &server_identity, codemode, tool.clone())
-            })
+            .filter_map(|tool| Tool::from_raw(name, &server_identity, codemode, tool.clone()))
             .collect()
     }
 
