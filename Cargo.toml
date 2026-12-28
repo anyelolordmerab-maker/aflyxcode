@@ -15,6 +15,7 @@ path = "crates/aflyx/src/aflyx_main.rs"
 
 [dependencies]
 aflyx-cli = { path = "crates/aflyx-cli" }
+aflyx-config = { path = "crates/aflyx-config" }
 aflyx-server = { path = "crates/aflyx-server" }
 aflyx-runtime = { path = "crates/aflyx-runtime" }
 aflyx-backend = { path = "crates/aflyx-backend" }
@@ -53,7 +54,6 @@ hex = "0.4"
 thiserror = "2.0"
 tokio = { version = "1.43", features = ["full"] }
 toml = "0.8"
-toml_edit = "0.22.27"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 uuid = { version = "1.12", features = ["v4", "serde"] }
