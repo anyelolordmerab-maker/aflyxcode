@@ -47,55 +47,50 @@ async fn execute_claimed(engine: &Arc<Engine>, claimed: ClaimedWorkflow) {
     } else {
         Vec::new()
     };
-    let executed = engine
-        .execute_workflow_native(&workflow_id, &run_id, None, &directory)
-        .await;
+    let executed = aflyx_server::workflow_dispatch::dispatch_created_workflow_run(
+        db,
+        engine.as_ref(),
+        &workflow_id,
+        &run_id,
+        None,
+        directory.clone(),
+    )
+    .await;
     match executed {
         Ok(result) => {
-            let success = result.success;
-            let error_text = result.error.clone();
-            let result_json = serde_json::to_value(&result).ok();
-            if let Err(error) =
-                workflows::finish_run(db, &run_id, success, result_json, error_text.as_deref())
-            {
-                tracing::error!(workflow_run = %run_id, %error, "failed to persist scheduled workflow run");
-            } else {
-                if success {
-                    if let aflyx_orchestration::spec::Trigger::DropFolder { path, .. } =
-                        &drop_trigger
-                    {
-                        match aflyx_orchestration::runs::archive_drop_files(
-                            &directory,
-                            &workflow_id,
-                            path,
-                            &drop_files,
-                        ) {
-                            Ok(archived) if !archived.is_empty() => tracing::info!(
-                                workflow = %workflow_id,
-                                count = archived.len(),
-                                "drop_folder files archived"
-                            ),
-                            Ok(_) => {}
-                            Err(error) => {
-                                tracing::warn!(workflow = %workflow_id, %error, "drop_folder archive failed")
-                            }
+            let success = result["success"].as_bool().unwrap_or(false);
+            if success {
+                if let aflyx_orchestration::spec::Trigger::DropFolder { path, .. } =
+                    &drop_trigger
+                {
+                    match aflyx_orchestration::runs::archive_drop_files(
+                        &directory,
+                        &workflow_id,
+                        path,
+                        &drop_files,
+                    ) {
+                        Ok(archived) if !archived.is_empty() => tracing::info!(
+                            workflow = %workflow_id,
+                            count = archived.len(),
+                            "drop_folder files archived"
+                        ),
+                        Ok(_) => {}
+                        Err(error) => {
+                            tracing::warn!(workflow = %workflow_id, %error, "drop_folder archive failed")
                         }
                     }
                 }
-                tracing::info!(
-                    workflow = %workflow_id,
-                    workflow_run = %run_id,
-                    success,
-                    "scheduled workflow finished"
-                );
             }
+            tracing::info!(
+                workflow = %workflow_id,
+                workflow_run = %run_id,
+                success,
+                status = result["status"].as_str().unwrap_or("finished"),
+                "scheduled workflow dispatch completed"
+            );
         }
         Err(message) => {
-            if let Err(error) = workflows::finish_run(db, &run_id, false, None, Some(&message)) {
-                tracing::error!(workflow_run = %run_id, %error, "failed to persist failed scheduled workflow run");
-            } else {
-                tracing::warn!(workflow = %workflow_id, workflow_run = %run_id, %message, "scheduled workflow failed");
-            }
+            tracing::warn!(workflow = %workflow_id, workflow_run = %run_id, %message, "scheduled workflow failed");
         }
     }
 }
