@@ -600,13 +600,12 @@ pub fn update(name: &str) -> anyhow::Result<Translation> {
 pub fn remove(name: &str) -> anyhow::Result<()> {
     let found = find_plugin(name);
     let mut config_roots = Vec::new();
+    if let Ok(workspace) = std::env::current_dir() {
+        config_roots.push(workspace);
+    }
+    config_roots.push(crate::settings::config_dir()?);
     if let Some((dir, _)) = &found {
         config_roots.push(config_root_for_plugin(dir)?);
-    } else {
-        if let Ok(workspace) = std::env::current_dir() {
-            config_roots.push(workspace);
-        }
-        config_roots.push(crate::settings::config_dir()?);
     }
     config_roots.sort();
     config_roots.dedup();
