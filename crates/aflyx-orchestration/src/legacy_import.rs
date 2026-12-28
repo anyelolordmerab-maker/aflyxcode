@@ -741,7 +741,11 @@ pub fn import_legacy_session_environments(
     destination: &Database,
     source: &Path,
 ) -> Result<LegacySessionEnvironmentImportReport> {
-    anyhow::ensure!(source.is_file(), "legacy database does not exist: {}", source.display());
+    anyhow::ensure!(
+        source.is_file(),
+        "legacy database does not exist: {}",
+        source.display()
+    );
     let source = source.canonicalize()?;
     if destination.path.exists() {
         anyhow::ensure!(
@@ -769,12 +773,14 @@ pub fn import_legacy_session_environments(
                 PRIMARY KEY(source_path, domain)
             )",
         )?;
-        let previous = connection.query_row(
-            "SELECT primary_count, relation_count FROM aflyx_legacy_domain_imports
-             WHERE source_path=?1 AND domain='session_environments'",
-            params![source_key],
-            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
-        ).optional()?;
+        let previous = connection
+            .query_row(
+                "SELECT primary_count, relation_count FROM aflyx_legacy_domain_imports
+                 WHERE source_path=?1 AND domain='session_environments'",
+                params![source_key],
+                |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
+            )
+            .optional()?;
         if let Some((count, invalid)) = previous {
             return Ok(LegacySessionEnvironmentImportReport {
                 source: source_key.clone(),
@@ -875,7 +881,6 @@ pub fn import_legacy_session_environments(
     }
 }
 
-
 #[cfg(test)]
 mod session_environment_import_tests {
     use super::*;
@@ -887,24 +892,28 @@ mod session_environment_import_tests {
         let directory = tempfile::tempdir().unwrap();
         let source = directory.path().join("legacy.sqlite");
         let connection = Connection::open(&source).unwrap();
-        connection.execute_batch(
-            "CREATE TABLE session_environment (
-                session_id TEXT PRIMARY KEY,
-                value TEXT NOT NULL,
-                updated_at INTEGER NOT NULL
-            );
-            INSERT INTO session_environment VALUES
-                ('ses-vendor-wins', '{\"LEGACY\":\"old\"}', 10),
-                ('ses-import', '{\"PATH\":\"/legacy/bin\"}', 11),
-                ('ses-invalid', 'not-json', 12);",
-        ).unwrap();
+        connection
+            .execute_batch(
+                "CREATE TABLE session_environment (
+                    session_id TEXT PRIMARY KEY,
+                    value TEXT NOT NULL,
+                    updated_at INTEGER NOT NULL
+                );
+                INSERT INTO session_environment VALUES
+                    ('ses-vendor-wins', '{\"LEGACY\":\"old\"}', 10),
+                    ('ses-import', '{\"PATH\":\"/legacy/bin\"}', 11),
+                    ('ses-invalid', 'not-json', 12);",
+            )
+            .unwrap();
         drop(connection);
 
         let destination = Database::memory().unwrap();
-        destination.session_environment_set(
-            "ses-vendor-wins",
-            &HashMap::from([("VENDOR".to_string(), "current".to_string())]),
-        ).unwrap();
+        destination
+            .session_environment_set(
+                "ses-vendor-wins",
+                &HashMap::from([("VENDOR".to_string(), "current".to_string())]),
+            )
+            .unwrap();
 
         let report = import_legacy_session_environments(&destination, &source).unwrap();
         assert_eq!(report.environments_imported, 1);
@@ -919,7 +928,10 @@ mod session_environment_import_tests {
             destination.session_environment_get("ses-import").unwrap(),
             Some(HashMap::from([("PATH".to_string(), "/legacy/bin".to_string())]))
         );
-        assert_eq!(destination.session_environment_get("ses-invalid").unwrap(), None);
+        assert_eq!(
+            destination.session_environment_get("ses-invalid").unwrap(),
+            None
+        );
 
         let repeated = import_legacy_session_environments(&destination, &source).unwrap();
         assert!(repeated.already_imported);
