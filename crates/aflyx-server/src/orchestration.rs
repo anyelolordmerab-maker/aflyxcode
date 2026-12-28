@@ -131,6 +131,8 @@ pub(crate) fn routes() -> Vec<(&'static str, MethodRouter<Arc<App>>)> {
         ("/api/workflow/validate", post(validate_workflow)),
         ("/api/workflow/export", get(export_workflows)),
         ("/api/workflow/import", post(import_workflows)),
+        ("/api/workflow/export-yaml", get(export_workflows_yaml)),
+        ("/api/workflow/import-yaml", post(import_workflows_yaml)),
         (
             "/api/workflow/{id}",
             get(get_workflow)
@@ -470,6 +472,36 @@ async fn export_workflows(State(app): State<Arc<App>>) -> Response {
             ok(json!({ "workflows": items }))
         }
         Err(e) => domain_or_internal(e),
+    }
+}
+
+async fn export_workflows_yaml(State(app): State<Arc<App>>) -> Response {
+    match aflyx_orchestration::workflow_io::export_yaml(&app.db) {
+        Ok(yaml) => ok(json!({ "yaml": yaml, "version": 2 })),
+        Err(error) => domain_or_internal(error),
+    }
+}
+
+async fn import_workflows_yaml(
+    State(app): State<Arc<App>>,
+    Json(body): Json<Value>,
+) -> Response {
+    let Some(yaml) = body.get("yaml").and_then(Value::as_str) else {
+        return bad("yaml is required");
+    };
+    let directory = match resolve_directory(&app, &body) {
+        Ok(directory) => directory,
+        Err(Some(response)) => return response,
+        Err(None) => return bad("directory is invalid"),
+    };
+    match aflyx_orchestration::workflow_io::import_yaml(&app.db, yaml, &directory) {
+        Ok(ids) => ok(json!({
+            "workflow_ids": ids,
+            "count": ids.len(),
+            "approved": false,
+            "enabled": false
+        })),
+        Err(error) => bad(&error.to_string()),
     }
 }
 
