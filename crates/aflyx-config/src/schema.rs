@@ -2513,3 +2513,27 @@ impl<'de> Deserialize<'de> for Entry {
 
 /// `Config.Event.Updated` type string.
 pub const EVENT_UPDATED: &str = "config.updated";
+#[cfg(test)]
+mod community_plugin_tests {
+    use super::*;
+
+    #[test]
+    fn mcp_local_provenance_survives_schema_decode_and_encode() {
+        let input = serde_json::json!({
+            "type": "local",
+            "command": ["node", "server.js"],
+            "disabled": true,
+            "aflyxCommunityPlugin": "demo"
+        });
+        let decoded = McpServer::decode(&input).unwrap();
+        let McpServer::Local(local) = &decoded else {
+            panic!("expected local MCP server");
+        };
+        assert_eq!(local.community_plugin.as_deref(), Some("demo"));
+        let output = serde_json::to_value(decoded).unwrap();
+        assert_eq!(
+            output.get("aflyxCommunityPlugin").and_then(Value::as_str),
+            Some("demo")
+        );
+    }
+}
