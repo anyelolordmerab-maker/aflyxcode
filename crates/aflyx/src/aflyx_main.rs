@@ -162,6 +162,8 @@ fn map_core_args(mut argv: Vec<String>) -> Vec<String> {
         let mapped = match alias {
             "workflows" => Some(vec!["workflow".to_string(), "list".to_string()]),
             "workflow-create" => Some(vec!["workflow".to_string(), "create".to_string()]),
+            "workflows-export" => Some(vec!["workflow".to_string(), "export".to_string()]),
+            "workflows-import" => Some(vec!["workflow".to_string(), "import".to_string()]),
             "workflow-validate" => Some(vec!["workflow".to_string(), "validate".to_string()]),
             "workflow-run" | "run-workflow" => {
                 Some(vec!["workflow".to_string(), "run".to_string()])
@@ -249,6 +251,20 @@ mod tests {
             map_core_args(vec!["runs".into(), "wf_123".into()]),
             vec!["workflow".to_string(), "runs".to_string(), "wf_123".to_string()]
         );
+    }
+
+    #[test]
+    fn legacy_workflow_bundle_aliases_use_vendor_workflow_commands() {
+        assert_eq!(
+            map_core_args(vec!["workflows-export".into()]),
+            vec!["workflow".to_string(), "export".to_string()]
+        );
+        assert_eq!(
+            map_core_args(vec!["workflows-import".into(), "bundle.yaml".into()]),
+            vec!["workflow".to_string(), "import".to_string(), "bundle.yaml".to_string()]
+        );
+        assert!(!super::use_local_cli(&["workflows-export".into()]));
+        assert!(!super::use_local_cli(&["workflows-import".into()]));
     }
 
     #[test]
