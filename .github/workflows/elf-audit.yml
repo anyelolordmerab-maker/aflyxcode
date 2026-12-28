@@ -161,7 +161,8 @@ jobs:
           readelf -d "$ELF" | tee dist/elf-dynamic.txt
           readelf -A "$ELF" | tee dist/elf-attributes.txt
           grep -q 'ELF 64-bit' dist/elf-file.txt
-          grep -q 'AArch64' dist/elf-file.txt
+          grep -Eqi 'aarch64' dist/elf-file.txt
+          grep -q 'AArch64' dist/elf-header.txt
           grep -q 'DYN (Position-Independent Executable file)' dist/elf-header.txt
           grep -q 'Requesting program interpreter: /system/bin/linker64' dist/elf-program-headers.txt
           if grep -Eqi 'libc\.so\.6|GLIBC_[0-9]' dist/elf-dynamic.txt; then
