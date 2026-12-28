@@ -269,7 +269,7 @@ jobs:
                 server_status=$?
               fi
               server_pid=""
-              test "$server_status" -eq 0 -o "$server_status" -eq 143
+              if [ "$server_status" -ne 0 ] && [ "$server_status" -ne 143 ]; then exit 1; fi
               trap - EXIT
               echo "BIONIC_LINKER=PASS"
               echo "CLI_VERSION_HELP_DEBUG_PATHS=PASS"
