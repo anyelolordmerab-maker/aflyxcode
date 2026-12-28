@@ -30,7 +30,7 @@ Se ejecuta por workflow_dispatch con rama o SHA explícito, o una sola vez cuand
 8. **CLI y servidor reales:** ejecuta --version, --help y debug paths sobre el ELF exacto, con HOME/XDG aislados bajo /tmp. Después arranca aflyx serve --port 0, obtiene la contraseña temporal, consulta /api/info con autenticación HTTP Basic (usuario aflyx) y comprueba el cierre mediante SIGTERM.
 9. **TUI real:** abre el mismo ELF sin argumentos en un PTY, envía navegación, cambia el tamaño de terminal, intenta cerrar limpiamente y conserva la transcripción. La prueba comprueba identidad AflyxCode y rechaza el título visible legacy OC |.
 10. **Marca:** inventaría coincidencias OpenCode/OC | en el código rastreado y el ELF. Las coincidencias legales, referencias de compatibilidad y nombres legítimos de proveedores se revisan por contexto; no se eliminan indiscriminadamente.
-11. **Informe y artefactos:** publica logs, proveniencia, inspección ELF, SHA-256, salidas CLI, transcripción PTY e inventario de marca, incluso si una etapa posterior falla. El informe indica outcome por gate, Run ID, SHA y duración.
+11. **Informe y artefactos:** publica logs sanitizados (sin contraseña de servidor), proveniencia, inspección ELF, SHA-256, salidas CLI, respuesta /api/info, transcripción PTY e inventario de marca, incluso si una etapa posterior falla. El informe indica outcome por gate, Run ID, SHA y duración.
 
 ## Workflow ARM64 ampliado: termux-tests.yml
 
@@ -50,6 +50,7 @@ Estas pruebas se ejecutan en host en elf-audit.yml y, si el test harness cruza c
 - La auditoría principal usa un único job y una sola invocación de pruebas host para compartir compilaciones.
 - El build Android release ocurre una vez; el mismo archivo se inspecciona y ejecuta.
 - Swatinem/rust-cache conserva dependencias y artefactos entre ejecuciones.
+- actions/cache conserva el NDK 27.2.12479018 por versión; sdkmanager solo lo descarga si falta el linker esperado.
 - CARGO_INCREMENTAL=0 evita artefactos incrementales poco útiles en runners efímeros.
 - CARGO_BUILD_JOBS=2 y RUST_TEST_THREADS=2 limitan presión de CPU/memoria.
 - El NDK se instala sin descargar un Android system image completo.
