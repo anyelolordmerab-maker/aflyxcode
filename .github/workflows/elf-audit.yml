@@ -1,7 +1,7 @@
 name: elf-functional-audit
 
-# Una sola auditoría consolidada, manual y reproducible.
-# No se ejecuta en push, pull_request ni por calendario.
+# Una sola auditoría consolidada y reproducible.
+# Sin push/synchronize: manual o al marcar explícitamente el PR B0 como Ready.
 on:
   # Único disparo automático: cuando el PR B0 deje Draft. No corre por push
   # ni por synchronize, por lo que los commits de implementación no consumen CI.
