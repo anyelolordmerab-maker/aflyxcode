@@ -28,7 +28,7 @@ La auditoría es un único job serializado. Tiene dos vías de activación contr
 6. **Runtime Bionic realista:** instala una imagen de sistema Android 9 ARM64, extrae su linker64 y bibliotecas de sistema, registra QEMU/binfmt y monta esos archivos en termux/termux-docker:aarch64. No se finge que el NDK contiene el linker dinámico de Android: el NDK aporta compilador/sysroot; el linker de ejecución procede de la imagen Android.
 7. **CLI en el ELF exacto:** ejecuta dist/aflyx --version y dist/aflyx --help dentro del entorno ARM64/Bionic/QEMU. No ejecuta una recompilación distinta ni un binario host.
 8. **TUI en PTY:** ejecuta el mismo dist/aflyx sin argumentos dentro de una terminal pseudo-TTY, envía navegación, cambia el tamaño de terminal, intenta salir limpiamente y conserva la transcripción. La prueba exige que la interfaz exponga la identidad AflyxCode.
-9. **Auditoría de marca:** inventaría coincidencias OpenCode en CLI/TUI y en el binario. No falla por coincidencias legales o por los nombres legítimos de proveedores OpenCode Zen/Go; cada coincidencia debe revisarse por contexto.
+9. **Auditoría de marca:** inventaría coincidencias OpenCode y títulos legacy del tipo OC | en CLI/TUI y en el binario. No falla por coincidencias legales o por los nombres legítimos de proveedores OpenCode Zen/Go; cada coincidencia debe revisarse por contexto.
 10. **Evidencia:** publica binario, SHA-256, proveniencia, cabeceras ELF, dependencias, smoke CLI, transcripción PTY e inventario de marca, incluso si una etapa funcional falla después de haber generado evidencia.
 
 ## Qué cubre Shell y ejecución de herramientas
