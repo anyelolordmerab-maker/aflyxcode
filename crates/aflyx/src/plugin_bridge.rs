@@ -116,11 +116,15 @@ pub fn project_plugins(workspace: &std::path::Path) -> Vec<String> {
 /// Busca un plugin sin seguir enlaces simbólicos fuera de sus raíces.
 pub fn find_plugin(name: &str) -> Option<(PathBuf, Value)> {
     for root in roots() {
-        let root_meta = std::fs::symlink_metadata(&root).ok()?;
+        let Ok(root_meta) = std::fs::symlink_metadata(&root) else {
+            continue;
+        };
         if root_meta.file_type().is_symlink() || !root_meta.is_dir() {
             continue;
         }
-        let canonical_root = root.canonicalize().ok()?;
+        let Ok(canonical_root) = root.canonicalize() else {
+            continue;
+        };
         let Ok(entries) = std::fs::read_dir(&canonical_root) else {
             continue;
         };
@@ -341,17 +345,30 @@ fn write_skill(
     }
     let skills_root = config_dir.join("skills");
     std::fs::create_dir_all(&skills_root)?;
+    let canonical_skills_root = skills_root.canonicalize()?;
     let skill_dir = skills_root.join(name);
     let marker = skill_dir.join(".aflyx-community-plugin");
-    if skill_dir.exists() {
-        if !marker.is_file() {
-            anyhow::bail!("refusing to overwrite a skill not created by the community plugin importer");
+    match std::fs::symlink_metadata(&skill_dir) {
+        Ok(metadata) => {
+            if metadata.file_type().is_symlink() || !metadata.is_dir() {
+                anyhow::bail!("refusing to write through a non-directory or symlinked skill path");
+            }
+            let canonical_skill = skill_dir.canonicalize()?;
+            if !canonical_skill.starts_with(&canonical_skills_root) {
+                anyhow::bail!("community skill path escaped its configuration root");
+            }
+            let marker_metadata = std::fs::symlink_metadata(&marker).ok();
+            if !marker_metadata.is_some_and(|metadata| metadata.is_file() && !metadata.file_type().is_symlink()) {
+                anyhow::bail!("refusing to overwrite a skill not created by the community plugin importer");
+            }
+            if !replace {
+                anyhow::bail!("skill {name} is already registered; use plugins update after reviewing its manifest");
+            }
         }
-        if !replace {
-            anyhow::bail!("skill {name} is already registered; use plugins update after reviewing its manifest");
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            std::fs::create_dir(&skill_dir)?;
         }
-    } else {
-        std::fs::create_dir(&skill_dir)?;
+        Err(error) => return Err(error.into()),
     }
     let header = serde_yaml::to_string(&serde_json::json!({
         "name": name,
