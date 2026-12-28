@@ -390,9 +390,6 @@ impl Engine {
         &self,
         session_id: &str,
     ) -> Result<Option<std::collections::HashMap<String, String>>, ApiError> {
-        if let Some(environment) = self.app.environments.lock().get(session_id).cloned() {
-            return Ok(Some(environment));
-        }
         match self.app.db.session_environment_get(session_id) {
             Ok(Some(environment)) => {
                 self.app
@@ -401,7 +398,10 @@ impl Engine {
                     .insert(session_id.to_string(), environment.clone());
                 Ok(Some(environment))
             }
-            Ok(None) => Ok(None),
+            Ok(None) => {
+                self.app.environments.lock().remove(session_id);
+                Ok(None)
+            }
             Err(error) => Err(ApiError::defect(format!(
                 "failed to load durable session environment: {error}"
             ))),
