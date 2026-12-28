@@ -681,4 +681,25 @@ mod tests {
             json!({"type":"local","command":["a"],"disabled":false})
         );
     }
+    #[test]
+    fn community_plugin_provenance_roundtrips_without_granting_permissions() {
+        let config: ServerConfig = serde_json::from_value(serde_json::json!({
+            "type": "local",
+            "command": ["node", "server.js"],
+            "disabled": true,
+            "aflyxCommunityPlugin": "demo"
+        }))
+        .unwrap();
+        let ServerConfig::Local(local) = &config else {
+            panic!("expected local MCP server");
+        };
+        assert_eq!(local.community_plugin.as_deref(), Some("demo"));
+        assert_eq!(local.disabled, Some(true));
+        let encoded = serde_json::to_value(config).unwrap();
+        assert_eq!(
+            encoded.get("aflyxCommunityPlugin").and_then(Value::as_str),
+            Some("demo")
+        );
+    }
+
 }
