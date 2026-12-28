@@ -1164,7 +1164,8 @@ pub fn start_run(db: &Database, workflow_id: &str) -> Result<String> {
             .optional()?;
         if let Some((active_run, state, heartbeat)) = active {
             if matches!(state.as_str(), "created" | "running")
-                && heartbeat < ts.saturating_sub(RUN_LEASE_STALE_MS)\n            {
+                && heartbeat < ts.saturating_sub(RUN_LEASE_STALE_MS)
+            {
                 c.execute(
                     "UPDATE aflyx_local_workflow_run
                      SET finished_at = ?2, success = 0, error = 'run lease expired after owner process stopped'
