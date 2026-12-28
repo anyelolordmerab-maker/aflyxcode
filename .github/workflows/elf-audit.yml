@@ -192,6 +192,7 @@ jobs:
           started=$SECONDS
           mkdir -p "$RUNNER_TEMP/aflyx-termux-results"
           chmod 777 "$RUNNER_TEMP/aflyx-termux-results"
+          set +e
           timeout -k 5s 3m docker run --rm --privileged --platform linux/arm64 \
             -v "$PWD/dist:/audit:ro" \
             -v "$RUNNER_TEMP/aflyx-termux-results:/results" \
@@ -275,9 +276,12 @@ jobs:
               echo "BIONIC_LINKER=PASS"
               echo "CLI_VERSION_HELP_DEBUG_PATHS=PASS"
               echo "SERVER_START_AUTH_NEGATIVE_AND_POSITIVE_GRACEFUL_SHUTDOWN=PASS"
-            ' | tee dist/bionic-cli-smoke.txt
-          cp "$RUNNER_TEMP/aflyx-termux-results/"* dist/
+            ' 2>&1 | tee dist/bionic-cli-smoke.txt
+          docker_status=${PIPESTATUS[0]}
+          set -e
+          cp "$RUNNER_TEMP/aflyx-termux-results/"* dist/ 2>/dev/null || true
           echo "- Bionic/QEMU CLI smoke seconds: $((SECONDS-started))" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$docker_status" -ne 0 ]; then exit "$docker_status"; fi
 
       - name: Reject unexpected vendor branding in CLI output
         id: cli_brand
