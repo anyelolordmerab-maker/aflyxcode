@@ -325,7 +325,7 @@ pub fn import_legacy_memories(
                     && !memory.3.trim().is_empty()
                     && !memory.5.trim().is_empty()
                     && memory.4.len() <= 1_000_000
-                    && memory.4.contains('\0') == false
+                    && !memory.4.contains('\0')
                     && memory.6.is_finite()
                     && (0.0..=1.0).contains(&memory.6),
                 "legacy memory {} violates the vendor memory storage contract",
