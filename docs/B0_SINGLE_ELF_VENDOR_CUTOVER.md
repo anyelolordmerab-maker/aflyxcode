@@ -52,11 +52,11 @@ No se borrará ningún módulo mientras tenga referencias de compilación, coman
 
 ## Auditoría automatizada y evidencia
 
-El workflow anterior vendor-elf.yml se retira porque tenía un disparador push condicionado por paths y solo compilaba el CLI. La auditoría única y canónica pasa a ser .github/workflows/elf-audit.yml, exclusivamente manual mediante workflow_dispatch.
+El workflow anterior vendor-elf.yml se retira porque tenía un disparador push condicionado por paths y solo compilaba el CLI. La auditoría única y canónica pasa a ser .github/workflows/elf-audit.yml. Puede lanzarse manualmente mediante workflow_dispatch y, para el PR B0 hacia integration3, se activa una sola vez al pasar explícitamente de Draft a Ready for review.
 
 La auditoría consolida formato, suites de pruebas de los paquetes vendor integrados, un único build release Android ARM64, inspección ELF, ejecución del mismo archivo en Termux/Bionic bajo QEMU, smoke tests de CLI, arranque TUI en PTY e inventario de marca. El procedimiento, las limitaciones y los criterios de aceptación están descritos en [ELF_FUNCTIONAL_AUDIT.md](ELF_FUNCTIONAL_AUDIT.md).
 
-No se dispara por push ni por actualizaciones del PR, no compila el workspace completo y no vuelve a compilar el binario para la fase de ejecución. La prueba QEMU no sustituye el gate de dispositivo físico Termux. El PR B0 permanece Draft hasta completar los bloqueos arquitectónicos y la validación correspondiente.
+No se dispara por push ni por synchronize/actualizaciones de commits del PR; solo por ready_for_review, no compila el workspace completo y no vuelve a compilar el binario para la fase de ejecución. La prueba QEMU no sustituye el gate de dispositivo físico Termux. El PR B0 permanece Draft hasta completar los bloqueos arquitectónicos y la validación correspondiente.
 
 ## Actualización de implementación (28-12-2026)
 
