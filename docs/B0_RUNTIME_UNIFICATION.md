@@ -283,3 +283,16 @@ La segunda pasada comparó el despacho antiguo de `crates/aflyx/src/api_contract
 - valores JSON malformados en `session_environment`.
 
 Estos contadores son diagnósticos, no una política de reparación. Las filas huérfanas o malformadas no se descartan ni se corrigen automáticamente: permanecen en la fuente y deben quedar en el archivo de recuperación o bloquear la migración semántica correspondiente. La prueba de inspección incorpora fixtures huérfanos y JSON inválido, además de verificar que el origen no cambia. Sigue sin ejecutarse hasta la validación consolidada autorizada.
+
+
+### B0.5.2 — Ambigüedad de claves de metadata e instrucciones
+
+El preflight de sesiones también cuenta las filas adicionales que repiten la misma pareja `(session_id, key)` en `session_meta` y `session_instructions`. Estas tablas legacy no garantizan por sí mismas que exista una única entrada efectiva por clave; seleccionar una fila arbitrariamente durante la migración podría cambiar el directorio histórico, las instrucciones o su precedencia.
+
+- `duplicate_metadata_entries` cuenta las filas que exceden la primera dentro de cada pareja repetida.
+- `duplicate_instruction_entries` aplica el mismo criterio a las instrucciones.
+- El informe no devuelve valores, paths ni contenido sensible.
+- Los duplicados no se resuelven por timestamp ni por orden de lectura: su semántica y precedencia deben determinarse antes de activar la migración.
+- La prueba de inspección incorpora claves repetidas en ambos almacenes y verifica los contadores.
+
+Esto es un diagnóstico de ambigüedad, no una política de reparación. El importador semántico de sesiones sigue bloqueado hasta resolver ubicación histórica, representación honesta de mensajes y persistencia de estado auxiliar mediante los contratos vendor.
