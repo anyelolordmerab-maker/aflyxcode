@@ -98,7 +98,9 @@ jobs:
           set -euo pipefail
           started=$SECONDS
           docker run --rm --privileged --platform linux/arm64 \
-            -v "$PWD:/work:ro" \
+            -v "$PWD:$PWD" \
+            -e WORKSPACE_ROOT="$PWD" \
+            -e HOME=/tmp/aflyx-termux-home \
             -w /tmp \
             "$TERMUX_IMAGE" \
             sh -lc '
@@ -110,8 +112,8 @@ jobs:
                 [ -n "$bin" ] || continue
                 total=$((total+1))
                 echo "==> $bin"
-                "/work/$bin" --test-threads=1
-              done < /work/.testbins
+                "$WORKSPACE_ROOT/$bin" --test-threads=1
+              done < "$WORKSPACE_ROOT/.testbins"
               test "$total" -gt 0
               echo "TERMUX_QEMU_TEST_BINARIES_PASS=$total"
             ' 2>&1 | tee termux-qemu-tests.log
