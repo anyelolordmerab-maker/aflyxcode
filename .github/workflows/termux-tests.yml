@@ -12,6 +12,7 @@ permissions:
   contents: read
 
 env:
+  ANDROID_HOME: /usr/local/lib/android/sdk
   ANDROID_NDK_VERSION: 27.2.12479018
   ANDROID_API: "24"
   CARGO_INCREMENTAL: "0"
