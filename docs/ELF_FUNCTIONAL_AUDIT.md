@@ -93,3 +93,14 @@ No migra comandos legacy, no retira aflyxd, no completa la migración semántica
 ## Criterio de reporte
 
 Cada ejecución debe registrar SHA auditado, Run ID, duración total y por etapa, outcome por gate, resumen de tests, errores literales, ID del artefacto, SHA-256 del ELF y tests omitidos/no aplicables. Nunca se llama “PASS funcional completo” a un build que solo compile o a una ejecución QEMU sin prueba física.
+
+
+## Endurecimiento tras la primera ejecución fallida
+
+La primera ejecución consolidada quedó bloqueada por ShellCheck al analizar el bloque Bionic incrustado en YAML. Para evitar que vuelva a ocurrir:
+
+- El smoke test Bionic y el runner de tests ARM64 se mantienen como scripts POSIX `sh` independientes, montados como solo lectura dentro del contenedor. No se incrustan scripts multilínea dentro de comillas de otro shell.
+- ShellCheck valida ambos scripts antes de iniciar las suites; Python valida la sintaxis del test PTY.
+- El inventario de marca crea siempre su directorio y distingue ausencia de ELF de una búsqueda sin coincidencias. Un error real de `git grep` no se oculta.
+- La suite ARM64 instala Rust antes de registrar versiones, separa mensajes JSON de Cargo de stderr y valida las rutas y permisos de cada ejecutable antes de ejecutarlos.
+- La lista de tests vacía es un fallo explícito; los binarios ausentes, rutas inseguras y timeouts se contabilizan como fallos, no como omisiones silenciosas.

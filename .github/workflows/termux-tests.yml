@@ -38,6 +38,10 @@ jobs:
           ref: ${{ inputs.ref }}
           fetch-depth: 1
 
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
       - name: Record ARM64 test provenance
         shell: bash
         run: |
@@ -50,10 +54,6 @@ jobs:
             echo "NDK: $ANDROID_NDK_VERSION"
             echo "Target: aarch64-linux-android"
           } | tee termux-test-provenance.txt
-
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-linux-android
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -95,24 +95,37 @@ jobs:
           started=$SECONDS
           cargo test --locked --workspace --exclude aflyx --all-targets \
             --target aarch64-linux-android --no-run --message-format=json \
-            2>&1 | tee termux-cross-compile.log
+            > termux-cargo-messages.json 2> termux-cross-compile-stderr.log
           python3 - <<'PY'
           import json
           from pathlib import Path
-          bins = []
-          for line in Path('termux-cross-compile.log').read_text().splitlines():
+
+          root = Path.cwd().resolve()
+          binaries = set()
+          for line_number, line in enumerate(Path("termux-cargo-messages.json").read_text().splitlines(), 1):
               try:
-                  msg = json.loads(line)
-              except json.JSONDecodeError:
-                  continue
-              exe = msg.get('executable')
-              if msg.get('profile', {}).get('test') and exe:
-                  bins.append(str(Path(exe).resolve().relative_to(Path.cwd().resolve())))
-          unique = sorted(set(bins))
-          Path('termux-test-binaries.txt').write_text(''.join(f'{item}\n' for item in unique))
-          print(f'ANDROID_TEST_EXECUTABLES={len(unique)}')
+                  message = json.loads(line)
+              except json.JSONDecodeError as error:
+                  raise SystemExit(f"invalid Cargo JSON at line {line_number}: {error}")
+              executable = message.get("executable")
+              if message.get("reason") == "compiler-artifact" and message.get("profile", {}).get("test") and executable:
+                  path = Path(executable).resolve()
+                  try:
+                      relative = path.relative_to(root)
+                  except ValueError:
+                      raise SystemExit(f"test executable outside workspace: {path}")
+                  if not path.is_file() or not path.stat().st_mode & 0o111:
+                      raise SystemExit(f"test executable missing or not executable: {path}")
+                  binaries.add(relative.as_posix())
+          ordered = sorted(binaries)
+          if not ordered:
+              raise SystemExit("Cargo emitted no test executables for the Android target")
+          Path("termux-test-binaries.txt").write_text("".join(f"{item}\\n" for item in ordered))
+          with Path("termux-cross-compile.log").open("w") as log:
+              log.write(Path("termux-cross-compile-stderr.log").read_text())
+              log.write(f"\\nANDROID_TEST_EXECUTABLES={len(ordered)}\\n")
+          print(f"ANDROID_TEST_EXECUTABLES={len(ordered)}")
           PY
-          test -s termux-test-binaries.txt
           echo "- Android cross-compile seconds: $((SECONDS-started))" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Register QEMU and pull Termux ARM64 runtime
@@ -128,40 +141,11 @@ jobs:
           set -euo pipefail
           started=$SECONDS
           docker run --rm --privileged --platform linux/arm64 \
-            -v "$PWD:$PWD" \
+            -v "$PWD:/workspace:ro" \
+            -v "$PWD/.github/scripts:/audit-scripts:ro" \
             -e HOME=/tmp/aflyx-termux-home \
-            -w /tmp \
-            "$TERMUX_IMAGE" \
-            sh -lc '
-              set -eu
-              WORKSPACE_ROOT="$1"
-              export WORKSPACE_ROOT
-              export LD_LIBRARY_PATH="$PREFIX/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-              export XDG_CONFIG_HOME="$HOME/.config"
-              export XDG_DATA_HOME="$HOME/.local/share"
-              export XDG_CACHE_HOME="$HOME/.cache"
-              mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME"
-              test -x /system/bin/linker64
-              test -s /system/lib64/libc.so
-              total=0
-              failed=0
-              while IFS= read -r bin; do
-                [ -n "$bin" ] || continue
-                total=$((total+1))
-                echo "==> $bin"
-                if timeout -k 5s 10m "$WORKSPACE_ROOT/$bin" --test-threads=1; then
-                  echo "TEST_BINARY_PASS=$bin"
-                else
-                  status=$?
-                  failed=$((failed+1))
-                  echo "TEST_BINARY_FAIL=$bin exit=$status"
-                fi
-              done < "$WORKSPACE_ROOT/termux-test-binaries.txt"
-              test "$total" -gt 0
-              echo "TERMUX_QEMU_TEST_BINARIES_TOTAL=$total"
-              echo "TERMUX_QEMU_TEST_BINARIES_FAILED=$failed"
-              test "$failed" -eq 0
-            ' sh "$PWD" 2>&1 | tee termux-qemu-tests.log
+            "$TERMUX_IMAGE" sh /audit-scripts/termux-test-runner.sh /workspace \
+            2>&1 | tee termux-qemu-tests.log
           echo "- Termux/QEMU test execution seconds: $((SECONDS-started))" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Publish ARM64 test evidence
@@ -172,6 +156,8 @@ jobs:
           path: |
             termux-qemu-tests.log
             termux-cross-compile.log
+            termux-cargo-messages.json
+            termux-cross-compile-stderr.log
             termux-test-provenance.txt
             termux-test-binaries.txt
           if-no-files-found: warn
