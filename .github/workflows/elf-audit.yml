@@ -17,7 +17,7 @@ on:
         type: string
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: aflyx-elf-functional-audit
@@ -75,6 +75,8 @@ jobs:
 
   audit:
     name: Android ELF + Bionic CLI/TUI audit
+    outputs:
+      audited_sha: ${{ steps.provenance.outputs.sha }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -97,10 +99,6 @@ jobs:
           save-if: true
           cache-on-failure: true
 
-      - name: Apply canonical Rust formatting
-        if: always()
-        run: cargo fmt --all
-
       - name: Lint GitHub Actions workflows
         id: workflow_lint
         uses: docker://rhysd/actionlint:1.7.12
@@ -108,7 +106,6 @@ jobs:
           args: -color .github/workflows/elf-audit.yml .github/workflows/termux-tests.yml
 
       - name: Validate standalone audit scripts
-        if: always()
         id: script_syntax
         shell: bash
         run: |
@@ -119,7 +116,6 @@ jobs:
           shellcheck -x .github/scripts/termux-cli-smoke.sh .github/scripts/termux-test-runner.sh
 
       - name: Record audited revision and start time
-        if: always()
         id: provenance
         shell: bash
         env:
@@ -139,7 +135,6 @@ jobs:
           } | tee dist/provenance.md
 
       - name: Formatting gate
-        if: always()
         id: fmt
         run: cargo fmt --all --check
 
@@ -155,7 +150,6 @@ jobs:
           "$SDKMANAGER" --version
 
       - name: Restore pinned Android NDK cache
-        if: always()
         uses: actions/cache@v4
         with:
           path: ${{ env.ANDROID_HOME }}/ndk/${{ env.ANDROID_NDK_VERSION }}
@@ -163,7 +157,6 @@ jobs:
 
       - name: Provision NDK linker for Android API 24
         id: ndk_setup
-        if: always()
         shell: bash
         run: |
           set -euo pipefail
@@ -288,7 +281,6 @@ jobs:
 
       - name: Inventory source and binary brand remnants
         id: brand_inventory
-        if: always()
         shell: bash
         run: |
           set -euo pipefail
@@ -322,28 +314,12 @@ jobs:
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Capture source repairs for review
-        if: always()
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p dist
           git diff --binary -- Cargo.lock ":(glob)**/*.rs" > dist/source-repair.patch
           git diff --stat -- Cargo.lock ":(glob)**/*.rs" > dist/source-repair-stat.txt
-
-      - name: Persist canonical Rust formatting and Cargo lockfile
-        if: ${{ always() && github.event_name == 'pull_request' && github.head_ref == 'work/b0-runtime-unification-2026-12-27' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -u -- Cargo.lock ':(glob)**/*.rs'
-          if git diff --cached --quiet; then
-            echo "No generated Rust formatting or Cargo lockfile changes to persist."
-            exit 0
-          fi
-          git commit -m "chore: apply canonical rustfmt and sync Cargo.lock"
-          git push origin "HEAD:$GITHUB_HEAD_REF"
 
       - name: Write final timing and gate report
         if: always()
@@ -407,12 +383,13 @@ jobs:
       - name: Summarize both audit gates
         shell: bash
         env:
+          HOST_RESULT: ${{ needs.host-tests.result }}
           AUDIT_RESULT: ${{ needs.audit.result }}
           TERMUX_RESULT: ${{ needs.termux-qemu.result }}
           AUDITED_SHA: ${{ needs.audit.outputs.audited_sha || inputs.ref || github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
-          if [[ "$AUDIT_RESULT" == "success" && "$TERMUX_RESULT" == "success" ]]; then
+          if [[ "$HOST_RESULT" == "success" && "$AUDIT_RESULT" == "success" && "$TERMUX_RESULT" == "success" ]]; then
             overall="PASS"
           else
             overall="FAIL_OR_INCOMPLETE"
@@ -422,7 +399,8 @@ jobs:
             echo "- Overall: $overall"
             echo "- Run ID: $GITHUB_RUN_ID"
             echo "- Requested ref/SHA: $AUDITED_SHA"
-            echo "- ELF/host/CLI/TUI job: $AUDIT_RESULT"
+            echo "- Host workspace tests: $HOST_RESULT"
+            echo "- Android ELF/CLI/TUI job: $AUDIT_RESULT"
             echo "- Full Termux/Bionic/QEMU test job: $TERMUX_RESULT"
             echo "- Physical-device Termux validation: NOT RUN"
           } | tee final-audit-result.md
