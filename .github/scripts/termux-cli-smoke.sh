@@ -63,22 +63,43 @@ done
 test -n "$url"
 test -n "$password"
 
-no_auth_code=$(curl -sS -o /tmp/aflyx-no-auth.json -w '%{http_code}' "$url/api/info" || true)
+no_auth_code=
+attempt=0
+while [ "$attempt" -lt 20 ]; do
+  no_auth_code=$(curl -sS -o /tmp/aflyx-no-auth.json -w '%{http_code}' "$url/api/info" || true)
+  [ "$no_auth_code" = 401 ] && break
+  sleep 0.25
+  attempt=$((attempt + 1))
+done
 test "$no_auth_code" = 401
 
 write_auth_config() {
   auth_password=$1
   config_path=$2
-  escaped_password=$(printf '%s' "$auth_password" | sed 's/[\\"]/\\\\&/g')
+  escaped_password=$(printf '%s' "$auth_password" | sed 's/\\/\\\\/g; s/"/\\"/g')
   printf 'user = "aflyx:%s"\n' "$escaped_password" > "$config_path"
   chmod 600 "$config_path"
 }
 write_auth_config 'deliberately-wrong' /tmp/aflyx-bad-auth.conf
-bad_auth_code=$(curl -sS -o /tmp/aflyx-bad-auth.json -w '%{http_code}' --config /tmp/aflyx-bad-auth.conf "$url/api/info" || true)
+bad_auth_code=
+attempt=0
+while [ "$attempt" -lt 20 ]; do
+  bad_auth_code=$(curl -sS -o /tmp/aflyx-bad-auth.json -w '%{http_code}' --config /tmp/aflyx-bad-auth.conf "$url/api/info" || true)
+  [ "$bad_auth_code" = 401 ] && break
+  sleep 0.25
+  attempt=$((attempt + 1))
+done
 test "$bad_auth_code" = 401
 
 write_auth_config "$password" /tmp/aflyx-valid-auth.conf
-http_code=$(curl -sS -o /tmp/aflyx-server-info.json -w '%{http_code}' --config /tmp/aflyx-valid-auth.conf "$url/api/info" || true)
+http_code=
+attempt=0
+while [ "$attempt" -lt 30 ]; do
+  http_code=$(curl -sS -o /tmp/aflyx-server-info.json -w '%{http_code}' --config /tmp/aflyx-valid-auth.conf "$url/api/info" || true)
+  [ "$http_code" = 200 ] && break
+  sleep 0.5
+  attempt=$((attempt + 1))
+done
 test "$http_code" = 200
 grep -q '"version"' /tmp/aflyx-server-info.json
 printf 'unauthenticated=%s\nwrong_password=%s\nvalid_password=%s\n' "$no_auth_code" "$bad_auth_code" "$http_code" > "$RESULTS/server-auth-status.txt"
