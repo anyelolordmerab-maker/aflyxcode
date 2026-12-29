@@ -21,7 +21,7 @@ permissions:
 
 concurrency:
   group: aflyx-elf-functional-audit
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 env:
   ANDROID_HOME: /usr/local/lib/android/sdk
