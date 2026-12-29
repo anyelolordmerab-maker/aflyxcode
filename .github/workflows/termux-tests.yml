@@ -120,10 +120,10 @@ jobs:
           ordered = sorted(binaries)
           if not ordered:
               raise SystemExit("Cargo emitted no test executables for the Android target")
-          Path("termux-test-binaries.txt").write_text("".join(f"{item}\\n" for item in ordered))
+          Path("termux-test-binaries.txt").write_text("".join(f"{item}\n" for item in ordered))
           with Path("termux-cross-compile.log").open("w") as log:
               log.write(Path("termux-cross-compile-stderr.log").read_text())
-              log.write(f"\\nANDROID_TEST_EXECUTABLES={len(ordered)}\\n")
+              log.write(f"\nANDROID_TEST_EXECUTABLES={len(ordered)}\n")
           print(f"ANDROID_TEST_EXECUTABLES={len(ordered)}")
           PY
           echo "- Android cross-compile seconds: $((SECONDS-started))" >> "$GITHUB_STEP_SUMMARY"
