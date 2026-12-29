@@ -29,7 +29,7 @@ env:
 
 jobs:
   termux-qemu:
-    name: non-legacy workspace test executables on Termux/Bionic ARM64
+    name: vendor workspace test executables on Termux/Bionic ARM64
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -95,12 +95,12 @@ jobs:
             echo "AR_aarch64_linux_android=$TOOLCHAIN/llvm-ar"
           } >> "$GITHUB_ENV"
 
-      - name: Cross-compile all non-legacy workspace test executables
+      - name: Cross-compile all vendor workspace test executables
         shell: bash
         run: |
           set -euo pipefail
           started=$SECONDS
-          cargo test --workspace --exclude aflyx --all-targets \
+          cargo test --workspace --all-targets \
             --target aarch64-linux-android --no-run --message-format=json \
             > termux-cargo-messages.json 2> termux-cross-compile-stderr.log
           python3 - <<'PY'

@@ -149,9 +149,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cargo build --release --locked --bins --target '${{ matrix.target }}'
+          cargo build --release --locked -p aflyx-cli --bin aflyx --target '${{ matrix.target }}'
 
-      - name: Verificar arquitectura de aflyx y aflyxd
+      - name: Verificar arquitectura del único ELF aflyx
         shell: bash
         env:
           TARGET: ${{ matrix.target }}
@@ -162,7 +162,7 @@ jobs:
           bin_dir="target/${TARGET}/release"
           suffix=''
           [[ "$PLATFORM" == 'windows-x86_64' ]] && suffix='.exe'
-          for name in aflyx aflyxd; do
+          for name in aflyx; do
             bin="${bin_dir}/${name}${suffix}"
             test -s "$bin" || { echo "::error::No existe $bin"; exit 1; }
             if [[ "$PLATFORM" == 'windows-x86_64' ]]; then
@@ -188,7 +188,7 @@ jobs:
           set -euo pipefail
           asset="aflyx-${ASSET_TAG}-${PLATFORM}.tar.gz"
           mkdir -p dist
-          tar -czf "dist/${asset}" -C "target/${TARGET}/release" aflyx aflyxd
+          tar -czf "dist/${asset}" -C "target/${TARGET}/release" aflyx
 
       - name: Empaquetar zip
         if: matrix.platform == 'windows-x86_64'
@@ -201,7 +201,6 @@ jobs:
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           Compress-Archive -Force -Path @(
             'target/x86_64-pc-windows-msvc/release/aflyx.exe',
-            'target/x86_64-pc-windows-msvc/release/aflyxd.exe'
           ) -DestinationPath "dist/$asset"
 
       - name: Generar y verificar SHA-256
@@ -268,7 +267,7 @@ jobs:
           export CC_aarch64_linux_android="$CLANG"
           export CXX_aarch64_linux_android="${CLANG}++"
           export AR_aarch64_linux_android="$TOOLCHAIN/llvm-ar"
-          cargo build --release --locked --target aarch64-linux-android --bins
+          cargo build --release --locked -p aflyx-cli --bin aflyx --target aarch64-linux-android
           for name in aflyx aflyxd; do
             elf="target/aarch64-linux-android/release/$name"
             info="$(file -b "$elf")"
@@ -280,9 +279,8 @@ jobs:
           done
           mkdir -p dist bundle
           cp target/aarch64-linux-android/release/aflyx bundle/
-          cp target/aarch64-linux-android/release/aflyxd bundle/
           asset="aflyx-${ASSET_TAG}-termux-aarch64.tar.zst"
-          tar -C bundle -cf - aflyx aflyxd | zstd -q -T0 -o "dist/${asset}"
+          tar -C bundle -cf - aflyx | zstd -q -T0 -o "dist/${asset}"
           (
             cd dist
             sha256sum "$asset" > "${asset}.sha256"

@@ -20,58 +20,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "aflyx"
-version = "2.4.6"
-dependencies = [
- "aflyx-backend",
- "aflyx-cli",
- "aflyx-config",
- "aflyx-orchestration",
- "aflyx-runtime",
- "aflyx-server",
- "aflyx-util",
- "agent-client-protocol",
- "anyhow",
- "axum",
- "base64 0.22.1",
- "chrono",
- "chrono-tz",
- "clap",
- "crossterm",
- "ed25519-dalek",
- "futures",
- "futures-util",
- "hex",
- "hmac 0.12.1",
- "image",
- "libc",
- "mimalloc",
- "notify",
- "portable-pty",
- "qrcode",
- "rand 0.8.8",
- "ratatui",
- "ratatui-image",
- "reqwest 0.12.28",
- "rmcp",
- "rusqlite",
- "serde",
- "serde_json",
- "serde_yaml",
- "sha1",
- "sha2 0.10.9",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "toml",
- "tracing",
- "tracing-subscriber",
- "unicode-normalization",
- "url",
- "uuid",
-]
-
-[[package]]
 name = "aflyx-ai"
 version = "2.4.6"
 dependencies = [

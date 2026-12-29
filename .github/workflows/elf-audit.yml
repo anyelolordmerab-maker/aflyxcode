@@ -62,7 +62,7 @@ jobs:
           set -euo pipefail
           mkdir -p dist
           started=$SECONDS
-          timeout -k 10s 35m cargo test --workspace --exclude aflyx --all-targets 2>&1 | tee dist/host-test.log
+          timeout -k 10s 35m cargo test --workspace --all-targets 2>&1 | tee dist/host-test.log
           echo "Host test seconds: $((SECONDS-started))" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Publish host test evidence
         if: always()
@@ -183,9 +183,8 @@ jobs:
         run: |
           set -euo pipefail
           started=$SECONDS
-          # No se compilan los binarios legacy aflyx/aflyxd del paquete raíz.
-          cargo build --release -p aflyx-cli --bin aflyx_cli --target "$ANDROID_TARGET" 2>&1 | tee dist/android-release-build.log
-          install -D -m 0755 "target/$ANDROID_TARGET/release/aflyx_cli" dist/aflyx
+          cargo build --locked --release -p aflyx-cli --bin aflyx --target "$ANDROID_TARGET" 2>&1 | tee dist/android-release-build.log
+          install -D -m 0755 "target/$ANDROID_TARGET/release/aflyx" dist/aflyx
           echo "- Android release build seconds: $((SECONDS-started))" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Audit ELF ABI, PIE, interpreter, dynamic dependencies and digest
