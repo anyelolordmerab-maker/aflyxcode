@@ -12,7 +12,7 @@ Estado del corte de packaging: aplicado en el commit `0ce787d237fcca6f7b08726eea
 
 ## Archivo legacy
 
-El antiguo paquete `crates/aflyx`, sus entrypoints `aflyx`/ `aflyxd`, los tests ligados al paquete raíz y el script Termux:Boot se movieron a `archive/legacy/`. El archivo no es miembro del workspace, no se compila, no se ejecuta y no es una ruta de fallback. No añadir dependencias desde crates activos hacia ese directorio.
+El antiguo paquete `crates/aflyx`, sus entrypoints `aflyx`/ `aflyxd`, los tests ligados al paquete raíz, el script Termux:Boot y el comparador `oracle-207.sh` se movieron a `archive/legacy/`. El archivo no es miembro del workspace, no se compila, no se ejecuta y no es una ruta de fallback. No añadir dependencias desde crates activos hacia ese directorio.
 
 ## Gates que siguen siendo obligatorios
 

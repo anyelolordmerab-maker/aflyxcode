@@ -258,7 +258,7 @@ jobs:
           ASSET_TAG: ${{ needs.meta.outputs.asset_tag }}
         run: |
           set -euo pipefail
-          NDK="${ANDROID_NDK_LATEST_HOME:-$(ls -d /usr/local/lib/android/sdk/ndk/* 2>/dev/null | sort -V | tail -1)}"
+          NDK="${ANDROID_NDK_LATEST_HOME:-$(find /usr/local/lib/android/sdk/ndk -mindepth 1 -maxdepth 1 -type d -print 2>/dev/null | sort -V | tail -1)}"
           test -n "$NDK" || { echo "::error::NDK de Android no encontrado en el runner"; exit 1; }
           TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
           CLANG="$TOOLCHAIN/aarch64-linux-android24-clang"

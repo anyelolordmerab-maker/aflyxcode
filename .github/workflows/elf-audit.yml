@@ -62,6 +62,7 @@ jobs:
         run: |
           set -euo pipefail
           cargo fmt --all
+          cargo metadata --format-version 1 >/dev/null
           git diff --check
           if ! git diff --quiet; then
             branch="$PR_BRANCH"

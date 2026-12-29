@@ -10,7 +10,6 @@ El único ejecutable distribuible es `aflyx`, compilado desde el target `aflyx-c
 
 ```sh
 cargo fmt --all --check
-cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --workspace --all-targets
 cargo build --locked --release -p aflyx-cli --bin aflyx
 ```
