@@ -64,16 +64,21 @@ jobs:
           save-if: true
           cache-on-failure: true
 
-      - name: Lint GitHub Actions workflows and embedded shell scripts
+      - name: Lint GitHub Actions workflows
+        id: workflow_lint
         uses: docker://rhysd/actionlint:1.7.12
         with:
           args: -color .github/workflows/elf-audit.yml .github/workflows/termux-tests.yml
 
-      - name: Validate PTY smoke script syntax
+      - name: Validate standalone audit scripts
+        id: script_syntax
         shell: bash
         run: |
           set -euo pipefail
           PYTHONPYCACHEPREFIX="$RUNNER_TEMP/pycache" python3 -m py_compile .github/scripts/elf-pty-smoke.py
+          sudo apt-get update -qq
+          sudo apt-get install -y shellcheck
+          shellcheck -x .github/scripts/termux-cli-smoke.sh .github/scripts/termux-test-runner.sh
 
       - name: Record audited revision and start time
         id: provenance
@@ -192,112 +197,20 @@ jobs:
         run: |
           set -euo pipefail
           started=$SECONDS
-          mkdir -p "$RUNNER_TEMP/aflyx-termux-results"
+          mkdir -p "$RUNNER_TEMP/aflyx-termux-results" dist
           chmod 777 "$RUNNER_TEMP/aflyx-termux-results"
           set +e
           timeout -k 5s 3m docker run --rm --privileged --platform linux/arm64 \
             -v "$PWD/dist:/audit:ro" \
+            -v "$PWD/.github/scripts:/audit-scripts:ro" \
             -v "$RUNNER_TEMP/aflyx-termux-results:/results" \
             -e HOME=/tmp/aflyx-home \
-            "$TERMUX_IMAGE" \
-            sh -lc '
-              set -eu
-              export LD_LIBRARY_PATH="$PREFIX/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-              export XDG_CONFIG_HOME=/tmp/aflyx-config
-              export XDG_DATA_HOME=/tmp/aflyx-data
-              export XDG_CACHE_HOME=/tmp/aflyx-cache
-              mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME"
-              test -x /system/bin/linker64
-              test -s /system/lib64/libc.so
-              /audit/aflyx --version 2>&1 | tee /results/cli-version.txt
-              /audit/aflyx --help 2>&1 | tee /results/cli-help.txt
-              /audit/aflyx debug paths 2>&1 | tee /results/cli-debug-paths.txt
-              grep -Eiq "aflyx" /results/cli-version.txt
-              grep -Eiq "AflyxCode" /results/cli-help.txt
-              grep -Eiq "home|data|cache" /results/cli-debug-paths.txt
-
-              # Arranque real del servidor vendor, endpoint autenticado y apagado limpio.
-              /audit/aflyx serve --port 0 >/tmp/aflyx-server.log 2>&1 &
-              server_pid=$!
-              cleanup() {
-                if kill -0 "$server_pid" 2>/dev/null; then
-                  kill -TERM "$server_pid" 2>/dev/null || true
-                  wait "$server_pid" 2>/dev/null || true
-                fi
-              }
-              trap cleanup EXIT
-              url=""
-              password=""
-              attempt=0
-              while [ "$attempt" -lt 60 ]; do
-                url=$(sed -n "s/^server listening on //p" /tmp/aflyx-server.log | head -n 1)
-                password=$(sed -n "s/^server password //p" /tmp/aflyx-server.log | head -n 1)
-                if [ -n "$url" ] && [ -n "$password" ]; then break; fi
-                if ! kill -0 "$server_pid" 2>/dev/null; then
-                  sed -E 's/^server password .*/server password [REDACTED]/' /tmp/aflyx-server.log
-                  exit 1
-                fi
-                sleep 0.5
-                attempt=$((attempt + 1))
-              done
-              test -n "$url"
-              test -n "$password"
-              no_auth_code=""
-              attempt=0
-              while [ "$attempt" -lt 20 ]; do
-                no_auth_code=$(curl -sS -o /tmp/aflyx-no-auth.json -w "%{http_code}" "$url/api/info" || true)
-                [ "$no_auth_code" = "401" ] && break
-                sleep 0.25
-                attempt=$((attempt + 1))
-              done
-              test "$no_auth_code" = "401"
-              printf 'user = "aflyx:deliberately-wrong"\n' > /tmp/aflyx-bad-auth.conf
-              chmod 600 /tmp/aflyx-bad-auth.conf
-              bad_auth_code=""
-              attempt=0
-              while [ "$attempt" -lt 20 ]; do
-                bad_auth_code=$(curl -sS -o /tmp/aflyx-bad-auth.json -w "%{http_code}" \
-                  --config /tmp/aflyx-bad-auth.conf "$url/api/info" || true)
-                [ "$bad_auth_code" = "401" ] && break
-                sleep 0.25
-                attempt=$((attempt + 1))
-              done
-              test "$bad_auth_code" = "401"
-              printf 'user = "aflyx:%s"\n' "$password" > /tmp/aflyx-valid-auth.conf
-              chmod 600 /tmp/aflyx-valid-auth.conf
-              http_code=""
-              attempt=0
-              while [ "$attempt" -lt 30 ]; do
-                http_code=$(curl -sS -o /tmp/aflyx-server-info.json -w "%{http_code}" \
-                  --config /tmp/aflyx-valid-auth.conf "$url/api/info" || true)
-                [ "$http_code" = "200" ] && break
-                sleep 0.5
-                attempt=$((attempt + 1))
-              done
-              test "$http_code" = "200"
-              printf 'unauthenticated=%s\nwrong_password=%s\nvalid_password=%s\n' \
-                "$no_auth_code" "$bad_auth_code" "$http_code" > /results/server-auth-status.txt
-              grep -q '"version"' /tmp/aflyx-server-info.json
-              cp /tmp/aflyx-server-info.json /results/server-info.json
-              rm -f /tmp/aflyx-bad-auth.conf /tmp/aflyx-valid-auth.conf
-              sed -E 's/^server password .*/server password [REDACTED]/' /tmp/aflyx-server.log > /results/server-startup.log
-              kill -TERM "$server_pid"
-              if wait "$server_pid"; then
-                server_status=0
-              else
-                server_status=$?
-              fi
-              server_pid=""
-              if [ "$server_status" -ne 0 ] && [ "$server_status" -ne 143 ]; then exit 1; fi
-              trap - EXIT
-              echo "BIONIC_LINKER=PASS"
-              echo "CLI_VERSION_HELP_DEBUG_PATHS=PASS"
-              echo "SERVER_AUTH_HTTP unauthenticated=$no_auth_code wrong_password=$bad_auth_code valid_password=$http_code"
-              echo "SERVER_START_AUTH_NEGATIVE_AND_POSITIVE_GRACEFUL_SHUTDOWN=PASS"
-            ' 2>&1 | tee dist/bionic-cli-smoke.txt
+            "$TERMUX_IMAGE" sh /audit-scripts/termux-cli-smoke.sh 2>&1 | tee dist/bionic-cli-smoke.txt
           docker_status=${PIPESTATUS[0]}
           set -e
-          cp "$RUNNER_TEMP/aflyx-termux-results/"* dist/ 2>/dev/null || true
+          if compgen -G "$RUNNER_TEMP/aflyx-termux-results/*" >/dev/null; then
+            cp "$RUNNER_TEMP/aflyx-termux-results/"* dist/
+          fi
           echo "- Bionic/QEMU CLI smoke seconds: $((SECONDS-started))" | tee -a "$GITHUB_STEP_SUMMARY"
           if [ "$docker_status" -ne 0 ]; then exit "$docker_status"; fi
 
@@ -332,15 +245,31 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          git grep -n -i -E 'opencode|OC[[:space:]]*[|]' -- crates > dist/brand-source-audit.txt || true
+          mkdir -p dist
+          if git grep -n -i -E 'opencode|OC[[:space:]]*[|]' -- crates > dist/brand-source-audit.txt; then
+            source_status="matches-found"
+          else
+            rc=$?
+            if [ "$rc" -ne 1 ]; then exit "$rc"; fi
+            source_status="no-matches"
+          fi
           if command -v strings >/dev/null 2>&1 && test -s dist/aflyx; then
-            strings dist/aflyx | grep -i -E 'opencode|OC[[:space:]]*[|]' > dist/brand-binary-audit.txt || true
+            if strings dist/aflyx | grep -i -E 'opencode|OC[[:space:]]*[|]' > dist/brand-binary-audit.txt; then
+              binary_status="matches-found"
+            else
+              rc=$?
+              if [ "$rc" -ne 1 ]; then exit "$rc"; fi
+              binary_status="no-matches"
+            fi
           else
             : > dist/brand-binary-audit.txt
+            binary_status="not-built"
           fi
           {
             echo "## Brand inventory"
+            echo "- Source status: $source_status"
             echo "- Source match lines: $(wc -l < dist/brand-source-audit.txt)"
+            echo "- Binary status: $binary_status"
             echo "- Binary match lines: $(wc -l < dist/brand-binary-audit.txt)"
             echo "- Legal attribution, compatibility paths and OpenCode Zen/Go provider names require contextual review."
           } | tee -a "$GITHUB_STEP_SUMMARY"
