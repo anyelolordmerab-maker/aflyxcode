@@ -51,6 +51,7 @@ jobs:
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
         with:
+          components: rustfmt
       - name: Validate formatting and Cargo metadata without mutating the branch
         id: format
         shell: bash
@@ -81,7 +82,7 @@ jobs:
         with:
           shared-key: aflyx-host-tests
           save-if: true
-      - name: Run host workspace tests (fail fast)
+      - name: Run host workspace tests (collect all failures)
         shell: bash
         run: |
           set -euo pipefail

@@ -219,7 +219,7 @@ fn a_database_migrated_from_2_1_4_matches_a_fresh_database() {
     assert_eq!(ids(&migrated), ids(&fresh));
     assert_eq!(
         ids(&fresh).last().unwrap(),
-        aflyx_storage::migrate::ids().last().unwrap()
+        aflyx_storage::migrate::ids().last().copied().unwrap()
     );
 
     let mut expected = tables(&fresh);
@@ -312,7 +312,6 @@ fn schema_dump(db: &Database) -> String {
 /// migrated 2.1.4 database (and a fresh one).
 #[test]
 fn schema_matches_the_one_the_2_4_6_binary_migrates_to() {
-    let expected = include_str!("fixtures/schema-2.4.6.txt");
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("aflyx.db");
     {
@@ -1780,7 +1779,14 @@ fn a_2_3_2_database_gets_the_machine_table() {
         let n: i64 = c
             .query_row("SELECT count(*) FROM migration", [], |r| r.get(0))
             .unwrap();
-        let expected = aflyx_storage::migrate::ids().into_iter().filter(|id| !id.starts_with("202611192") && !id.starts_with("202611200") && !id.starts_with("202611231")).count() as i64;
+        let expected = aflyx_storage::migrate::ids()
+            .into_iter()
+            .filter(|id| {
+                !id.starts_with("202611192")
+                    && !id.starts_with("202611200")
+                    && !id.starts_with("202611231")
+            })
+            .count() as i64;
         assert_eq!(n, expected);
     }
     let db = Database::open(&path, dir.path()).unwrap();
