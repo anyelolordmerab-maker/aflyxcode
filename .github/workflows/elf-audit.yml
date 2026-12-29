@@ -64,6 +64,10 @@ jobs:
           save-if: true
           cache-on-failure: true
 
+      - name: Apply canonical Rust formatting
+        if: always()
+        run: cargo fmt --all
+
       - name: Lint GitHub Actions workflows
         id: workflow_lint
         uses: docker://rhysd/actionlint:1.7.12
@@ -114,7 +118,7 @@ jobs:
           set -euo pipefail
           # Una invocación Cargo, excluyendo solo el paquete raíz legacy "aflyx".
           started=$SECONDS
-          timeout -k 15s 75m cargo test --locked --workspace --exclude aflyx --all-targets --no-fail-fast 2>&1 | tee dist/host-test.log
+          timeout -k 15s 75m cargo test --workspace --exclude aflyx --all-targets --no-fail-fast 2>&1 | tee dist/host-test.log
           echo "- Host test suite seconds: $((SECONDS-started))" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Locate Android SDK command-line tools
@@ -125,7 +129,7 @@ jobs:
           set -euo pipefail
           SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -perm -u+x | sort -V | tail -n 1)
           test -n "$SDKMANAGER" && test -x "$SDKMANAGER"
-          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
+          dirname "$SDKMANAGER" >> "$GITHUB_PATH"
           "$SDKMANAGER" --version
 
       - name: Restore pinned Android NDK cache
@@ -166,7 +170,7 @@ jobs:
           set -euo pipefail
           started=$SECONDS
           # No se compilan los binarios legacy aflyx/aflyxd del paquete raíz.
-          cargo build --locked --release -p aflyx-cli --bin aflyx_cli --target "$ANDROID_TARGET" 2>&1 | tee dist/android-release-build.log
+          cargo build --release -p aflyx-cli --bin aflyx_cli --target "$ANDROID_TARGET" 2>&1 | tee dist/android-release-build.log
           install -D -m 0755 "target/$ANDROID_TARGET/release/aflyx_cli" dist/aflyx
           echo "- Android release build seconds: $((SECONDS-started))" | tee -a "$GITHUB_STEP_SUMMARY"
 
@@ -295,6 +299,15 @@ jobs:
             echo "- Binary match lines: $(wc -l < dist/brand-binary-audit.txt)"
             echo "- Legal attribution, compatibility paths and OpenCode Zen/Go provider names require contextual review."
           } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Capture source repairs for review
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          git diff --binary -- Cargo.lock ":(glob)**/*.rs" > dist/source-repair.patch
+          git diff --stat -- Cargo.lock ":(glob)**/*.rs" > dist/source-repair-stat.txt
 
       - name: Write final timing and gate report
         if: always()

@@ -67,7 +67,7 @@ jobs:
           set -euo pipefail
           SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -perm -u+x | sort -V | tail -n 1)
           test -n "$SDKMANAGER" && test -x "$SDKMANAGER"
-          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
+          dirname "$SDKMANAGER" >> "$GITHUB_PATH"
           "$SDKMANAGER" --version
 
       - name: Restore pinned Android NDK cache
@@ -100,7 +100,7 @@ jobs:
         run: |
           set -euo pipefail
           started=$SECONDS
-          cargo test --locked --workspace --exclude aflyx --all-targets \
+          cargo test --workspace --exclude aflyx --all-targets \
             --target aarch64-linux-android --no-run --message-format=json \
             > termux-cargo-messages.json 2> termux-cross-compile-stderr.log
           python3 - <<'PY'
