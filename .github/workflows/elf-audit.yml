@@ -1,11 +1,12 @@
 name: elf-functional-audit
 
-# Manual o al señalar explícitamente B0 listo; nunca por push ni sincronización de PR.
+# Auditar automáticamente la última revisión de la rama B0.
 on:
-  # Único disparo automático: señal explícita de que B0 está listo para revisión.
-  # El evento synchronize ejecuta una única auditoría consolidada tras completar las correcciones.
+  push:
+    branches:
+      - work/b0-runtime-unification-2026-12-27
   pull_request:
-    types: [ready_for_review, synchronize]
+    types: [ready_for_review]
     branches:
       - integration3
   workflow_dispatch:
