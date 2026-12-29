@@ -11,14 +11,14 @@
 //! accionable, no un 200 falso.
 
 use axum::{
+    Json, Router,
     body::to_bytes,
     extract::{Request, State},
     http::{Method, StatusCode},
     response::{IntoResponse, Response},
     routing::any,
-    Json, Router,
 };
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
     path::{Path, PathBuf},
@@ -468,16 +468,16 @@ async fn dispatch(State(state): State<AppState>, request: Request) -> Response {
                             return error(
                                 StatusCode::BAD_GATEWAY,
                                 &format!("connector probe returned {status}"),
-                            )
+                            );
                         }
                         Ok(Err(why)) => {
                             return error(
                                 StatusCode::BAD_GATEWAY,
                                 &format!("connector probe failed: {why}"),
-                            )
+                            );
                         }
                         Err(why) => {
-                            return error(StatusCode::INTERNAL_SERVER_ERROR, &why.to_string())
+                            return error(StatusCode::INTERNAL_SERVER_ERROR, &why.to_string());
                         }
                     }
                 }
@@ -921,7 +921,7 @@ async fn dispatch(State(state): State<AppState>, request: Request) -> Response {
             let base = match std::env::var("AFLYX_QVAPAY_BASE") {
                 Ok(base) => base,
                 Err(_) => {
-                    return error(StatusCode::BAD_REQUEST, "AFLYX_QVAPAY_BASE no configurada")
+                    return error(StatusCode::BAD_REQUEST, "AFLYX_QVAPAY_BASE no configurada");
                 }
             };
             let app = std::env::var("AFLYX_QVAPAY_APP_ID").unwrap_or_default();
@@ -957,7 +957,7 @@ async fn dispatch(State(state): State<AppState>, request: Request) -> Response {
             let base = match std::env::var("AFLYX_QVAPAY_BASE") {
                 Ok(base) => base,
                 Err(_) => {
-                    return error(StatusCode::BAD_REQUEST, "AFLYX_QVAPAY_BASE no configurada")
+                    return error(StatusCode::BAD_REQUEST, "AFLYX_QVAPAY_BASE no configurada");
                 }
             };
             let app = std::env::var("AFLYX_QVAPAY_APP_ID").unwrap_or_default();
@@ -992,7 +992,7 @@ async fn dispatch(State(state): State<AppState>, request: Request) -> Response {
             let base = match std::env::var("AFLYX_QVAPAY_BASE") {
                 Ok(base) => base,
                 Err(_) => {
-                    return error(StatusCode::BAD_REQUEST, "AFLYX_QVAPAY_BASE no configurada")
+                    return error(StatusCode::BAD_REQUEST, "AFLYX_QVAPAY_BASE no configurada");
                 }
             };
             let app = std::env::var("AFLYX_QVAPAY_APP_ID").unwrap_or_default();
@@ -1259,7 +1259,7 @@ async fn dispatch(State(state): State<AppState>, request: Request) -> Response {
                                 "telegram getMe {status}: {}",
                                 String::from_utf8_lossy(&body)
                             ),
-                        )
+                        );
                     }
                     Ok(Err(why)) => return error(StatusCode::BAD_GATEWAY, &why.to_string()),
                     Err(why) => return error(StatusCode::INTERNAL_SERVER_ERROR, &why.to_string()),
@@ -2090,7 +2090,7 @@ async fn connector_auth(state: &AppState, name: &str, payload: &Value) -> Respon
                 return error(
                     StatusCode::BAD_GATEWAY,
                     &format!("device authorization failed: {why}"),
-                )
+                );
             }
             Err(why) => return error(StatusCode::INTERNAL_SERVER_ERROR, &why.to_string()),
         };
@@ -2267,7 +2267,7 @@ async fn oauth_complete(state: &AppState, attempt: &str, _payload: &Value) -> Re
             return error(
                 StatusCode::BAD_GATEWAY,
                 &format!("oauth token exchange failed: {why}"),
-            )
+            );
         }
         Err(why) => return error(StatusCode::INTERNAL_SERVER_ERROR, &why.to_string()),
     };
@@ -2916,7 +2916,7 @@ fn worktree_action(state: &AppState, name: &str, action: &str, payload: &Value) 
             return error(
                 StatusCode::BAD_REQUEST,
                 "action must be stage, commit or restore",
-            )
+            );
         }
     };
     match result {

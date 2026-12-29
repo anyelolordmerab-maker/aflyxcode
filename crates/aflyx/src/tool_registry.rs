@@ -194,10 +194,11 @@ mod tests {
         let mut r = ToolRegistry::new(1024);
         r.register(tool("grep", "search source text", r#"{"type":"object"}"#))
             .unwrap();
-        assert!(r
-            .discover("p", "database migration", None, 10)
-            .tools
-            .is_empty());
+        assert!(
+            r.discover("p", "database migration", None, 10)
+                .tools
+                .is_empty()
+        );
     }
     #[test]
     fn oversized_schema_is_rejected() {

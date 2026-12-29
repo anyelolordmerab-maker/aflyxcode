@@ -3,7 +3,7 @@
 //! Los plugins son datos: `plugin.toml` + entrypoint relativo. Nunca se hace
 //! `dlopen` de código nativo; el entrypoint se ejecuta como servidor MCP stdio.
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use std::{fs, path::PathBuf};
 
 const MANIFEST: &str = "plugin.toml";

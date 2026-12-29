@@ -261,11 +261,10 @@ mod tests {
                 .map(|symbol| symbol.name.clone())
                 .unwrap_or_default();
             let filtered = build(&root, Some(&needle), budget);
-            assert!(filtered.symbols.iter().all(|symbol| symbol
-                .name
-                .to_lowercase()
-                .contains(&needle.to_lowercase())
-                || symbol.file.to_lowercase().contains(&needle.to_lowercase())));
+            assert!(filtered.symbols.iter().all(|symbol| {
+                symbol.name.to_lowercase().contains(&needle.to_lowercase())
+                    || symbol.file.to_lowercase().contains(&needle.to_lowercase())
+            }));
             let _ = fs::remove_dir_all(&root);
         }
     }

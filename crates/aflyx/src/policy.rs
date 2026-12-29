@@ -1,9 +1,9 @@
 //! Central API capability policy. One bearer token is a local single-user boundary;
 //! scopes are a coarse server-side safety gate, not multi-user RBAC.
 use axum::{
+    Json,
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
-    Json,
 };
 use serde_json::json;
 use std::{collections::BTreeSet, env};

@@ -76,10 +76,7 @@ fn validate_mcp_spec(
     if !valid_name(server_name) {
         anyhow::bail!("invalid MCP server name in community plugin manifest");
     }
-    if command.trim().is_empty()
-        || command.len() > 4096
-        || command.chars().any(char::is_control)
-    {
+    if command.trim().is_empty() || command.len() > 4096 || command.chars().any(char::is_control) {
         anyhow::bail!(
             "community plugin command is empty, oversized or contains control characters"
         );
@@ -231,9 +228,7 @@ fn write_mcp_server(
             anyhow::bail!("MCP server {server_name} is already configured");
         }
         Some(existing)
-            if existing
-                .get("aflyxCommunityPlugin")
-                .and_then(Value::as_str)
+            if existing.get("aflyxCommunityPlugin").and_then(Value::as_str)
                 != Some(plugin_name) =>
         {
             anyhow::bail!(
@@ -251,13 +246,9 @@ fn write_mcp_server(
         Segment::Key("servers".into()),
         Segment::Key(server_name.to_string()),
     ];
-    let updated = jsonc_edit::apply_modify(
-        &text,
-        &segments,
-        Some(&entry),
-        &ModifyOptions::formatted(),
-    )
-    .map_err(anyhow::Error::msg)?;
+    let updated =
+        jsonc_edit::apply_modify(&text, &segments, Some(&entry), &ModifyOptions::formatted())
+            .map_err(anyhow::Error::msg)?;
     if let Some(parent) = config.parent() {
         std::fs::create_dir_all(parent)?;
     }
@@ -275,11 +266,7 @@ fn remove_mcp_server(config: &Path, plugin_name: &str, server_name: &str) -> any
     let Some(existing) = existing else {
         return Ok(false);
     };
-    if existing
-        .get("aflyxCommunityPlugin")
-        .and_then(Value::as_str)
-        != Some(plugin_name)
-    {
+    if existing.get("aflyxCommunityPlugin").and_then(Value::as_str) != Some(plugin_name) {
         return Ok(false);
     }
     let segments = [
@@ -287,13 +274,8 @@ fn remove_mcp_server(config: &Path, plugin_name: &str, server_name: &str) -> any
         Segment::Key("servers".into()),
         Segment::Key(server_name.to_string()),
     ];
-    let updated = jsonc_edit::apply_modify(
-        &text,
-        &segments,
-        None,
-        &ModifyOptions::formatted(),
-    )
-    .map_err(anyhow::Error::msg)?;
+    let updated = jsonc_edit::apply_modify(&text, &segments, None, &ModifyOptions::formatted())
+        .map_err(anyhow::Error::msg)?;
     std::fs::write(config, updated)?;
     Ok(true)
 }
@@ -301,10 +283,15 @@ fn remove_mcp_server(config: &Path, plugin_name: &str, server_name: &str) -> any
 /// Nombres declarados en aflyx.json del proyecto (plugins de comunidad).
 /// Lee también opencode.json como alias oculto de compatibilidad.
 pub fn project_plugins(workspace: &std::path::Path) -> Vec<String> {
-    let path = ["aflyx.json", "aflyx.jsonc", "opencode.json", "opencode.jsonc"]
-        .iter()
-        .map(|name| workspace.join(name))
-        .find(|path| path.is_file());
+    let path = [
+        "aflyx.json",
+        "aflyx.jsonc",
+        "opencode.json",
+        "opencode.jsonc",
+    ]
+    .iter()
+    .map(|name| workspace.join(name))
+    .find(|path| path.is_file());
     let Some(path) = path else {
         return Vec::new();
     };
@@ -497,7 +484,11 @@ pub fn translate(name: &str, manifest: &Value, dir: &Path) -> Translation {
                     handler: handler.to_string(),
                 };
             }
-            return disabled(name, dir, "el comando no es un skill importable de forma segura");
+            return disabled(
+                name,
+                dir,
+                "el comando no es un skill importable de forma segura",
+            );
         }
     }
 
@@ -611,10 +602,7 @@ fn remove_generated_skill(
     Ok(true)
 }
 
-fn remove_generated_skills_for_plugin(
-    config_root: &Path,
-    plugin_name: &str,
-) -> anyhow::Result<()> {
+fn remove_generated_skills_for_plugin(config_root: &Path, plugin_name: &str) -> anyhow::Result<()> {
     let skills_root = config_root.join("skills");
     let metadata = match std::fs::symlink_metadata(&skills_root) {
         Ok(metadata) => metadata,
@@ -718,12 +706,9 @@ pub fn remove(name: &str) -> anyhow::Result<()> {
 
     for config_root in config_roots {
         let config = resolve_config_path(&config_root);
-        let plugin_dir = found
-            .as_ref()
-            .map(|(dir, _)| dir.as_path())
-            .filter(|dir| {
-                config_root_for_plugin(dir).ok().as_deref() == Some(config_root.as_path())
-            });
+        let plugin_dir = found.as_ref().map(|(dir, _)| dir.as_path()).filter(|dir| {
+            config_root_for_plugin(dir).ok().as_deref() == Some(config_root.as_path())
+        });
         let skill_root = skill_config_root(&config_root, plugin_dir)?;
         let text = read_config_text(&config)?;
         let value = parse_config_value(&text)?;
@@ -734,11 +719,7 @@ pub fn remove(name: &str) -> anyhow::Result<()> {
             .and_then(Value::as_object)
         {
             for (server_name, server) in servers {
-                if server
-                    .get("aflyxCommunityPlugin")
-                    .and_then(Value::as_str)
-                    == Some(name)
-                {
+                if server.get("aflyxCommunityPlugin").and_then(Value::as_str) == Some(name) {
                     names.push(server_name.clone());
                 }
             }
@@ -841,7 +822,16 @@ mod tests {
         )
         .unwrap();
         let args = vec!["--flag".to_string(), "x\"\n\"evil\": true".to_string()];
-        write_mcp_server(&config, "demo", &"a".repeat(64), "demo", "node", &args, false).unwrap();
+        write_mcp_server(
+            &config,
+            "demo",
+            &"a".repeat(64),
+            "demo",
+            "node",
+            &args,
+            false,
+        )
+        .unwrap();
         let text = std::fs::read_to_string(&config).unwrap();
         let value = parse_config_value(&text).unwrap();
         let server = value
@@ -862,10 +852,7 @@ mod tests {
         );
         let command = server.get("command").and_then(Value::as_array).unwrap();
         assert_eq!(command[1].as_str(), Some("--flag"));
-        assert_eq!(
-            command[2].as_str(),
-            Some("x\"\n\"evil\": true")
-        );
+        assert_eq!(command[2].as_str(), Some("x\"\n\"evil\": true"));
         assert!(value.get("evil").is_none());
         assert!(text.contains("// preserve this comment"));
     }
@@ -987,8 +974,15 @@ mod tests {
     #[test]
     fn imported_skill_removal_requires_matching_plugin_provenance() {
         let root = temp_root();
-        write_skill(root.path(), "plugin-a", "skill-a", "safe description", "body", false)
-            .unwrap();
+        write_skill(
+            root.path(),
+            "plugin-a",
+            "skill-a",
+            "safe description",
+            "body",
+            false,
+        )
+        .unwrap();
         let skill_dir = root.path().join("skills").join("skill-a");
         assert_eq!(
             std::fs::read_to_string(skill_dir.join(".aflyx-community-plugin")).unwrap(),

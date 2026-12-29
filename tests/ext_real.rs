@@ -2,7 +2,7 @@
 //! marketplace Git, worktrees y búsqueda. Los servicios externos se simulan
 //! con un servidor HTTP local que verifica que la petición sale de verdad.
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::{
     fs,
     io::{Read, Write},
@@ -10,8 +10,8 @@ use std::{
     path::PathBuf,
     process::{Child, Command, Stdio},
     sync::{
-        atomic::{AtomicBool, Ordering},
         Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
     },
     thread,
     time::{Duration, Instant},
@@ -419,10 +419,12 @@ fn ext_sesiones_referencias_compaccion_e_importacion() {
     );
     assert_eq!(status, 200);
     assert_eq!(body["data"]["added"], 1);
-    assert!(body["data"]["references"][0]["path"]
-        .as_str()
-        .unwrap()
-        .ends_with("nota.txt"));
+    assert!(
+        body["data"]["references"][0]["path"]
+            .as_str()
+            .unwrap()
+            .ends_with("nota.txt")
+    );
 
     let (status, body) = daemon.call(
         reqwest::Method::POST,
@@ -444,10 +446,12 @@ fn ext_sesiones_referencias_compaccion_e_importacion() {
 
     let (status, body) = daemon.call(reqwest::Method::GET, "/api/ext/sessions/s-ext/status", None);
     assert_eq!(status, 200);
-    assert!(!body["data"]["sideConversations"]
-        .as_array()
-        .unwrap()
-        .is_empty());
+    assert!(
+        !body["data"]["sideConversations"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
 
     let (status, body) = daemon.call(
         reqwest::Method::POST,
@@ -469,11 +473,13 @@ fn ext_sesiones_referencias_compaccion_e_importacion() {
         None,
     );
     assert_eq!(status, 200);
-    assert!(body["data"]["sources"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|s| s["source"] == "agents"));
+    assert!(
+        body["data"]["sources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["source"] == "agents")
+    );
 
     // Credenciales: fichero 0600, respuesta enmascarada y sin mutar el entorno.
     let secret = "sk-fake-deepseek-1234567890";
@@ -649,10 +655,12 @@ fn ext_marketplace_worktree_patch_y_busqueda() {
         Some(json!({"source":"local","plugin":"demo-plugin"})),
     );
     assert_eq!(status, 200, "{body}");
-    assert!(daemon
-        .workspace
-        .join(".aflyx/plugins/demo-plugin/plugin.toml")
-        .exists());
+    assert!(
+        daemon
+            .workspace
+            .join(".aflyx/plugins/demo-plugin/plugin.toml")
+            .exists()
+    );
 
     let (status, body) = daemon.call(
         reqwest::Method::POST,
@@ -676,11 +684,13 @@ fn ext_marketplace_worktree_patch_y_busqueda() {
     assert_eq!(status, 200, "{body}");
     let (status, body) = daemon.call(reqwest::Method::GET, "/api/ext/worktrees", None);
     assert_eq!(status, 200);
-    assert!(body["data"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|w| w["worktree"].as_str().unwrap_or("").contains("wt")));
+    assert!(
+        body["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|w| w["worktree"].as_str().unwrap_or("").contains("wt"))
+    );
 
     let patch = "diff --git a/nuevo.txt b/nuevo.txt\nnew file mode 100644\n--- /dev/null\n+++ b/nuevo.txt\n@@ -0,0 +1 @@\n+hola patch\n";
     let (status, body) = daemon.call(
@@ -704,19 +714,23 @@ fn ext_marketplace_worktree_patch_y_busqueda() {
 
     let (status, body) = daemon.call(reqwest::Method::GET, "/api/ext/search?q=cpt", None);
     assert_eq!(status, 200);
-    assert!(body["data"]["results"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|r| r["path"].as_str().unwrap_or("").contains("nota.txt")));
+    assert!(
+        body["data"]["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["path"].as_str().unwrap_or("").contains("nota.txt"))
+    );
 
     let (status, body) = daemon.call(reqwest::Method::GET, "/api/ext/fs/glob?pattern=*.txt", None);
     assert_eq!(status, 200);
-    assert!(body["data"]["files"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|f| f.as_str().unwrap_or("").ends_with("nota.txt")));
+    assert!(
+        body["data"]["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f.as_str().unwrap_or("").ends_with("nota.txt"))
+    );
 }
 
 fn base64(value: &str) -> String {
@@ -870,11 +884,13 @@ fn ext_oauth_remoto_tts_revision_y_cloud() {
 
     let (status, body) = daemon.call(reqwest::Method::GET, "/api/ext/credentials", None);
     assert_eq!(status, 200, "{body}");
-    assert!(body["data"]["records"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|r| r["key"] == "connector:demo"));
+    assert!(
+        body["data"]["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["key"] == "connector:demo")
+    );
 
     let (status, body) = daemon.call(
         reqwest::Method::POST,
@@ -883,17 +899,21 @@ fn ext_oauth_remoto_tts_revision_y_cloud() {
     );
     assert_eq!(status, 200, "{body}");
     let device = body["data"]["device"]["id"].as_str().unwrap().to_string();
-    assert!(body["data"]["loginUrl"]
-        .as_str()
-        .unwrap()
-        .contains("/ext/pair"));
+    assert!(
+        body["data"]["loginUrl"]
+            .as_str()
+            .unwrap()
+            .contains("/ext/pair")
+    );
     let (status, body) = daemon.call(reqwest::Method::GET, "/api/ext/remote", None);
     assert_eq!(status, 200);
-    assert!(body["data"]["devices"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|d| d["id"] == device));
+    assert!(
+        body["data"]["devices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["id"] == device)
+    );
     let (status, body) = daemon.call(
         reqwest::Method::DELETE,
         &format!("/api/ext/remote/devices/{device}"),
@@ -1000,11 +1020,13 @@ fn ext_worktree_restore_cambios_grep_y_borrado() {
     assert_eq!(status, 200, "{body}");
     let (status, body) = daemon.call(reqwest::Method::GET, "/api/ext/worktrees", None);
     assert_eq!(status, 200);
-    assert!(!body["data"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|w| w["worktree"].as_str().unwrap_or("").contains("wt2")));
+    assert!(
+        !body["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|w| w["worktree"].as_str().unwrap_or("").contains("wt2"))
+    );
 
     let (status, body) = daemon.call(
         reqwest::Method::GET,
@@ -1033,10 +1055,12 @@ fn ext_cierre_bloque_c_modos_y_oauth_mcp() {
         })),
     );
     assert_eq!(status, 200, "{body}");
-    assert!(body["data"]["content"]
-        .as_str()
-        .unwrap()
-        .contains("respuesta mock"));
+    assert!(
+        body["data"]["content"]
+            .as_str()
+            .unwrap()
+            .contains("respuesta mock")
+    );
     assert_eq!(body["data"]["specialists"].as_array().unwrap().len(), 2);
 
     let (status, body) = daemon.call(
@@ -1049,10 +1073,12 @@ fn ext_cierre_bloque_c_modos_y_oauth_mcp() {
         })),
     );
     assert_eq!(status, 200, "{body}");
-    assert!(body["data"]["content"]
-        .as_str()
-        .unwrap()
-        .contains("respuesta mock"));
+    assert!(
+        body["data"]["content"]
+            .as_str()
+            .unwrap()
+            .contains("respuesta mock")
+    );
 
     let (status, body) = daemon.call(
         reqwest::Method::POST,
@@ -1208,10 +1234,12 @@ fn ext_bloques_defh_con_efectos_reales() {
         None,
     );
     assert_eq!(status, 200, "{profile}");
-    assert!(!profile["data"]["preferences"]
-        .as_array()
-        .unwrap()
-        .is_empty());
+    assert!(
+        !profile["data"]["preferences"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
 
     let (status, context) = daemon.call(
         reqwest::Method::GET,

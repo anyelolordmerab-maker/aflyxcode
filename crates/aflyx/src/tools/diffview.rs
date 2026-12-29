@@ -5,7 +5,7 @@
 //! vista unificada o lado a lado. No añade dependencias y evita `unwrap`/`expect`
 //! en código de producción.
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use std::{
     env,
     io::{self, Write},
@@ -220,14 +220,18 @@ impl DiffCmd {
         let inside = run_git(&["rev-parse", "--is-inside-work-tree"])
             .context("no se pudo verificar el repositorio git; ejecuta aflyx diff desde un repo (git init o git clone)")?;
         if inside.trim() != "true" {
-            bail!("el directorio actual no es un repositorio git (work tree); ejecuta aflyx diff desde un repo o crea uno con 'git init'");
+            bail!(
+                "el directorio actual no es un repositorio git (work tree); ejecuta aflyx diff desde un repo o crea uno con 'git init'"
+            );
         }
 
         let output = match commit {
             None => {
                 // `git diff HEAD` falla de forma opaca en repos sin commits.
                 if run_git(&["rev-parse", "--verify", "HEAD"]).is_err() {
-                    bail!("HEAD no existe: este repo aún no tiene commits; haz un 'git commit' o pasa un commit válido con 'aflyx diff <commit>'");
+                    bail!(
+                        "HEAD no existe: este repo aún no tiene commits; haz un 'git commit' o pasa un commit válido con 'aflyx diff <commit>'"
+                    );
                 }
                 run_git(&["diff", "--no-color", "HEAD"])?
             }
@@ -241,7 +245,9 @@ impl DiffCmd {
         if let Some(selected) = hunk {
             let total = diff.total_hunks();
             if selected == 0 || selected > total {
-                bail!("--hunk {selected} está fuera de rango: el diff tiene {total} hunks (usa valores de 1 a {total})");
+                bail!(
+                    "--hunk {selected} está fuera de rango: el diff tiene {total} hunks (usa valores de 1 a {total})"
+                );
             }
         }
 
@@ -278,7 +284,9 @@ fn validate_commit(commit: &str) -> Result<()> {
     }
     let spec = format!("{commit}^{{commit}}");
     if run_git(&["cat-file", "-e", &spec]).is_err() {
-        bail!("la revisión '{commit}' no existe o no apunta a un commit; comprueba 'git log --oneline -10'");
+        bail!(
+            "la revisión '{commit}' no existe o no apunta a un commit; comprueba 'git log --oneline -10'"
+        );
     }
     Ok(())
 }

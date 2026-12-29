@@ -8,18 +8,18 @@ use crate::{
     workspace::Workspace,
 };
 use axum::{
+    Json, Router,
     extract::State,
     http::{HeaderMap, StatusCode},
     response::Response,
     response::{
-        sse::{Event, KeepAlive, Sse},
         IntoResponse,
+        sse::{Event, KeepAlive, Sse},
     },
     routing::{get, post},
-    Json, Router,
 };
-use futures::{stream, StreamExt};
-use serde_json::{json, Value};
+use futures::{StreamExt, stream};
+use serde_json::{Value, json};
 use std::{net::SocketAddr, path::PathBuf, sync::Arc, time::Duration};
 
 #[derive(Clone)]
@@ -370,7 +370,7 @@ async fn tools_port(
                 StatusCode::BAD_REQUEST,
                 Json(json!({"error":format!("path outside workspace: {error}")})),
             )
-                .into_response()
+                .into_response();
         }
     };
     match crate::tools::api::port_plan(path.to_string_lossy().as_ref(), true) {
@@ -408,7 +408,7 @@ async fn tools_reverse(
                 StatusCode::BAD_REQUEST,
                 Json(json!({"error":format!("path outside workspace: {error}")})),
             )
-                .into_response()
+                .into_response();
         }
     };
     match crate::tools::api::reverse_file(path.to_string_lossy().as_ref()) {
@@ -554,7 +554,7 @@ async fn chat_stream(
                 StatusCode::TOO_MANY_REQUESTS,
                 Json(json!({"error":"chat concurrency limit reached; retry later"})),
             )
-                .into_response()
+                .into_response();
         }
     };
     let session = req.session();
@@ -723,7 +723,7 @@ async fn chat(
                 StatusCode::TOO_MANY_REQUESTS,
                 Json(json!({"error":"chat concurrency limit reached; retry later"})),
             )
-                .into_response()
+                .into_response();
         }
     };
     let session = req.session();
@@ -1130,14 +1130,14 @@ async fn local_workflow_run(
                 StatusCode::NOT_FOUND,
                 Json(json!({"error":"workflow missing, disabled or not approved"})),
             )
-                .into_response()
+                .into_response();
         }
         Err(e) => {
             return (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 Json(json!({"error":e.to_string()})),
             )
-                .into_response()
+                .into_response();
         }
     };
     let _permit = match s.workflow_slots.clone().acquire_owned().await {
@@ -1147,13 +1147,13 @@ async fn local_workflow_run(
                 StatusCode::SERVICE_UNAVAILABLE,
                 Json(json!({"error":"local workflow runtime is shutting down"})),
             )
-                .into_response()
+                .into_response();
         }
     };
     let mut run = match s.store.begin_local_workflow_run(&id) {
         Ok(v) => crate::store::RuntimeLockGuard::new(s.store.clone(), v),
         Err(e) => {
-            return (StatusCode::CONFLICT, Json(json!({"error":e.to_string()}))).into_response()
+            return (StatusCode::CONFLICT, Json(json!({"error":e.to_string()}))).into_response();
         }
     };
     let run_id = run.run_id().to_owned();
@@ -1628,7 +1628,7 @@ async fn mcp_tools(
                 StatusCode::TOO_MANY_REQUESTS,
                 Json(json!({"error":"MCP concurrency limit reached"})),
             )
-                .into_response()
+                .into_response();
         }
     };
     let cursor = q.get("cursor").cloned();
@@ -1693,7 +1693,7 @@ async fn mcp_call(
                 StatusCode::TOO_MANY_REQUESTS,
                 Json(json!({"error":"MCP concurrency limit reached"})),
             )
-                .into_response()
+                .into_response();
         }
     };
     if req.tool.is_empty()

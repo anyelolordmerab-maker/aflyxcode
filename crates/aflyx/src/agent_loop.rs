@@ -8,7 +8,7 @@ use crate::{
     models::{ChatRequest, ChatResponse, Message, Role, Usage},
     router::ModelRouter,
 };
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 pub struct LoopResult {
     pub response: ChatResponse,
@@ -292,8 +292,7 @@ pub async fn run_moa(
             Role::User,
             format!(
                 "OBJETIVO:\n{objective}\n\nCONTRIBUCIONES:\n{}\n\nFALLOS: {}",
-                contributions_text,
-                failures
+                contributions_text, failures
             ),
         ),
     ];
@@ -347,8 +346,20 @@ pub async fn run_arena(
     }
     let mut judge_req = req.clone();
     judge_req.messages = vec![
-        Message::text(Role::System, format!("Eres {judge}. Puntúa cada propuesta de 0 a 100. Responde SOLO JSON: {{\"scores\":[{{\"name\":\"...\",\"score\":0}}]}}.")),
-        Message::text(Role::User, proposals.iter().map(|(name, text)| format!("[{name}] {text}")).collect::<Vec<_>>().join("\n\n")),
+        Message::text(
+            Role::System,
+            format!(
+                "Eres {judge}. Puntúa cada propuesta de 0 a 100. Responde SOLO JSON: {{\"scores\":[{{\"name\":\"...\",\"score\":0}}]}}."
+            ),
+        ),
+        Message::text(
+            Role::User,
+            proposals
+                .iter()
+                .map(|(name, text)| format!("[{name}] {text}"))
+                .collect::<Vec<_>>()
+                .join("\n\n"),
+        ),
     ];
     judge_req.tools = Vec::new();
     let verdict = run(router, judge_req, ctx, max_steps)
@@ -464,8 +475,7 @@ pub async fn run_goal(
     max_steps: usize,
     max_rounds: usize,
 ) -> Result<LoopResult, AflyxError> {
-    const VERIFIER: &str =
-        "Eres un verificador independiente. Recibes un objetivo y un resultado. \
+    const VERIFIER: &str = "Eres un verificador independiente. Recibes un objetivo y un resultado. \
 Comprueba si el resultado cumple el objetivo de forma real, sin aceptar afirmaciones vacías. \
 Responde SOLO con JSON: {\"done\": true|false, \"reason\": \"...\"}.";
     let goal = req
@@ -525,13 +535,13 @@ Responde SOLO con JSON: {\"done\": true|false, \"reason\": \"...\"}.";
 mod tests {
     use super::*;
     use crate::config::Config;
-    use axum::{extract::State, routing::post, Json, Router};
+    use axum::{Json, Router, extract::State, routing::post};
     use serde_json::Value;
     use std::{
         path::Path,
         sync::{
-            atomic::{AtomicUsize, Ordering},
             Arc, Mutex,
+            atomic::{AtomicUsize, Ordering},
         },
     };
 
@@ -1093,11 +1103,13 @@ enabled = true
         );
         let calls = calls.lock().unwrap();
         assert_eq!(calls.len(), 2);
-        assert!(calls[0]["tools"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|tool| tool["function"]["name"] == "write"));
+        assert!(
+            calls[0]["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|tool| tool["function"]["name"] == "write")
+        );
         let tool_result = calls[1]["messages"]
             .as_array()
             .unwrap()
@@ -1105,9 +1117,11 @@ enabled = true
             .find(|message| message["role"] == "tool")
             .expect("mensaje tool");
         assert_eq!(tool_result["tool_call_id"], "call1");
-        assert!(tool_result["content"]
-            .as_str()
-            .unwrap()
-            .contains("\"bytes\":4"));
+        assert!(
+            tool_result["content"]
+                .as_str()
+                .unwrap()
+                .contains("\"bytes\":4")
+        );
     }
 }

@@ -8,7 +8,7 @@
 //! Para un servidor multiusuario cada tenant debe arrancar con su propio
 //! `AFLYX_CONFIG_DIR`; no existe un almacén global compartido.
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::{
     fs,
     io::Write,

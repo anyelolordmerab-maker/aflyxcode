@@ -3,7 +3,7 @@ use crate::{
     models::{ChatResponse, Message},
     orchestrator::TaskSpec,
 };
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, params};
 use std::{
     path::Path,
     sync::{Arc, Mutex},
@@ -2121,17 +2121,23 @@ mod permissions_tests {
         assert!(store.list_messages("s1", 10).expect("mensajes").len() >= 2);
         assert_eq!(store.session_stats().expect("stats")["sessions"], 1);
         assert!(store.rename_session("s1", "nombre").expect("renombrar"));
-        assert!(store
-            .create_session("s2")
-            .expect("crear")
-            .get("id")
-            .is_some());
-        assert!(store
-            .update_session("s2", &serde_json::json!({"title":"demo"}))
-            .is_ok());
-        assert!(store
-            .set_session_env("s2", &serde_json::json!({"PWD":"/tmp"}))
-            .is_ok());
+        assert!(
+            store
+                .create_session("s2")
+                .expect("crear")
+                .get("id")
+                .is_some()
+        );
+        assert!(
+            store
+                .update_session("s2", &serde_json::json!({"title":"demo"}))
+                .is_ok()
+        );
+        assert!(
+            store
+                .set_session_env("s2", &serde_json::json!({"PWD":"/tmp"}))
+                .is_ok()
+        );
         assert_eq!(store.session_env("s2").expect("env")["PWD"], "/tmp");
         store
             .put_instruction("s2", "style", "conciso")
@@ -2147,27 +2153,35 @@ mod permissions_tests {
             .add_inbox("s2", &serde_json::json!({"question":"q"}))
             .expect("inbox");
         assert_eq!(store.inbox("s2").expect("inbox list").len(), 1);
-        assert!(store
-            .update_inbox("s2", &inbox_id, &serde_json::json!({"question":"q2"}))
-            .expect("update inbox"));
+        assert!(
+            store
+                .update_inbox("s2", &inbox_id, &serde_json::json!({"question":"q2"}))
+                .expect("update inbox")
+        );
         assert!(store.cancel_inbox("s2", &inbox_id).expect("cancel inbox"));
         let form_id = store
             .add_form("s2", &serde_json::json!({"fields":[]}))
             .expect("form");
         assert!(store.get_form("s2", &form_id).expect("get form").is_some());
-        assert!(store
-            .reply_form("s2", &form_id, &serde_json::json!({"answer":"ok"}))
-            .expect("reply form"));
+        assert!(
+            store
+                .reply_form("s2", &form_id, &serde_json::json!({"answer":"ok"}))
+                .expect("reply form")
+        );
         let permission_id = store
             .add_permission("s2", &serde_json::json!({"action":"bash"}))
             .expect("permission");
-        assert!(store
-            .get_permission("s2", &permission_id)
-            .expect("get permission")
-            .is_some());
-        assert!(store
-            .reply_permission("s2", &permission_id, &serde_json::json!({"reply":"allow"}))
-            .expect("reply permission"));
+        assert!(
+            store
+                .get_permission("s2", &permission_id)
+                .expect("get permission")
+                .is_some()
+        );
+        assert!(
+            store
+                .reply_permission("s2", &permission_id, &serde_json::json!({"reply":"allow"}))
+                .expect("reply permission")
+        );
         assert_eq!(store.permissions("s2").expect("permissions").len(), 1);
         assert!(store.fork_session("s1", "s3").expect("fork") >= 2);
         assert!(store.remove_session("s1").expect("borrar"));

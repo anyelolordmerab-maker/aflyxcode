@@ -267,7 +267,6 @@ impl Database {
     }
 }
 
-
 /// Durable namespace for session-scoped environment variables. Values are stored in the
 /// owner-only vendor SQLite database and never written to logs.
 const SESSION_ENVIRONMENT_PREFIX: &str = "aflyx/session-environment/";
@@ -318,8 +317,14 @@ mod session_environment_tests {
         db.session_environment_set("ses-first", &first).unwrap();
         db.session_environment_set("ses-second", &second).unwrap();
 
-        assert_eq!(db.session_environment_get("ses-first").unwrap(), Some(first));
-        assert_eq!(db.session_environment_get("ses-second").unwrap(), Some(second));
+        assert_eq!(
+            db.session_environment_get("ses-first").unwrap(),
+            Some(first)
+        );
+        assert_eq!(
+            db.session_environment_get("ses-second").unwrap(),
+            Some(second)
+        );
         db.session_environment_remove("ses-first").unwrap();
         assert_eq!(db.session_environment_get("ses-first").unwrap(), None);
         assert!(db.session_environment_get("ses-second").unwrap().is_some());

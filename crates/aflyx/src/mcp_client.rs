@@ -2,15 +2,15 @@
 //! Per-server lazy connections are reused and reaped after five idle minutes; no
 //! arbitrary command, shell expansion, or unapproved tool call is accepted.
 use crate::config::{Config, McpServerConfig};
-use anyhow::{bail, Context};
+use anyhow::{Context, bail};
 use rmcp::{
+    ServiceExt,
     model::{CallToolRequestParams, PaginatedRequestParams},
     service::{RoleClient, RunningService},
     transport::{
-        streamable_http_client::StreamableHttpClientTransportConfig, StreamableHttpClientTransport,
-        TokioChildProcess,
+        StreamableHttpClientTransport, TokioChildProcess,
+        streamable_http_client::StreamableHttpClientTransportConfig,
     },
-    ServiceExt,
 };
 use serde_json::Value;
 use std::{

@@ -2,7 +2,7 @@
 //! Todo con error explícito: nunca se finge entrega ni actualización.
 
 use hmac::{Hmac, Mac};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use sha2::Sha256;
 
 pub fn verify_webhook(secret: &str, body: &[u8], signature: &str) -> anyhow::Result<()> {

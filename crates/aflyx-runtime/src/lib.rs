@@ -19,10 +19,7 @@ pub struct Runtime {
 
 /// Open the channel database and construct the core runtime + session runner.
 pub fn build(global: &Global) -> anyhow::Result<Runtime> {
-    build_with_database(
-        global,
-        &global.database(aflyx_util::version::CHANNEL),
-    )
+    build_with_database(global, &global.database(aflyx_util::version::CHANNEL))
 }
 
 /// Construct the same runtime using an explicitly selected database path. This is the migration
@@ -67,10 +64,7 @@ pub async fn backend(runtime: &Runtime) -> Arc<aflyx_backend::Engine> {
 pub async fn serve(
     runtime: &Runtime,
     options: aflyx_server::ServerOptions,
-) -> anyhow::Result<(
-    aflyx_server::RunningServer,
-    Arc<aflyx_backend::Engine>,
-)> {
+) -> anyhow::Result<(aflyx_server::RunningServer, Arc<aflyx_backend::Engine>)> {
     let engine = backend(runtime).await;
     let server = aflyx_backend::serve_engine(engine.clone(), options).await?;
     Ok((server, engine))
@@ -108,11 +102,13 @@ pub fn import_legacy_data(
     let tasks = aflyx_storage::legacy_import::import_legacy_tasks(destination, source)?;
     let workflows =
         aflyx_orchestration::legacy_import::import_legacy_workflows(destination, source)?;
-    let memories =
-        aflyx_orchestration::legacy_import::import_legacy_memories(destination, source)?;
+    let memories = aflyx_orchestration::legacy_import::import_legacy_memories(destination, source)?;
     let events = aflyx_orchestration::legacy_import::import_legacy_events(destination, source)?;
     let session_environments =
-        aflyx_orchestration::legacy_import::import_legacy_session_environments(destination, source)?;
+        aflyx_orchestration::legacy_import::import_legacy_session_environments(
+            destination,
+            source,
+        )?;
     Ok(LegacyMigrationReport {
         archive,
         tasks,

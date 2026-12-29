@@ -11,20 +11,24 @@ use std::{
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use thiserror::Error;
 
 const INSTALL_HINT: &str = "cargo install rust-anything && rust-anything setup";
 
 #[derive(Debug, Error)]
 pub enum PortError {
-    #[error("rust-anything no está en PATH; instálalo con: cargo install rust-anything && rust-anything setup")]
+    #[error(
+        "rust-anything no está en PATH; instálalo con: cargo install rust-anything && rust-anything setup"
+    )]
     NotInstalled,
     #[error(
         "la ruta `{0}` no existe o no es un directorio; pasa la raíz del repositorio a portear"
     )]
     MissingPath(PathBuf),
-    #[error("`{cmd}` falló (código {code:?}): {detail}. Revisa el mensaje y ejecuta `rust-anything doctor`")]
+    #[error(
+        "`{cmd}` falló (código {code:?}): {detail}. Revisa el mensaje y ejecuta `rust-anything doctor`"
+    )]
     Failed {
         cmd: String,
         code: Option<i32>,

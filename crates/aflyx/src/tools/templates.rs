@@ -55,9 +55,7 @@ pub enum TemplateError {
         "nombre de proyecto inválido `{0}`: usa letras, dígitos, `-` o `_`, y empieza por letra o `_`"
     )]
     InvalidName(String),
-    #[error(
-        "ya existe `{0}`; elige otro nombre o elimina ese directorio (no se sobrescribe nada)"
-    )]
+    #[error("ya existe `{0}`; elige otro nombre o elimina ese directorio (no se sobrescribe nada)")]
     AlreadyExists(PathBuf),
     #[error("el archivo `{0}` ya existe; no se sobrescriben proyectos existentes")]
     FileExists(PathBuf),

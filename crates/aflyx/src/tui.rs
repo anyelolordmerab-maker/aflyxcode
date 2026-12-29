@@ -13,6 +13,7 @@ use crossterm::{
     execute,
 };
 use ratatui::{
+    DefaultTerminal, Frame,
     layout::{Alignment, Constraint, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
@@ -20,7 +21,6 @@ use ratatui::{
         Block, Clear, List, ListItem, ListState, Paragraph, Scrollbar, ScrollbarOrientation,
         ScrollbarState,
     },
-    DefaultTerminal, Frame,
 };
 mod anim;
 mod images;
@@ -575,11 +575,7 @@ fn prev_word_boundary(text: &str, pos: usize) -> usize {
     while i > 0 && (chars[i - 1].1.is_alphanumeric() || chars[i - 1].1 == '_') {
         i -= 1;
     }
-    if i < chars.len() {
-        chars[i].0
-    } else {
-        pos
-    }
+    if i < chars.len() { chars[i].0 } else { pos }
 }
 
 fn next_word_boundary(text: &str, pos: usize) -> usize {
@@ -846,9 +842,14 @@ fn register_plugin_as_mcp(name: &str) -> std::result::Result<String, String> {
         return Ok(format!("{name} ya está registrado como servidor MCP"));
     }
     let entry = if is_js && !main_js.is_empty() {
-        format!("\n[[mcp_servers]]\nname = \"{name}\"\ntransport = \"stdio\"\ncommand = \"node\"\nargs = [\"{}\"]\nenabled = false\n", dir.join(main_js).display())
+        format!(
+            "\n[[mcp_servers]]\nname = \"{name}\"\ntransport = \"stdio\"\ncommand = \"node\"\nargs = [\"{}\"]\nenabled = false\n",
+            dir.join(main_js).display()
+        )
     } else if let Some(servers) = manifest.get("mcpServers") {
-        format!("\n# {name}: declara mcpServers en su manifiesto; copia su definición a aflyx.toml: {servers}\n")
+        format!(
+            "\n# {name}: declara mcpServers en su manifiesto; copia su definición a aflyx.toml: {servers}\n"
+        )
     } else {
         format!(
             "\n# {name}: plugin {transport} en {}; sin servidor MCP que registrar\n",
@@ -3938,9 +3939,13 @@ impl App {
                                 .nth(1)
                                 .map(|s| s.trim())
                                 .unwrap_or("https://example.com/mcp");
-                            format!("\n[[mcp_servers]]\nname = \"{name}\"\ntransport = \"http\"\nurl = \"{url}\"\nenabled = false\n")
+                            format!(
+                                "\n[[mcp_servers]]\nname = \"{name}\"\ntransport = \"http\"\nurl = \"{url}\"\nenabled = false\n"
+                            )
                         } else {
-                            format!("\n[[mcp_servers]]\nname = \"{name}\"\ntransport = \"stdio\"\ncommand = \"node\"\nargs = [\"./server.js\"]\nenabled = false\n")
+                            format!(
+                                "\n[[mcp_servers]]\nname = \"{name}\"\ntransport = \"stdio\"\ncommand = \"node\"\nargs = [\"./server.js\"]\nenabled = false\n"
+                            )
                         };
                         let path = crate::settings::config_dir().map(|d| d.join("aflyx.toml"));
                         match path {
@@ -4564,7 +4569,10 @@ impl App {
             .map(|(tool, count)| format!("- `{tool}` ({count} usos)"))
             .collect::<Vec<_>>()
             .join("\n");
-        let instructions = format!("# learned-{}\n\n## Cuándo usar\nPatrón aprendido de la sesión `{}`.\n\n## Herramientas observadas\n{list}\n\n## Pasos\n1. Leer el contexto relevante.\n2. Ejecutar la herramienta adecuada y verificar.\n", self.session_id, self.session_id);
+        let instructions = format!(
+            "# learned-{}\n\n## Cuándo usar\nPatrón aprendido de la sesión `{}`.\n\n## Herramientas observadas\n{list}\n\n## Pasos\n1. Leer el contexto relevante.\n2. Ejecutar la herramienta adecuada y verificar.\n",
+            self.session_id, self.session_id
+        );
         if confirm {
             let dir = std::env::current_dir()
                 .unwrap_or_default()
@@ -4855,7 +4863,17 @@ impl App {
                         .map(|f| f.to_string())
                         .collect::<Vec<_>>()
                         .join(", ");
-                    let body = format!("# AGENTS.md\n\nProyecto: {}\nStack detectado: {}\n\n## Reglas\n- Sigue el estilo existente.\n- Verifica con tests reales antes de marcar algo hecho.\n", cwd.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "proyecto".into()), if stack.is_empty() { "sin manifiesto detectado" } else { &stack });
+                    let body = format!(
+                        "# AGENTS.md\n\nProyecto: {}\nStack detectado: {}\n\n## Reglas\n- Sigue el estilo existente.\n- Verifica con tests reales antes de marcar algo hecho.\n",
+                        cwd.file_name()
+                            .map(|n| n.to_string_lossy().to_string())
+                            .unwrap_or_else(|| "proyecto".into()),
+                        if stack.is_empty() {
+                            "sin manifiesto detectado"
+                        } else {
+                            &stack
+                        }
+                    );
                     match fs::write(&agents, body) {
                         Ok(()) => self.push(format!("AGENTS.md creado: {}", agents.display())),
                         Err(error) => self.push(format!("no se pudo crear AGENTS.md: {error}")),
@@ -4949,7 +4967,12 @@ impl App {
                         self.push(format!("spec ya existe: {}", dir.display()));
                     } else {
                         let _ = fs::create_dir_all(&dir);
-                        let _ = fs::write(dir.join("spec.md"), format!("# {slug}\n\n## QUÉ\n{slash_args}\n\n## Criterios de aceptación\n- [ ] Comportamiento verificado con test real\n"));
+                        let _ = fs::write(
+                            dir.join("spec.md"),
+                            format!(
+                                "# {slug}\n\n## QUÉ\n{slash_args}\n\n## Criterios de aceptación\n- [ ] Comportamiento verificado con test real\n"
+                            ),
+                        );
                         let _ = fs::write(
                             dir.join("tasks.md"),
                             "# Tareas\n\n- [ ] Implementar\n- [ ] Verificar\n",
@@ -5412,9 +5435,17 @@ impl App {
                 None => self.push("sin store local (configura el daemon)".to_string()),
             },
             "/lsp" => {
-                match std::process::Command::new("rust-analyzer").arg("--version").output() {
-                    Ok(out) => self.push(format!("rust-analyzer: {}", String::from_utf8_lossy(&out.stdout).trim())),
-                    Err(error) => self.push(format!("LSP: rust-analyzer no disponible ({error}); usa el servidor LSP del daemon")),
+                match std::process::Command::new("rust-analyzer")
+                    .arg("--version")
+                    .output()
+                {
+                    Ok(out) => self.push(format!(
+                        "rust-analyzer: {}",
+                        String::from_utf8_lossy(&out.stdout).trim()
+                    )),
+                    Err(error) => self.push(format!(
+                        "LSP: rust-analyzer no disponible ({error}); usa el servidor LSP del daemon"
+                    )),
                 }
             }
             "/port" => {
@@ -9384,7 +9415,7 @@ mod tests {
         assert!(!items.is_empty());
     }
     use super::*;
-    use ratatui::{backend::TestBackend, Terminal};
+    use ratatui::{Terminal, backend::TestBackend};
 
     #[test]
     fn dibuja_con_toolbar_y_settings() -> Result<()> {
@@ -9844,9 +9875,11 @@ mod tests {
         );
         assert_eq!(app.overlay, Overlay::ErrorDetails);
         let items = app.overlay_items();
-        assert!(items
-            .iter()
-            .any(|item| item.contains("boom is not defined")));
+        assert!(
+            items
+                .iter()
+                .any(|item| item.contains("boom is not defined"))
+        );
         assert!(items.iter().any(|item| item.contains("investigar")));
 
         app.open_alert("Delete preset", "This cannot be undone");

@@ -6,9 +6,9 @@
 //! pública se configura en `AFLYX_LICENSE_PUBLIC_KEY` y la privada solo se usa
 //! para emitir licencias desde `AFLYX_LICENSE_KEY`.
 
-use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey, SIGNATURE_LENGTH};
+use ed25519_dalek::{SIGNATURE_LENGTH, Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct License {
@@ -317,7 +317,7 @@ mod tests {
 
     #[tokio::test]
     async fn qvapay_exacto_create_invoice_charge_balance_y_callback() {
-        use axum::{extract::Form, routing::post, Json};
+        use axum::{Json, extract::Form, routing::post};
         use base64::Engine;
         use hmac::{Hmac, Mac};
         use sha2::Sha256;
@@ -390,21 +390,23 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(paid["status"], "paid");
-        assert!(qvapay_charge(
-            &base,
-            "a",
-            "b",
-            "",
-            1.0,
-            "usd",
-            "r",
-            "o",
-            "d",
-            "https://x.test",
-            "i"
-        )
-        .await
-        .is_err());
+        assert!(
+            qvapay_charge(
+                &base,
+                "a",
+                "b",
+                "",
+                1.0,
+                "usd",
+                "r",
+                "o",
+                "d",
+                "https://x.test",
+                "i"
+            )
+            .await
+            .is_err()
+        );
         let bal = balance(&base, "app-1", "sec-1").await.unwrap();
         assert_eq!(bal["available"], 100.0);
 

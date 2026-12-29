@@ -1,8 +1,8 @@
 //! Imágenes inline en la TUI: Kitty/iTerm2/Sixel con fallback halfblocks.
 
-use anyhow::{bail, Context, Result};
-use ratatui::{layout::Rect, Frame};
-use ratatui_image::{picker::Picker, protocol::StatefulProtocol, StatefulImage};
+use anyhow::{Context, Result, bail};
+use ratatui::{Frame, layout::Rect};
+use ratatui_image::{StatefulImage, picker::Picker, protocol::StatefulProtocol};
 
 pub struct ImageViewer {
     picker: Picker,

@@ -1,8 +1,8 @@
 //! Terminal integrada y persistente (PTY):
 //! toggle con leader+t, attach/detach, resize y cierre con leader+up.
 
-use anyhow::{bail, Context, Result};
-use portable_pty::{native_pty_system, CommandBuilder, PtySize};
+use anyhow::{Context, Result, bail};
+use portable_pty::{CommandBuilder, PtySize, native_pty_system};
 use std::{
     io::{Read, Write},
     sync::mpsc,

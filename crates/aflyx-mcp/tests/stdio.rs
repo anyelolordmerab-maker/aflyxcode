@@ -226,8 +226,8 @@ fn server_config(extra_env: &[(&str, &str)], cwd: Option<&str>) -> ServerConfig 
         }),
         protocol: None,
         pool: None,
-            community_plugin: None,
-            community_plugin_manifest_hash: None,
+        community_plugin: None,
+        community_plugin_manifest_hash: None,
     })
 }
 

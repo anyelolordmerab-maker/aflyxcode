@@ -368,10 +368,11 @@ mod tests {
         assert_ne!(a.verifier, b.verifier);
         let digest = Sha256::digest(a.verifier.as_bytes());
         assert_eq!(a.challenge, B64.encode(digest));
-        assert!(a
-            .verifier
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'));
+        assert!(
+            a.verifier
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        );
         let s1 = random_state();
         let s2 = random_state();
         assert_ne!(s1, s2);
@@ -431,10 +432,11 @@ mod tests {
         )
         .unwrap();
         assert_eq!(flow::pending_state("srv").as_deref(), Some(state.as_str()));
-        assert!(req
-            .authorization_url()
-            .unwrap()
-            .contains("code_challenge_method=S256"));
+        assert!(
+            req.authorization_url()
+                .unwrap()
+                .contains("code_challenge_method=S256")
+        );
         let bad = flow::complete("srv", "state-malvado", "code", "hash-1").await;
         assert!(bad.is_err(), "state inválido debe rechazarse");
         let config_dir = tempfile::tempdir().unwrap();

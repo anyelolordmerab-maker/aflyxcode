@@ -4,7 +4,7 @@
 //! session/list, auth/status, shutdown. Sin dependencias nuevas: JSON-RPC propio.
 
 use anyhow::{Context, Result};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::{
     collections::HashMap,
     io::{self, BufRead, Write},

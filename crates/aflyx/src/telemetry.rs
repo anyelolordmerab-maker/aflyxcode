@@ -5,7 +5,7 @@
 //! Sin endpoint configurado las spans se encolan en disco (acotadas) y se
 //! pueden inspeccionar; nunca se inventa una entrega.
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
     fs,

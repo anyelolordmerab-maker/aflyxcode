@@ -252,10 +252,12 @@ mod context_files_tests {
         assert!(value["merged"].as_str().unwrap().contains("propio"));
         let small = load_context_files(dir.path(), 8);
         assert!(small["layers"].as_array().unwrap().len() < 4);
-        assert!(small["layers"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|layer| layer["truncated"] == true));
+        assert!(
+            small["layers"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|layer| layer["truncated"] == true)
+        );
     }
 }

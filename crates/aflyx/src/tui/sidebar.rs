@@ -50,43 +50,45 @@ pub fn parse_status(value: &serde_json::Value) -> (String, String) {
 /// Monitor en hilo aparte: sondea `/v1/status` cada 2 s sin bloquear la TUI.
 pub fn spawn_monitor() -> mpsc::Receiver<DaemonSnapshot> {
     let (tx, rx) = mpsc::channel();
-    thread::spawn(move || loop {
-        let started = Instant::now();
-        let result = (|| -> anyhow::Result<(String, String)> {
-            let runtime = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()?;
-            runtime.block_on(async {
-                let client = crate::client::ApiClient::from_env(None)?;
-                let value = client.get("/v1/status").await?;
-                Ok(parse_status(&value))
-            })
-        })();
-        let latency = started.elapsed().as_millis() as u64;
-        let snapshot = match result {
-            Ok((tokens, cost)) => DaemonSnapshot {
-                status: "online".into(),
-                latency_ms: latency,
-                tokens,
-                cost,
-                events: 0,
-            },
-            Err(_error) => DaemonSnapshot {
-                status: if std::env::var("AFLYX_API_TOKEN").is_err() {
-                    "sin token".into()
-                } else {
-                    "offline".into()
+    thread::spawn(move || {
+        loop {
+            let started = Instant::now();
+            let result = (|| -> anyhow::Result<(String, String)> {
+                let runtime = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()?;
+                runtime.block_on(async {
+                    let client = crate::client::ApiClient::from_env(None)?;
+                    let value = client.get("/v1/status").await?;
+                    Ok(parse_status(&value))
+                })
+            })();
+            let latency = started.elapsed().as_millis() as u64;
+            let snapshot = match result {
+                Ok((tokens, cost)) => DaemonSnapshot {
+                    status: "online".into(),
+                    latency_ms: latency,
+                    tokens,
+                    cost,
+                    events: 0,
                 },
-                latency_ms: latency,
-                tokens: "—".into(),
-                cost: "0.0000".into(),
-                events: 0,
-            },
-        };
-        if tx.send(snapshot).is_err() {
-            break;
+                Err(_error) => DaemonSnapshot {
+                    status: if std::env::var("AFLYX_API_TOKEN").is_err() {
+                        "sin token".into()
+                    } else {
+                        "offline".into()
+                    },
+                    latency_ms: latency,
+                    tokens: "—".into(),
+                    cost: "0.0000".into(),
+                    events: 0,
+                },
+            };
+            if tx.send(snapshot).is_err() {
+                break;
+            }
+            thread::sleep(Duration::from_secs(2));
         }
-        thread::sleep(Duration::from_secs(2));
     });
     rx
 }

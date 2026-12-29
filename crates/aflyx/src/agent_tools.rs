@@ -8,7 +8,7 @@
 //! devuelve un error explícito.
 
 use crate::models::ToolSpec;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::{
     fs,
     io::Write,
@@ -897,9 +897,11 @@ mod tests {
             .unwrap();
         assert_eq!(grep["matches"][0]["path"], "a.rs");
         execute(&ctx, "patch", &json!({"patchText":"--- a/a.rs\n+++ b/a.rs\n@@ -1,2 +1,2 @@\n fn main() {}\n-// TODO real\n+// HECHO real\n"})).await.unwrap();
-        assert!(fs::read_to_string(ctx.root.join("a.rs"))
-            .unwrap()
-            .contains("HECHO"));
+        assert!(
+            fs::read_to_string(ctx.root.join("a.rs"))
+                .unwrap()
+                .contains("HECHO")
+        );
         let shell = execute(&ctx, "shell", &json!({"command":"printf hola"}))
             .await
             .unwrap();

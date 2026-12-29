@@ -4,14 +4,14 @@
 //! sesiones compartidas) devuelven 501 con un mensaje honesto: jamás simulan éxito.
 
 use axum::{
+    Json, Router,
     body::Bytes,
     extract::Request,
     extract::State,
     http::{Method, StatusCode},
     response::{IntoResponse, Response},
-    Json, Router,
 };
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::server::AppState;
 
