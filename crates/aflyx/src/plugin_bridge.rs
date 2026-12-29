@@ -98,10 +98,10 @@ fn config_root_for_plugin(plugin_dir: &Path) -> anyhow::Result<PathBuf> {
     let cwd = std::env::current_dir()?.canonicalize()?;
     for relative in [".aflyx/plugins", ".opencode/plugin"] {
         let root = cwd.join(relative);
-        if let Ok(root) = root.canonicalize()
-            && plugin_dir.starts_with(&root)
-        {
-            return Ok(cwd);
+        if let Ok(root) = root.canonicalize() {
+            if plugin_dir.starts_with(&root) {
+                return Ok(cwd);
+            }
         }
     }
     crate::settings::config_dir()
@@ -112,10 +112,10 @@ fn skill_config_root(config_root: &Path, plugin_dir: Option<&Path>) -> anyhow::R
     if let Some(plugin_dir) = plugin_dir {
         for relative in [".aflyx/plugins", ".opencode/plugin"] {
             let root = cwd.join(relative);
-            if let Ok(root) = root.canonicalize()
-                && plugin_dir.starts_with(&root)
-            {
-                return Ok(cwd.join(".aflyx"));
+            if let Ok(root) = root.canonicalize() {
+                if plugin_dir.starts_with(&root) {
+                    return Ok(cwd.join(".aflyx"));
+                }
             }
         }
         return Ok(config_root.to_path_buf());

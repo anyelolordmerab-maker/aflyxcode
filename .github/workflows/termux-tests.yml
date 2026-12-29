@@ -61,7 +61,14 @@ jobs:
           save-if: true
           cache-on-failure: true
 
-      - uses: android-actions/setup-android@v3
+      - name: Locate Android SDK command-line tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -perm -u+x | sort -V | tail -n 1)
+          test -n "$SDKMANAGER" && test -x "$SDKMANAGER"
+          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
+          "$SDKMANAGER" --version
 
       - name: Restore pinned Android NDK cache
         uses: actions/cache@v4

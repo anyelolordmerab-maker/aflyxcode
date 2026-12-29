@@ -117,10 +117,16 @@ jobs:
           timeout -k 15s 75m cargo test --locked --workspace --exclude aflyx --all-targets --no-fail-fast 2>&1 | tee dist/host-test.log
           echo "- Host test suite seconds: $((SECONDS-started))" | tee -a "$GITHUB_STEP_SUMMARY"
 
-      - name: Setup Android SDK
+      - name: Locate Android SDK command-line tools
         id: setup_android
         if: always()
-        uses: android-actions/setup-android@v3
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -perm -u+x | sort -V | tail -n 1)
+          test -n "$SDKMANAGER" && test -x "$SDKMANAGER"
+          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
+          "$SDKMANAGER" --version
 
       - name: Restore pinned Android NDK cache
         if: always()
