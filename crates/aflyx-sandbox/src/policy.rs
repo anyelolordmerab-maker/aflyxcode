@@ -411,7 +411,9 @@ mod tests {
     fn termux_api_commands_are_disabled_until_exactly_allowlisted() {
         let mut config = SandboxConfig::default();
         assert!(!config.allows_termux_command("termux-toast"));
-        config.allowed_termux_commands.push("termux-toast".to_string());
+        config
+            .allowed_termux_commands
+            .push("termux-toast".to_string());
         assert!(config.allows_termux_command("termux-toast"));
         assert!(!config.allows_termux_command("termux-sms-list"));
         assert!(config.validate().is_ok());

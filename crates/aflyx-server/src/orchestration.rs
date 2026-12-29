@@ -120,13 +120,25 @@ pub(crate) fn routes() -> Vec<(&'static str, MethodRouter<Arc<App>>)> {
     vec![
         ("/api/workflow", get(list_workflows).post(create_workflow)),
         // Legacy local-workflow contract backed by the vendor workflow domain and database.
-        ("/v1/local/workflows", get(legacy_list_workflows).post(legacy_create_workflow)),
-        ("/v1/local/workflows/validate", post(legacy_validate_workflow)),
+        (
+            "/v1/local/workflows",
+            get(legacy_list_workflows).post(legacy_create_workflow),
+        ),
+        (
+            "/v1/local/workflows/validate",
+            post(legacy_validate_workflow),
+        ),
         ("/v1/local/workflows/export", get(legacy_export_workflows)),
         ("/v1/local/workflows/import", post(legacy_import_workflows)),
         ("/v1/local/workflows/{id}/runs", get(legacy_workflow_runs)),
-        ("/v1/local/workflows/{id}/approve", post(legacy_approve_workflow)),
-        ("/v1/local/workflows/{id}/disable", post(legacy_disable_workflow)),
+        (
+            "/v1/local/workflows/{id}/approve",
+            post(legacy_approve_workflow),
+        ),
+        (
+            "/v1/local/workflows/{id}/disable",
+            post(legacy_disable_workflow),
+        ),
         ("/v1/local/workflows/{id}/run", post(start_workflow_run)),
         ("/api/workflow/validate", post(validate_workflow)),
         ("/api/workflow/export", get(export_workflows)),
@@ -239,7 +251,8 @@ async fn legacy_list_workflows(State(app): State<Arc<App>>) -> Response {
     match aflyx_orchestration::workflows::list_workflows(&app.db) {
         Ok(rows) => Json(json!({
             "workflows": rows.iter().map(legacy_workflow_json).collect::<Vec<_>>()
-        })).into_response(),
+        }))
+        .into_response(),
         Err(e) => domain_or_internal(e),
     }
 }
@@ -257,12 +270,7 @@ async fn legacy_create_workflow(State(app): State<Arc<App>>, body: Bytes) -> Res
         Ok(parsed) => parsed,
         Err(e) => return bad(&e),
     };
-    match aflyx_orchestration::workflows::create_workflow(
-        &app.db,
-        &spec,
-        false,
-        &app.meta.cwd,
-    ) {
+    match aflyx_orchestration::workflows::create_workflow(&app.db, &spec, false, &app.meta.cwd) {
         Ok(workflow) => (
             StatusCode::CREATED,
             Json(json!({
@@ -270,7 +278,8 @@ async fn legacy_create_workflow(State(app): State<Arc<App>>, body: Bytes) -> Res
                 "state": "pending_approval",
                 "actions": parsed.actions.len(),
             })),
-        ).into_response(),
+        )
+            .into_response(),
         Err(e) => domain_or_internal(e),
     }
 }
@@ -290,33 +299,30 @@ async fn legacy_validate_workflow(body: Bytes) -> Response {
             "approval_required": true,
             "actions": parsed.actions.len(),
             "trigger": parsed.trigger,
-        })).into_response(),
-        Err(e) => Json(json!({"valid":false,"error":e.to_string()}))
-            .into_response(),
+        }))
+        .into_response(),
+        Err(e) => Json(json!({"valid":false,"error":e.to_string()})).into_response(),
     }
 }
 
-async fn legacy_workflow_runs(
-    State(app): State<Arc<App>>,
-    Path(id): Path<String>,
-) -> Response {
+async fn legacy_workflow_runs(State(app): State<Arc<App>>, Path(id): Path<String>) -> Response {
     match aflyx_orchestration::workflows::list_runs(&app.db, &id, 50) {
         Ok(rows) => {
-            let runs: Vec<Value> = rows.into_iter().map(|mut run| {
-                run.started_at /= 1000;
-                run.finished_at = run.finished_at.map(|time| time / 1000);
-                serde_json::to_value(run).unwrap_or(Value::Null)
-            }).collect();
+            let runs: Vec<Value> = rows
+                .into_iter()
+                .map(|mut run| {
+                    run.started_at /= 1000;
+                    run.finished_at = run.finished_at.map(|time| time / 1000);
+                    serde_json::to_value(run).unwrap_or(Value::Null)
+                })
+                .collect();
             Json(json!({"workflow_id":id,"runs":runs})).into_response()
         }
         Err(e) => domain_or_internal(e),
     }
 }
 
-async fn legacy_approve_workflow(
-    State(app): State<Arc<App>>,
-    Path(id): Path<String>,
-) -> Response {
+async fn legacy_approve_workflow(State(app): State<Arc<App>>, Path(id): Path<String>) -> Response {
     match aflyx_orchestration::workflows::approve_and_enable_workflow(&app.db, &id) {
         Ok(true) => Json(json!({"id":id,"approved":true,"enabled":true})).into_response(),
         Ok(false) => error(StatusCode::NOT_FOUND, "workflow not found"),
@@ -324,10 +330,7 @@ async fn legacy_approve_workflow(
     }
 }
 
-async fn legacy_disable_workflow(
-    State(app): State<Arc<App>>,
-    Path(id): Path<String>,
-) -> Response {
+async fn legacy_disable_workflow(State(app): State<Arc<App>>, Path(id): Path<String>) -> Response {
     match aflyx_orchestration::workflows::set_workflow_enabled(&app.db, &id, false) {
         Ok(true) => Json(json!({"id":id,"enabled":false})).into_response(),
         Ok(false) => error(StatusCode::NOT_FOUND, "workflow not found"),
@@ -340,7 +343,8 @@ async fn legacy_export_workflows(State(app): State<Arc<App>>) -> Response {
         Ok(rows) => rows,
         Err(e) => return domain_or_internal(e),
     };
-    let workflows: Vec<Value> = rows.into_iter()
+    let workflows: Vec<Value> = rows
+        .into_iter()
         .filter_map(|workflow| serde_yaml::from_str::<Value>(&workflow.spec).ok())
         .collect();
     let bundle = json!({"version":1,"workflows":workflows});
@@ -350,10 +354,7 @@ async fn legacy_export_workflows(State(app): State<Arc<App>>) -> Response {
     }
 }
 
-async fn legacy_import_workflows(
-    State(app): State<Arc<App>>,
-    body: Bytes,
-) -> Response {
+async fn legacy_import_workflows(State(app): State<Arc<App>>, body: Bytes) -> Response {
     let body = match parse_body(&body) {
         Ok(body) => body,
         Err(response) => return response,
@@ -368,13 +369,16 @@ async fn legacy_import_workflows(
     let Some(mapping) = bundle.as_mapping() else {
         return bad("workflow bundle must be an object");
     };
-    let version = mapping.get(&serde_yaml::Value::String("version".into()))
+    let version = mapping
+        .get(&serde_yaml::Value::String("version".into()))
         .and_then(serde_yaml::Value::as_u64);
     if version != Some(1) {
         return bad("unsupported workflow bundle version");
     }
-    let Some(items) = mapping.get(&serde_yaml::Value::String("workflows".into()))
-        .and_then(serde_yaml::Value::as_sequence) else {
+    let Some(items) = mapping
+        .get(&serde_yaml::Value::String("workflows".into()))
+        .and_then(serde_yaml::Value::as_sequence)
+    else {
         return bad("workflows must be an array");
     };
     let mut prepared = Vec::with_capacity(items.len());
@@ -482,10 +486,7 @@ async fn export_workflows_yaml(State(app): State<Arc<App>>) -> Response {
     }
 }
 
-async fn import_workflows_yaml(
-    State(app): State<Arc<App>>,
-    Json(body): Json<Value>,
-) -> Response {
+async fn import_workflows_yaml(State(app): State<Arc<App>>, Json(body): Json<Value>) -> Response {
     let Some(yaml) = body.get("yaml").and_then(Value::as_str) else {
         return bad("yaml is required");
     };
@@ -905,7 +906,9 @@ fn legacy_task_json(task: &aflyx_orchestration::tasks::Task) -> Value {
         object.insert("updated_at".to_string(), json!(task.time_updated / 1000));
         object.insert(
             "lease_until".to_string(),
-            task.lease_until.map(|time| json!(time / 1000)).unwrap_or(Value::Null),
+            task.lease_until
+                .map(|time| json!(time / 1000))
+                .unwrap_or(Value::Null),
         );
         object.insert("next_run_at".to_string(), json!(task.next_run_at / 1000));
         object.remove("time_created");
@@ -918,11 +921,14 @@ async fn legacy_list_tasks(
     State(app): State<Arc<App>>,
     Query(query): Query<HashMap<String, String>>,
 ) -> Response {
-    let state = query.get("state").map(String::as_str).map(|state| match state {
-        "queued" => "pending",
-        "succeeded" => "done",
-        other => other,
-    });
+    let state = query
+        .get("state")
+        .map(String::as_str)
+        .map(|state| match state {
+            "queued" => "pending",
+            "succeeded" => "done",
+            other => other,
+        });
     let rows = if let Some(project_id) = query.get("project_id") {
         aflyx_orchestration::tasks::list_tasks(&app.db, project_id, state)
     } else {
@@ -931,7 +937,8 @@ async fn legacy_list_tasks(
     match rows {
         Ok(tasks) => Json(json!({
             "tasks": tasks.iter().map(legacy_task_json).collect::<Vec<_>>()
-        })).into_response(),
+        }))
+        .into_response(),
         Err(e) => domain_or_internal(e),
     }
 }
@@ -948,8 +955,11 @@ async fn legacy_create_task(State(app): State<Arc<App>>, body: Bytes) -> Respons
         Ok(value) => value.unwrap_or(""),
         Err(response) => return response,
     };
-    let project_id = body.get("project_id").and_then(Value::as_str)
-        .filter(|value| !value.trim().is_empty()).unwrap_or("default");
+    let project_id = body
+        .get("project_id")
+        .and_then(Value::as_str)
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or("default");
     let priority = match optional_i64(&body, "priority") {
         Ok(value) => value.unwrap_or(0),
         Err(response) => return response,
@@ -977,16 +987,27 @@ async fn legacy_create_task(State(app): State<Arc<App>>, body: Bytes) -> Respons
         Some(_) => return bad("depends_on must be an array"),
     };
     match aflyx_orchestration::tasks::create_task_with_options(
-        &app.db, project_id, title, description, priority, max_attempts, budget_usd, &depends_on,
+        &app.db,
+        project_id,
+        title,
+        description,
+        priority,
+        max_attempts,
+        budget_usd,
+        &depends_on,
     ) {
         Ok(task) => {
-            app.backend.publish_event("task.created", json!({
-                "id": task.id, "projectId": task.project_id, "title": task.title,
-            }));
+            app.backend.publish_event(
+                "task.created",
+                json!({
+                    "id": task.id, "projectId": task.project_id, "title": task.title,
+                }),
+            );
             (
                 StatusCode::CREATED,
                 Json(json!({"id":task.id,"state":"queued"})),
-            ).into_response()
+            )
+                .into_response()
         }
         Err(e) => domain_or_internal(e),
     }
@@ -1003,9 +1024,12 @@ async fn legacy_claim_task(State(app): State<Arc<App>>, body: Bytes) -> Response
     match aflyx_orchestration::tasks::claim_next_task(&app.db, worker_id, 90_000) {
         Ok(task) => {
             if let Some(task) = task {
-                app.backend.publish_event("task.claimed", json!({
-                    "id": task.id, "workerId": worker_id,
-                }));
+                app.backend.publish_event(
+                    "task.claimed",
+                    json!({
+                        "id": task.id, "workerId": worker_id,
+                    }),
+                );
                 Json(json!({"task":legacy_task_json(&task)})).into_response()
             } else {
                 Json(json!({"task":Value::Null})).into_response()
@@ -1029,7 +1053,10 @@ async fn legacy_heartbeat_task(
     };
     match aflyx_orchestration::tasks::heartbeat_task(&app.db, &id, worker_id, 90_000) {
         Ok(true) => Json(json!({"id":id,"lease_extended":true})).into_response(),
-        Ok(false) => error(StatusCode::CONFLICT, "worker does not own active task lease"),
+        Ok(false) => error(
+            StatusCode::CONFLICT,
+            "worker does not own active task lease",
+        ),
         Err(e) => domain_or_internal(e),
     }
 }
@@ -1066,7 +1093,11 @@ async fn legacy_complete_task(
     match result {
         Ok(true) => {
             app.backend.publish_event(
-                if success { "task.completed" } else { "task.failed" },
+                if success {
+                    "task.completed"
+                } else {
+                    "task.failed"
+                },
                 json!({"id":id,"workerId":worker_id}),
             );
             Json(json!({"id":id,"accepted":true})).into_response()
@@ -1210,10 +1241,7 @@ async fn remember_memory(State(app): State<Arc<App>>, Json(body): Json<Value>) -
     }
 }
 
-async fn legacy_remember_memory(
-    State(app): State<Arc<App>>,
-    Json(body): Json<Value>,
-) -> Response {
+async fn legacy_remember_memory(State(app): State<Arc<App>>, Json(body): Json<Value>) -> Response {
     let Some(scope) = body.get("scope").and_then(Value::as_str) else {
         return bad("scope is required");
     };
@@ -1251,10 +1279,7 @@ async fn legacy_remember_memory(
     }
 }
 
-async fn legacy_search_memory(
-    State(app): State<Arc<App>>,
-    Json(body): Json<Value>,
-) -> Response {
+async fn legacy_search_memory(State(app): State<Arc<App>>, Json(body): Json<Value>) -> Response {
     let Some(scope) = body.get("scope").and_then(Value::as_str) else {
         return bad("scope is required");
     };
@@ -1281,10 +1306,7 @@ async fn legacy_search_memory(
     }
 }
 
-async fn legacy_forget_memory(
-    State(app): State<Arc<App>>,
-    Path(id): Path<String>,
-) -> Response {
+async fn legacy_forget_memory(State(app): State<Arc<App>>, Path(id): Path<String>) -> Response {
     match aflyx_orchestration::memory::forget_memory(&app.db, &id) {
         Ok(true) => ok(json!({ "id": id, "forgotten": true })),
         Ok(false) => error(StatusCode::NOT_FOUND, "memory not found"),

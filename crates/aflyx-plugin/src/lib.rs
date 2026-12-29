@@ -10,8 +10,8 @@ pub mod host;
 pub mod npm;
 pub mod process;
 pub mod protocol;
-pub mod storage;
 pub mod skill_capabilities;
+pub mod storage;
 pub mod supervisor;
 pub mod zip;
 

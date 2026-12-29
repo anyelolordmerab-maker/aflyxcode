@@ -1447,9 +1447,16 @@ fn bundled_snapshot_normalizes() {
     // The compiled catalog the 2.4.6 release binary embeds (a release build fetches models.dev when it is built and
     // normalizes it then); `bundled_compiled_snapshot_decodes_like_upstream` checks the decoding against the 2.4.6
     // source.
-    assert!(data.len() >= 300, "bundled provider count unexpectedly low: {}", data.len());
+    assert!(
+        data.len() >= 300,
+        "bundled provider count unexpectedly low: {}",
+        data.len()
+    );
     let model_count = data.iter().map(|s| s.models.len()).sum::<usize>();
-    assert!(model_count >= 10_000, "bundled model count unexpectedly low: {model_count}");
+    assert!(
+        model_count >= 10_000,
+        "bundled model count unexpectedly low: {model_count}"
+    );
     assert!(
         data.iter()
             .all(|s| s.info.id != "openai-codex" && s.info.id != "openai-chatgpt")

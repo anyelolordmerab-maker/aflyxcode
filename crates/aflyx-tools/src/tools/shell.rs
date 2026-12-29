@@ -780,7 +780,9 @@ impl Tool for ShellTool {
                 return Err(ToolError::new("shell stdin exceeds the 1 MiB limit"));
             }
             if input.background == Some(true) {
-                return Err(ToolError::new("shell stdin is not supported for background commands"));
+                return Err(ToolError::new(
+                    "shell stdin is not supported for background commands",
+                ));
             }
         }
         // Listens for the user's stop for the whole call, starting before the command does, so a stop always reaches
@@ -845,7 +847,9 @@ impl Tool for ShellTool {
             .as_ref()
             .is_none_or(|(_, _, working)| working.is_local());
         if input.stdin.is_some() && (machine.is_some() || !working_local) {
-            return Err(ToolError::new("shell stdin is supported only for local commands"));
+            return Err(ToolError::new(
+                "shell stdin is supported only for local commands",
+            ));
         }
         let shell = match &machine {
             Some(machine) => machine.shell(),
@@ -1006,14 +1010,9 @@ impl Tool for ShellTool {
             }
             None => {
                 self.service
-                    .create_with_stdin(
-                        &invocation,
-                        metadata,
-                        &placement,
-                        input.stdin.as_deref(),
-                    )
+                    .create_with_stdin(&invocation, metadata, &placement, input.stdin.as_deref())
                     .await
-            },
+            }
         };
         let info =
             created.map_err(|m| ToolError::with_cause(leaf.clone(), ErrorCause::Error(m)))?;

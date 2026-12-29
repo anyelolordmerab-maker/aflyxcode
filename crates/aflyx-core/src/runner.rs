@@ -1064,17 +1064,18 @@ impl Engine {
                         continue;
                     }
                 };
-            let registrations = match aflyx_plugin::skill_capabilities::tool_registrations(&capabilities) {
-                Ok(registrations) => registrations,
-                Err(error) => {
-                    tracing::warn!(
-                        skill_id = %capabilities.skill_id,
-                        error = %error,
-                        "Skipping invalid SCL capability registrations"
-                    );
-                    continue;
-                }
-            };
+            let registrations =
+                match aflyx_plugin::skill_capabilities::tool_registrations(&capabilities) {
+                    Ok(registrations) => registrations,
+                    Err(error) => {
+                        tracing::warn!(
+                            skill_id = %capabilities.skill_id,
+                            error = %error,
+                            "Skipping invalid SCL capability registrations"
+                        );
+                        continue;
+                    }
+                };
             for registration in registrations {
                 let name = registration.name.clone();
                 if registry.get(&name).is_some() {
