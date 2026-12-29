@@ -228,7 +228,6 @@ jobs:
             -v "$PWD/dist:/audit:ro" \
             -v "$PWD/.github/scripts:/audit-scripts:ro" \
             -v "$RUNNER_TEMP/aflyx-termux-results:/results" \
-            -e HOME=/tmp/aflyx-home \
             "$TERMUX_IMAGE" sh /audit-scripts/termux-cli-smoke.sh 2>&1 | tee dist/bionic-cli-smoke.txt
           docker_status=${PIPESTATUS[0]}
           set -e
