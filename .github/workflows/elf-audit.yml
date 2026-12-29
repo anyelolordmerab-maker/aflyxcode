@@ -71,6 +71,7 @@ jobs:
           args: -color .github/workflows/elf-audit.yml .github/workflows/termux-tests.yml
 
       - name: Validate standalone audit scripts
+        if: always()
         id: script_syntax
         shell: bash
         run: |
@@ -81,6 +82,7 @@ jobs:
           shellcheck -x .github/scripts/termux-cli-smoke.sh .github/scripts/termux-test-runner.sh
 
       - name: Record audited revision and start time
+        if: always()
         id: provenance
         shell: bash
         env:
@@ -100,10 +102,12 @@ jobs:
           } | tee dist/provenance.md
 
       - name: Formatting gate
+        if: always()
         id: fmt
         run: cargo fmt --all --check
 
       - name: Run every non-legacy workspace test suite once
+        if: always()
         id: host_tests
         shell: bash
         run: |
@@ -114,15 +118,19 @@ jobs:
           echo "- Host test suite seconds: $((SECONDS-started))" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Setup Android SDK
+        if: always()
         uses: android-actions/setup-android@v3
 
       - name: Restore pinned Android NDK cache
+        if: always()
         uses: actions/cache@v4
         with:
           path: ${{ env.ANDROID_HOME }}/ndk/${{ env.ANDROID_NDK_VERSION }}
           key: aflyx-android-ndk-${{ env.ANDROID_NDK_VERSION }}-linux-x64
 
       - name: Provision NDK linker for Android API 24
+        id: ndk_setup
+        if: always()
         shell: bash
         run: |
           set -euo pipefail
@@ -144,6 +152,7 @@ jobs:
           echo "- Android NDK: $ANDROID_NDK_VERSION (API $ANDROID_API)" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Build the one vendor-backed Android release executable
+        if: ${{ always() && steps.ndk_setup.outcome == 'success' }}
         id: android_build
         shell: bash
         run: |
@@ -155,6 +164,7 @@ jobs:
           echo "- Android release build seconds: $((SECONDS-started))" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Audit ELF ABI, PIE, interpreter, dynamic dependencies and digest
+        if: ${{ always() && hashFiles('dist/aflyx') != '' }}
         id: elf_audit
         shell: bash
         run: |
@@ -185,6 +195,8 @@ jobs:
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Register QEMU ARM64 binfmt
+        id: qemu_setup
+        if: always()
         shell: bash
         run: |
           set -euo pipefail
@@ -192,6 +204,7 @@ jobs:
           docker pull --platform linux/arm64 "$TERMUX_IMAGE"
 
       - name: Execute the exact ELF inside Termux's native Bionic runtime
+        if: ${{ always() && steps.qemu_setup.outcome == 'success' && hashFiles('dist/aflyx') != '' }}
         id: bionic_cli
         shell: bash
         run: |
@@ -215,6 +228,7 @@ jobs:
           if [ "$docker_status" -ne 0 ]; then exit "$docker_status"; fi
 
       - name: Reject unexpected vendor branding in CLI output
+        if: ${{ always() && hashFiles('dist/bionic-cli-smoke.txt') != '' }}
         id: cli_brand
         shell: bash
         run: |
@@ -230,6 +244,7 @@ jobs:
           PY
 
       - name: Run TUI startup, navigation, resize and exit through PTY
+        if: ${{ always() && steps.qemu_setup.outcome == 'success' && hashFiles('dist/aflyx') != '' }}
         id: tui_pty
         shell: bash
         run: |
@@ -290,6 +305,9 @@ jobs:
             echo "- Total elapsed seconds: $((end-start))"
             echo "- Workflow lint: ${{ steps.workflow_lint.outcome || 'not-run' }}"
             echo "- Audit script syntax: ${{ steps.script_syntax.outcome || 'not-run' }}"
+            echo "- Android SDK setup: ${{ steps.setup_android.outcome || 'not-run' }}"
+            echo "- Android NDK setup: ${{ steps.ndk_setup.outcome || 'not-run' }}"
+            echo "- QEMU setup: ${{ steps.qemu_setup.outcome || 'not-run' }}"
             echo "- Formatting: ${{ steps.fmt.outcome || 'not-run' }}"
             echo "- Host workspace tests: ${{ steps.host_tests.outcome || 'not-run' }}"
             echo "- Android release build: ${{ steps.android_build.outcome || 'not-run' }}"
@@ -321,6 +339,7 @@ jobs:
   termux-qemu:
     name: Full non-legacy test harnesses on Termux/Bionic ARM64
     needs: audit
+    if: ${{ always() && needs.audit.result != 'cancelled' }}
     uses: ./.github/workflows/termux-tests.yml
     with:
       ref: ${{ inputs.ref || github.event.pull_request.head.sha || github.sha }}
