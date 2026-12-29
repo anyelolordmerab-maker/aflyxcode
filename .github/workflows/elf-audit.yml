@@ -21,7 +21,7 @@ permissions:
 
 concurrency:
   group: aflyx-elf-functional-audit
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 env:
   ANDROID_HOME: /usr/local/lib/android/sdk
@@ -62,7 +62,7 @@ jobs:
         run: |
           set -euo pipefail
           cargo fmt --all
-          cargo metadata --format-version 1 >/dev/null
+          cargo metadata --locked --format-version 1 >/dev/null
           git diff --check
           if ! git diff --quiet; then
             branch="$PR_BRANCH"
@@ -127,7 +127,7 @@ jobs:
       - name: Checkout audited ref
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ needs.format.outputs.formatted_sha }}
           fetch-depth: 1
 
       - name: Install stable Rust and Android target
@@ -417,7 +417,7 @@ jobs:
     name: Vendor workspace test executables on Termux/Bionic ARM64
     uses: ./.github/workflows/termux-tests.yml
     with:
-      ref: ${{ inputs.ref || github.event.pull_request.head.sha || github.sha }}
+      ref: ${{ needs.format.outputs.formatted_sha }}
 
   final-report:
     name: Consolidated audit result
