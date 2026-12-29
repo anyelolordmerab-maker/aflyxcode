@@ -118,6 +118,7 @@ jobs:
           echo "- Host test suite seconds: $((SECONDS-started))" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Setup Android SDK
+        id: setup_android
         if: always()
         uses: android-actions/setup-android@v3
 
