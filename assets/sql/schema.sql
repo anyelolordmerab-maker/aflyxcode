@@ -553,3 +553,16 @@ CREATE INDEX IF NOT EXISTS aflyx_policy_audit_action_created_idx
     ON aflyx_policy_audit(action, created_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS aflyx_policy_audit_created_idx
     ON aflyx_policy_audit(created_at DESC, id DESC);
+
+ 
+-- Keep fresh databases in sync with the latest workflow lease migration.
+CREATE TABLE IF NOT EXISTS aflyx_workflow_run_lease (
+    workflow_id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL UNIQUE,
+    state TEXT NOT NULL CHECK (state IN ('created', 'running', 'waiting_approval')),
+    heartbeat_at INTEGER NOT NULL,
+    FOREIGN KEY (workflow_id) REFERENCES aflyx_local_workflow(id) ON DELETE CASCADE,
+    FOREIGN KEY (run_id) REFERENCES aflyx_local_workflow_run(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS aflyx_workflow_run_lease_heartbeat_idx
+    ON aflyx_workflow_run_lease(state, heartbeat_at);

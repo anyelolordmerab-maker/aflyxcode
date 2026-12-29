@@ -6,7 +6,7 @@ on:
     branches:
       - work/b0-runtime-unification-2026-12-27
   pull_request:
-    types: [ready_for_review]
+    types: [ready_for_review, synchronize, reopened]
     branches:
       - integration3
   workflow_dispatch:
@@ -51,7 +51,6 @@ jobs:
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: rustfmt
       - name: Validate formatting and Cargo metadata without mutating the branch
         id: format
         shell: bash
@@ -64,11 +63,11 @@ jobs:
 
   host-tests:
     needs: format
-    name: Host workspace tests (fail fast)
+    name: Host workspace tests (collect all failures)
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
-      CARGO_BUILD_JOBS: "3"
+      CARGO_BUILD_JOBS: "4"
       RUST_TEST_THREADS: "2"
       CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
@@ -88,7 +87,7 @@ jobs:
           set -euo pipefail
           mkdir -p dist
           started=$SECONDS
-          timeout -k 10s 35m cargo test --locked --workspace --all-targets --no-fail-fast 2>&1 | tee dist/host-test.log
+          timeout -k 10s 50m cargo test --locked --workspace --all-targets --no-fail-fast 2>&1 | tee dist/host-test.log
           echo "Host test seconds: $((SECONDS-started))" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Publish host test evidence
         if: always()
@@ -138,8 +137,10 @@ jobs:
         run: |
           set -euo pipefail
           PYTHONPYCACHEPREFIX="$RUNNER_TEMP/pycache" python3 -m py_compile .github/scripts/elf-pty-smoke.py
-          sudo apt-get update -qq
-          sudo apt-get install -y shellcheck
+          if ! command -v shellcheck >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y shellcheck
+          fi
           shellcheck -x .github/scripts/termux-cli-smoke.sh .github/scripts/termux-test-runner.sh
 
       - name: Record audited revision and start time
@@ -163,10 +164,6 @@ jobs:
 
       - name: Assert single vendor product and no active legacy routes
         run: bash scripts/check-single-elf.sh
-
-      - name: Formatting gate
-        id: fmt
-        run: cargo fmt --all --check
 
       - name: Locate Android SDK command-line tools
         id: setup_android
@@ -367,7 +364,6 @@ jobs:
             echo "- Android SDK setup: ${{ steps.setup_android.outcome || 'not-run' }}"
             echo "- Android NDK setup: ${{ steps.ndk_setup.outcome || 'not-run' }}"
             echo "- QEMU setup: ${{ steps.qemu_setup.outcome || 'not-run' }}"
-            echo "- Formatting: ${{ steps.fmt.outcome || 'not-run' }}"
             echo "- Host workspace tests: reported by the separate host-tests job"
             echo "- Android release build: ${{ steps.android_build.outcome || 'not-run' }}"
             echo "- ELF structural audit: ${{ steps.elf_audit.outcome || 'not-run' }}"

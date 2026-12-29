@@ -155,7 +155,7 @@ fn the_upgrade_gives_files_the_old_store_wrote_a_row_each_then_names_them_by_has
     let n: i64 = db
         .with(|c| c.query_row("SELECT count(*) FROM migration", [], |r| r.get(0)))
         .unwrap();
-    assert_eq!(n, 74);
+    assert_eq!(n, aflyx_storage::migrate::ids().len() as i64);
 }
 
 /// A database with no old blob folder migrates to an empty catalog.

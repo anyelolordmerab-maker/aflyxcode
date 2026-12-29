@@ -32,12 +32,13 @@ while IFS= read -r bin; do
   fi
   total=$((total + 1))
   echo "==> $bin"
+  started=$(date +%s)
   if timeout -k 5s 10m "$executable" --test-threads=1; then
-    echo "TEST_BINARY_PASS=$bin"
+    echo "TEST_BINARY_PASS=$bin elapsed_seconds=$(($(date +%s)-started))"
   else
     status=$?
     failed=$((failed + 1))
-    echo "TEST_BINARY_FAIL=$bin exit=$status"
+    echo "TEST_BINARY_FAIL=$bin exit=$status elapsed_seconds=$(($(date +%s)-started))"
   fi
 done < "$WORKSPACE_ROOT/termux-test-binaries.txt"
 

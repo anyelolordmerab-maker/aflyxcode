@@ -169,7 +169,7 @@ fn moves_artifact_kv_records_to_the_artifact_table_and_leaves_every_other_key() 
     let ids: i64 = db
         .with(|c| c.query_row("SELECT count(*) FROM migration", [], |r| r.get(0)))
         .unwrap();
-    assert_eq!(ids, 74);
+    assert_eq!(ids, aflyx_storage::migrate::ids().len() as i64);
     let local = db.artifact_get("art_local", "prj_1").unwrap().unwrap();
     assert_eq!(
         (
