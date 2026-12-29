@@ -30,8 +30,6 @@ dependencies = [
  "aflyx-runtime",
  "aflyx-server",
  "aflyx-util",
- "aflyx-cli",
- "aflyx-config",
  "agent-client-protocol",
  "anyhow",
  "axum",
