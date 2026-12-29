@@ -422,7 +422,7 @@ jobs:
 
   final-report:
     name: Consolidated audit result
-    if: ${{ always() && (github.event_name == 'workflow_dispatch' || github.head_ref == 'work/b0-runtime-unification-2026-12-27') }}
+    if: ${{ always() && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/work/b0-runtime-unification-2026-12-27' || github.head_ref == 'work/b0-runtime-unification-2026-12-27') }}
     needs: [format, host-tests, audit, termux-qemu]
     runs-on: ubuntu-latest
     steps:
