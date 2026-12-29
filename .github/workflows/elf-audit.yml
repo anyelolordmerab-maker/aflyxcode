@@ -140,7 +140,6 @@ jobs:
 
       - name: Locate Android SDK command-line tools
         id: setup_android
-        if: always()
         shell: bash
         run: |
           set -euo pipefail
@@ -222,7 +221,6 @@ jobs:
 
       - name: Register QEMU ARM64 binfmt
         id: qemu_setup
-        if: always()
         shell: bash
         run: |
           set -euo pipefail
@@ -230,7 +228,7 @@ jobs:
           docker pull --platform linux/arm64 "$TERMUX_IMAGE"
 
       - name: Execute the exact ELF inside Termux's native Bionic runtime
-        if: ${{ always() && steps.qemu_setup.outcome == 'success' && hashFiles('dist/aflyx') != '' }}
+        if: ${{ steps.qemu_setup.outcome == 'success' && hashFiles('dist/aflyx') != '' }}
         id: bionic_cli
         shell: bash
         run: |
@@ -253,7 +251,7 @@ jobs:
           if [ "$docker_status" -ne 0 ]; then exit "$docker_status"; fi
 
       - name: Reject unexpected vendor branding in CLI output
-        if: ${{ always() && hashFiles('dist/bionic-cli-smoke.txt') != '' }}
+        if: ${{ hashFiles('dist/bionic-cli-smoke.txt') != '' }}
         id: cli_brand
         shell: bash
         run: |

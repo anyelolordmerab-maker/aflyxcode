@@ -1,6 +1,6 @@
 name: termux-tests
 
-# Reusable ARM64/Bionic suite, called as the final job of elf-audit.yml.
+# Reusable ARM64/Bionic suite; runs in parallel with host tests and ELF audit.
 on:
   workflow_call:
     inputs:
@@ -57,7 +57,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: aflyx-elf-functional-audit
+          shared-key: aflyx-android-elf
           save-if: true
           cache-on-failure: true
 
