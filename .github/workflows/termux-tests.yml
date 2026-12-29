@@ -150,7 +150,8 @@ jobs:
           docker run --rm --privileged --platform linux/arm64 \
             -v "$PWD:/workspace:ro" \
             -v "$PWD/.github/scripts:/audit-scripts:ro" \
-            -e HOME=/tmp/aflyx-termux-home \
+            -e HOME=/data/data/com.termux/files/home/aflyx-termux-home \
+            -e TMPDIR=/data/data/com.termux/files/usr/tmp \
             "$TERMUX_IMAGE" sh /audit-scripts/termux-test-runner.sh /workspace \
             2>&1 | tee termux-qemu-tests.log
           echo "- Termux/QEMU test execution seconds: $((SECONDS-started))" >> "$GITHUB_STEP_SUMMARY"

@@ -339,7 +339,7 @@ jobs:
             echo "- Android NDK setup: ${{ steps.ndk_setup.outcome || 'not-run' }}"
             echo "- QEMU setup: ${{ steps.qemu_setup.outcome || 'not-run' }}"
             echo "- Formatting: ${{ steps.fmt.outcome || 'not-run' }}"
-            echo "- Host workspace tests: ${{ steps.host_tests.outcome || 'not-run' }}"
+            echo "- Host workspace tests: reported by the separate host-tests job"
             echo "- Android release build: ${{ steps.android_build.outcome || 'not-run' }}"
             echo "- ELF structural audit: ${{ steps.elf_audit.outcome || 'not-run' }}"
             echo "- Termux/Bionic CLI smoke: ${{ steps.bionic_cli.outcome || 'not-run' }}"
