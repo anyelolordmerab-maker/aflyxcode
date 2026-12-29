@@ -3,9 +3,9 @@ name: elf-functional-audit
 # Manual o al señalar explícitamente B0 listo; nunca por push ni sincronización de PR.
 on:
   # Único disparo automático: señal explícita de que B0 está listo para revisión.
-  # Los pushes y synchronize del PR no consumen minutos.
+  # El evento synchronize ejecuta una única auditoría consolidada tras completar las correcciones.
   pull_request:
-    types: [ready_for_review]
+    types: [ready_for_review, synchronize]
     branches:
       - integration3
   workflow_dispatch:
