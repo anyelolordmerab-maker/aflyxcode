@@ -8,12 +8,8 @@ binding = "ASSETS"
 run_worker_first = ["/v1/*", "/edge-health"]
 
 [vars]
-# AFLYX_ORIGIN is a non-secret URL. Set AFLYX_EDGE_TOKEN with `wrangler secret put`.
-AFLYX_ORIGIN = "https://your-aflyxd-origin.example"
+# URL no secreta del servidor canónico AflyxCode; guarda AFLYX_EDGE_TOKEN como secret.
+AFLYX_ORIGIN = "https://your-aflyx-origin.example"
 
-# Client authentication is REQUIRED (the worker replies 401/500 without it).
-# Set these with `wrangler secret put`; at least one method must be configured,
-# and when both are configured both are required:
-#   AFLYX_CLIENT_TOKEN          shared bearer token expected in Authorization
-#   AFLYX_ACCESS_TEAM_DOMAIN    e.g. "https://<team>.cloudflareaccess.com"
-#   AFLYX_ACCESS_AUD            Access application audience (AUD) tag
+# La autenticación de cliente es obligatoria. Configura los secretos con wrangler secret put.
+# Puede usarse token bearer compartido o Cloudflare Access; si ambos se configuran, ambos deben validar.

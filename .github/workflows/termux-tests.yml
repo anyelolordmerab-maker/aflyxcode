@@ -1,6 +1,6 @@
 name: termux-tests
 
-# Reusable ARM64/Bionic suite; runs in parallel with host tests and ELF audit.
+# Reusable ARM64/Bionic suite; compiles and executes all active workspace test harnesses.
 on:
   workflow_call:
     inputs:
@@ -100,7 +100,7 @@ jobs:
         run: |
           set -euo pipefail
           started=$SECONDS
-          cargo test --workspace --all-targets \
+          cargo test --locked --workspace --all-targets \
             --target aarch64-linux-android --no-run --message-format=json \
             > termux-cargo-messages.json 2> termux-cross-compile-stderr.log
           python3 - <<'PY'

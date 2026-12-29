@@ -21,7 +21,7 @@ struct Case {
 /// The built binary at `path`: a hard link (renaming over it never touches the original), else a copy.
 fn place_binary(path: &Path) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    let built = Path::new(env!("CARGO_BIN_EXE_aflyx_cli"));
+    let built = Path::new(env!("CARGO_BIN_EXE_aflyx"));
     if std::fs::hard_link(built, path).is_err() {
         std::fs::copy(built, path).unwrap();
     }
@@ -71,7 +71,7 @@ impl Case {
 
     fn untouched(&self) -> bool {
         std::fs::metadata(&self.exe).unwrap().len()
-            == std::fs::metadata(env!("CARGO_BIN_EXE_aflyx_cli"))
+            == std::fs::metadata(env!("CARGO_BIN_EXE_aflyx"))
                 .unwrap()
                 .len()
             && std::fs::read_dir(self.exe.parent().unwrap())
@@ -159,7 +159,7 @@ async fn a_newer_release_replaces_the_binary() {
     );
     // The original build is untouched (the copy was replaced, not written into).
     assert!(
-        std::fs::metadata(env!("CARGO_BIN_EXE_aflyx_cli"))
+        std::fs::metadata(env!("CARGO_BIN_EXE_aflyx"))
             .unwrap()
             .len()
             > new.len() as u64

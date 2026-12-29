@@ -22,7 +22,7 @@ async function api(path: string, init: RequestInit = {}) {
   const token = await secretStore.get('aflyx.apiToken');
   if (token) headers.set('Authorization', `Bearer ${token}`);
   const r = await fetch(`${s.base}${path}`, { ...init, headers, redirect: 'error' });
-  if (!r.ok) throw new Error(`aflyxd HTTP ${r.status}: ${await r.text()}`);
+  if (!r.ok) throw new Error(`AflyxCode HTTP ${r.status}: ${await r.text()}`);
   return r.json();
 }
 
@@ -71,7 +71,7 @@ export function activate(context: vscode.ExtensionContext) {
     try {
       if (!filePath || filePath.startsWith('/') || filePath.includes('\\') || /^[A-Za-z]:/.test(filePath) || filePath.split('/').some(part => !part || part === '..' || part === '.' || part.includes(':'))) throw new Error('Server returned an unsafe workspace path.');
       const root = vscode.workspace.workspaceFolders?.[0]?.uri;
-      if (!root) throw new Error('Open the same workspace directory that aflyxd was started from.');
+      if (!root) throw new Error('Open the same workspace directory that AflyxCode server was started from.');
       const uri = vscode.Uri.joinPath(root, ...filePath.split('/'));
       const doc = await vscode.workspace.openTextDocument(uri);
       await vscode.window.showTextDocument(doc);

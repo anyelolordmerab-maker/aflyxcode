@@ -268,7 +268,7 @@ jobs:
           export CXX_aarch64_linux_android="${CLANG}++"
           export AR_aarch64_linux_android="$TOOLCHAIN/llvm-ar"
           cargo build --release --locked -p aflyx-cli --bin aflyx --target aarch64-linux-android
-          for name in aflyx aflyxd; do
+          for name in aflyx; do
             elf="target/aarch64-linux-android/release/$name"
             info="$(file -b "$elf")"
             echo "${name}: ${info}"

@@ -37,7 +37,49 @@ env:
   TERMUX_IMAGE: termux/termux-docker:aarch64
 
 jobs:
+  format:
+    name: Format and pin the exact audited source
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    outputs:
+      formatted_sha: ${{ steps.format.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.ref || inputs.ref || github.sha }}
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - name: Format active workspace and commit only formatting changes
+        id: format
+        shell: bash
+        env:
+          PR_BRANCH: ${{ github.head_ref }}
+          INPUT_REF: ${{ inputs.ref }}
+        run: |
+          set -euo pipefail
+          cargo fmt --all
+          git diff --check
+          if ! git diff --quiet; then
+            branch="$PR_BRANCH"
+            if [[ -z "$branch" ]]; then branch="$INPUT_REF"; fi
+            if [[ -z "$branch" || "$branch" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "Rustfmt produced changes but the requested ref is not a writable branch." >&2
+              exit 1
+            fi
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add -u
+            git commit -m "style: format active vendor workspace [skip ci]"
+            git push origin "HEAD:refs/heads/$branch"
+          fi
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
   host-tests:
+    needs: format
     name: Host workspace tests (fail fast)
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -49,7 +91,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ needs.format.outputs.formatted_sha }}
           fetch-depth: 1
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
@@ -62,7 +104,7 @@ jobs:
           set -euo pipefail
           mkdir -p dist
           started=$SECONDS
-          timeout -k 10s 35m cargo test --workspace --all-targets 2>&1 | tee dist/host-test.log
+          timeout -k 10s 35m cargo test --locked --workspace --all-targets --no-fail-fast 2>&1 | tee dist/host-test.log
           echo "Host test seconds: $((SECONDS-started))" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Publish host test evidence
         if: always()
@@ -74,6 +116,7 @@ jobs:
           retention-days: 14
 
   audit:
+    needs: format
     name: Android ELF + Bionic CLI/TUI audit
     outputs:
       audited_sha: ${{ steps.provenance.outputs.sha }}
@@ -103,7 +146,7 @@ jobs:
         id: workflow_lint
         uses: docker://rhysd/actionlint:1.7.12
         with:
-          args: -color .github/workflows/elf-audit.yml .github/workflows/termux-tests.yml
+          args: -color .github/workflows/elf-audit.yml .github/workflows/termux-tests.yml .github/workflows/release.yml .github/workflows/verify.yml .github/workflows/preflight.yml
 
       - name: Validate standalone audit scripts
         id: script_syntax
@@ -133,6 +176,9 @@ jobs:
             echo "- Cargo: $(cargo --version)"
             echo "- Host: $(uname -a)"
           } | tee dist/provenance.md
+
+      - name: Assert single vendor product and no active legacy routes
+        run: bash scripts/check-single-elf.sh
 
       - name: Formatting gate
         id: fmt
@@ -366,7 +412,8 @@ jobs:
           retention-days: 30
 
   termux-qemu:
-    name: Full non-legacy test harnesses on Termux/Bionic ARM64
+    needs: format
+    name: Vendor workspace test executables on Termux/Bionic ARM64
     uses: ./.github/workflows/termux-tests.yml
     with:
       ref: ${{ inputs.ref || github.event.pull_request.head.sha || github.sha }}
@@ -374,7 +421,7 @@ jobs:
   final-report:
     name: Consolidated audit result
     if: ${{ always() && (github.event_name == 'workflow_dispatch' || github.head_ref == 'work/b0-runtime-unification-2026-12-27') }}
-    needs: [host-tests, audit, termux-qemu]
+    needs: [format, host-tests, audit, termux-qemu]
     runs-on: ubuntu-latest
     steps:
       - name: Summarize both audit gates
@@ -383,10 +430,11 @@ jobs:
           HOST_RESULT: ${{ needs.host-tests.result }}
           AUDIT_RESULT: ${{ needs.audit.result }}
           TERMUX_RESULT: ${{ needs.termux-qemu.result }}
-          AUDITED_SHA: ${{ needs.audit.outputs.audited_sha || inputs.ref || github.event.pull_request.head.sha || github.sha }}
+          AUDITED_SHA: ${{ needs.audit.outputs.audited_sha || needs.format.outputs.formatted_sha }}
+          FORMAT_RESULT: ${{ needs.format.result }}
         run: |
           set -euo pipefail
-          if [[ "$HOST_RESULT" == "success" && "$AUDIT_RESULT" == "success" && "$TERMUX_RESULT" == "success" ]]; then
+          if [[ "$FORMAT_RESULT" == "success" && "$HOST_RESULT" == "success" && "$AUDIT_RESULT" == "success" && "$TERMUX_RESULT" == "success" ]]; then
             overall="PASS"
           else
             overall="FAIL_OR_INCOMPLETE"
@@ -394,6 +442,7 @@ jobs:
           {
             echo "# AflyxCode consolidated ELF audit"
             echo "- Overall: $overall"
+            echo "- Format/commit job: $FORMAT_RESULT"
             echo "- Run ID: $GITHUB_RUN_ID"
             echo "- Requested ref/SHA: $AUDITED_SHA"
             echo "- Host workspace tests: $HOST_RESULT"
@@ -402,6 +451,7 @@ jobs:
             echo "- Physical-device Termux validation: NOT RUN"
           } | tee final-audit-result.md
           cat final-audit-result.md >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$overall" != "PASS" ]]; then exit 1; fi
 
       - name: Publish consolidated result
         uses: actions/upload-artifact@v4

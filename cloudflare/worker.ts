@@ -185,12 +185,12 @@ async function authenticate(request: Request, env: Env): Promise<Response | null
 }
 
 // Edge-only gateway. It never executes shell commands, compiles code, or stores
-// the durable task state. Those responsibilities remain in the user's aflyxd.
+// the durable task state. Those responsibilities remain in the user's AflyxCode server.
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname === "/edge-health") {
-      return Response.json({ ok: true, role: "edge-gateway", execution: "aflyxd-origin" });
+      return Response.json({ ok: true, role: "edge-gateway", execution: "AflyxCode server-origin" });
     }
     if (!url.pathname.startsWith("/v1/")) return env.ASSETS.fetch(request);
     if (request.method !== "GET" && request.method !== "POST" && request.method !== "PUT") {

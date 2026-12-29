@@ -71,7 +71,7 @@ aflyx-tunnel = { path = "../aflyx-tunnel", features = ["fake"] }
 
 [[bin]]
 name = "aflyx"
-path = "src/bin/aflyx_cli.rs"
+path = "src/bin/aflyx.rs"
 
 
 [lib]

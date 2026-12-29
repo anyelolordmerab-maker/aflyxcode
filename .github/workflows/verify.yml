@@ -72,4 +72,4 @@ jobs:
           run_suite "TUI orchestration" cargo test --locked -p aflyx-tui --lib orchestration_tests
           run_suite "TUI workflow canvas" cargo test --locked -p aflyx-tui --lib workflow_canvas
           run_suite "TUI policy editor" cargo test --locked -p aflyx-tui --lib policy_editor
-          run_suite "workspace binaries" cargo build --locked --workspace --bins
+          run_suite "workspace binaries" cargo build --locked -p aflyx-cli --bin aflyx

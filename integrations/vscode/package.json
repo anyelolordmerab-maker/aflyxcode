@@ -77,7 +77,7 @@
         "aflyx.serverUrl": {
           "type": "string",
           "default": "http://127.0.0.1:8787",
-          "description": "Local aflyxd server URL"
+          "description": "Local AflyxCode server URL"
         }
       }
     },

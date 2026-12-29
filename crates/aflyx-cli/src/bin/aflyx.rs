@@ -1,7 +1,7 @@
 //! Entrypoint de la CLI de AflyxCode respaldada por `aflyx-cli`.
 //!
 //! Es un binario fino: toda la lógica vive en la librería `aflyx_cli`, que también usan
-//! los tests de integración mediante `CARGO_BIN_EXE_aflyx_cli`.
+//! los tests de integración mediante `CARGO_BIN_EXE_aflyx`.
 
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
