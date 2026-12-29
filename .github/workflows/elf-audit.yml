@@ -288,6 +288,8 @@ jobs:
             echo "- Run attempt: $GITHUB_RUN_ATTEMPT"
             echo "- Audited SHA: $(git rev-parse HEAD 2>/dev/null || echo unavailable)"
             echo "- Total elapsed seconds: $((end-start))"
+            echo "- Workflow lint: ${{ steps.workflow_lint.outcome || 'not-run' }}"
+            echo "- Audit script syntax: ${{ steps.script_syntax.outcome || 'not-run' }}"
             echo "- Formatting: ${{ steps.fmt.outcome || 'not-run' }}"
             echo "- Host workspace tests: ${{ steps.host_tests.outcome || 'not-run' }}"
             echo "- Android release build: ${{ steps.android_build.outcome || 'not-run' }}"

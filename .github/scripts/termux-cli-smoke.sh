@@ -19,9 +19,19 @@ test -x /system/bin/linker64
 test -s /system/lib64/libc.so
 test -x "$BIN"
 
-"$BIN" --version 2>&1 | tee "$RESULTS/cli-version.txt"
-"$BIN" --help 2>&1 | tee "$RESULTS/cli-help.txt"
-"$BIN" debug paths 2>&1 | tee "$RESULTS/cli-debug-paths.txt"
+run_cli() {
+  output_file=$1
+  shift
+  if "$BIN" "$@" > "$output_file" 2>&1; then
+    cat "$output_file"
+  else
+    cat "$output_file" >&2
+    return 1
+  fi
+}
+run_cli "$RESULTS/cli-version.txt" --version
+run_cli "$RESULTS/cli-help.txt" --help
+run_cli "$RESULTS/cli-debug-paths.txt" debug paths
 grep -Eiq 'aflyx' "$RESULTS/cli-version.txt"
 grep -Eiq 'AflyxCode' "$RESULTS/cli-help.txt"
 grep -Eiq 'home|data|cache' "$RESULTS/cli-debug-paths.txt"
