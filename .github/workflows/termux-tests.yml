@@ -11,7 +11,7 @@ on:
 
 concurrency:
   group: aflyx-termux-workspace-tests
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 permissions:
   contents: read
