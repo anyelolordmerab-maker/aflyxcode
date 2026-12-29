@@ -23,10 +23,9 @@ def main() -> int:
     command = [
         "docker", "run", "--rm", "--privileged", "--platform", "linux/arm64", "-it",
         "-v", f"{os.path.dirname(args.binary)}:/audit:ro",
-        "-e", "HOME=/tmp/aflyx-home",
         "-e", "TERM=xterm-256color",
         args.image, "sh", "-lc",
-        'export LD_LIBRARY_PATH="$PREFIX/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"; export XDG_CONFIG_HOME=/tmp/aflyx-config XDG_DATA_HOME=/tmp/aflyx-data XDG_CACHE_HOME=/tmp/aflyx-cache; mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME" && exec /audit/aflyx',
+        'export LD_LIBRARY_PATH="$PREFIX/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"; STATE_DIR="$HOME/.cache/aflyx-tui"; export XDG_CONFIG_HOME="$STATE_DIR/config" XDG_DATA_HOME="$STATE_DIR/data" XDG_CACHE_HOME="$STATE_DIR/cache"; mkdir -p "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME" && exec /audit/aflyx',
     ]
 
     pid, fd = pty.fork()

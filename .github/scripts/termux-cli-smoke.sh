@@ -3,11 +3,12 @@ set -eu
 
 RESULTS=/results
 BIN=/audit/aflyx
-mkdir -p "$HOME" /tmp/aflyx-config /tmp/aflyx-data /tmp/aflyx-cache "$RESULTS"
+STATE_DIR="$HOME/.cache/aflyx-audit"
+mkdir -p "$STATE_DIR/config" "$STATE_DIR/data" "$STATE_DIR/cache" "$RESULTS"
 export LD_LIBRARY_PATH="$PREFIX/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-export XDG_CONFIG_HOME=/tmp/aflyx-config
-export XDG_DATA_HOME=/tmp/aflyx-data
-export XDG_CACHE_HOME=/tmp/aflyx-cache
+export XDG_CONFIG_HOME="$STATE_DIR/config"
+export XDG_DATA_HOME="$STATE_DIR/data"
+export XDG_CACHE_HOME="$STATE_DIR/cache"
 
 for command_name in curl timeout sed head grep; do
   command -v "$command_name" >/dev/null 2>&1 || {
@@ -36,7 +37,7 @@ grep -Eiq 'aflyx' "$RESULTS/cli-version.txt"
 grep -Eiq 'AflyxCode' "$RESULTS/cli-help.txt"
 grep -Eiq 'home|data|cache' "$RESULTS/cli-debug-paths.txt"
 
-"$BIN" serve --port 0 > /tmp/aflyx-server.log 2>&1 &
+"$BIN" serve --port 0 > "$STATE_DIR/server.log" 2>&1 &
 server_pid=$!
 cleanup() {
   if [ -n "${server_pid:-}" ] && kill -0 "$server_pid" 2>/dev/null; then
@@ -50,11 +51,11 @@ url=
 password=
 attempt=0
 while [ "$attempt" -lt 60 ]; do
-  url=$(sed -n 's/^server listening on //p' /tmp/aflyx-server.log | head -n 1)
-  password=$(sed -n 's/^server password //p' /tmp/aflyx-server.log | head -n 1)
+  url=$(sed -n 's/^server listening on //p' "$STATE_DIR/server.log" | head -n 1)
+  password=$(sed -n 's/^server password //p' "$STATE_DIR/server.log" | head -n 1)
   if [ -n "$url" ] && [ -n "$password" ]; then break; fi
   if ! kill -0 "$server_pid" 2>/dev/null; then
-    sed -E 's/^server password .*/server password [REDACTED]/' /tmp/aflyx-server.log
+    sed -E 's/^server password .*/server password [REDACTED]/' "$STATE_DIR/server.log"
     exit 1
   fi
   sleep 0.5
@@ -66,7 +67,7 @@ test -n "$password"
 no_auth_code=
 attempt=0
 while [ "$attempt" -lt 20 ]; do
-  no_auth_code=$(curl -sS -o /tmp/aflyx-no-auth.json -w '%{http_code}' "$url/api/info" || true)
+  no_auth_code=$(curl -sS -o "$STATE_DIR/no-auth.json" -w '%{http_code}' "$url/api/info" || true)
   [ "$no_auth_code" = 401 ] && break
   sleep 0.25
   attempt=$((attempt + 1))
@@ -80,32 +81,32 @@ write_auth_config() {
   printf 'user = "aflyx:%s"\n' "$escaped_password" > "$config_path"
   chmod 600 "$config_path"
 }
-write_auth_config 'deliberately-wrong' /tmp/aflyx-bad-auth.conf
+write_auth_config 'deliberately-wrong' "$STATE_DIR/bad-auth.conf"
 bad_auth_code=
 attempt=0
 while [ "$attempt" -lt 20 ]; do
-  bad_auth_code=$(curl -sS -o /tmp/aflyx-bad-auth.json -w '%{http_code}' --config /tmp/aflyx-bad-auth.conf "$url/api/info" || true)
+  bad_auth_code=$(curl -sS -o "$STATE_DIR/bad-auth.json" -w '%{http_code}' --config "$STATE_DIR/bad-auth.conf" "$url/api/info" || true)
   [ "$bad_auth_code" = 401 ] && break
   sleep 0.25
   attempt=$((attempt + 1))
 done
 test "$bad_auth_code" = 401
 
-write_auth_config "$password" /tmp/aflyx-valid-auth.conf
+write_auth_config "$password" "$STATE_DIR/valid-auth.conf"
 http_code=
 attempt=0
 while [ "$attempt" -lt 30 ]; do
-  http_code=$(curl -sS -o /tmp/aflyx-server-info.json -w '%{http_code}' --config /tmp/aflyx-valid-auth.conf "$url/api/info" || true)
+  http_code=$(curl -sS -o "$STATE_DIR/server-info.json" -w '%{http_code}' --config "$STATE_DIR/valid-auth.conf" "$url/api/info" || true)
   [ "$http_code" = 200 ] && break
   sleep 0.5
   attempt=$((attempt + 1))
 done
 test "$http_code" = 200
-grep -q '"version"' /tmp/aflyx-server-info.json
+grep -q '"version"' "$STATE_DIR/server-info.json"
 printf 'unauthenticated=%s\nwrong_password=%s\nvalid_password=%s\n' "$no_auth_code" "$bad_auth_code" "$http_code" > "$RESULTS/server-auth-status.txt"
-cp /tmp/aflyx-server-info.json "$RESULTS/server-info.json"
-rm -f /tmp/aflyx-bad-auth.conf /tmp/aflyx-valid-auth.conf
-sed -E 's/^server password .*/server password [REDACTED]/' /tmp/aflyx-server.log > "$RESULTS/server-startup.log"
+cp "$STATE_DIR/server-info.json" "$RESULTS/server-info.json"
+rm -f "$STATE_DIR/bad-auth.conf" "$STATE_DIR/valid-auth.conf"
+sed -E 's/^server password .*/server password [REDACTED]/' "$STATE_DIR/server.log" > "$RESULTS/server-startup.log"
 
 kill -TERM "$server_pid"
 if wait "$server_pid"; then

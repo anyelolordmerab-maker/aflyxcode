@@ -23,6 +23,13 @@ dependencies = [
 name = "aflyx"
 version = "2.4.6"
 dependencies = [
+ "aflyx-backend",
+ "aflyx-cli",
+ "aflyx-config",
+ "aflyx-orchestration",
+ "aflyx-runtime",
+ "aflyx-server",
+ "aflyx-util",
  "aflyx-cli",
  "aflyx-config",
  "agent-client-protocol",
@@ -664,8 +671,8 @@ dependencies = [
  "chrono",
  "fancy-regex 0.14.0",
  "futures",
- "hex",
  "globset",
+ "hex",
  "ignore",
  "image",
  "indexmap 2.15.0",

@@ -17,7 +17,7 @@ on:
         type: string
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: aflyx-elf-functional-audit
@@ -308,6 +308,21 @@ jobs:
           mkdir -p dist
           git diff --binary -- Cargo.lock ":(glob)**/*.rs" > dist/source-repair.patch
           git diff --stat -- Cargo.lock ":(glob)**/*.rs" > dist/source-repair-stat.txt
+
+      - name: Persist canonical Rust formatting and Cargo lockfile
+        if: ${{ always() && github.event_name == 'pull_request' && github.head_ref == 'work/b0-runtime-unification-2026-12-27' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -u -- Cargo.lock ':(glob)**/*.rs'
+          if git diff --cached --quiet; then
+            echo "No generated Rust formatting or Cargo lockfile changes to persist."
+            exit 0
+          fi
+          git commit -m "chore: apply canonical rustfmt and sync Cargo.lock"
+          git push origin "HEAD:$GITHUB_HEAD_REF"
 
       - name: Write final timing and gate report
         if: always()

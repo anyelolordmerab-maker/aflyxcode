@@ -1045,6 +1045,7 @@ mod tests {
     fn mcp_servers_are_direct_when_execute_is_denied() {
         let tool = |server: &str, name: &str| aflyx_mcp::types::Tool {
             server: server.into(),
+            server_identity: "test-server-identity".into(),
             name: name.into(),
             description: None,
             input_schema: None,

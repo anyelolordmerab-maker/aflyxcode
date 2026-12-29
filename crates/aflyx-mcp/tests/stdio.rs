@@ -226,6 +226,8 @@ fn server_config(extra_env: &[(&str, &str)], cwd: Option<&str>) -> ServerConfig 
         }),
         protocol: None,
         pool: None,
+            community_plugin: None,
+            community_plugin_manifest_hash: None,
     })
 }
 
@@ -275,6 +277,8 @@ async fn stdio_lifecycle_tools_and_calls() {
             timeout: None,
             protocol: None,
             pool: None,
+            community_plugin: None,
+            community_plugin_manifest_hash: None,
         }),
     );
     manager.set_servers(servers).await;
@@ -656,6 +660,8 @@ async fn stdio_spawn_failure_and_reload() {
             timeout: None,
             protocol: None,
             pool: None,
+            community_plugin: None,
+            community_plugin_manifest_hash: None,
         }),
     );
     manager.set_servers(servers.clone()).await;
