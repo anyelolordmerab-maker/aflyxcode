@@ -29,7 +29,7 @@ env:
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
   CARGO_PROFILE_RELEASE_DEBUG: "0"
-  CARGO_BUILD_JOBS: "2"
+  CARGO_BUILD_JOBS: "3"
   RUST_TEST_THREADS: "2"
   ANDROID_TARGET: aarch64-linux-android
   ANDROID_API: "24"
@@ -37,13 +37,47 @@ env:
   TERMUX_IMAGE: termux/termux-docker:aarch64
 
 jobs:
-  audit:
-    if: ${{ github.event_name == 'workflow_dispatch' || github.head_ref == 'work/b0-runtime-unification-2026-12-27' }}
-    outputs:
-      audited_sha: ${{ steps.provenance.outputs.sha }}
-    name: Host suites + exact Android ELF + Termux/Bionic/QEMU
+  host-tests:
+    name: Host workspace tests (fail fast)
+    needs: audit
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 45
+    env:
+      CARGO_BUILD_JOBS: "3"
+      RUST_TEST_THREADS: "2"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 1
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: aflyx-host-tests
+          save-if: true
+      - name: Run host workspace tests (fail fast)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          started=$SECONDS
+          timeout -k 10s 35m cargo test --workspace --exclude aflyx --all-targets 2>&1 | tee dist/host-test.log
+          echo "Host test seconds: $((SECONDS-started))" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Publish host test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aflyx-host-tests-${{ github.run_id }}-${{ github.run_attempt }}
+          path: dist/host-test.log
+          if-no-files-found: warn
+          retention-days: 14
+
+  audit:
+    name: Android ELF + Bionic CLI/TUI audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
     steps:
       - name: Checkout audited ref
         uses: actions/checkout@v4
@@ -60,7 +94,7 @@ jobs:
       - name: Restore Cargo cache
         uses: Swatinem/rust-cache@v2
         with:
-          shared-key: aflyx-elf-functional-audit
+          shared-key: aflyx-android-elf
           save-if: true
           cache-on-failure: true
 
@@ -110,17 +144,6 @@ jobs:
         id: fmt
         run: cargo fmt --all --check
 
-      - name: Run every non-legacy workspace test suite once
-        if: always()
-        id: host_tests
-        shell: bash
-        run: |
-          set -euo pipefail
-          # Una invocación Cargo, excluyendo solo el paquete raíz legacy "aflyx".
-          started=$SECONDS
-          timeout -k 15s 75m cargo test --workspace --exclude aflyx --all-targets --no-fail-fast 2>&1 | tee dist/host-test.log
-          echo "- Host test suite seconds: $((SECONDS-started))" | tee -a "$GITHUB_STEP_SUMMARY"
-
       - name: Locate Android SDK command-line tools
         id: setup_android
         if: always()
@@ -163,7 +186,7 @@ jobs:
           echo "- Android NDK: $ANDROID_NDK_VERSION (API $ANDROID_API)" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Build the one vendor-backed Android release executable
-        if: ${{ always() && steps.ndk_setup.outcome == 'success' }}
+        if: ${{ steps.ndk_setup.outcome == 'success' }}
         id: android_build
         shell: bash
         run: |
@@ -175,7 +198,7 @@ jobs:
           echo "- Android release build seconds: $((SECONDS-started))" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Audit ELF ABI, PIE, interpreter, dynamic dependencies and digest
-        if: ${{ always() && hashFiles('dist/aflyx') != '' }}
+        if: ${{ hashFiles('dist/aflyx') != '' }}
         id: elf_audit
         shell: bash
         run: |
@@ -254,7 +277,7 @@ jobs:
           PY
 
       - name: Run TUI startup, navigation, resize and exit through PTY
-        if: ${{ always() && steps.qemu_setup.outcome == 'success' && hashFiles('dist/aflyx') != '' }}
+        if: ${{ steps.qemu_setup.outcome == 'success' && hashFiles('dist/aflyx') != '' }}
         id: tui_pty
         shell: bash
         run: |
@@ -373,7 +396,7 @@ jobs:
   termux-qemu:
     name: Full non-legacy test harnesses on Termux/Bionic ARM64
     needs: audit
-    if: ${{ always() && needs.audit.result != 'cancelled' }}
+    if: ${{ needs.audit.result == 'success' }}
     uses: ./.github/workflows/termux-tests.yml
     with:
       ref: ${{ inputs.ref || github.event.pull_request.head.sha || github.sha }}
