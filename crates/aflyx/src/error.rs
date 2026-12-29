@@ -8,7 +8,9 @@ pub enum AflyxError {
         message: String,
         retryable: bool,
     },
-    #[error("daily spending budget exceeded: requested ${requested:.6}, remaining ${remaining:.6}")]
+    #[error(
+        "daily spending budget exceeded: requested ${requested:.6}, remaining ${remaining:.6}"
+    )]
     BudgetExceeded { requested: f64, remaining: f64 },
     #[error("storage error: {0}")]
     Storage(String),

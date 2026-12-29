@@ -168,9 +168,7 @@ pub fn create_task_with_options(
     validate_text(title, "title", MAX_TITLE, false)?;
     validate_text(description, "description", MAX_DESCRIPTION, true)?;
     if !(-1_000_000..=1_000_000).contains(&priority) {
-        return Err(error::invalid(
-            "priority must be between -1000000 and 1000000",
-        ));
+        return Err(error::invalid("priority must be between -1000000 and 1000000"));
     }
     if !(1..=100).contains(&max_attempts) {
         return Err(error::invalid("max_attempts must be between 1 and 100"));
@@ -185,9 +183,7 @@ pub fn create_task_with_options(
     for dependency in depends_on {
         validate_text(dependency, "depends_on", 200, false)?;
         if !unique.insert(dependency) {
-            return Err(error::invalid(format!(
-                "duplicate dependency: {dependency}"
-            )));
+            return Err(error::invalid(format!("duplicate dependency: {dependency}")));
         }
     }
 
@@ -660,25 +656,12 @@ mod tests {
         )
         .unwrap();
         assert_eq!(task.budget_usd, 12.5);
-        assert_eq!(
-            dependencies(&db, &task.id).unwrap(),
-            vec![dependency.id.clone()]
-        );
+        assert_eq!(dependencies(&db, &task.id).unwrap(), vec![dependency.id.clone()]);
         assert_eq!(list_all_tasks(&db, None).unwrap().len(), 2);
 
-        assert!(
-            create_task_with_options(
-                &db,
-                "project",
-                "invalid",
-                "",
-                0,
-                3,
-                0.0,
-                &["missing".to_string()]
-            )
-            .is_err()
-        );
+        assert!(create_task_with_options(
+            &db, "project", "invalid", "", 0, 3, 0.0, &["missing".to_string()]
+        ).is_err());
         assert_eq!(list_all_tasks(&db, None).unwrap().len(), 2);
 
         // Complete the prerequisite so the dependent task becomes claimable.
@@ -688,14 +671,7 @@ mod tests {
         assert_eq!(claimed.id, task.id);
         assert!(!heartbeat_task(&db, &task.id, "other-worker", 90_000).unwrap());
         assert!(heartbeat_task(&db, &task.id, "worker", 90_000).unwrap());
-        assert!(
-            get_task(&db, &task.id)
-                .unwrap()
-                .unwrap()
-                .lease_until
-                .unwrap()
-                > now()
-        );
+        assert!(get_task(&db, &task.id).unwrap().unwrap().lease_until.unwrap() > now());
     }
 
     #[test]

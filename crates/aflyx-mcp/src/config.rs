@@ -803,4 +803,5 @@ mod tests {
             manifest_changed.permission_identity()
         );
     }
+
 }

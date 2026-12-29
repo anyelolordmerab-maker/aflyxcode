@@ -14,7 +14,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use crate::api::{ApiError, PluginApi};
@@ -199,8 +199,9 @@ pub fn signature_payload(text: &str) -> String {
 /// Verifies optional Ed25519 frontmatter metadata. A partial signature pair is invalid.
 pub fn verify_signature(text: &str) -> Result<(), ApiError> {
     let yaml = frontmatter(text)?;
-    let metadata: SkillFrontmatter = serde_yaml::from_str(yaml)
-        .map_err(|error| ApiError::new(format!("invalid skill frontmatter: {error}")))?;
+    let metadata: SkillFrontmatter =
+        serde_yaml::from_str(yaml)
+            .map_err(|error| ApiError::new(format!("invalid skill frontmatter: {error}")))?;
     match (metadata.signature, metadata.public_key) {
         (None, None) => Ok(()),
         (Some(signature), Some(public_key)) => {
@@ -231,13 +232,13 @@ pub fn verify_signature(text: &str) -> Result<(), ApiError> {
 fn validate_name(name: &str) -> Result<(), ApiError> {
     if name.is_empty()
         || name.len() > 64
-        || !name.bytes().all(|byte| {
-            byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'_' | b'-')
-        })
+        || !name
+            .bytes()
+            .all(|byte| {
+                byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'_' | b'-')
+            })
     {
-        return Err(ApiError::new(format!(
-            "invalid skill capability name: {name}"
-        )));
+        return Err(ApiError::new(format!("invalid skill capability name: {name}")));
     }
     Ok(())
 }
@@ -250,17 +251,12 @@ pub fn confined_path(root: &Path, relative: &str) -> Result<PathBuf, ApiError> {
         || relative.contains('\0')
         || relative_path.is_absolute()
     {
-        return Err(ApiError::new(
-            "skill capability path must be a non-empty relative path",
-        ));
+        return Err(ApiError::new("skill capability path must be a non-empty relative path"));
     }
-    if relative_path
-        .components()
-        .any(|component| !matches!(component, Component::Normal(_) | Component::CurDir))
-    {
-        return Err(ApiError::new(
-            "skill capability path contains a forbidden component",
-        ));
+    if relative_path.components().any(|component| {
+        !matches!(component, Component::Normal(_) | Component::CurDir)
+    }) {
+        return Err(ApiError::new("skill capability path contains a forbidden component"));
     }
     let canonical_root = root
         .canonicalize()
@@ -270,14 +266,10 @@ pub fn confined_path(root: &Path, relative: &str) -> Result<PathBuf, ApiError> {
         .canonicalize()
         .map_err(|error| ApiError::new(format!("skill capability file does not exist: {error}")))?;
     if !canonical.starts_with(&canonical_root) {
-        return Err(ApiError::new(
-            "skill capability path escapes its skill directory",
-        ));
+        return Err(ApiError::new("skill capability path escapes its skill directory"));
     }
     if !canonical.is_file() {
-        return Err(ApiError::new(
-            "skill capability path must reference a regular file",
-        ));
+        return Err(ApiError::new("skill capability path must reference a regular file"));
     }
     Ok(canonical)
 }
@@ -366,9 +358,7 @@ fn content_hash_checked(
             let metadata = std::fs::symlink_metadata(&path)
                 .map_err(|error| ApiError::new(format!("cannot inspect skill entry: {error}")))?;
             if metadata.file_type().is_symlink() {
-                return Err(ApiError::new(
-                    "skill packages containing symlinks are not supported",
-                ));
+                return Err(ApiError::new("skill packages containing symlinks are not supported"));
             }
             if metadata.is_dir() {
                 pending.push(path);
@@ -489,7 +479,11 @@ pub fn namespaced(skill: &str, tool: &str) -> Result<String, ApiError> {
 }
 
 fn binary_on_path(binary: &str) -> bool {
-    if binary.is_empty() || binary.contains('/') || binary.contains('\\') || binary.contains('\0') {
+    if binary.is_empty()
+        || binary.contains('/')
+        || binary.contains('\\')
+        || binary.contains('\0')
+    {
         return false;
     }
     let path = std::env::var_os("PATH").unwrap_or_default();
@@ -537,8 +531,9 @@ pub fn load(
     let text = String::from_utf8(manifest_bytes.clone())
         .map_err(|error| ApiError::new(format!("skill instructions are not UTF-8: {error}")))?;
     let yaml = frontmatter(&text)?;
-    let metadata: SkillFrontmatter = serde_yaml::from_str(yaml)
-        .map_err(|error| ApiError::new(format!("invalid skill frontmatter: {error}")))?;
+    let metadata: SkillFrontmatter =
+        serde_yaml::from_str(yaml)
+            .map_err(|error| ApiError::new(format!("invalid skill frontmatter: {error}")))?;
     let Some(manifest) = metadata.capabilities else {
         return Ok(None);
     };
@@ -553,31 +548,20 @@ pub fn load(
         manifest.dependencies.env.len(),
     ] {
         if count > MAX_CAPABILITIES_PER_KIND {
-            return Err(ApiError::new(
-                "skill capability manifest exceeds item limits",
-            ));
+            return Err(ApiError::new("skill capability manifest exceeds item limits"));
         }
     }
     for tool in &manifest.tools {
         validate_name(&tool.name)?;
         confined_path(root, &tool.handler)?;
         if tool.timeout == 0 || tool.timeout > 300 {
-            return Err(ApiError::new(format!(
-                "skill tool timeout out of range: {}",
-                tool.name
-            )));
+            return Err(ApiError::new(format!("skill tool timeout out of range: {}", tool.name)));
         }
         if !matches!(tool.side_effect.as_str(), "read" | "write" | "network") {
-            return Err(ApiError::new(format!(
-                "invalid side_effect for skill tool {}",
-                tool.name
-            )));
+            return Err(ApiError::new(format!("invalid side_effect for skill tool {}", tool.name)));
         }
         if !matches!(tool.runtime.as_str(), "shell" | "python" | "node") {
-            return Err(ApiError::new(format!(
-                "unsupported runtime for skill tool {}",
-                tool.name
-            )));
+            return Err(ApiError::new(format!("unsupported runtime for skill tool {}", tool.name)));
         }
         let runtime_binary = match tool.runtime.as_str() {
             "shell" => "sh",
@@ -597,10 +581,7 @@ pub fn load(
             )));
         }
         if !tool.input_schema.is_object() {
-            return Err(ApiError::new(format!(
-                "input_schema for {} must be an object",
-                tool.name
-            )));
+            return Err(ApiError::new(format!("input_schema for {} must be an object", tool.name)));
         }
     }
     for command in &manifest.commands {
@@ -634,9 +615,9 @@ pub fn load(
     for binary in &manifest.dependencies.binaries {
         if binary.is_empty()
             || binary.len() > 128
-            || !binary
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
+            || !binary.bytes().all(|byte| {
+                byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.')
+            })
         {
             return Err(ApiError::new("skill dependency binary name is invalid"));
         }
@@ -651,17 +632,18 @@ pub fn load(
     for variable in &manifest.dependencies.env {
         if variable.is_empty()
             || variable.len() > 128
-            || !variable
-                .bytes()
-                .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit() || byte == b'_')
+            || !variable.bytes().all(|byte| {
+                byte.is_ascii_uppercase() || byte.is_ascii_digit() || byte == b'_'
+            })
         {
-            return Err(ApiError::new(
-                "skill dependency environment name is invalid",
-            ));
+            return Err(ApiError::new("skill dependency environment name is invalid"));
         }
     }
     verify_signature(&text)?;
-    let hash = content_hash_checked(&canonical_root, Some((&instruction_file, &manifest_bytes)))?;
+    let hash = content_hash_checked(
+        &canonical_root,
+        Some((&instruction_file, &manifest_bytes)),
+    )?;
     Ok(Some(SkillCapabilities {
         skill_id: skill_id.to_string(),
         root: canonical_root,
@@ -707,9 +689,7 @@ pub async fn trust(
         || scopes.len() > MAX_CAPABILITIES_PER_KIND
         || scopes.iter().any(|scope| !valid_scope(scope))
     {
-        return Err(ApiError::new(
-            "skill trust requires a bounded, valid capability scope set",
-        ));
+        return Err(ApiError::new("skill trust requires a bounded, valid capability scope set"));
     }
     let key = format!("{}trust/{skill_id}", storage_prefix(location));
     api.storage_set(
@@ -774,10 +754,7 @@ pub async fn is_trusted(
     let Some(record) = api.storage_get(&key).await? else {
         return Ok(false);
     };
-    let trusted_hash = record
-        .get("hash")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
+    let trusted_hash = record.get("hash").and_then(Value::as_str).unwrap_or_default();
     let scopes = record.get("scopes").and_then(Value::as_array);
     let hash_matches = constant_time_eq(
         trusted_hash.as_bytes(),
@@ -796,7 +773,7 @@ pub async fn revoke(
     api: &dyn PluginApi,
     location: &LocationRef,
     skill_id: &str,
-) -> Result<bool, ApiError> {
+ ) -> Result<bool, ApiError> {
     validate_name(skill_id)?;
     let key = format!("{}trust/{skill_id}", storage_prefix(location));
     let existed = api.storage_get(&key).await?.is_some();
@@ -929,10 +906,7 @@ mod tests {
         let root = directory.path();
         let file = root.join("safe.txt");
         std::fs::write(&file, "verified bytes").unwrap();
-        assert_eq!(
-            read_skill_file_stable(root, &file).unwrap(),
-            b"verified bytes"
-        );
+        assert_eq!(read_skill_file_stable(root, &file).unwrap(), b"verified bytes");
         #[cfg(unix)]
         {
             let outside = tempfile::tempdir().unwrap();

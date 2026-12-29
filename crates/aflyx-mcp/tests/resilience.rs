@@ -179,6 +179,8 @@ impl Fixture {
             }),
             protocol: None,
             pool: None,
+            community_plugin: None,
+            community_plugin_manifest_hash: None,
         });
         config.set_protocol(Some(Protocol::Legacy));
         config

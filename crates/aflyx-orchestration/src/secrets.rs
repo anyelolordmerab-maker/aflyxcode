@@ -147,7 +147,10 @@ static EXTERNAL_SECRET_CACHE: LazyLock<Mutex<BTreeMap<String, (String, Instant)>
     LazyLock::new(|| Mutex::new(BTreeMap::new()));
 
 fn validate_external_key(provider: &str, key: &str) -> Result<(), String> {
-    if key.is_empty() || key.len() > 512 || key.contains('\0') || key.chars().any(char::is_control)
+    if key.is_empty()
+        || key.len() > 512
+        || key.contains('\0')
+        || key.chars().any(char::is_control)
     {
         return Err(format!("invalid {provider} secret reference"));
     }
@@ -165,7 +168,8 @@ fn validate_external_key(provider: &str, key: &str) -> Result<(), String> {
                     .split('/')
                     .all(|part| !part.is_empty() && part != "." && part != "..")
                 && key.bytes().all(|byte| {
-                    byte.is_ascii_alphanumeric() || matches!(byte, b':' | b'/' | b'-' | b'_' | b'.')
+                    byte.is_ascii_alphanumeric()
+                        || matches!(byte, b':' | b'/' | b'-' | b'_' | b'.')
                 })
         }
         "secret-tool" => key.split_once('=').is_some_and(|(attribute, value)| {
@@ -267,14 +271,12 @@ fn external_secret(provider: &str, key: &str) -> Result<String, String> {
         .stderr
         .take()
         .ok_or_else(|| "secret provider stderr unavailable".to_string())?;
-    let stdout_reader = std::thread::spawn(move || read_capped(stdout, EXTERNAL_SECRET_MAX_OUTPUT));
+    let stdout_reader =
+        std::thread::spawn(move || read_capped(stdout, EXTERNAL_SECRET_MAX_OUTPUT));
     let stderr_reader = std::thread::spawn(move || read_capped(stderr, 8 * 1024));
     let started = Instant::now();
     let status = loop {
-        match child
-            .try_wait()
-            .map_err(|_| "secret provider status unavailable".to_string())?
-        {
+        match child.try_wait().map_err(|_| "secret provider status unavailable".to_string())? {
             Some(status) => break status,
             None if started.elapsed() >= EXTERNAL_SECRET_TIMEOUT => {
                 let _ = child.kill();
@@ -295,10 +297,7 @@ fn external_secret(provider: &str, key: &str) -> Result<String, String> {
         .map_err(|_| "secret provider error reader failed".to_string())?
         .map_err(|_| "secret provider error output could not be read".to_string())?;
     if !status.success() {
-        return Err(format!(
-            "{provider} CLI failed with status {:?}",
-            status.code()
-        ));
+        return Err(format!("{provider} CLI failed with status {:?}", status.code()));
     }
     if truncated {
         return Err("secret provider output exceeded 64 KiB".into());
@@ -425,39 +424,30 @@ mod tests {
         bitwarden.validate().unwrap();
         onepassword.validate().unwrap();
         secret_tool.validate().unwrap();
-        assert!(
-            SecretRef {
-                name: "API".into(),
-                source: "bitwarden".into(),
-                key: "../../etc/passwd".into(),
-            }
-            .validate()
-            .is_err()
-        );
-        assert!(
-            SecretRef {
-                name: "API".into(),
-                source: "bitwarden".into(),
-                key: "--help".into(),
-            }
-            .validate()
-            .is_err()
-        );
-        assert!(
-            SecretRef {
-                name: "API".into(),
-                source: "onepassword".into(),
-                key: "op://vault/../password".into(),
-            }
-            .validate()
-            .is_err()
-        );
+        assert!(SecretRef {
+            name: "API".into(),
+            source: "bitwarden".into(),
+            key: "../../etc/passwd".into(),
+        }
+        .validate()
+        .is_err());
+        assert!(SecretRef {
+            name: "API".into(),
+            source: "bitwarden".into(),
+            key: "--help".into(),
+        }
+        .validate()
+        .is_err());
+        assert!(SecretRef {
+            name: "API".into(),
+            source: "onepassword".into(),
+            key: "op://vault/../password".into(),
+        }
+        .validate()
+        .is_err());
         assert_eq!(
             provider_command("bitwarden", "item-123").unwrap(),
-            (
-                "bw",
-                vec!["get".into(), "password".into(), "item-123".into()]
-            )
+            ("bw", vec!["get".into(), "password".into(), "item-123".into()])
         );
         assert_eq!(
             provider_command("onepassword", "op://vault/item/field").unwrap(),
@@ -465,10 +455,7 @@ mod tests {
         );
         assert_eq!(
             provider_command("secret-tool", "service=aflyx").unwrap(),
-            (
-                "secret-tool",
-                vec!["lookup".into(), "service".into(), "aflyx".into()]
-            )
+            ("secret-tool", vec!["lookup".into(), "service".into(), "aflyx".into()])
         );
         assert!(provider_command("sh", "-c").is_err());
     }

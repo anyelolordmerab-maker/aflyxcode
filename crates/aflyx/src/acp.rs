@@ -1,7 +1,7 @@
 //! Stable ACP v1 process connector diagnostic. The full persistent session bridge
 //! is intentionally separate; this command proves that a configured child speaks ACP.
-use agent_client_protocol::{AcpAgent, Client};
 use agent_client_protocol::{schema::ProtocolVersion, v1::schema::InitializeRequest};
+use agent_client_protocol::{AcpAgent, Client};
 
 pub async fn probe(args: Vec<String>) -> anyhow::Result<()> {
     if args.is_empty() {

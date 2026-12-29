@@ -1025,11 +1025,7 @@ fn orchestration_workflow_cmd() -> Cmd {
             cmd(
                 "export-yaml",
                 "Export workflows as a portable YAML bundle",
-                vec![
-                    string("file", "file")
-                        .desc("Write to a file instead of stdout")
-                        .p(),
-                ],
+                vec![string("file", "file").desc("Write to a file instead of stdout").p()],
             ),
             cmd(
                 "import-yaml",

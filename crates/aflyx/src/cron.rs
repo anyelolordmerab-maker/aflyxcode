@@ -4,7 +4,7 @@
 //! Expresión de 5 campos: minuto hora día mes día_semana. Soporta `*`, listas,
 //! rangos y pasos `*/n`. 0 = domingo.
 
-use anyhow::{Result, anyhow, bail};
+use anyhow::{anyhow, bail, Result};
 use chrono::{DateTime, Datelike, Duration, FixedOffset, Offset, TimeZone, Timelike, Utc};
 use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};

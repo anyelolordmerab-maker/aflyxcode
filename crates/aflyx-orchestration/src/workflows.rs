@@ -115,11 +115,7 @@ pub fn import_legacy_workflows(
     db: &Database,
     source: &std::path::Path,
 ) -> Result<LegacyWorkflowImportReport> {
-    anyhow::ensure!(
-        source.is_file(),
-        "legacy database does not exist: {}",
-        source.display()
-    );
+    anyhow::ensure!(source.is_file(), "legacy database does not exist: {}", source.display());
     anyhow::ensure!(
         db.path.as_path() != std::path::Path::new(":memory:"),
         "legacy workflow import requires a persistent destination database"
@@ -127,10 +123,7 @@ pub fn import_legacy_workflows(
     let source = source.canonicalize()?;
     if db.path.exists() {
         let target = db.path.canonicalize()?;
-        anyhow::ensure!(
-            source != target,
-            "source and destination databases must differ"
-        );
+        anyhow::ensure!(source != target, "source and destination databases must differ");
     }
     let source_key = source.to_string_lossy().into_owned();
     db.with(|connection| {
@@ -315,7 +308,10 @@ pub fn import_legacy_workflows(
 
 /// Atomically import a validated bundle. Imported workflows remain disabled and unapproved,
 /// matching the legacy product's mandatory human-approval gate.
-pub fn import_workflow_specs(db: &Database, items: &[(String, String)]) -> Result<Vec<String>> {
+pub fn import_workflow_specs(
+    db: &Database,
+    items: &[(String, String)],
+) -> Result<Vec<String>> {
     anyhow::ensure!(items.len() <= 500, "workflow bundle exceeds 500 entries");
     let mut prepared = Vec::with_capacity(items.len());
     for (spec, directory) in items {
@@ -346,7 +342,15 @@ pub fn import_workflow_specs(db: &Database, items: &[(String, String)]) -> Resul
                  VALUES (?1, ?2, 0, 0, 0, NULL, ?3, ?3, ?4, 1, ?5, 0, ?6)",
                 params![id, spec, ts, directory, graph_json, secret_refs],
             )?;
-            crate::runs::insert_version_tx(connection, id, 1, spec, secret_refs, graph_json, ts)?;
+            crate::runs::insert_version_tx(
+                connection,
+                id,
+                1,
+                spec,
+                secret_refs,
+                graph_json,
+                ts,
+            )?;
             inserted.push(id.clone());
         }
         Ok(inserted)
@@ -1249,10 +1253,7 @@ pub fn finish_run(
             params![id, now(), success as i64, result_json, error_text],
         )?;
         if changed > 0 {
-            c.execute(
-                "DELETE FROM aflyx_workflow_run_lease WHERE run_id = ?1",
-                params![id],
-            )?;
+            c.execute("DELETE FROM aflyx_workflow_run_lease WHERE run_id = ?1", params![id])?;
         }
         Ok(changed > 0)
     })
@@ -1311,9 +1312,8 @@ actions:
         let source = directory.path().join("legacy-workflows.sqlite");
         let destination_path = directory.path().join("vendor-workflows.sqlite");
         let source_db = rusqlite::Connection::open(&source).unwrap();
-        source_db
-            .execute_batch(
-                "CREATE TABLE local_workflows(
+        source_db.execute_batch(
+            "CREATE TABLE local_workflows(
                 id TEXT PRIMARY KEY, spec TEXT NOT NULL, approved INTEGER NOT NULL,
                 enabled INTEGER NOT NULL, next_run_at INTEGER NOT NULL, trigger_state TEXT,
                 created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
@@ -1322,14 +1322,15 @@ actions:
                 id TEXT PRIMARY KEY, workflow_id TEXT NOT NULL, started_at INTEGER NOT NULL,
                 finished_at INTEGER, success INTEGER, result_json TEXT, error TEXT
              );",
-            )
-            .unwrap();
-        source_db
-            .execute(
-                "INSERT INTO local_workflows VALUES (?1, ?2, 1, 1, 123, ?3, 100, 110)",
-                rusqlite::params!["legacy-workflow-1", SPEC, r#"{"fingerprint":"legacy"}"#,],
-            )
-            .unwrap();
+        ).unwrap();
+        source_db.execute(
+            "INSERT INTO local_workflows VALUES (?1, ?2, 1, 1, 123, ?3, 100, 110)",
+            rusqlite::params![
+                "legacy-workflow-1",
+                SPEC,
+                r#"{"fingerprint":"legacy"}"#,
+            ],
+        ).unwrap();
         source_db.execute(
             "INSERT INTO local_workflow_runs VALUES ('legacy-run-1', 'legacy-workflow-1', 200, 250, 1, '{}', NULL)",
             [],
@@ -1348,25 +1349,20 @@ actions:
         assert_eq!(workflow.time_created, 100_000);
         assert_eq!(workflow.revision, 1);
         assert_eq!(workflow.approved_revision, 1);
-        assert_eq!(
-            workflow.trigger_state.as_deref(),
-            Some(r#"{"fingerprint":"legacy"}"#)
-        );
+        assert_eq!(workflow.trigger_state.as_deref(), Some(r#"{"fingerprint":"legacy"}"#));
 
         let run = get_run(&db, "legacy-run-1").unwrap().unwrap();
         assert_eq!(run.started_at, 200_000);
         assert_eq!(run.finished_at, Some(250_000));
         assert_eq!(run.success, Some(true));
 
-        let versions: i64 = db
-            .with(|connection| {
-                connection.query_row(
+        let versions: i64 = db.with(|connection| {
+            connection.query_row(
                 "SELECT COUNT(*) FROM aflyx_workflow_version WHERE workflow_id='legacy-workflow-1'",
                 [],
                 |row| row.get(0),
             )
-            })
-            .unwrap();
+        }).unwrap();
         assert_eq!(versions, 1);
 
         let second = import_legacy_workflows(&db, &source).unwrap();
@@ -1378,27 +1374,22 @@ actions:
     fn workflow_bundle_import_is_atomic_and_requires_fresh_approval() {
         let db = Database::memory().unwrap();
         let invalid = "name: bad\ntrigger: {type: manual}\nactions: []".to_string();
-        assert!(
-            import_workflow_specs(
-                &db,
-                &[(SPEC.to_string(), String::new()), (invalid, String::new())],
-            )
-            .is_err()
-        );
+        assert!(import_workflow_specs(
+            &db,
+            &[(SPEC.to_string(), String::new()), (invalid, String::new())],
+        ).is_err());
         assert!(list_workflows(&db).unwrap().is_empty());
 
-        let ids = import_workflow_specs(&db, &[(SPEC.to_string(), String::new())]).unwrap();
+        let ids = import_workflow_specs(
+            &db,
+            &[(SPEC.to_string(), String::new())],
+        ).unwrap();
         assert_eq!(ids.len(), 1);
         let workflow = get_workflow(&db, &ids[0]).unwrap().unwrap();
         assert!(!workflow.approved);
         assert!(!workflow.enabled);
         assert_eq!(workflow.revision, 1);
-        assert_eq!(
-            crate::runs::list_workflow_versions(&db, &workflow.id, 10)
-                .unwrap()
-                .len(),
-            1
-        );
+        assert_eq!(crate::runs::list_workflow_versions(&db, &workflow.id, 10).unwrap().len(), 1);
     }
 
     #[test]

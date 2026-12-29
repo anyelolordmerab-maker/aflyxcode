@@ -566,19 +566,15 @@ mod tests {
         };
         assert_eq!(analysis.kind, expected);
         if expected == FileKind::Elf {
-            assert!(
-                analysis
-                    .class
-                    .as_deref()
-                    .is_some_and(|class| class.contains("ELF"))
-            );
-        }
-        assert!(
-            analysis
-                .machine
+            assert!(analysis
+                .class
                 .as_deref()
-                .is_some_and(|machine| !machine.is_empty())
-        );
+                .is_some_and(|class| class.contains("ELF")));
+        }
+        assert!(analysis
+            .machine
+            .as_deref()
+            .is_some_and(|machine| !machine.is_empty()));
         assert!(!analysis.strings.is_empty());
         let json = match analysis.to_json() {
             Ok(json) => json,
@@ -603,12 +599,10 @@ mod tests {
         };
         assert_eq!(analysis.kind, FileKind::Unknown);
         assert_eq!(analysis.size_bytes, 31);
-        assert!(
-            analysis
-                .strings
-                .iter()
-                .any(|value| value.contains("hello world from aflyx"))
-        );
+        assert!(analysis
+            .strings
+            .iter()
+            .any(|value| value.contains("hello world from aflyx")));
         assert!(analysis.tools.iter().all(|tool| tool.tool != "readelf"));
         assert!(analysis.render_human().contains("Formato: desconocido"));
     }

@@ -36,8 +36,9 @@ pub fn export_yaml(db: &Database) -> anyhow::Result<String> {
     );
     let mut workflows = Vec::with_capacity(rows.len());
     for row in rows {
-        let mut spec = WorkflowSpec::parse(&row.spec)
-            .map_err(|error| anyhow::anyhow!("stored workflow {} is invalid: {error}", row.id))?;
+        let mut spec = WorkflowSpec::parse(&row.spec).map_err(|error| {
+            anyhow::anyhow!("stored workflow {} is invalid: {error}", row.id)
+        })?;
         spec.enabled = row.enabled;
         workflows.push(spec);
     }
@@ -55,7 +56,11 @@ pub fn export_yaml(db: &Database) -> anyhow::Result<String> {
 /// Imports version 1 legacy linear bundles or version 2 vendor bundles.
 /// Existing identical specs in the same directory are reused; new entries are
 /// always disabled and unapproved, regardless of the bundle's historical enabled flag.
-pub fn import_yaml(db: &Database, yaml: &str, directory: &str) -> anyhow::Result<Vec<String>> {
+pub fn import_yaml(
+    db: &Database,
+    yaml: &str,
+    directory: &str,
+) -> anyhow::Result<Vec<String>> {
     anyhow::ensure!(
         yaml.len() <= MAX_BUNDLE_BYTES,
         "workflow bundle exceeds {MAX_BUNDLE_BYTES} bytes"
@@ -73,10 +78,7 @@ pub fn import_yaml(db: &Database, yaml: &str, directory: &str) -> anyhow::Result
     );
     let directory = std::fs::canonicalize(directory)
         .map_err(|error| anyhow::anyhow!("workflow import directory is invalid: {error}"))?;
-    anyhow::ensure!(
-        directory.is_dir(),
-        "workflow import directory is not a directory"
-    );
+    anyhow::ensure!(directory.is_dir(), "workflow import directory is not a directory");
     let directory = directory.to_string_lossy().into_owned();
 
     let mut prepared = Vec::with_capacity(bundle.workflows.len());
@@ -196,18 +198,17 @@ workflows:
         let exported = export_yaml(&db).unwrap();
         assert!(exported.contains("version: 2"));
         assert!(exported.contains("vendor-greeting"));
-        let spec = WorkflowSpec::parse(&get_workflow(&db, &ids[0]).unwrap().unwrap().spec).unwrap();
+        let spec = WorkflowSpec::parse(
+            &get_workflow(&db, &ids[0]).unwrap().unwrap().spec,
+        )
+        .unwrap();
         assert_eq!(
-            spec.vars
-                .get("greeting")
-                .and_then(serde_json::Value::as_str),
+            spec.vars.get("greeting").and_then(serde_json::Value::as_str),
             Some("hello")
         );
         let imported_again = database();
         assert_eq!(
-            import_yaml(&imported_again, &exported, directory)
-                .unwrap()
-                .len(),
+            import_yaml(&imported_again, &exported, directory).unwrap().len(),
             1
         );
     }
@@ -238,21 +239,17 @@ workflows:
     #[test]
     fn rejects_unknown_bundle_versions_and_oversized_inputs() {
         let db = database();
-        assert!(
-            import_yaml(
-                &db,
-                "version: 9\nworkflows: []\n",
-                std::env::temp_dir().to_str().unwrap()
-            )
-            .is_err()
-        );
-        assert!(
-            import_yaml(
-                &db,
-                &format!("{}{}", " ".repeat(MAX_BUNDLE_BYTES), " "),
-                std::env::temp_dir().to_str().unwrap()
-            )
-            .is_err()
-        );
+        assert!(import_yaml(
+            &db,
+            "version: 9\nworkflows: []\n",
+            std::env::temp_dir().to_str().unwrap()
+        )
+        .is_err());
+        assert!(import_yaml(
+            &db,
+            &format!("{}{}", " ".repeat(MAX_BUNDLE_BYTES), " "),
+            std::env::temp_dir().to_str().unwrap()
+        )
+        .is_err());
     }
 }

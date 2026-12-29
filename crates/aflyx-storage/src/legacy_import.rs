@@ -7,7 +7,7 @@
 
 use std::path::Path;
 
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{params, OptionalExtension};
 
 use crate::Database;
 
@@ -31,11 +31,7 @@ pub fn import_legacy_database(
     destination: &Database,
     source: &Path,
 ) -> anyhow::Result<LegacyImportReport> {
-    anyhow::ensure!(
-        source.is_file(),
-        "legacy database does not exist: {}",
-        source.display()
-    );
+    anyhow::ensure!(source.is_file(), "legacy database does not exist: {}", source.display());
     anyhow::ensure!(
         destination.path.as_path() != Path::new(":memory:"),
         "legacy import requires a persistent destination database"
@@ -43,10 +39,7 @@ pub fn import_legacy_database(
     let source = source.canonicalize()?;
     if destination.path.exists() {
         let target = destination.path.canonicalize()?;
-        anyhow::ensure!(
-            source != target,
-            "source and destination databases must differ"
-        );
+        anyhow::ensure!(source != target, "source and destination databases must differ");
     }
     let source_key = source.to_string_lossy().into_owned();
     let source_sql = source_key.clone();
@@ -183,11 +176,7 @@ pub fn import_legacy_tasks(
     destination: &Database,
     source: &Path,
 ) -> anyhow::Result<LegacyTaskImportReport> {
-    anyhow::ensure!(
-        source.is_file(),
-        "legacy database does not exist: {}",
-        source.display()
-    );
+    anyhow::ensure!(source.is_file(), "legacy database does not exist: {}", source.display());
     anyhow::ensure!(
         destination.path.as_path() != Path::new(":memory:"),
         "legacy task import requires a persistent destination database"
@@ -195,10 +184,7 @@ pub fn import_legacy_tasks(
     let source = source.canonicalize()?;
     if destination.path.exists() {
         let target = destination.path.canonicalize()?;
-        anyhow::ensure!(
-            source != target,
-            "source and destination databases must differ"
-        );
+        anyhow::ensure!(source != target, "source and destination databases must differ");
     }
     let source_key = source.to_string_lossy().into_owned();
 
@@ -350,6 +336,7 @@ pub fn import_legacy_tasks(
     }
 }
 
+
 /// Read-only inventory of legacy session state before any semantic migration is attempted.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LegacySessionInspectionReport {
@@ -394,11 +381,7 @@ pub fn inspect_legacy_sessions(
     destination: &Database,
     source: &Path,
 ) -> anyhow::Result<LegacySessionInspectionReport> {
-    anyhow::ensure!(
-        source.is_file(),
-        "legacy database does not exist: {}",
-        source.display()
-    );
+    anyhow::ensure!(source.is_file(), "legacy database does not exist: {}", source.display());
     anyhow::ensure!(
         destination.path.as_path() != Path::new(":memory:"),
         "legacy session inspection requires a persistent destination database"
@@ -406,17 +389,11 @@ pub fn inspect_legacy_sessions(
     let source = source.canonicalize()?;
     if destination.path.exists() {
         let target = destination.path.canonicalize()?;
-        anyhow::ensure!(
-            source != target,
-            "source and destination databases must differ"
-        );
+        anyhow::ensure!(source != target, "source and destination databases must differ");
     }
     let source_key = source.to_string_lossy().into_owned();
     destination.with(|connection| {
-        connection.execute(
-            "ATTACH DATABASE ?1 AS aflyx_legacy_source",
-            params![source_key],
-        )?;
+        connection.execute("ATTACH DATABASE ?1 AS aflyx_legacy_source", params![source_key])?;
         Ok(())
     })?;
 
@@ -627,9 +604,7 @@ mod tests {
         assert_eq!(report.malformed_environment_json, 1);
 
         let source_db = rusqlite::Connection::open(&source).unwrap();
-        let remaining: i64 = source_db
-            .query_row("SELECT COUNT(*) FROM messages", [], |row| row.get(0))
-            .unwrap();
+        let remaining: i64 = source_db.query_row("SELECT COUNT(*) FROM messages", [], |row| row.get(0)).unwrap();
         assert_eq!(remaining, 4);
         let destination_tables: i64 = destination.with(|connection| {
             connection.query_row(
@@ -672,26 +647,22 @@ mod tests {
         assert_eq!(first.dependencies_imported, 1);
         assert!(!first.already_imported);
 
-        let parent: (String, i64, f64) = destination
-            .with(|connection| {
-                connection.query_row(
-                    "SELECT state, time_created, budget_usd FROM aflyx_task WHERE id='legacy-1'",
-                    [],
-                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-                )
-            })
-            .unwrap();
+        let parent: (String, i64, f64) = destination.with(|connection| {
+            connection.query_row(
+                "SELECT state, time_created, budget_usd FROM aflyx_task WHERE id='legacy-1'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+        }).unwrap();
         assert_eq!(parent, ("done".to_string(), 100_000, 2.5));
 
-        let dependency: String = destination
-            .with(|connection| {
-                connection.query_row(
-                    "SELECT depends_on FROM aflyx_task_dependency WHERE task_id='legacy-2'",
-                    [],
-                    |row| row.get(0),
-                )
-            })
-            .unwrap();
+        let dependency: String = destination.with(|connection| {
+            connection.query_row(
+                "SELECT depends_on FROM aflyx_task_dependency WHERE task_id='legacy-2'",
+                [],
+                |row| row.get(0),
+            )
+        }).unwrap();
         assert_eq!(dependency, "legacy-1");
 
         let second = import_legacy_tasks(&destination, &source).unwrap();
@@ -699,9 +670,7 @@ mod tests {
         assert_eq!(second.tasks_imported, 2);
 
         let original = rusqlite::Connection::open(&source).unwrap();
-        let count: i64 = original
-            .query_row("SELECT COUNT(*) FROM tasks", [], |row| row.get(0))
-            .unwrap();
+        let count: i64 = original.query_row("SELECT COUNT(*) FROM tasks", [], |row| row.get(0)).unwrap();
         assert_eq!(count, 2);
     }
 

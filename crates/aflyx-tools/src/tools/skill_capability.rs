@@ -106,9 +106,10 @@ impl Tool for SkillCapabilityTool {
     }
 
     async fn execute(&self, input: Value, ctx: ToolContext) -> Result<ToolResult, ToolError> {
-        let calls = ctx.calls.as_ref().ok_or_else(|| {
-            ToolError::new("skill capability requires a nested vendor tool context")
-        })?;
+        let calls = ctx
+            .calls
+            .as_ref()
+            .ok_or_else(|| ToolError::new("skill capability requires a nested vendor tool context"))?;
 
         // Re-hash before asking for permission. A modified package is never executed under its old grant.
         let _handler = match ctx
@@ -167,7 +168,12 @@ impl Tool for SkillCapabilityTool {
         }
 
         ctx.host
-            .skill_capability_audit(&self.skill_id, &self.content_hash, &self.scope, "started")
+            .skill_capability_audit(
+                &self.skill_id,
+                &self.content_hash,
+                &self.scope,
+                "started",
+            )
             .await
             .map_err(ToolError::new)?;
 
@@ -195,9 +201,7 @@ impl Tool for SkillCapabilityTool {
         let input_json =
             serde_json::to_string(&input).map_err(|error| ToolError::new(error.to_string()))?;
         if input_json.len() > MAX_SKILL_INPUT_BYTES {
-            return Err(ToolError::new(
-                "skill capability input exceeds the 1 MiB limit",
-            ));
+            return Err(ToolError::new("skill capability input exceeds the 1 MiB limit"));
         }
         let command = format!(
             "printf '%s' {} | {} {}",

@@ -1,5 +1,5 @@
 //! Small, safe HTTP client shared by the Aflyx CLI and terminal console.
-use anyhow::{Context, bail};
+use anyhow::{bail, Context};
 use reqwest::{Client, Method, Url};
 use serde_json::Value;
 use std::{env, time::Duration};

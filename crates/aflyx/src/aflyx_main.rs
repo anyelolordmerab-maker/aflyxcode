@@ -103,34 +103,20 @@ fn use_local_cli(argv: &[String]) -> bool {
     if argv.iter().any(|a| a == "--help" || a == "-h") {
         return matches!(
             cmd,
-            "new"
-                | "port"
-                | "reverse"
-                | "diff"
-                | "settings"
-                | "checkpoint"
-                | "agent"
-                | "plugins"
-                | "skills"
-                | "status"
-                | "capabilities"
-                | "mcp-tools"
-                | "mcp-call"
-                | "events"
-                | "providers"
-                | "pair"
-                | "completions"
-                | "code"
-                | "post"
+            "new" | "port" | "reverse" | "diff" | "settings" | "checkpoint" | "agent"
+                | "plugins" | "skills" | "status" | "capabilities"
+                | "mcp-tools" | "mcp-call" | "events" | "providers"
+                | "pair" | "completions" | "code" | "post"
         );
     }
     if cmd == "tui" && std::env::var_os("AFLYX_LEGACY_TUI").is_some() {
         return true;
     }
     match cmd {
-        "new" | "port" | "reverse" | "diff" | "settings" | "checkpoint" | "agent" | "plugins"
-        | "skills" | "status" | "capabilities" | "mcp-tools" | "mcp-call" | "events"
-        | "providers" | "pair" | "completions" | "code" | "post" => true,
+        "new" | "port" | "reverse" | "diff" | "settings" | "checkpoint" | "agent"
+        | "plugins" | "skills" | "status" | "capabilities"
+        | "mcp-tools" | "mcp-call" | "events" | "providers"
+        | "pair" | "completions" | "code" | "post" => true,
         "models" | "stats" => argv.iter().any(|a| a == "--json"),
         "tui" => false,
         _ => false,
@@ -218,6 +204,7 @@ fn main() {
     aflyx_cli::main_with_argv(map_core_args(argv));
 }
 
+
 #[cfg(test)]
 mod tests {
     use super::map_core_args;
@@ -244,27 +231,15 @@ mod tests {
         );
         assert_eq!(
             map_core_args(vec!["workflow-create".into(), "build.yaml".into()]),
-            vec![
-                "workflow".to_string(),
-                "create".to_string(),
-                "build.yaml".to_string()
-            ]
+            vec!["workflow".to_string(), "create".to_string(), "build.yaml".to_string()]
         );
         assert_eq!(
             map_core_args(vec!["workflow-validate".into(), "build.yaml".into()]),
-            vec![
-                "workflow".to_string(),
-                "validate".to_string(),
-                "build.yaml".to_string()
-            ]
+            vec!["workflow".to_string(), "validate".to_string(), "build.yaml".to_string()]
         );
         assert_eq!(
             map_core_args(vec!["workflow-run".into(), "wf_123".into()]),
-            vec![
-                "workflow".to_string(),
-                "run".to_string(),
-                "wf_123".to_string()
-            ]
+            vec!["workflow".to_string(), "run".to_string(), "wf_123".to_string()]
         );
         assert_eq!(
             map_core_args(vec!["run-workflow".into(), "wf_123".into()]),
@@ -272,19 +247,11 @@ mod tests {
         );
         assert_eq!(
             map_core_args(vec!["disable".into(), "wf_123".into()]),
-            vec![
-                "workflow".to_string(),
-                "disable".to_string(),
-                "wf_123".to_string()
-            ]
+            vec!["workflow".to_string(), "disable".to_string(), "wf_123".to_string()]
         );
         assert_eq!(
             map_core_args(vec!["runs".into(), "wf_123".into()]),
-            vec![
-                "workflow".to_string(),
-                "runs".to_string(),
-                "wf_123".to_string()
-            ]
+            vec!["workflow".to_string(), "runs".to_string(), "wf_123".to_string()]
         );
     }
 
@@ -296,11 +263,7 @@ mod tests {
         );
         assert_eq!(
             map_core_args(vec!["workflows-import".into(), "bundle.yaml".into()]),
-            vec![
-                "workflow".to_string(),
-                "import-yaml".to_string(),
-                "bundle.yaml".to_string()
-            ]
+            vec!["workflow".to_string(), "import-yaml".to_string(), "bundle.yaml".to_string()]
         );
         assert!(!super::use_local_cli(&["workflows-export".into()]));
         assert!(!super::use_local_cli(&["workflows-import".into()]));
@@ -310,11 +273,7 @@ mod tests {
     fn legacy_workflow_approval_alias_uses_vendor_workflow_command() {
         assert_eq!(
             map_core_args(vec!["approve".into(), "wf_123".into()]),
-            vec![
-                "workflow".to_string(),
-                "approve".to_string(),
-                "wf_123".to_string()
-            ]
+            vec!["workflow".to_string(), "approve".to_string(), "wf_123".to_string()]
         );
         assert!(!super::use_local_cli(&["approve".into()]));
     }
@@ -323,18 +282,8 @@ mod tests {
     fn legacy_lsp_command_uses_vendor_lsp_client() {
         assert!(!super::use_local_cli(&["lsp".into(), "status".into()]));
         assert_eq!(
-            map_core_args(vec![
-                "lsp".into(),
-                "query".into(),
-                "hover".into(),
-                "file.rs".into()
-            ]),
-            vec![
-                "lsp".to_string(),
-                "query".to_string(),
-                "hover".to_string(),
-                "file.rs".to_string()
-            ]
+            map_core_args(vec!["lsp".into(), "query".into(), "hover".into(), "file.rs".into()]),
+            vec!["lsp".to_string(), "query".to_string(), "hover".to_string(), "file.rs".to_string()]
         );
     }
 
@@ -342,11 +291,7 @@ mod tests {
     fn legacy_connect_alias_and_vendor_auth_use_canonical_cli() {
         assert_eq!(
             map_core_args(vec!["connect".into(), "github".into()]),
-            vec![
-                "auth".to_string(),
-                "login".to_string(),
-                "github".to_string()
-            ]
+            vec!["auth".to_string(), "login".to_string(), "github".to_string()]
         );
         assert!(super::use_local_cli(&["plugins".into(), "list".into()]));
         assert!(!super::use_local_cli(&["auth".into(), "list".into()]));

@@ -1923,11 +1923,9 @@ impl Engine {
         variables: IndexMap<String, String>,
     ) -> Result<(), ApiError> {
         self.session(id)?;
-        let variables: std::collections::HashMap<String, String> = variables.into_iter().collect();
-        self.app
-            .db
-            .session_environment_set(id, &variables)
-            .map_err(defect)?;
+        let variables: std::collections::HashMap<String, String> =
+            variables.into_iter().collect();
+        self.app.db.session_environment_set(id, &variables).map_err(defect)?;
         self.app
             .environments
             .lock()

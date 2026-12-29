@@ -1,7 +1,7 @@
 //! Checkpoints por shadow-git: instantáneas del workspace
 //! antes de herramientas que escriben o ejecutan, con rollback.
 
-use anyhow::{Context, Result, bail};
+use anyhow::{bail, Context, Result};
 use chrono::Utc;
 use std::{
     fs,

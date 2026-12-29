@@ -4,9 +4,9 @@
 //! como hacen Qwen Code / Copilot CLI. Sin servidor, el fallback indexa texto real
 //! del workspace para `definition`, `references` y `diagnostics` básicos.
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{anyhow, bail, Context, Result};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use std::{
     io::{BufRead, BufReader, Read, Write},
     path::{Path, PathBuf},
@@ -327,12 +327,10 @@ mod tests {
         std::env::remove_var("AFLYX_LSP_COMMAND");
         let root = temp_repo("diag", "fn roto() { todo!(); }\nfn main() { roto(); }\n");
         let result = query(&root, "main.rs", 1, 14).expect("query");
-        assert!(
-            result
-                .diagnostics
-                .iter()
-                .any(|item| item.message.contains("incompleto"))
-        );
+        assert!(result
+            .diagnostics
+            .iter()
+            .any(|item| item.message.contains("incompleto")));
         let _ = std::fs::remove_dir_all(&root);
     }
 

@@ -1,6 +1,6 @@
 //! Trajectory view real sobre `/v1/events`.
 
-use anyhow::{Context, Result, bail};
+use anyhow::{bail, Context, Result};
 use serde_json::Value;
 
 #[derive(Debug, Clone)]

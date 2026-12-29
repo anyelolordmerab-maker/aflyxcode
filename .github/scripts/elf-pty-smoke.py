@@ -40,6 +40,7 @@ def main() -> int:
     sent_interrupt = False
     status = None
     timed_out = False
+    answered_cursor_position = False
 
     try:
         fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 30, 100, 0, 0))
@@ -68,6 +69,10 @@ def main() -> int:
                 if not chunk:
                     break
                 output.extend(chunk)
+                # A PTY is not a terminal emulator: answer the TUI's ANSI CPR query.
+                if not answered_cursor_position and b"\x1b[6n" in output:
+                    os.write(fd, b"\x1b[1;1R")
+                    answered_cursor_position = True
 
             waited, child_status = os.waitpid(pid, os.WNOHANG)
             if waited:

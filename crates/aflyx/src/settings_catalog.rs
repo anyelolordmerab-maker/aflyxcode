@@ -276,9 +276,7 @@ pub fn render_models_options(
                 entry.id, model.id, model.context_window, model.max_output, model.price
             );
             if model.requires_native_client {
-                println!(
-                    "  nota: modelo gratuito; requiere un cliente con soporte nativo (otros clientes: pago/Go)."
-                );
+                println!("  nota: modelo gratuito; requiere un cliente con soporte nativo (otros clientes: pago/Go).");
             }
             if verbose {
                 println!("  endpoints: {}", entry.endpoints.join(", "));
@@ -342,11 +340,10 @@ mod tests {
     fn zen_uses_native_provider_names() {
         let zen = lookup("opencode").expect("catálogo Zen");
         assert!(zen.models.iter().any(|m| m.id == "hy4-flash-free"));
-        assert!(
-            zen.endpoints
-                .iter()
-                .any(|e| e.contains("/inference/openai/v1/chat/completions"))
-        );
+        assert!(zen
+            .endpoints
+            .iter()
+            .any(|e| e.contains("/inference/openai/v1/chat/completions")));
         assert_eq!(zen.upgrade_plan, "Go");
     }
 

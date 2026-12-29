@@ -3,7 +3,7 @@
 //!
 //! Precedencia: bundled < global < proyecto < entorno. Sin secretos en este archivo.
 
-use anyhow::{Context, Result, bail};
+use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,

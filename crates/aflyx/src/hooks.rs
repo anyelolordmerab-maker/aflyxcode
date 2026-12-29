@@ -4,7 +4,7 @@
 //! Un hook `deny` en PreToolUse bloquea la herramienta y emite un evento.
 //! Los hooks son datos: comandos argv-only, sin shell, con timeout y sandbox.
 
-use anyhow::{Context, Result, bail};
+use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::{path::PathBuf, process::Command, time::Duration};
 
@@ -188,11 +188,9 @@ mod tests {
 
     #[test]
     fn rechaza_rutas_y_comandos_vacios() {
-        assert!(
-            hook(HookPhase::PreToolUse, "/bin/sh", &[])
-                .validate()
-                .is_err()
-        );
+        assert!(hook(HookPhase::PreToolUse, "/bin/sh", &[])
+            .validate()
+            .is_err());
         assert!(hook(HookPhase::PreToolUse, "", &[]).validate().is_err());
     }
 

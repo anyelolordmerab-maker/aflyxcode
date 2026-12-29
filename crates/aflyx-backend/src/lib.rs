@@ -37,7 +37,10 @@ pub use engine::Engine;
 ///
 /// Used by the runtime composition root for non-HTTP adapters. The same initialization path
 /// is used by the HTTP server; callers must not construct Engine directly.
-pub fn build_engine(app: Arc<App>, runner: Option<Arc<aflyx_core::runner::Engine>>) -> Arc<Engine> {
+pub fn build_engine(
+    app: Arc<App>,
+    runner: Option<Arc<aflyx_core::runner::Engine>>,
+) -> Arc<Engine> {
     engine(app, runner)
 }
 
@@ -57,7 +60,10 @@ fn engine(app: Arc<App>, runner: Option<Arc<aflyx_core::runner::Engine>>) -> Arc
 ///
 /// The supplied Engine must come from the canonical runtime composition root. This installs
 /// plugins, process services and durable schedulers exactly as the HTTP server does.
-pub async fn initialize(engine: &Arc<Engine>, opts: &aflyx_server::ServerOptions) {
+pub async fn initialize(
+    engine: &Arc<Engine>,
+    opts: &aflyx_server::ServerOptions,
+) {
     plugins::install(engine, opts);
     engine.app.plugins.local.enable();
     if engine.runner.is_some() {
@@ -111,7 +117,8 @@ pub async fn serve_engine(
     engine: Arc<Engine>,
     opts: aflyx_server::ServerOptions,
 ) -> anyhow::Result<aflyx_server::RunningServer> {
-    let server = aflyx_server::serve(engine as Arc<dyn aflyx_server::Backend>, opts).await?;
+    let server =
+        aflyx_server::serve(engine as Arc<dyn aflyx_server::Backend>, opts).await?;
     server.set_ready();
     Ok(server)
 }

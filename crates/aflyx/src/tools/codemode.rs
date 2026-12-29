@@ -14,7 +14,7 @@
 //! if len(archivos) > 0 { print("hay archivos"); } else { print("vacío"); }
 //! ```
 
-use anyhow::{Context, Result, bail};
+use anyhow::{bail, Context, Result};
 use std::{
     collections::BTreeMap,
     fs,

@@ -2,7 +2,7 @@ use crate::client::ApiClient;
 use anyhow::Context;
 use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
 use reqwest::Method;
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use std::{
     io::{self, IsTerminal, Write},
     path::PathBuf,
@@ -400,9 +400,7 @@ pub fn run_plugin_alias(action: &PluginsAction) -> anyhow::Result<()> {
         }
         PluginsAction::Rm { name } => {
             crate::plugin_bridge::remove(name)?;
-            println!(
-                "plugin {name} eliminado de la configuración nativa si estaba gestionado por el importador"
-            );
+            println!("plugin {name} eliminado de la configuración nativa si estaba gestionado por el importador");
             Ok(())
         }
         PluginsAction::Update { name } => {
@@ -1065,7 +1063,7 @@ pub async fn run() -> anyhow::Result<()> {
                     full: *full,
                     limit: *limit,
                 },
-            );
+            )
         }
         Command::Completions { shell } => {
             print!("{}", completion_script(*shell));
@@ -1076,7 +1074,7 @@ pub async fn run() -> anyhow::Result<()> {
                 args.prompt.clone(),
                 args.session.clone(),
                 args.continue_last,
-            );
+            )
         }
         Command::Code {
             script,
@@ -1683,9 +1681,7 @@ async fn terminal_console(client: ApiClient) -> anyhow::Result<()> {
         let Some(cmd) = words.next() else { continue };
         let result = match cmd {
             "help" => {
-                println!(
-                    "status | capabilities | policy | workflows | create FILE.json | validate FILE.json | approve ID | run ID | disable ID | runs ID | events [CURSOR] | skills | plugins | mcp-servers | mcp-tools NAME | mcp-call NAME TOOL ARGS.json | quit"
-                );
+                println!("status | capabilities | policy | workflows | create FILE.json | validate FILE.json | approve ID | run ID | disable ID | runs ID | events [CURSOR] | skills | plugins | mcp-servers | mcp-tools NAME | mcp-call NAME TOOL ARGS.json | quit");
                 continue;
             }
             "quit" | "exit" => break,

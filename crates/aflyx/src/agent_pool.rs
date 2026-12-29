@@ -4,7 +4,7 @@
 //! y ZCode (running/parked/completed/failed/killed/lost + SendMessage/TaskStop).
 //! Implementado en Rust puro, sin Node ni procesos externos obligatorios.
 
-use anyhow::{Result, bail};
+use anyhow::{bail, Result};
 use rusqlite::OptionalExtension;
 use std::{
     collections::BTreeMap,
@@ -483,11 +483,9 @@ mod tests {
             thread::sleep(Duration::from_millis(20));
         }
         let notes = pool.drain_notifications();
-        assert!(
-            notes
-                .iter()
-                .any(|n| n.kind == "failed" || n.kind == "completed")
-        );
+        assert!(notes
+            .iter()
+            .any(|n| n.kind == "failed" || n.kind == "completed"));
         assert!(pool.drain_notifications().is_empty());
         let _ = id;
     }

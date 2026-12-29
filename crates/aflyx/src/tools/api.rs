@@ -3,8 +3,8 @@
 //! Todas las funciones devuelven texto o JSON; nunca escriben en stdout, para
 //! que la TUI y el daemon puedan integrar traductor, reverse, plantillas y diff.
 
-use anyhow::{Context, Result, bail};
-use serde_json::{Value, json};
+use anyhow::{bail, Context, Result};
+use serde_json::{json, Value};
 use std::path::PathBuf;
 
 use super::{diffview, port, reverse, scaffold, templates};

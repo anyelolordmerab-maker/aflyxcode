@@ -61,7 +61,9 @@ async fn execute_claimed(engine: &Arc<Engine>, claimed: ClaimedWorkflow) {
             let success = result["success"].as_bool().unwrap_or(false);
             let waiting_approval = result["status"].as_str() == Some("waiting_approval");
             if success && !waiting_approval {
-                if let aflyx_orchestration::spec::Trigger::DropFolder { path, .. } = &drop_trigger {
+                if let aflyx_orchestration::spec::Trigger::DropFolder { path, .. } =
+                    &drop_trigger
+                {
                     match aflyx_orchestration::runs::archive_drop_files(
                         &directory,
                         &workflow_id,

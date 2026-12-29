@@ -4,8 +4,8 @@ use crate::{
     models::{Message, ProviderReply, Role, ToolCall, ToolSpec},
 };
 use futures::StreamExt;
-use reqwest::{Client, header};
-use serde_json::{Value, json};
+use reqwest::{header, Client};
+use serde_json::{json, Value};
 use std::time::Duration;
 use tokio::sync::mpsc;
 
@@ -280,16 +280,15 @@ impl ProviderClient {
                 };
                 let mut msg = json!({"role": role, "content": m.content});
                 if !m.tool_calls.is_empty() {
-                    msg["tool_calls"] = json!(
-                        m.tool_calls
-                            .iter()
-                            .map(|c| json!({
-                                "id": c.id,
-                                "type": "function",
-                                "function": {"name": c.name, "arguments": c.arguments}
-                            }))
-                            .collect::<Vec<_>>()
-                    );
+                    msg["tool_calls"] = json!(m
+                        .tool_calls
+                        .iter()
+                        .map(|c| json!({
+                            "id": c.id,
+                            "type": "function",
+                            "function": {"name": c.name, "arguments": c.arguments}
+                        }))
+                        .collect::<Vec<_>>());
                 }
                 if let Some(id) = &m.tool_call_id {
                     msg["tool_call_id"] = json!(id);
@@ -302,19 +301,17 @@ impl ProviderClient {
             .collect();
         let mut body = json!({"model": self.cfg.model, "messages": msgs, "max_tokens": max});
         if !tools.is_empty() {
-            body["tools"] = json!(
-                tools
-                    .iter()
-                    .map(|t| json!({
-                        "type": "function",
-                        "function": {
-                            "name": t.name,
-                            "description": t.description,
-                            "parameters": t.parameters
-                        }
-                    }))
-                    .collect::<Vec<_>>()
-            );
+            body["tools"] = json!(tools
+                .iter()
+                .map(|t| json!({
+                    "type": "function",
+                    "function": {
+                        "name": t.name,
+                        "description": t.description,
+                        "parameters": t.parameters
+                    }
+                }))
+                .collect::<Vec<_>>());
         }
         if let Some(t) = temperature {
             body["temperature"] = json!(t);
@@ -420,16 +417,14 @@ impl ProviderClient {
         }
         let mut body = json!({"model": self.cfg.model, "max_tokens": max, "messages": msgs});
         if !tools.is_empty() {
-            body["tools"] = json!(
-                tools
-                    .iter()
-                    .map(|t| json!({
-                        "name": t.name,
-                        "description": t.description,
-                        "input_schema": t.parameters
-                    }))
-                    .collect::<Vec<_>>()
-            );
+            body["tools"] = json!(tools
+                .iter()
+                .map(|t| json!({
+                    "name": t.name,
+                    "description": t.description,
+                    "input_schema": t.parameters
+                }))
+                .collect::<Vec<_>>());
         }
         if !system.is_empty() {
             body["system"] = json!(system);

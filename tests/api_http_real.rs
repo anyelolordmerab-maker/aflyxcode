@@ -1,7 +1,7 @@
 //! Test HTTP real contra `aflyxd`: arranca el binario, usa token y comprueba
 //! estados persistidos, no solo códigos de respuesta.
 
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use std::{
     fs,
     net::TcpListener,
@@ -217,13 +217,11 @@ fn sesion_http_comportamiento_real_y_persistente() {
 
     let (status, sessions) = daemon.call(reqwest::Method::GET, "/api/session", None);
     assert_eq!(status, reqwest::StatusCode::OK);
-    assert!(
-        sessions
-            .as_array()
-            .expect("array")
-            .iter()
-            .any(|session| session["id"] == "s-http")
-    );
+    assert!(sessions
+        .as_array()
+        .expect("array")
+        .iter()
+        .any(|session| session["id"] == "s-http"));
 
     // Método no permitido por el contrato.
     let (status, _) = daemon.call(reqwest::Method::DELETE, "/api/info", None);
@@ -550,13 +548,11 @@ fn configuracion_agentes_modelos_plugins_proyectos_credenciales_reales() {
 
     let (status, shells) = daemon.call(reqwest::Method::GET, "/api/config/shell", None);
     assert_eq!(status, reqwest::StatusCode::OK);
-    assert!(
-        shells
-            .as_array()
-            .expect("shells")
-            .iter()
-            .any(|s| s["name"] == "sh")
-    );
+    assert!(shells
+        .as_array()
+        .expect("shells")
+        .iter()
+        .any(|s| s["name"] == "sh"));
 
     let (status, agents) = daemon.call(reqwest::Method::GET, "/api/agent", None);
     assert_eq!(status, reqwest::StatusCode::OK);
@@ -572,13 +568,11 @@ fn configuracion_agentes_modelos_plugins_proyectos_credenciales_reales() {
 
     let (status, models) = daemon.call(reqwest::Method::GET, "/api/model", None);
     assert_eq!(status, reqwest::StatusCode::OK);
-    assert!(
-        models["data"]
-            .as_array()
-            .expect("models")
-            .iter()
-            .all(Value::is_object)
-    );
+    assert!(models["data"]
+        .as_array()
+        .expect("models")
+        .iter()
+        .all(Value::is_object));
     let (status, default) = daemon.call(reqwest::Method::GET, "/api/model/default", None);
     assert_eq!(status, reqwest::StatusCode::OK);
     assert!(default["model"].is_string() || default["model"].is_null());
@@ -701,13 +695,11 @@ fn permisos_mcp_y_fs_con_efectos_reales() {
 
     let (status, saved) = daemon.call(reqwest::Method::GET, "/api/permission/saved", None);
     assert_eq!(status, reqwest::StatusCode::OK);
-    assert!(
-        saved["data"]
-            .as_array()
-            .expect("data")
-            .iter()
-            .any(|item| item["id"] == "workspace:read")
-    );
+    assert!(saved["data"]
+        .as_array()
+        .expect("data")
+        .iter()
+        .any(|item| item["id"] == "workspace:read"));
 
     let (status, _) = daemon.call(
         reqwest::Method::PATCH,
@@ -739,11 +731,9 @@ fn permisos_mcp_y_fs_con_efectos_reales() {
     );
     assert_eq!(status, reqwest::StatusCode::OK);
     let mcp_file = daemon.dir.join("config/mcp.toml");
-    assert!(
-        fs::read_to_string(&mcp_file)
-            .expect("mcp.toml")
-            .contains("demo")
-    );
+    assert!(fs::read_to_string(&mcp_file)
+        .expect("mcp.toml")
+        .contains("demo"));
 
     let (status, connected) = daemon.call(
         reqwest::Method::POST,
@@ -754,11 +744,9 @@ fn permisos_mcp_y_fs_con_efectos_reales() {
     assert_eq!(connected["connected"], "demo");
     let (status, _) = daemon.call(reqwest::Method::DELETE, "/api/experimental/mcp/demo", None);
     assert_eq!(status, reqwest::StatusCode::OK);
-    assert!(
-        !fs::read_to_string(&mcp_file)
-            .unwrap_or_default()
-            .contains("demo")
-    );
+    assert!(!fs::read_to_string(&mcp_file)
+        .unwrap_or_default()
+        .contains("demo"));
 
     let (status, catalog) = daemon.call(reqwest::Method::GET, "/api/mcp/resource", None);
     assert_eq!(status, reqwest::StatusCode::OK);
@@ -1236,12 +1224,10 @@ fn contrato_restante_efectos_reales() {
         Some(json!({})),
     );
     assert_eq!(status, reqwest::StatusCode::BAD_REQUEST);
-    assert!(
-        invalid["error"]
-            .as_str()
-            .expect("error")
-            .contains("proveedor")
-    );
+    assert!(invalid["error"]
+        .as_str()
+        .expect("error")
+        .contains("proveedor"));
 
     for path in [
         "/api/pair",

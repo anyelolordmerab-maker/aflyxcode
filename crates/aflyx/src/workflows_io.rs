@@ -1,6 +1,6 @@
 //! Export/import de workflows YAML, validados antes de crear.
 
-use anyhow::{Context, Result, bail};
+use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Serialize, Deserialize)]

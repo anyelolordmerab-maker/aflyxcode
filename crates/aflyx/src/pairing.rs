@@ -2,7 +2,7 @@
 //! emparejamiento entre máquinas). No es wire-compatible con iroh: usa un
 //! handshake de token y un framing JSONL simple, con límites acotados.
 
-use anyhow::{Context, Result, bail};
+use anyhow::{bail, Context, Result};
 use serde_json::Value;
 use std::{
     io::{BufRead, BufReader, Write},

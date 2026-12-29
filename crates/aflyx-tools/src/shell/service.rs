@@ -710,8 +710,7 @@ impl ShellService {
         metadata: Metadata,
         project_id: &str,
     ) -> Result<ShellInfo, String> {
-        self.spawn_in(invocation, metadata, project_id, None, None)
-            .await
+        self.spawn_in(invocation, metadata, project_id, None, None).await
     }
 
     /// [`ShellService::spawn`], its output path prefixed with this server's environment (`local:/…`), for a command
@@ -746,11 +745,7 @@ impl ShellService {
             .current_dir(&invocation.cwd)
             .env_clear()
             .envs(&invocation.env)
-            .stdin(if stdin.is_some() {
-                Stdio::piped()
-            } else {
-                Stdio::null()
-            });
+            .stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() });
         // stdout and stderr share one pipe, so the output keeps the order the command wrote it in (two pipes read
         // by two tasks could swap chunks written back to back, like `echo out; echo err >&2`).
         let (reader, writer) = std::io::pipe().map_err(|e| e.to_string())?;

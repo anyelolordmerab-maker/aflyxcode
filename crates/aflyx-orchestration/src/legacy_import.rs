@@ -18,11 +18,7 @@ pub fn import_legacy_workflows(
     destination: &Database,
     source: &Path,
 ) -> Result<LegacyWorkflowImportReport> {
-    anyhow::ensure!(
-        source.is_file(),
-        "legacy database does not exist: {}",
-        source.display()
-    );
+    anyhow::ensure!(source.is_file(), "legacy database does not exist: {}", source.display());
     let source = source.canonicalize()?;
     if destination.path.exists() {
         anyhow::ensure!(
@@ -106,9 +102,8 @@ pub fn import_legacy_workflows(
         let mut workflows = Vec::new();
         for row in rows {
             let (id, spec, approved, enabled, next_run, trigger_state, created, updated) = row?;
-            let parsed = crate::spec::WorkflowSpec::parse(&spec).map_err(|error| {
-                anyhow::anyhow!("legacy workflow {id} cannot be migrated: {error}")
-            })?;
+            let parsed = crate::spec::WorkflowSpec::parse(&spec)
+                .map_err(|error| anyhow::anyhow!("legacy workflow {id} cannot be migrated: {error}"))?;
             let graph_json = parsed
                 .graph
                 .as_ref()
@@ -117,33 +112,14 @@ pub fn import_legacy_workflows(
                 .unwrap_or_default();
             let secret_refs = serde_json::to_string(&parsed.secrets)?;
             workflows.push((
-                id,
-                spec,
-                approved,
-                enabled,
-                next_run,
-                trigger_state,
-                created,
-                updated,
-                graph_json,
-                secret_refs,
+                id, spec, approved, enabled, next_run, trigger_state,
+                created, updated, graph_json, secret_refs,
             ));
         }
         drop(statement);
 
-        for (
-            id,
-            spec,
-            approved,
-            enabled,
-            next_run,
-            trigger_state,
-            created,
-            updated,
-            graph_json,
-            secret_refs,
-        ) in &workflows
-        {
+        for (id, spec, approved, enabled, next_run, trigger_state, created, updated,
+             graph_json, secret_refs) in &workflows {
             let created_ms = created.saturating_mul(1000);
             let updated_ms = updated.saturating_mul(1000);
             connection.execute(
@@ -152,27 +128,13 @@ pub fn import_legacy_workflows(
                   directory,revision,graph_json,approved_revision,secret_refs)
                  VALUES (?1,?2,?3,?4,?5,?6,?7,?8,'',1,?9,?10,?11)",
                 params![
-                    id,
-                    spec,
-                    approved,
-                    enabled,
-                    next_run.saturating_mul(1000),
-                    trigger_state,
-                    created_ms,
-                    updated_ms,
-                    graph_json,
-                    if *approved != 0 { 1 } else { 0 },
-                    secret_refs
+                    id, spec, approved, enabled, next_run.saturating_mul(1000),
+                    trigger_state, created_ms, updated_ms, graph_json,
+                    if *approved != 0 { 1 } else { 0 }, secret_refs
                 ],
             )?;
             crate::runs::insert_version_tx(
-                connection,
-                id,
-                1,
-                spec,
-                secret_refs,
-                graph_json,
-                updated_ms,
+                connection, id, 1, spec, secret_refs, graph_json, updated_ms,
             )?;
         }
 
@@ -252,6 +214,7 @@ pub fn import_legacy_workflows(
     }
 }
 
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LegacyMemoryImportReport {
     pub source: String,
@@ -269,11 +232,7 @@ pub fn import_legacy_memories(
     destination: &Database,
     source: &Path,
 ) -> Result<LegacyMemoryImportReport> {
-    anyhow::ensure!(
-        source.is_file(),
-        "legacy database does not exist: {}",
-        source.display()
-    );
+    anyhow::ensure!(source.is_file(), "legacy database does not exist: {}", source.display());
     let source = source.canonicalize()?;
     if destination.path.exists() {
         anyhow::ensure!(
@@ -377,20 +336,8 @@ pub fn import_legacy_memories(
         drop(statement);
 
         use sha2::{Digest, Sha256};
-        for (
-            id,
-            scope,
-            scope_id,
-            kind,
-            content,
-            source_name,
-            confidence,
-            created,
-            expires,
-            superseded_by,
-            forgotten,
-        ) in &memories
-        {
+        for (id, scope, scope_id, kind, content, source_name, confidence,
+             created, expires, superseded_by, forgotten) in &memories {
             let hash = hex::encode(Sha256::digest(content.as_bytes()));
             connection.execute(
                 "INSERT INTO aflyx_memory
@@ -398,13 +345,7 @@ pub fn import_legacy_memories(
                   expires_at,superseded_by,forgotten_at,content_hash,embedding,embedding_model)
                  VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,NULL,'')",
                 params![
-                    id,
-                    scope,
-                    scope_id,
-                    kind,
-                    content,
-                    source_name,
-                    confidence,
+                    id, scope, scope_id, kind, content, source_name, confidence,
                     created.saturating_mul(1000),
                     expires.map(|value| value.saturating_mul(1000)),
                     superseded_by,
@@ -440,6 +381,7 @@ pub fn import_legacy_memories(
     }
 }
 
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LegacyEventImportReport {
     pub source: String,
@@ -457,11 +399,7 @@ pub fn import_legacy_events(
     destination: &Database,
     source: &Path,
 ) -> Result<LegacyEventImportReport> {
-    anyhow::ensure!(
-        source.is_file(),
-        "legacy database does not exist: {}",
-        source.display()
-    );
+    anyhow::ensure!(source.is_file(), "legacy database does not exist: {}", source.display());
     let source = source.canonicalize()?;
     if destination.path.exists() {
         anyhow::ensure!(
@@ -567,8 +505,7 @@ pub fn import_legacy_events(
             let data = serde_json::json!({
                 "legacy_cursor": cursor,
                 "legacy_payload": payload
-            })
-            .to_string();
+            }).to_string();
             connection.execute(
                 "INSERT INTO event (id,aggregate_id,seq,created,type,data)
                  VALUES (?1,?2,?3,?4,?5,?6)",
@@ -615,6 +552,7 @@ pub fn import_legacy_events(
     }
 }
 
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -625,9 +563,8 @@ mod tests {
         let source = directory.path().join("legacy-workflows.sqlite");
         let destination_path = directory.path().join("vendor.sqlite");
         let source_db = rusqlite::Connection::open(&source).unwrap();
-        source_db
-            .execute_batch(
-                "CREATE TABLE local_workflows(
+        source_db.execute_batch(
+            "CREATE TABLE local_workflows(
                 id TEXT PRIMARY KEY, spec TEXT NOT NULL, approved INTEGER NOT NULL,
                 enabled INTEGER NOT NULL, next_run_at INTEGER NOT NULL, trigger_state TEXT,
                 created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
@@ -636,8 +573,7 @@ mod tests {
                 id TEXT PRIMARY KEY, workflow_id TEXT NOT NULL, started_at INTEGER NOT NULL,
                 finished_at INTEGER, success INTEGER, result_json TEXT, error TEXT
              );",
-            )
-            .unwrap();
+        ).unwrap();
         source_db.execute(
             "INSERT INTO local_workflows VALUES (?1,?2,1,0,0,NULL,100,120)",
             params![
@@ -666,15 +602,13 @@ mod tests {
         }).unwrap();
         assert_eq!(migrated, ("legacy-workflow".to_string(), 100_000, 120_000));
 
-        let version_count: i64 = destination
-            .with(|connection| {
-                connection.query_row(
+        let version_count: i64 = destination.with(|connection| {
+            connection.query_row(
                 "SELECT COUNT(*) FROM aflyx_workflow_version WHERE workflow_id='legacy-workflow'",
                 [],
                 |row| row.get(0),
             )
-            })
-            .unwrap();
+        }).unwrap();
         assert_eq!(version_count, 1);
 
         let second = import_legacy_workflows(&destination, &source).unwrap();
@@ -682,9 +616,7 @@ mod tests {
         assert_eq!(second.workflows_imported, 1);
 
         let original = rusqlite::Connection::open(&source).unwrap();
-        let count: i64 = original
-            .query_row("SELECT COUNT(*) FROM local_workflows", [], |row| row.get(0))
-            .unwrap();
+        let count: i64 = original.query_row("SELECT COUNT(*) FROM local_workflows", [], |row| row.get(0)).unwrap();
         assert_eq!(count, 1);
     }
 
@@ -694,16 +626,14 @@ mod tests {
         let source = directory.path().join("legacy-memory.sqlite");
         let destination_path = directory.path().join("vendor-memory.sqlite");
         let source_db = rusqlite::Connection::open(&source).unwrap();
-        source_db
-            .execute_batch(
-                "CREATE TABLE memories(
+        source_db.execute_batch(
+            "CREATE TABLE memories(
                 id TEXT PRIMARY KEY, scope TEXT NOT NULL, scope_id TEXT NOT NULL,
                 kind TEXT NOT NULL, content TEXT NOT NULL, source TEXT NOT NULL,
                 confidence REAL NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER,
                 superseded_by TEXT, forgotten_at INTEGER
              );",
-            )
-            .unwrap();
+        ).unwrap();
         source_db.execute(
             "INSERT INTO memories VALUES
              ('memory-active','project','repo-1','decision','Use vendor storage','user_explicit',0.9,100,200,NULL,NULL),
@@ -717,26 +647,16 @@ mod tests {
         assert_eq!(first.memories_imported, 2);
         assert!(!first.already_imported);
 
-        let rows: Vec<(String, String, i64, Option<i64>, Option<i64>, String)> = destination
-            .with(|connection| {
+        let rows: Vec<(String, String, i64, Option<i64>, Option<i64>, String)> =
+            destination.with(|connection| {
                 let mut statement = connection.prepare(
                     "SELECT id,content,time_created,expires_at,forgotten_at,content_hash
                      FROM aflyx_memory ORDER BY id",
                 )?;
-                statement
-                    .query_map([], |row| {
-                        Ok((
-                            row.get(0)?,
-                            row.get(1)?,
-                            row.get(2)?,
-                            row.get(3)?,
-                            row.get(4)?,
-                            row.get(5)?,
-                        ))
-                    })?
-                    .collect()
-            })
-            .unwrap();
+                statement.query_map([], |row| {
+                    Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?,row.get(4)?,row.get(5)?))
+                })?.collect()
+            }).unwrap();
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].0, "memory-active");
         assert_eq!(rows[0].2, 100_000);
@@ -752,11 +672,10 @@ mod tests {
         assert_eq!(second.memories_imported, 2);
 
         let original = rusqlite::Connection::open(&source).unwrap();
-        let count: i64 = original
-            .query_row("SELECT COUNT(*) FROM memories", [], |row| row.get(0))
-            .unwrap();
+        let count: i64 = original.query_row("SELECT COUNT(*) FROM memories", [], |row| row.get(0)).unwrap();
         assert_eq!(count, 2);
     }
+
 
     #[test]
     fn imports_legacy_events_as_non_replayable_vendor_archive_idempotently() {
@@ -764,21 +683,17 @@ mod tests {
         let source = directory.path().join("legacy-events.sqlite");
         let destination_path = directory.path().join("vendor-events.sqlite");
         let source_db = rusqlite::Connection::open(&source).unwrap();
-        source_db
-            .execute_batch(
-                "CREATE TABLE events(
+        source_db.execute_batch(
+            "CREATE TABLE events(
                 id TEXT PRIMARY KEY, ts INTEGER NOT NULL, kind TEXT NOT NULL, payload TEXT NOT NULL
              );",
-            )
-            .unwrap();
-        source_db
-            .execute(
-                "INSERT INTO events VALUES
+        ).unwrap();
+        source_db.execute(
+            "INSERT INTO events VALUES
              ('event-1',100,'session.updated','{\"session_id\":\"s1\"}'),
              ('event-2',101,'task.completed','task-1')",
-                [],
-            )
-            .unwrap();
+            [],
+        ).unwrap();
         drop(source_db);
 
         let destination = Database::open(&destination_path, directory.path()).unwrap();
@@ -786,17 +701,14 @@ mod tests {
         assert_eq!(first.events_imported, 2);
         assert!(!first.already_imported);
 
-        let rows: Vec<(String, i64, String, String)> = destination
-            .with(|connection| {
-                let mut statement =
-                    connection.prepare("SELECT id,seq,type,data FROM event ORDER BY seq")?;
-                statement
-                    .query_map([], |row| {
-                        Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
-                    })?
-                    .collect()
-            })
-            .unwrap();
+        let rows: Vec<(String, i64, String, String)> = destination.with(|connection| {
+            let mut statement = connection.prepare(
+                "SELECT id,seq,type,data FROM event ORDER BY seq",
+            )?;
+            statement.query_map([], |row| {
+                Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?))
+            })?.collect()
+        }).unwrap();
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].0, "event-1");
         assert_eq!(rows[0].1, 1);
@@ -809,7 +721,9 @@ mod tests {
         assert!(second.already_imported);
         assert_eq!(second.events_imported, 2);
     }
+
 }
+
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LegacySessionEnvironmentImportReport {
@@ -1007,20 +921,12 @@ mod session_environment_import_tests {
         assert_eq!(report.preserved_existing, 1);
         assert!(!report.already_imported);
         assert_eq!(
-            destination
-                .session_environment_get("ses-vendor-wins")
-                .unwrap(),
-            Some(HashMap::from([(
-                "VENDOR".to_string(),
-                "current".to_string()
-            )]))
+            destination.session_environment_get("ses-vendor-wins").unwrap(),
+            Some(HashMap::from([("VENDOR".to_string(), "current".to_string())]))
         );
         assert_eq!(
             destination.session_environment_get("ses-import").unwrap(),
-            Some(HashMap::from([(
-                "PATH".to_string(),
-                "/legacy/bin".to_string()
-            )]))
+            Some(HashMap::from([("PATH".to_string(), "/legacy/bin".to_string())]))
         );
         assert_eq!(
             destination.session_environment_get("ses-invalid").unwrap(),

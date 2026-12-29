@@ -46,12 +46,17 @@ pub fn read(loc: &Loc, key: &str, input: &str) -> Result<FsFile, ApiError> {
 /// Reads a location-relative UTF-8 file through an already-open handle and verifies that the
 /// handle still identifies the confined path after open. This closes the symlink-swap window
 /// between canonicalization and the actual read for MCP file access.
-pub fn read_confined_text(root: &Path, input: &str, max_bytes: u64) -> Result<String, ApiError> {
+pub fn read_confined_text(
+    root: &Path,
+    input: &str,
+    max_bytes: u64,
+) -> Result<String, ApiError> {
     let missing = || ApiError::file_not_found(input);
     if input.contains('\0') {
         return Err(missing());
     }
-    let root = aflyx_sandbox::confinement::canonical_workspace(root).map_err(|_| missing())?;
+    let root = aflyx_sandbox::confinement::canonical_workspace(root)
+        .map_err(|_| missing())?;
     let requested = Path::new(input);
     let relative = if requested.is_absolute() {
         requested.strip_prefix(&root).map_err(|_| missing())?
@@ -155,7 +160,8 @@ fn read_directory_confined(
         let descriptor_root = "/proc/self/fd";
         #[cfg(not(any(target_os = "linux", target_os = "android")))]
         let descriptor_root = "/dev/fd";
-        let descriptor_path = PathBuf::from(format!("{descriptor_root}/{}", handle.as_raw_fd()));
+        let descriptor_path =
+            PathBuf::from(format!("{descriptor_root}/{}", handle.as_raw_fd()));
         let opened_path = aflyx_util::fs::canonicalize(&descriptor_path).map_err(|_| missing())?;
         if !paths::contains(root, &opened_path) {
             return Err(missing());
@@ -198,7 +204,8 @@ pub fn list(loc: &Loc, key: &str, input: Option<&str>) -> Result<Vec<Value>, Api
     let base = Path::new(key);
     let shown = input.unwrap_or(".");
     let missing = || ApiError::directory_not_found(shown);
-    let root = aflyx_util::fs::canonicalize(base).unwrap_or_else(|_| loc.directory().to_path_buf());
+    let root = aflyx_util::fs::canonicalize(base)
+        .unwrap_or_else(|_| loc.directory().to_path_buf());
     let directory = confined_directory(&root, shown)?;
     let meta = std::fs::metadata(&directory).map_err(|_| missing())?;
     if !meta.is_dir() {
@@ -346,11 +353,7 @@ mod confinement_tests {
         let root = tempdir().unwrap();
         let outside = tempdir().unwrap();
         std::fs::write(outside.path().join("secret.txt"), "not for MCP").unwrap();
-        symlink(
-            outside.path().join("secret.txt"),
-            root.path().join("escape.txt"),
-        )
-        .unwrap();
+        symlink(outside.path().join("secret.txt"), root.path().join("escape.txt")).unwrap();
         assert!(read_confined_text(root.path(), "escape.txt", 1024).is_err());
     }
 
@@ -371,10 +374,7 @@ mod confinement_tests {
     fn directory_listing_rejects_parent_traversal() {
         let root = tempdir().unwrap();
         let outside = tempdir().unwrap();
-        let relative = format!(
-            "../{}",
-            outside.path().file_name().unwrap().to_string_lossy()
-        );
+        let relative = format!("../{}", outside.path().file_name().unwrap().to_string_lossy());
         assert!(confined_directory(root.path(), &relative).is_err());
     }
 

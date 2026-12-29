@@ -354,10 +354,7 @@ mod tests {
             ("CUSTOM_SESSION_VALUE".into(), "not-inherited".into()),
         ]);
         assert_eq!(variables.get("PATH").map(String::as_str), Some("/usr/bin"));
-        assert_eq!(
-            variables.get("HOME").map(String::as_str),
-            Some("/home/user")
-        );
+        assert_eq!(variables.get("HOME").map(String::as_str), Some("/home/user"));
         assert_eq!(variables.get("CI").map(String::as_str), Some("1"));
         assert!(!variables.contains_key("OPENAI_API_KEY"));
         assert!(!variables.contains_key("AWS_SECRET_ACCESS_KEY"));

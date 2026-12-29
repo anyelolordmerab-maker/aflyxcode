@@ -45,9 +45,7 @@ pub async fn dispatch_created_workflow_run<B: NativeBackend + ?Sized>(
     workflows::resume_run_lease(db, workflow_id, run_id)
         .map_err(|error| format!("cannot acquire workflow run lease: {error}"))?
         .then_some(())
-        .ok_or_else(|| {
-            "workflow run lease is missing or no longer owned by this run".to_string()
-        })?;
+        .ok_or_else(|| "workflow run lease is missing or no longer owned by this run".to_string())?;
 
     backend.publish_event(
         "workflow.run.started",
@@ -62,8 +60,11 @@ pub async fn dispatch_created_workflow_run<B: NativeBackend + ?Sized>(
         interval.tick().await;
         loop {
             interval.tick().await;
-            match workflows::heartbeat_run(&heartbeat_db, &heartbeat_workflow_id, &heartbeat_run_id)
-            {
+            match workflows::heartbeat_run(
+                &heartbeat_db,
+                &heartbeat_workflow_id,
+                &heartbeat_run_id,
+            ) {
                 Ok(true) => {}
                 Ok(false) => break,
                 Err(error) => {
@@ -104,8 +105,7 @@ pub async fn dispatch_created_workflow_run<B: NativeBackend + ?Sized>(
                     }
                 };
                 if !waiting {
-                    let message =
-                        "workflow approval handoff lost its durable run lease".to_string();
+                    let message = "workflow approval handoff lost its durable run lease".to_string();
                     let _ = workflows::finish_run(db, run_id, false, None, Some(&message));
                     return Err(message);
                 }

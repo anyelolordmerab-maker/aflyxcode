@@ -1,8 +1,8 @@
 #![allow(dead_code)] // Pool PTY compartido; se cablea al contrato HTTP en este bloque.
 //! Pool de PTY persistente para el daemon: sesiones reales de terminal.
 
-use anyhow::{Context, Result, bail};
-use portable_pty::{CommandBuilder, PtySize, native_pty_system};
+use anyhow::{bail, Context, Result};
+use portable_pty::{native_pty_system, CommandBuilder, PtySize};
 use serde_json::Value;
 use std::{
     collections::HashMap,

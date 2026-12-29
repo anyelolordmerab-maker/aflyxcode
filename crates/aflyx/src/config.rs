@@ -1,4 +1,4 @@
-use anyhow::{Context, bail};
+use anyhow::{bail, Context};
 use serde::Deserialize;
 use std::{
     env, fs,
@@ -240,15 +240,10 @@ impl Config {
             .len()
             < 32
         {
-            bail!(
-                "{} must be configured with at least 32 characters, even for loopback; the browser and local clients share this API boundary",
-                self.server.api_token_env
-            );
+            bail!("{} must be configured with at least 32 characters, even for loopback; the browser and local clients share this API boundary", self.server.api_token_env);
         }
         if !addr.ip().is_loopback() {
-            bail!(
-                "non-loopback bind is disabled in this build; use loopback and a separately authenticated TLS gateway until multi-user identity, CSRF and rate limiting are implemented"
-            );
+            bail!("non-loopback bind is disabled in this build; use loopback and a separately authenticated TLS gateway until multi-user identity, CSRF and rate limiting are implemented");
         }
         if self.automation.tick_seconds == 0 || self.automation.max_runtime_seconds == 0 {
             bail!("automation timing values must be positive");
@@ -338,9 +333,7 @@ impl Config {
                     || url.fragment().is_some()
                     || url.query().is_some()
                 {
-                    bail!(
-                        "MCP URL cannot contain credentials, query parameters or fragments; use bearer_token_env"
-                    );
+                    bail!("MCP URL cannot contain credentials, query parameters or fragments; use bearer_token_env");
                 }
             }
             if server
@@ -388,17 +381,10 @@ impl Config {
             if p.enabled {
                 validate_provider_base_url(p)?;
                 match p.pricing_mode.as_str() {
-                    "known" if p.input_usd_per_million > 0.0 || p.output_usd_per_million > 0.0 => {}
-                    "free" if p.input_usd_per_million == 0.0 && p.output_usd_per_million == 0.0 => {
-                    }
-                    "unknown" => bail!(
-                        "provider {} has unknown pricing; set pricing_mode=known with rates or pricing_mode=free only when genuinely free",
-                        p.name
-                    ),
-                    _ => bail!(
-                        "provider {} pricing_mode and token rates are inconsistent",
-                        p.name
-                    ),
+                    "known" if p.input_usd_per_million > 0.0 || p.output_usd_per_million > 0.0 => {},
+                    "free" if p.input_usd_per_million == 0.0 && p.output_usd_per_million == 0.0 => {},
+                    "unknown" => bail!("provider {} has unknown pricing; set pricing_mode=known with rates or pricing_mode=free only when genuinely free",p.name),
+                    _ => bail!("provider {} pricing_mode and token rates are inconsistent",p.name),
                 }
             }
         }
