@@ -39,45 +39,27 @@ env:
 
 jobs:
   format:
-    name: Format and pin the exact audited source
+    name: Validate formatting and pin the exact audited source
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    permissions:
-      contents: write
     outputs:
       formatted_sha: ${{ steps.format.outputs.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.ref || inputs.ref || github.sha }}
+          ref: ${{ github.event.pull_request.head.sha || inputs.ref || github.sha }}
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
-      - name: Format active workspace and commit only formatting changes
+      - name: Validate formatting and Cargo metadata without mutating the branch
         id: format
         shell: bash
-        env:
-          PR_BRANCH: ${{ github.head_ref }}
-          INPUT_REF: ${{ inputs.ref }}
         run: |
           set -euo pipefail
-          cargo fmt --all
+          cargo fmt --all --check
           cargo metadata --locked --format-version 1 >/dev/null
           git diff --check
-          if ! git diff --quiet; then
-            branch="$PR_BRANCH"
-            if [[ -z "$branch" ]]; then branch="$INPUT_REF"; fi
-            if [[ -z "$branch" || "$branch" =~ ^[0-9a-f]{40}$ ]]; then
-              echo "Rustfmt produced changes but the requested ref is not a writable branch." >&2
-              exit 1
-            fi
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add -u
-            git commit -m "style: format active vendor workspace [skip ci]"
-            git push origin "HEAD:refs/heads/$branch"
-          fi
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
   host-tests:
@@ -422,7 +404,7 @@ jobs:
 
   final-report:
     name: Consolidated audit result
-    if: ${{ always() && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/work/b0-runtime-unification-2026-12-27' || github.head_ref == 'work/b0-runtime-unification-2026-12-27') }}
+    if: ${{ always() }}
     needs: [format, host-tests, audit, termux-qemu]
     runs-on: ubuntu-latest
     steps:
