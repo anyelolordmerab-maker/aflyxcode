@@ -39,7 +39,6 @@ env:
 jobs:
   host-tests:
     name: Host workspace tests (fail fast)
-    needs: audit
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -395,8 +394,6 @@ jobs:
 
   termux-qemu:
     name: Full non-legacy test harnesses on Termux/Bionic ARM64
-    needs: audit
-    if: ${{ needs.audit.result == 'success' }}
     uses: ./.github/workflows/termux-tests.yml
     with:
       ref: ${{ inputs.ref || github.event.pull_request.head.sha || github.sha }}
@@ -404,7 +401,7 @@ jobs:
   final-report:
     name: Consolidated audit result
     if: ${{ always() && (github.event_name == 'workflow_dispatch' || github.head_ref == 'work/b0-runtime-unification-2026-12-27') }}
-    needs: [audit, termux-qemu]
+    needs: [host-tests, audit, termux-qemu]
     runs-on: ubuntu-latest
     steps:
       - name: Summarize both audit gates
