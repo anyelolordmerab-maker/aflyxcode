@@ -1,10 +1,10 @@
 name: Bootstrap clean Aflyx from Rust vendor 2.6.7
 
 on:
-  push:
+  pull_request:
     branches: [master]
     paths:
-      - .github/workflows/bootstrap-vendor.yml
+      - .bootstrap-trigger
   workflow_dispatch:
 
 permissions:
@@ -107,7 +107,6 @@ jobs:
 The source tree was replaced from the exact vendor commit. No prior AflyxCode branch, implementation, generated runtime, or legacy code was used as source input.
 """)
           PY
-          cargo generate-lockfile
           mkdir -p .github/workflows
           cat > .github/workflows/aflyx-acceptance.yml <<'YAML'
           name: Aflyx baseline acceptance
