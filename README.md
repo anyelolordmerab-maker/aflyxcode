@@ -1,6 +1,6 @@
 # AflyxCode
 
-AflyxCode **1.0.0** es el producto independiente construido directamente sobre el vendor Rust modificado. La base vendor interna se conserva en **2.4.6**; esa versión identifica la procedencia técnica, no la versión del producto. El vendor es la única autoridad para CLI, TUI, servidor, sesiones, permisos, herramientas, almacenamiento y ciclo de vida. Las extensiones Aflyx se integran en sus crates; no hay un runtime paralelo.
+AflyxCode **1.0.0** es el producto independiente construido directamente sobre el vendor Rust modificado. La base de código de origen vendor es **2.4.6**, registrada como metadato de procedencia; todos los crates del producto se versionan como **1.0.0**. El vendor es la única autoridad para CLI, TUI, servidor, sesiones, permisos, herramientas, almacenamiento y ciclo de vida. Las extensiones Aflyx se integran en sus crates; no hay un runtime paralelo.
 
 ## Un solo ejecutable
 
