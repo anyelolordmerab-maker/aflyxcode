@@ -1,6 +1,6 @@
 //! MCP OAuth connections and logins against local fake servers (`packages/core/test/mcp-oauth.test.ts`, 2.3.0):
 //! a connection's provider refreshes 30 s before expiry with the discovery its login saved, refreshes a refused
-//! token once, refuses to send a credential to another issuer, signs out only rejected credentials, and needs a
+//! token once, refuses to send a credential to another issuer, invalidates only rejected credentials, and needs a
 //! login for a 403 `insufficient_scope`; a login registers both loopback redirects and saves its discovery.
 
 use std::collections::HashMap;
@@ -530,6 +530,32 @@ async fn leaves_tokens_with_time_left_without_a_lifetime_or_saved_without_discov
         );
     }
     assert!(token_requests(&server).is_empty());
+}
+
+/// A token endpoint that rejects the saved scope gets one retry without it.
+#[tokio::test]
+async fn retries_invalid_scope_once_without_sending_scope() {
+    let server = serve(Arc::new(|req, origin| match (req.method.as_str(), req.path.as_str()) {
+        (_, "/.well-known/oauth-authorization-server") => json(200, as_metadata(origin)),
+        ("POST", "/token") if req.form().contains_key("scope") => {
+            json(400, json!({"error": "invalid_scope", "error_description": "scope must be omitted"}))
+        }
+        ("POST", "/token") => {
+            json(200, json!({"access_token": "a2", "token_type": "Bearer", "refresh_token": "r2", "expires_in": 3600}))
+        }
+        _ => status(404),
+    }))
+    .await;
+    let setup = Setup::new(&server.url("/mcp"), None, json!({"scope": "mcp.read"}), None).await;
+    let provider = setup.provider().await;
+    provider.token().await.unwrap();
+    provider.on_unauthorized(&HeaderMap::new()).await.unwrap();
+    let scopes: Vec<Option<String>> = token_requests(&server)
+        .iter()
+        .map(|form| form.get("scope").cloned())
+        .collect();
+    assert_eq!(scopes, [Some("mcp.read".to_string()), None]);
+    assert_eq!(setup.stored().await, pair("a2", "r2"));
 }
 
 #[tokio::test]
