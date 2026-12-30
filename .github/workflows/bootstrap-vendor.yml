@@ -116,8 +116,6 @@ jobs:
         working-directory: source
         run: |
           set -euo pipefail
-          cargo fmt --all
-          cargo fmt --all --check
           cargo metadata --locked --format-version 1 >/dev/null
       - name: Run full workspace tests
         working-directory: source
