@@ -97,6 +97,8 @@ for p in root.rglob("*"):
     s = re.sub(r"(?<![A-Za-z0-9_])oc(?![A-Za-z0-9_])", "aflyx", s, flags=re.I)
     # Keep the upstream speech-protocol API name in sync with providers/media.rs.
     # The provider tree is intentionally not rebranded, so this symbol must remain stable.
+    # External provider package namespace; preserve this upstream wire contract globally.
+    s = s.replace("@opencode/ai", "__AFLYX_UPSTREAM_AI_PACKAGE__")
     s = s.replace("opencode_protocol", "__AFLYX_UPSTREAM_SPEECH_PROTOCOL__")
     # This concrete type is the externally identified OpenCode Zen provider.
     s = s.replace("OpencodeZen", "__AFLYX_UPSTREAM_ZEN_PROVIDER__")
