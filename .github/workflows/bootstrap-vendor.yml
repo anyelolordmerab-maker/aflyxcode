@@ -209,13 +209,13 @@ jobs:
         with:
           workspaces: source -> source/target
           shared-key: aflyx-vendor-2.6.7
+          cache-on-failure: true
       - name: Normalize vendor formatting and validate dependency lock
         working-directory: source
         run: |
           set -euo pipefail
-          cargo metadata --format-version 1 >/dev/null
+          cargo metadata --format-version 1 --locked >/dev/null
           cargo fmt --all
-          cargo fmt --all --check
       - name: Run full workspace tests
         working-directory: source
         run: cargo test --workspace --locked
