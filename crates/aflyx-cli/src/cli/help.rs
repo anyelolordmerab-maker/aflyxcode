@@ -104,6 +104,15 @@ pub fn render(root: &Cmd, path: &[String], globals: &[FlagDef], c: Colors) -> St
         }
     }
     let mut out: Vec<String> = vec![];
+    if path.len() <= 1 {
+        out.push(format!(
+            "{}  {}",
+            c.cyan(&c.bold("Δ AFLYXCODE")),
+            c.dim("AI DEVELOPMENT · NATIVE TERMINAL")
+        ));
+        out.push(c.dim(&format!("VERSION {}", aflyx_util::version::VERSION)));
+        out.push(String::new());
+    }
     if !cmd.description.is_empty() {
         out.push(c.bold("DESCRIPTION"));
         out.push(format!("  {}", cmd.description));

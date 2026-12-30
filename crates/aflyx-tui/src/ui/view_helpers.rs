@@ -8,6 +8,7 @@ use ratatui::style::{Modifier, Style};
 pub const BRAND_INTRO_MS: u64 = 1600;
 /// Wordmark tipográfico: marca limpia y legible incluso en terminales estrechos.
 pub const BRAND_COMPACT: &str = "Δ AFLYXCODE";
+pub const BRAND_TAGLINE: &str = "AI DEVELOPMENT · NATIVE TERMINAL";
 
 // `go` de salida (animación del diálogo de salida) — se conserva como arte separado.
 pub const GO_LEFT: [&str; 4] = ["    ", "█▀▀▀", "█_^█", "▀▀▀▀"];
@@ -89,14 +90,24 @@ pub fn logo_at(t: &Theme, w: u16, h: u16, age_ms: Option<u64>) -> Vec<SLine> {
     } else {
         "Δ"
     };
-    vec![SLine::new(compact_segs(text, t, age))]
+    let mut lines = vec![SLine::new(compact_segs(text, t, age))];
+    if w >= 42 {
+        lines.push(SLine::new(vec![Seg::new(
+            BRAND_TAGLINE,
+            Style::default().fg(t.text.muted.tui()),
+        )]));
+    }
+    lines
 }
 
 fn ansi_brand() -> String {
     let reset = "\x1b[0m";
     let accent = "\x1b[1m\x1b[36m";
     let bold = "\x1b[1m";
-    format!("  {accent}Δ{reset}{bold} AFLYXCODE{reset}")
+    let dim = "\x1b[90m";
+    format!(
+        "  {accent}Δ{reset}{bold} AFLYXCODE{reset}\n  {dim}{BRAND_TAGLINE}{reset}"
+    )
 }
 
 pub fn session_epilogue(title: &str, session_id: &str) -> String {
