@@ -101,7 +101,7 @@ jobs:
               print("\n".join(failures))
               sys.exit(1)
           print("Vendor rebrand audit passed: internal crate refs resolved; legacy identifiers confined to provider integrations and legal attribution.")
-          P
+          PY
       - name: Install pinned Rust toolchain
         uses: dtolnay/rust-toolchain@1.99.0
         with:
