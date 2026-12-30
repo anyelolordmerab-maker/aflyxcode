@@ -84,10 +84,10 @@ fi
 mkdir -p "$WORKSPACE/.aflyx"
 printf '%s\n' '{"version":1,"profile":"workspace","maxRuntimeSeconds":15,"maxOutputBytes":4096,"minimalEnvironment":true,"allowNetwork":false,"allowCommands":["sh"],"allowedTermuxCommands":[],"envAllowlist":[],"protectPolicyFiles":true,"limits":{}}' > "$WORKSPACE/.aflyx/policy.json"
 set +e
-timeout -k 3s 20s "$BIN" sandbox exec --workspace "$WORKSPACE" -- sh -c 'printf shell-output-ok; exit 7' > "$RESULTS/sandbox-allowed-shell.txt" 2>&1
+timeout -k 3s 20s "$BIN" sandbox exec --workspace "$WORKSPACE" -- sh -c 'pwd; printf shell-output-ok > "$1"; exit 7' sh "$WORKSPACE/shell-output.txt" > "$RESULTS/sandbox-allowed-shell.txt" 2>&1
 shell_status=$?
 set -e
-if [ "$shell_status" -ne 7 ] || ! grep -q 'shell-output-ok' "$RESULTS/sandbox-allowed-shell.txt"; then
+if [ "$shell_status" -ne 7 ] || ! grep -Fxq "$WORKSPACE" "$RESULTS/sandbox-allowed-shell.txt" || ! grep -q 'shell-output-ok' "$WORKSPACE/shell-output.txt"; then
   echo "allowlisted shell failed to preserve output/exit status (got $shell_status)" >&2
   cat "$RESULTS/sandbox-allowed-shell.txt" >&2
   exit 1
@@ -123,7 +123,7 @@ run sessions session list --standalone --format json
   echo "MEMORY_ADD_SEARCH_LIST=PASS"
   echo "TASK_CREATE_LIST_CLAIM_COMPLETE_GET=PASS"
   echo "SHELL_DEFAULT_DENY=PASS"
-  echo "SHELL_ALLOWLIST_OUTPUT_EXIT_CODE=PASS exit=$shell_status"
+  echo "SHELL_ALLOWLIST_WORKSPACE_STDOUT_EXIT=PASS exit=$shell_status"
   echo "STRICT_ISOLATION=$strict_result"
   echo "DATABASE_PATH=$DB_PATH"
 } | tee "$RESULTS/functional-summary.txt"
