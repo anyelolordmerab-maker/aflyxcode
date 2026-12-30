@@ -112,7 +112,7 @@ fn describe_client(client_id: &str) -> String {
     let source = if client_id == BUNDLED_CLIENT_ID {
         "bundled default"
     } else if client_id == LEGACY_CLIENT_ID {
-        "opencode-gitlab-auth application"
+        "AflyxCode GitLab auth application"
     } else {
         "from GITLAB_OAUTH_CLIENT_ID"
     };

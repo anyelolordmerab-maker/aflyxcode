@@ -49,10 +49,10 @@ pub fn aisdk(value: &str) -> String {
     }
 }
 
-/// `Provider.packageName`: strip `aisdk:`, migrate the legacy `@opencode-ai/ai/` scope.
+/// `Provider.packageName`: strip `aisdk:`, migrate the legacy `@aflyx-ai/ai/` scope.
 pub fn package_name(value: &str) -> String {
-    if value.starts_with("@opencode-ai/ai/") {
-        return value.replacen("@opencode-ai/", "@opencode/", 1);
+    if value.starts_with("@aflyx-ai/ai/") {
+        return value.replacen("@aflyx-ai/", "@opencode/", 1);
     }
     if !value.starts_with(AISDK_PREFIX) {
         return value.to_string();
@@ -230,7 +230,7 @@ pub const CATALOG_PACKAGES: &[&str] = &[
     "@aflyx/ai/providers/openai-compatible/decisions",
     "@aflyx/ai/providers/openai-compatible/embeddings",
     "@aflyx/ai/providers/openai-compatible-responses",
-    "@aflyx/ai/providers/opencode/decisions",
+    "@aflyx/ai/providers/zen/decisions",
     "@aflyx/ai/providers/openrouter",
     "@aflyx/ai/providers/openrouter/decisions",
     "@aflyx/ai/providers/openrouter/images",

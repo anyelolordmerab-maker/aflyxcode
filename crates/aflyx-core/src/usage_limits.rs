@@ -342,7 +342,5 @@ async fn read_go(
         Ok(Some(json!({"rolling": field("rolling")?, "weekly": field("weekly")?, "monthly": field("monthly")?})))
     }
     .await;
-    result.map_err(|e: String| {
-        UnavailableError::new(format!("Go usage is unavailable: {e}"))
-    })
+    result.map_err(|e: String| UnavailableError::new(format!("Go usage is unavailable: {e}")))
 }

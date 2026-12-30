@@ -89,7 +89,7 @@ fn slug_key(id: &str) -> String {
     format!("artifact-slug:{id}")
 }
 
-/// The plugin storage of `opencode.provider.aflyx`.
+/// The plugin storage of `aflyx.provider.aflyx`.
 fn storage_key(key: &str) -> String {
     format!(
         "{}{key}",

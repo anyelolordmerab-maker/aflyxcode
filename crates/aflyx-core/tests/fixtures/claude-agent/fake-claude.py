@@ -342,7 +342,7 @@ def tools(calls):
         if i > 0:
             hook("PreToolUse", tid, name, tool_input)
         mcp_id += 1
-        answer = ask({"subtype": "mcp_message", "server_name": "opencode", "message": {
+        answer = ask({"subtype": "mcp_message", "server_name": "aflyx", "message": {
             "method": "tools/call", "params": {"name": name[len("mcp__opencode__"):], "arguments": tool_input,
                                                "_meta": {"claudecode/toolUseId": tid, "progressToken": mcp_id}},
             "jsonrpc": "2.0", "id": mcp_id}})

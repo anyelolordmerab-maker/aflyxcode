@@ -62,7 +62,7 @@ pub fn authorize_url(issuer: &str, redirect: &str, pkce: &Pkce, state: &str) -> 
             ("id_token_add_organizations", "true"),
             ("codex_cli_simplified_flow", "true"),
             ("state", state),
-            ("originator", "opencode"),
+            ("originator", "AflyxCode"),
         ])
     )
 }

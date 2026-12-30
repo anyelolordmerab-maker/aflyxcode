@@ -97,7 +97,7 @@ fn env(names: &[&str]) -> Method {
 
 /// Data registrations of the provider and web-search plugins, in plugin order. Idempotent.
 pub fn register(integrations: &Integrations, environment: &Environment) {
-    // opencode.provider.amazon.bedrock (amazon-bedrock.ts:48-83)
+    // aflyx.provider.amazon.bedrock (amazon-bedrock.ts:48-83)
     let profiles = aws_profiles(environment);
     integrations.register_method("amazon-bedrock", env(&["AWS_BEARER_TOKEN_BEDROCK"]));
     integrations.register_method("amazon-bedrock", key(Some("Bedrock API key"), None));
@@ -126,7 +126,7 @@ pub fn register(integrations: &Integrations, environment: &Environment) {
         },
     );
 
-    // opencode.provider.azure (azure.ts:139-188)
+    // aflyx.provider.azure (azure.ts:139-188)
     let azure_resource = azure_resource_configured(environment);
     integrations.register_method(
         "azure",
@@ -151,7 +151,7 @@ pub fn register(integrations: &Integrations, environment: &Environment) {
         integrations.register_method("azure", azure_cli_method(azure_resource));
     }
 
-    // opencode.provider.cloudflare.ai.gateway (cloudflare-ai-gateway.ts:29-48)
+    // aflyx.provider.cloudflare.ai.gateway (cloudflare-ai-gateway.ts:29-48)
     let gateway = "cloudflare-ai-gateway";
     let mut fields = vec![];
     if !environment
@@ -197,7 +197,7 @@ pub fn register(integrations: &Integrations, environment: &Environment) {
         ),
     );
 
-    // opencode.provider.cloudflare.workers.ai (cloudflare-workers-ai.ts:13-38)
+    // aflyx.provider.cloudflare.workers.ai (cloudflare-workers-ai.ts:13-38)
     let workers = "cloudflare-workers-ai";
     let account = environment
         .setting_str(workers, "accountId")
@@ -226,16 +226,16 @@ pub fn register(integrations: &Integrations, environment: &Environment) {
     );
     integrations.register_method(workers, key(Some("API key"), workers_form));
 
-    // opencode.provider.databricks (databricks.ts:7-10)
+    // aflyx.provider.databricks (databricks.ts:7-10)
     integrations.register_method("databricks", env(&["DATABRICKS_TOKEN"]));
 
-    // opencode.provider.github.copilot (github-copilot.ts:254-261): no API key method. models.dev lists
+    // aflyx.provider.github.copilot (github-copilot.ts:254-261): no API key method. models.dev lists
     // GITHUB_TOKEN, which git and Actions usually set without Copilot access. GitHub's Copilot CLI reads a
     // dedicated token from COPILOT_GITHUB_TOKEN first.
     integrations.remove_method("github-copilot", &key(None, None));
     integrations.register_method("github-copilot", env(&["COPILOT_GITHUB_TOKEN"]));
 
-    // opencode.provider.google.vertex (google-vertex.ts:116-160)
+    // aflyx.provider.google.vertex (google-vertex.ts:116-160)
     let (projects, locations) = vertex_choices(environment);
     let mut project = json!({
         "key": "project",
@@ -289,14 +289,14 @@ pub fn register(integrations: &Integrations, environment: &Environment) {
         },
     );
 
-    // opencode.provider.neon (neon.ts:7-10)
+    // aflyx.provider.neon (neon.ts:7-10)
     integrations.register_method("neon", env(&["NEON_AI_GATEWAY_TOKEN"]));
 
-    // opencode.provider.aflyx (aflyx.ts:248-254)
+    // aflyx.provider.aflyx (aflyx.ts:248-254)
     integrations.update("opencode", |r| r.name = "AflyxCode".into());
     integrations.register_method("opencode", key(Some("API key (service account)"), None));
 
-    // opencode.provider.snowflake.cortex (snowflake-cortex.ts:82-91)
+    // aflyx.provider.snowflake.cortex (snowflake-cortex.ts:82-91)
     integrations.register_method(
         "snowflake-cortex",
         key(
@@ -315,7 +315,7 @@ pub fn register(integrations: &Integrations, environment: &Environment) {
         env(&["SNOWFLAKE_CORTEX_TOKEN", "SNOWFLAKE_CORTEX_PAT"]),
     );
 
-    // opencode.provider.xai (xai.ts:91-97)
+    // aflyx.provider.xai (xai.ts:91-97)
     integrations.update("xai", |r| r.name = "xAI".into());
     integrations.register_method("xai", key(Some("Manually enter API Key"), None));
 
@@ -376,7 +376,7 @@ pub const AZURE_RESOURCE_PATTERN: &str = "^[a-zA-Z0-9][a-zA-Z0-9-]*$";
 pub struct OAuthDeps {
     pub ctx: FlowContext,
     pub env: EnvSource,
-    /// Plugin storage of `opencode.provider.chatgpt` (agent host id, expired clients).
+    /// Plugin storage of `aflyx.provider.chatgpt` (agent host id, expired clients).
     pub chatgpt_storage: Arc<dyn KvStore>,
     /// The metadata (client and account email) of the active ChatGPT token-sharing credential.
     pub chatgpt_client_id: SavedClientId,
@@ -386,28 +386,28 @@ pub struct OAuthDeps {
 /// after the first [`register`], so OAuth slots follow `key`/`env`.
 pub fn register_oauth(integrations: &Integrations, deps: OAuthDeps) {
     let ctx = deps.ctx;
-    // opencode.provider.chatgpt (chatgpt.ts:233-237)
+    // aflyx.provider.chatgpt (chatgpt.ts:233-237)
     integrations.register_oauth(Arc::new(ChatGptTokenSharing::new(
         ctx.clone(),
         deps.chatgpt_storage,
         deps.chatgpt_client_id,
     )));
-    // opencode.provider.digitalocean (digitalocean.ts:155-157)
+    // aflyx.provider.digitalocean (digitalocean.ts:155-157)
     integrations.register_oauth(Arc::new(DigitalOceanImplicit::default()));
-    // opencode.provider.github.copilot (github-copilot.ts:214)
+    // aflyx.provider.github.copilot (github-copilot.ts:214)
     integrations.register_oauth(Arc::new(CopilotDevice::new(ctx.clone())));
-    // opencode.provider.gitlab (gitlab.ts:125-140)
+    // aflyx.provider.gitlab (gitlab.ts:125-140)
     integrations.register_oauth(Arc::new(GitLabPkce::new(ctx.clone(), deps.env.clone())));
-    // opencode.provider.aflyx (aflyx.ts:252)
+    // aflyx.provider.aflyx (aflyx.ts:252)
     integrations.register_oauth(Arc::new(ConsoleDevice::new(ctx.clone())));
-    // opencode.provider.snowflake.cortex (snowflake-cortex.ts:92-100)
+    // aflyx.provider.snowflake.cortex (snowflake-cortex.ts:92-100)
     integrations.register_oauth(Arc::new(SnowflakeBrowser::new(ctx.clone(), deps.env)));
-    // opencode.provider.openai (openai.ts:251-254)
+    // aflyx.provider.openai (openai.ts:251-254)
     integrations.register_oauth(Arc::new(CodexBrowser::new(ctx.clone())));
     integrations.register_oauth(Arc::new(CodexDevice::new(ctx.clone())));
-    // opencode.provider.poe (poe.ts:28-32)
+    // aflyx.provider.poe (poe.ts:28-32)
     integrations.register_oauth(Arc::new(PoeBrowser::new(ctx.clone())));
-    // opencode.provider.xai (xai.ts:95)
+    // aflyx.provider.xai (xai.ts:95)
     integrations.register_oauth(Arc::new(XaiDevice::new(ctx)));
 }
 

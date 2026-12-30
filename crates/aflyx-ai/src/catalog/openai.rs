@@ -18,12 +18,12 @@ use serde_json::{Value, json};
 
 pub const PROVIDER_ID: &str = "openai";
 pub const INTEGRATION_ID: &str = "openai";
-/// `opencode.provider.openai` (Codex sign-in, output limit).
-pub const OPENAI_PLUGIN_ID: &str = "opencode.provider.openai";
-/// `opencode.provider.chatgpt` (ChatGPT token sharing).
-pub const CHATGPT_PLUGIN_ID: &str = "opencode.provider.chatgpt";
-/// `opencode.provider.openai-context-caps`.
-pub const CONTEXT_CAPS_PLUGIN_ID: &str = "opencode.provider.openai-context-caps";
+/// `aflyx.provider.openai` (Codex sign-in, output limit).
+pub const OPENAI_PLUGIN_ID: &str = "aflyx.provider.openai";
+/// `aflyx.provider.chatgpt` (ChatGPT token sharing).
+pub const CHATGPT_PLUGIN_ID: &str = "aflyx.provider.chatgpt";
+/// `aflyx.provider.openai-context-caps`.
+pub const CONTEXT_CAPS_PLUGIN_ID: &str = "aflyx.provider.openai-context-caps";
 
 pub const CODEX_BASE_URL: &str = codex::CODEX_BASE_URL;
 /// Token sharing's base URL (`resource`).
@@ -358,7 +358,7 @@ impl CatalogPlugin for OpenAi {
             }
             provider.settings = overlay(current, patch);
             let mut headers = HeaderMap::new();
-            headers.insert("originator".into(), "opencode".into());
+            headers.insert("originator".into(), "AflyxCode".into());
             headers.insert(
                 "x-codex-beta-features".into(),
                 "remote_compaction_v2".into(),
@@ -530,7 +530,7 @@ pub fn codex_model_request(
     let next = base_url
         .filter(|u| openai_origin(u))
         .map(|_| CODEX_BASE_URL.to_string());
-    headers.insert("originator".into(), "opencode".into());
+    headers.insert("originator".into(), "AflyxCode".into());
     // ChatGPT routes its prompt cache on this header, so children share the parent's.
     headers.insert("session-id".into(), affinity.into());
     next

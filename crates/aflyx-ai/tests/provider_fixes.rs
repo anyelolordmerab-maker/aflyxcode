@@ -102,7 +102,7 @@ async fn sends_store_only_to_openai_and_azure_unless_compatibility_opts_in() {
     let azure = package(
         "azure/chat",
         "gpt-4o-mini",
-        json!({"baseURL": "https://opencode-test.openai.azure.com/openai/", "apiKey": "test"}),
+        json!({"baseURL": "https://aflyx-test.openai.azure.com/openai/", "apiKey": "test"}),
     );
     assert_eq!(
         compile_body(&LLMRequest::new(azure).prompt("Hello"))

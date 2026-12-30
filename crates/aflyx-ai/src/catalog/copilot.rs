@@ -1,5 +1,5 @@
 //! GitHub Copilot catalog data: the live `/models` list (`packages/core/src/github-copilot/models.ts`)
-//! and the provider/model transforms of the `opencode.provider.github.copilot` plugin
+//! and the provider/model transforms of the `aflyx.provider.github.copilot` plugin
 //! (`packages/core/src/plugin/provider/github-copilot.ts`).
 //!
 //! Every Copilot model runs on a native package (`routeFor`): Anthropic Messages at `<base>/v1`, OpenAI-compatible
@@ -494,7 +494,7 @@ pub struct State {
     pub connection: Option<String>,
 }
 
-/// The provider and model transforms of `opencode.provider.github.copilot`.
+/// The provider and model transforms of `aflyx.provider.github.copilot`.
 pub struct GithubCopilot {
     pub state: State,
     /// The endpoint saved with the active OAuth login (`copilotBaseURL(metadata)`). It serves requests until the

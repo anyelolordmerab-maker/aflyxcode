@@ -140,7 +140,7 @@ impl OAuthMethod for XaiDevice {
             &[
                 ("client_id", CLIENT_ID),
                 ("scope", SCOPE),
-                ("referrer", "opencode"),
+                ("referrer", "AflyxCode"),
             ],
         ))
         .await?;

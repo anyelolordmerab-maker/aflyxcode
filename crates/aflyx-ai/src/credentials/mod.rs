@@ -253,7 +253,7 @@ pub fn now_ms() -> u64 {
 
 /// `App.useragent(app)`: `opencode/<channel>/<version>/<name>`.
 pub fn user_agent(channel: &str, version: &str, name: &str) -> String {
-    format!("opencode/{channel}/{version}/{name}")
+    format!("aflyxcode/{channel}/{version}/{name}")
 }
 
 /// Reads one environment variable. Injectable so tests never mutate the process environment.

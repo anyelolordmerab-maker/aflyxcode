@@ -36,9 +36,9 @@ impl Kind {
 
     pub fn plugin_id(self) -> &'static str {
         match self {
-            Kind::LmStudio => "opencode.provider.lmstudio",
-            Kind::Ollama => "opencode.provider.ollama",
-            Kind::Vllm => "opencode.provider.vllm",
+            Kind::LmStudio => "aflyx.provider.lmstudio",
+            Kind::Ollama => "aflyx.provider.ollama",
+            Kind::Vllm => "aflyx.provider.vllm",
         }
     }
 

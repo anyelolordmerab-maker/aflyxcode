@@ -16,7 +16,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use tokio_util::sync::{CancellationToken, DropGuard};
 
-const UA: &str = "opencode/test/1.0.0/cli";
+const UA: &str = "aflyxcode/test/1.0.0/cli";
 
 fn ctx() -> FlowContext {
     FlowContext::with_client(reqwest::Client::builder().no_proxy().build().unwrap(), UA)

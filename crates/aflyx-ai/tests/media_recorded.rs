@@ -370,7 +370,7 @@ async fn zai_images() {
             r.prompt = "A simple flat red circle centered on a plain white background.".into();
             r.aspect = Some("1:1".into());
             r.provider_options = Some(object(
-                json!({ "quality": "standard", "userID": "opencode-image-test" }),
+                json!({ "quality": "standard", "userID": "aflyx-image-test" }),
             ));
         },
     )
@@ -677,8 +677,8 @@ async fn system_one_decisions() {
             "/v1",
         ),
         (
-            "opencode-decision",
-            "opencode/decisions",
+            "aflyx-decision",
+            "zen/decisions",
             "jev-1.13-free",
             "/inference/systemone/v1",
         ),

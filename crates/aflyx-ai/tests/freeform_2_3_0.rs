@@ -736,7 +736,7 @@ fn upstream() -> Option<(std::path::PathBuf, String)> {
     ) else {
         return None;
     };
-    let ai = std::path::PathBuf::from(scratch).join("src/opencode-2.4.3/packages/ai");
+    let ai = std::path::PathBuf::from(scratch).join("src/vendor-2.4.3/packages/ai");
     ai.join("src/protocols/openai-freeform.ts")
         .is_file()
         .then_some((ai, bun))

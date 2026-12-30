@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 fn upstream_core() -> Option<(PathBuf, PathBuf)> {
     let scratch = std::env::var("AFLYX_SCRATCH").ok()?;
     let bun = PathBuf::from(std::env::var("AFLYX_BUN_PATH").ok()?);
-    let core = PathBuf::from(scratch).join("src/opencode-2.4.6/packages/core/src");
+    let core = PathBuf::from(scratch).join("src/vendor-2.4.6/packages/core/src");
     (core.join("models-dev.ts").is_file() && bun.is_file()).then_some((core, bun))
 }
 

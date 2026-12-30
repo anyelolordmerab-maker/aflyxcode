@@ -1853,7 +1853,7 @@ impl Default for ModelsDevOptions {
             file: None,
             fetch: true,
             snapshot: true,
-            user_agent: "opencode/unknown/unknown/opencode".into(),
+            user_agent: "aflyxcode/unknown/unknown/aflyxcode".into(),
             version: "unknown".into(),
         }
     }
@@ -1894,7 +1894,7 @@ impl ModelsDevOptions {
 
 /// `App.useragent`.
 pub fn user_agent(channel: &str, version: &str, name: &str) -> String {
-    format!("opencode/{channel}/{version}/{name}")
+    format!("aflyxcode/{channel}/{version}/{name}")
 }
 
 /// Fetch / populate failure.

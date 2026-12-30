@@ -273,10 +273,12 @@ async fn closing_auth_reuses_the_last_token_and_refuses_a_late_refresh() {
     auth.close();
     assert_eq!(auth.token().await.unwrap().as_deref(), Some("a1"));
     let error = auth.on_unauthorized(&HeaderMap::new()).await.unwrap_err();
-    assert!(matches!(error, aflyx_mcp::McpError::Unauthorized(_)), "{error:?}");
+    assert!(
+        matches!(error, aflyx_mcp::McpError::Unauthorized(_)),
+        "{error:?}"
+    );
     assert!(refresh_tokens(&server).is_empty());
 }
-
 
 fn pair(a: &str, b: &str) -> Option<(String, String)> {
     Some((a.to_string(), b.to_string()))
@@ -546,7 +548,13 @@ async fn retries_invalid_scope_once_without_sending_scope() {
         _ => status(404),
     }))
     .await;
-    let setup = Setup::new(&server.url("/mcp"), None, json!({"scope": "mcp.read"}), None).await;
+    let setup = Setup::new(
+        &server.url("/mcp"),
+        None,
+        json!({"scope": "mcp.read"}),
+        None,
+    )
+    .await;
     let provider = setup.provider().await;
     provider.token().await.unwrap();
     provider.on_unauthorized(&HeaderMap::new()).await.unwrap();

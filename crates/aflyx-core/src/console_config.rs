@@ -28,7 +28,7 @@ use std::time::Duration;
 /// The integration of the AflyxCode workspace sign-in.
 pub const INTEGRATION_ID: &str = "opencode";
 /// The built-in plugin that loads it.
-pub const PLUGIN_ID: &str = "opencode.provider.aflyx";
+pub const PLUGIN_ID: &str = "aflyx.provider.aflyx";
 /// The Console web search provider id.
 pub const WEBSEARCH_ID: &str = "opencode";
 /// How often a signed-in location checks the Console config again (`pollInterval`), before [`POLL_JITTER`].

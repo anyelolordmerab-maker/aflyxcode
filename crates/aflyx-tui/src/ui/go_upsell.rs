@@ -120,8 +120,7 @@ pub fn render(
             .map(|r| format!(" Resets at {r}."))
             .unwrap_or_default()
     );
-    let second =
-        "Go gives you reliable access to the best open-source models for $10/month.";
+    let second = "Go gives you reliable access to the best open-source models for $10/month.";
     // A wrapped row keeps the space it broke at (it takes the text background too).
     let wrap_rows = |s: &str| -> Vec<String> {
         let rows: Vec<String> = wrap(&[Seg::new(s, Style::default())], inner.max(1), Wrap::Word)

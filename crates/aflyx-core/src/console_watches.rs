@@ -1592,7 +1592,7 @@ pub fn tools(location: &str) -> Option<(Namespace, Vec<Arc<dyn Tool>>)> {
     ))
 }
 
-/// Whether a tool is one of the `console_watch` tools (plugin `opencode.provider.aflyx`).
+/// Whether a tool is one of the `console_watch` tools (plugin `aflyx.provider.aflyx`).
 pub fn is_watch_tool(tool: &dyn Tool) -> bool {
     tool.options().namespace.as_deref() == Some(NAMESPACE)
 }
@@ -1840,7 +1840,7 @@ impl Tool for WatchTool {
 
 // ---- the server's host --------------------------------------------------------------------------
 
-/// The watches' host on an [`crate::app::App`]: its sessions, the plugin storage of `opencode.provider.aflyx`
+/// The watches' host on an [`crate::app::App`]: its sessions, the plugin storage of `aflyx.provider.aflyx`
 /// and the system clock.
 pub struct AppHost {
     app: std::sync::Weak<crate::app::App>,

@@ -665,7 +665,7 @@ pub fn decision_model(
             "https://api.typesafe.ai/v1",
             "TYPESAFE_API_KEY",
         ),
-        "opencode/decisions" => typesafe_like(
+        "zen/decisions" => typesafe_like(
             model_id,
             &mut s,
             "opencode",

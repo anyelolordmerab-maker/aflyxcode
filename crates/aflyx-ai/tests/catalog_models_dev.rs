@@ -909,7 +909,7 @@ async fn refresh_force_fetches_and_updates_cache() {
     );
     assert_eq!(http.calls().len(), 1);
     assert!(http.calls()[0].url.contains(CATALOG_PATH));
-    assert!(http.calls()[0].user_agent.ends_with("/opencode"));
+    assert!(http.calls()[0].user_agent.ends_with("/aflyxcode"));
 }
 
 #[tokio::test]

@@ -131,10 +131,10 @@ async fn replaces_characters_providers_reject_in_replayed_names_of_undeclared_to
     req.tools = vec![tool("weather.get", "Weather")];
     req.messages = messages(json!([
         {"role": "assistant", "content": [
-            {"type": "tool-call", "id": "call_1", "name": "opencode.session.search", "input": {}},
+            {"type": "tool-call", "id": "call_1", "name": "aflyx.session.search", "input": {}},
             {"type": "tool-call", "id": "call_2", "name": "weather.get", "input": {}}
         ]},
-        {"role": "tool", "content": [{"type": "tool-result", "id": "call_1", "name": "opencode.session.search", "result": {"type": "error", "value": "unknown tool"}}]},
+        {"role": "tool", "content": [{"type": "tool-result", "id": "call_1", "name": "aflyx.session.search", "result": {"type": "error", "value": "unknown tool"}}]},
         {"role": "tool", "content": [{"type": "tool-result", "id": "call_2", "name": "weather.get", "result": {"type": "text", "value": "sunny"}}]}
     ]));
     let body = compile_body(&req).await.unwrap();

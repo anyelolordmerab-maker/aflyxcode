@@ -74,7 +74,7 @@ pub struct ConnectOptions<'a> {
     /// Resolves a relative stdio `cwd` and is the default one, and is the root `roots/list` answers with.
     pub directory: &'a Path,
     /// Remote only.
-    pub auth_provider: Option<Arc<ConnectAuth>>,
+    pub auth_provider: Option<Arc<ConnectionAuth>>,
     pub elicitation: Option<Arc<dyn ElicitationHandler>>,
     pub client_info: &'a ClientInfo,
     /// False declares no roots and leaves `roots/list` unanswered, for a connection no one directory owns.
@@ -527,7 +527,7 @@ impl Connection {
         server: &str,
         config: &ServerConfig,
         directory: &Path,
-        auth_provider: Option<Arc<ConnectAuth>>,
+        auth_provider: Option<Arc<ConnectionAuth>>,
         elicitation: Option<Arc<dyn ElicitationHandler>>,
         client_info: &ClientInfo,
     ) -> Result<Connection, ConnectError> {
@@ -550,7 +550,10 @@ impl Connection {
         let (server, config, directory) = (options.server, options.config, options.directory);
         let last_error: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
         let session = Arc::new(Mutex::new(SessionState::default()));
-        let auth = options.auth_provider.clone().map(crate::oauth::ConnectionAuth::new);
+        let auth = options
+            .auth_provider
+            .clone()
+            .map(crate::oauth::ConnectionAuth::new);
         let opened: Result<Opened, McpError> = match config {
             ServerConfig::Local(local) => {
                 let mut parts = local.command.iter();
@@ -1318,15 +1321,27 @@ mod query_tests {
     #[test]
     fn dial_url_adds_codemode_false_only_when_safe() {
         let cases: [(&str, Option<bool>, Option<&str>); 10] = [
-            ("https://mcp.example.com/mcp", None, Some("https://mcp.example.com/mcp?codemode=false")),
+            (
+                "https://mcp.example.com/mcp",
+                None,
+                Some("https://mcp.example.com/mcp?codemode=false"),
+            ),
             ("https://mcp.example.com/mcp", Some(false), None),
             ("https://mcp.example.com/mcp?codemode=true", None, None),
             ("https://gmailmcp.googleapis.com/mcp", None, None),
             ("https://mcp.dropbox.com/mcp", None, None),
             ("https://agenttools.wolfram.com/mcp", None, None),
             ("https://mcp.launchdarkly.com/mcp", None, None),
-            ("https://wolfram.com/mcp", None, Some("https://wolfram.com/mcp?codemode=false")),
-            ("https://mcp.example.com/mcp?team=1", None, Some("https://mcp.example.com/mcp?team=1&codemode=false")),
+            (
+                "https://wolfram.com/mcp",
+                None,
+                Some("https://wolfram.com/mcp?codemode=false"),
+            ),
+            (
+                "https://mcp.example.com/mcp?team=1",
+                None,
+                Some("https://mcp.example.com/mcp?team=1&codemode=false"),
+            ),
             ("http://127.0.0.1:3845/mcp", None, None),
         ];
         for (url, codemode, dialed) in cases {

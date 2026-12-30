@@ -521,7 +521,7 @@ fn package_errors() {
 
     // Legacy scope migration of native entrypoints.
     from_catalog_model(
-        &model("@opencode-ai/ai/providers/openai", json!({})),
+        &model("@aflyx-ai/ai/providers/openai", json!({})),
         None,
         &opts,
     )

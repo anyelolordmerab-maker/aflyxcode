@@ -672,7 +672,7 @@ async fn bedrock_service_tier_guardrail_output_and_metadata() {
             "serviceTier": "priority",
             "guardrail": {"identifier": "abc123", "version": "1", "trace": "enabled", "streamProcessingMode": "async"},
             "outputFormat": {"type": "json_schema", "name": "answer", "schema": {"type": "object", "properties": {"product": {"type": "integer"}}}},
-            "requestMetadata": {"suite": "opencode-ai"},
+            "requestMetadata": {"suite": "aflyx-ai"},
         }),
     ))
     .await;
@@ -685,7 +685,7 @@ async fn bedrock_service_tier_guardrail_output_and_metadata() {
             "serviceTier": {"type": "priority"},
             "guardrailConfig": {"guardrailIdentifier": "abc123", "guardrailVersion": "1", "trace": "enabled", "streamProcessingMode": "async"},
             "outputConfig": {"textFormat": {"type": "json_schema", "structure": {"jsonSchema": {"schema": "{\"type\":\"object\",\"properties\":{\"product\":{\"type\":\"integer\"}}}", "name": "answer"}}}},
-            "requestMetadata": {"suite": "opencode-ai"},
+            "requestMetadata": {"suite": "aflyx-ai"},
         })
     );
 }
@@ -697,14 +697,14 @@ async fn bedrock_options_recordings() {
         (
             "sends-claude-effort-with-adaptive-thinking-service-tier-and-request-metadata",
             "us.anthropic.claude-sonnet-4-6",
-            json!({"effort": "high", "thinking": {"type": "adaptive", "display": "summarized"}, "serviceTier": "default", "requestMetadata": {"suite": "opencode-ai"}}),
+            json!({"effort": "high", "thinking": {"type": "adaptive", "display": "summarized"}, "serviceTier": "default", "requestMetadata": {"suite": "aflyx-ai"}}),
             "How many primes are below 60? Reply with the number only.",
             4000.0,
         ),
         (
             "sends-gpt-oss-reasoning-effort-with-the-priority-tier",
             "openai.gpt-oss-120b-1:0",
-            json!({"effort": "low", "serviceTier": "priority", "requestMetadata": {"suite": "opencode-ai"}}),
+            json!({"effort": "low", "serviceTier": "priority", "requestMetadata": {"suite": "aflyx-ai"}}),
             "What is 17*23? Reply with the number only.",
             1000.0,
         ),
@@ -977,7 +977,7 @@ fn recordings_decode_like_upstream() {
     ) else {
         return;
     };
-    let ai = std::path::PathBuf::from(scratch).join("src/opencode-2.2.2/packages/ai");
+    let ai = std::path::PathBuf::from(scratch).join("src/vendor-2.2.2/packages/ai");
     if !ai.join("src/providers/openrouter/responses.ts").is_file() {
         return;
     }
@@ -1185,7 +1185,7 @@ async fn request_bodies_match_upstream() {
     ) else {
         return;
     };
-    let ai = std::path::PathBuf::from(scratch).join("src/opencode-2.2.2/packages/ai");
+    let ai = std::path::PathBuf::from(scratch).join("src/vendor-2.2.2/packages/ai");
     if !ai.join("src/providers/openrouter/responses.ts").is_file() {
         return;
     }
@@ -1249,7 +1249,7 @@ async fn request_bodies_match_upstream() {
                 "serviceTier": "priority",
                 "guardrail": {"identifier": "abc123", "version": "1", "trace": "enabled", "streamProcessingMode": "async"},
                 "outputFormat": {"type": "json_schema", "description": "d", "name": "answer", "schema": {"type": "object"}},
-                "requestMetadata": {"suite": "opencode-ai"},
+                "requestMetadata": {"suite": "aflyx-ai"},
                 "body": {"additionalModelRequestFields": {"output_config": {"effort": "max"}}, "serviceTier": {"type": "flex"}},
             }),
         ),

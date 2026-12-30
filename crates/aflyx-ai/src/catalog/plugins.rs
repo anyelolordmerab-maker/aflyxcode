@@ -9,7 +9,7 @@ use std::collections::HashSet;
 
 const OPENAI_COMPATIBLE: &str = "@aflyx/ai/providers/openai-compatible";
 const REFERER: (&str, &str) = ("HTTP-Referer", "https://opencode.ai/");
-const TITLE: (&str, &str) = ("X-Title", "opencode");
+const TITLE: (&str, &str) = ("X-Title", "AflyxCode");
 
 /// `{...headers, ...extra}` (plain object spread: exact key match, later wins).
 fn spread(headers: Option<&HeaderMap>, extra: &[(&str, &str)]) -> HeaderMap {
@@ -35,7 +35,7 @@ pub fn attribution_headers(
     if package == "@aflyx/ai/providers/cerebras" {
         result = Some(spread(
             current(&result).as_ref(),
-            &[("X-Cerebras-3rd-Party-Integration", "opencode")],
+            &[("X-Cerebras-3rd-Party-Integration", "AflyxCode")],
         ));
     }
     if package == OPENAI_COMPATIBLE && base_url == Some("https://api.kilo.ai/api/gateway") {
@@ -48,7 +48,7 @@ pub fn attribution_headers(
     {
         result = Some(spread(
             current(&result).as_ref(),
-            &[REFERER, TITLE, ("X-Source", "opencode")],
+            &[REFERER, TITLE, ("X-Source", "AflyxCode")],
         ));
     }
     if package == OPENAI_COMPATIBLE && base_url == Some("https://integrate.api.nvidia.com/v1") {
@@ -232,7 +232,7 @@ pub struct ZenProvider {
     pub connected: bool,
 }
 
-const OPENCODE_PROVIDER: &str = "opencode";
+const ZEN_PROVIDER: &str = "opencode";
 
 /// `AFLYX_DISABLE_FREE_MODELS=1|true` hides zero-cost AflyxCode models and keeps the keyless
 /// `AflyxCode` provider from turning itself on.
@@ -243,14 +243,14 @@ pub fn free_models_disabled() -> bool {
 
 impl CatalogPlugin for ZenProvider {
     fn providers(&mut self, editor: &mut ProviderEditor) {
-        let Some(record) = editor.get(OPENCODE_PROVIDER) else {
+        let Some(record) = editor.get(ZEN_PROVIDER) else {
             return;
         };
         let has_key = self.connected || record.provider.setting("apiKey").is_some_and(truthy);
         if has_key || free_models_disabled() {
             return;
         }
-        editor.update(OPENCODE_PROVIDER, |provider| {
+        editor.update(ZEN_PROVIDER, |provider| {
             provider.activation = super::types::Activation::Enabled;
             let mut settings = provider.settings.clone().unwrap_or_default();
             settings.insert("apiKey".into(), serde_json::Value::String("public".into()));
@@ -259,7 +259,7 @@ impl CatalogPlugin for ZenProvider {
     }
 
     fn models(&mut self, editor: &mut ModelEditor<'_>) {
-        let Some(record) = editor.provider(OPENCODE_PROVIDER) else {
+        let Some(record) = editor.provider(ZEN_PROVIDER) else {
             return;
         };
         let real_key = record
@@ -269,7 +269,7 @@ impl CatalogPlugin for ZenProvider {
         if self.connected || real_key {
             return;
         }
-        for (pid, mid) in editor.list(Some(OPENCODE_PROVIDER)) {
+        for (pid, mid) in editor.list(Some(ZEN_PROVIDER)) {
             let paid = editor
                 .get(&pid, &mid)
                 .is_some_and(|m| m.cost.iter().any(|c| c.input > 0.0));

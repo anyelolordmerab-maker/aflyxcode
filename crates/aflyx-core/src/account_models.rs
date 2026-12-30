@@ -33,7 +33,7 @@ pub const CHATGPT_RESOURCE: &str = aflyx_ai::credentials::flows::chatgpt::RESOUR
 pub const OPENROUTER_BASE_URL: &str = "https://openrouter.ai/api/v1";
 const OPENROUTER_REFERER: [(&str, &str); 2] = [
     ("HTTP-Referer", "https://opencode.ai/"),
-    ("X-Title", "opencode"),
+    ("X-Title", "AflyxCode"),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

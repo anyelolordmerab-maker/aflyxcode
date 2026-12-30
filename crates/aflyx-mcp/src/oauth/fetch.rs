@@ -451,7 +451,10 @@ mod tests {
             get("https://mcp.example.com/.well-known/oauth-protected-resource/mcp")
                 .header("accept", "application/json"),
         );
-        assert_eq!(header(&own, "cf-access-client-id").as_deref(), Some("secret-id"));
+        assert_eq!(
+            header(&own, "cf-access-client-id").as_deref(),
+            Some("secret-id")
+        );
         assert_eq!(header(&own, "accept").as_deref(), Some("application/json"));
         assert_eq!(
             own.headers

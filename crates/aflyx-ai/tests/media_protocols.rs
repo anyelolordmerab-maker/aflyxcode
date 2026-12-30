@@ -764,9 +764,9 @@ async fn sends_a_lone_input_object_and_maps_boolean_choices_back() {
     })
     .await;
     let model = decision_model(
-        "opencode/decisions",
+        "zen/decisions",
         "jev-1.13",
-        json!({ "apiKey": "opencode-key", "baseURL": format!("{}/v1", server.base) }),
+        json!({ "apiKey": "aflyx-key", "baseURL": format!("{}/v1", server.base) }),
     );
     let question = object(
         json!({ "name": "greeting", "type": "choice", "instructions": "Is this a greeting?", "choices": [{ "value": true }, { "value": false }] }),
@@ -795,7 +795,7 @@ async fn sends_a_lone_input_object_and_maps_boolean_choices_back() {
     );
     let sent = only(server.requests());
     assert_eq!(sent.path, "/v1/systemone");
-    assert_eq!(sent.header("authorization"), Some("Bearer opencode-key"));
+    assert_eq!(sent.header("authorization"), Some("Bearer aflyx-key"));
     assert_eq!(
         sent.json(),
         json!({ "model": "jev-1.13", "state": { "ticket": "hello" }, "questions": { "greeting": { "type": "choice", "instructions": "Is this a greeting?", "criteria": { "true": "", "false": "" } } } })
