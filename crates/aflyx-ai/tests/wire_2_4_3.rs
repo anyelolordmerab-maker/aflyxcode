@@ -1,4 +1,4 @@
-//! Ports of the protocol tests opencode 2.4.3 added (packages/ai/test): Z.AI finish reasons (#66643, #66646),
+//! Ports of the protocol tests AflyxCode 2.4.3 added (packages/ai/test): Z.AI finish reasons (#66643, #66646),
 //! Google Interactions annotation deltas (#67146) and Muse commentary replayed after a tool call (#65774).
 
 use aflyx_ai::protocols::google_interactions as gi;

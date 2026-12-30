@@ -1,4 +1,4 @@
-//! The OpenCode Go offer shown when the free limit is hit (`src/component/dialog-go-upsell.tsx`):
+//! The Go offer shown when the free limit is hit (`src/component/dialog-go-upsell.tsx`):
 //! "Free limit reached", the reset time, the animated GO art behind the text, and
 //! `don't show again` / `dismiss` / `subscribe`.
 
@@ -121,7 +121,7 @@ pub fn render(
             .unwrap_or_default()
     );
     let second =
-        "OpenCode Go gives you reliable access to the best open-source models for $10/month.";
+        "Go gives you reliable access to the best open-source models for $10/month.";
     // A wrapped row keeps the space it broke at (it takes the text background too).
     let wrap_rows = |s: &str| -> Vec<String> {
         let rows: Vec<String> = wrap(&[Seg::new(s, Style::default())], inner.max(1), Wrap::Word)

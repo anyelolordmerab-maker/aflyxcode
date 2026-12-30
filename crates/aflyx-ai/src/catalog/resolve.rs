@@ -560,7 +560,7 @@ impl ResolvedModel {
 /// Providers whose request bodies are gzipped by default on an opencode.ai host (`gzipProviders`).
 const GZIP_PROVIDERS: &[&str] = &["opencode", "opencode-go"];
 
-/// `isOpencodeHost`: an `https:` URL on `opencode.ai` or one of its subdomains.
+/// `isProviderHost`: an `https:` URL on `opencode.ai` or one of its subdomains.
 fn is_opencode_host(value: Option<&str>) -> bool {
     let Some(url) = value.and_then(|v| url::Url::parse(v).ok()) else {
         return false;
@@ -572,7 +572,7 @@ fn is_opencode_host(value: Option<&str>) -> bool {
     host == "opencode.ai" || host.ends_with(".opencode.ai")
 }
 
-/// `defaultEncoding`: a configured `encoding` wins; otherwise requests to OpenCode endpoints are gzipped unless
+/// `defaultEncoding`: a configured `encoding` wins; otherwise requests to AflyxCode endpoints are gzipped unless
 /// `AFLYX_DISABLE_GZIP` is `1` or `true`.
 fn default_encoding(
     resolved: &ModelInfo,

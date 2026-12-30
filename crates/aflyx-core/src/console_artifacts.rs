@@ -1,5 +1,5 @@
 //! The `console` artifact provider (`packages/core/src/plugin/provider/aflyx-artifacts.ts`, 2.4.5, #63929):
-//! while a location's Console config says the member may share artifacts (`x-opencode-artifacts`), OpenCode Console
+//! while a location's Console config says the member may share artifacts (`x-opencode-artifacts`), AflyxCode workspace
 //! is the location's default artifact provider. Publishing uploads only the files Console doesn't store yet
 //! (`/api/artifacts/prepare`, then `PUT /api/artifacts/blobs/<sha256>`), then publishes them under the artifact's
 //! slug (`PUT /api/artifacts/<slug>`), which comes from the title once (`artifact-slug:<id>` in the plugin's

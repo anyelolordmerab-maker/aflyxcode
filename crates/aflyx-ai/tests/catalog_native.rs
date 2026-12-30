@@ -433,7 +433,7 @@ fn maps_openrouter_settings() {
     let out = map(
         "@openrouter/ai-sdk-provider",
         json!({
-            "appName": "OpenCode",
+            "appName": "AflyxCode",
             "appUrl": "https://opencode.ai",
             "headers": {"x-openrouter-title": "Configured", "x-provider-api-keys": "Configured BYOK"},
             "api_keys": {"anthropic": "provider-key"},

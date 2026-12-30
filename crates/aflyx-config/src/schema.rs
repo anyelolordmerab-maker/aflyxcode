@@ -1913,7 +1913,7 @@ pub struct Experimental {
     /// Flag: experimental artifacts backed by pluggable providers.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub artifacts: Option<bool>,
-    /// Flag: OpenCode Console watches (`aflyx_core::console_watches`).
+    /// Flag: AflyxCode workspace watches (`aflyx_core::console_watches`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub console_watches: Option<bool>,
     /// Flag: the full Code Mode work in progress.
@@ -2363,7 +2363,7 @@ pub struct Patch {
 // ---------------------------------------------------------------------------------------------
 
 /// The integration connection that delivered a config document (`ConfigIntegration.Document`), such as the
-/// OpenCode Console's workspace config. Its providers authenticate with, and only exist for, that connection,
+/// AflyxCode workspace's workspace config. Its providers authenticate with, and only exist for, that connection,
 /// and its policies are those of the organization behind it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct IntegrationSource {

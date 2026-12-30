@@ -445,7 +445,7 @@ fn attribution_headers_per_plugin() {
             Some("https://integrate.api.nvidia.com/v1"),
             &[("Existing", "value")]
         )),
-        r#"{"Existing":"value","HTTP-Referer":"https://opencode.ai/","X-Title":"opencode","X-BILLING-INVOKE-ORIGIN":"OpenCode"}"#
+        r#"{"Existing":"value","HTTP-Referer":"https://opencode.ai/","X-Title":"opencode","X-BILLING-INVOKE-ORIGIN":"AflyxCode"}"#
     );
     assert_eq!(
         headers_of(&provider(

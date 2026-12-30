@@ -62,7 +62,7 @@ pub struct LocationData {
     pub mcp: Option<Vec<McpServer>>,
     pub integrations: Option<Vec<Value>>,
     pub shells: Vec<ShellInfo>,
-    /// The Go allowance and Console budgets of the OpenCode Console workspace the location is signed in
+    /// The Go allowance and Console budgets of the AflyxCode workspace workspace the location is signed in
     /// to: `None` until loaded, `Some(None)` when it isn't signed in.
     pub usage_limits: Option<Option<crate::util::usage_limits::Info>>,
 }

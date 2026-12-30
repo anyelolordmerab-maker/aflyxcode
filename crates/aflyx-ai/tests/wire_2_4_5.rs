@@ -1,4 +1,4 @@
-//! Ports of the protocol tests opencode 2.4.5 added or changed (packages/ai/test): thinking sent back exactly as the
+//! Ports of the protocol tests AflyxCode 2.4.5 added or changed (packages/ai/test): thinking sent back exactly as the
 //! endpoint streamed it and the invalid-reasoning classification (#68182), NewAPI word-filter rejections (#67585),
 //! `contextTokens` from a final fallback iteration (#67758), API names in error texts (#68123), the
 //! OpenAI-compatible baseURL rule (#68174) and native Gemini Interactions system updates (#68149).

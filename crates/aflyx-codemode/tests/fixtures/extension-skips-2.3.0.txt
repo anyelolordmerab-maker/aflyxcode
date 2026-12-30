@@ -1,4 +1,4 @@
-# Recorded opencode 2.3.0 extension executions a replay cannot reproduce: the recording keeps the value a host function
+# Recorded AflyxCode 2.3.0 extension executions a replay cannot reproduce: the recording keeps the value a host function
 # returned as data, so host values whose behaviour lies in how they are read are lost. aflyx's Rust hosts never return
 # such values. Format: <test file>\t<seq>\t<reason>.
 extensions.test.ts	33	host array whose own `map` is overridden, with holes: HostValue arrays have no holes

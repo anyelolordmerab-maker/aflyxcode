@@ -1,4 +1,4 @@
-//! OpenCode Console usage limits (`component/usage.tsx`, `feature-plugins/sidebar/limit.tsx`): the
+//! AflyxCode workspace usage limits (`component/usage.tsx`, `feature-plugins/sidebar/limit.tsx`): the
 //! location's limits (`useUsageLimits`), `/usage` and its per-model view, the prompt's limit label, the
 //! sidebar block, the once-per-process warnings and the model picker's `Usage` action. The limits load
 //! lazily: the first reader (`/usage`, the model picker, or a Console-served model in the prompt) loads
@@ -300,7 +300,7 @@ impl App {
                     for (window, title) in ul::GO_WINDOWS {
                         let meter = go.meter(window);
                         let mut o = Opt::new(title, format!("{GO_PREFIX}{window}"));
-                        o.category = Some("OpenCode Go".into());
+                        o.category = Some("Go".into());
                         o.description =
                             Some(format!("resets {}", ul::format_reset(meter.resets_at)));
                         o.footer = Some(format!("{}% used", meter.percent.round() as i64));

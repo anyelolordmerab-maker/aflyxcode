@@ -16,8 +16,8 @@ Scenario keys (all optional):
               of steps:
                 {"text": "..."}                         a streamed text reply
                 {"thinking": "..."}                     a streamed thinking block (in the same reply as a following text)
-                {"tools": [{"name": "read", "input": {...}}]}  one reply calling OpenCode tools through the MCP server
-                {"bash": {...}}                         a reply calling a tool OpenCode did not offer (Claude's own)
+                {"tools": [{"name": "read", "input": {...}}]}  one reply calling AflyxCode tools through the MCP server
+                {"bash": {...}}                         a reply calling a tool AflyxCode did not offer (Claude's own)
                 {"hold": true}                          wait until interrupted
                 {"result": {...}}                       the result (fields override the default success)
                 {"assistant_error": "billing_error", "text": "..."}  a synthetic API error message

@@ -1955,7 +1955,7 @@ impl Plugins {
         if !self.builtin_enabled(&location.key, "aflyx.skill") {
             builtin.clear();
         }
-        // The OpenCode Console plugin (a provider plugin, after `aflyx.skill`) adds the workspace's skills.
+        // The AflyxCode workspace plugin (a provider plugin, after `aflyx.skill`) adds the workspace's skills.
         if self.builtin_enabled(&location.key, crate::console_config::PLUGIN_ID) {
             for item in crate::console_config::skills(&location.key) {
                 let mut skill = item.skill;

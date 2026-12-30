@@ -1,4 +1,4 @@
-# Recorded opencode 2.3.1 extension executions a replay cannot reproduce. Format: <test file>\t<seq>\t<reason>.
+# Recorded AflyxCode 2.3.1 extension executions a replay cannot reproduce. Format: <test file>\t<seq>\t<reason>.
 extensions.test.ts	42	host array whose own `map` is overridden, with holes: HostValue arrays have no holes (2.3.0 corpus seq 33)
 extensions.test.ts	44	host array of length 2^32 - 1: recorded only up to the encoding budget (2.3.0 corpus seq 35)
 extensions.test.ts	46	a Proxy over an ArrayBuffer: recorded as a plain ArrayBuffer (2.3.0 corpus seq 37)

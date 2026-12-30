@@ -98,7 +98,7 @@ impl Location {
         let directory =
             aflyx_util::fs::canonicalize(directory).unwrap_or_else(|_| directory.to_path_buf());
         let project = project::resolve_and_persist(bus, &directory).await?;
-        // The OpenCode Console's workspace config, when the location is signed in (`Config.integration`).
+        // The AflyxCode workspace's workspace config, when the location is signed in (`Config.integration`).
         let mut loader = aflyx_config::load::Loader::new(
             global,
             directory.clone(),

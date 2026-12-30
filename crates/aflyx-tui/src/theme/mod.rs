@@ -67,7 +67,7 @@ pub const CLASSIC_THEME: &str = "aflyx-classic";
 
 pub const DEFAULT_THEME: &str = "aflyx";
 
-/// Nombres legados de la TUI propia `<tema>-dark`/`<tema>-light` y `opencode*`.
+/// Nombres legados de la TUI propia `<tema>-dark`/`<tema>-light` y `AflyxCode*`.
 fn split_legacy_mode(name: &str) -> Option<(&str, Mode)> {
     let (base, mode) = name
         .strip_suffix("-dark")

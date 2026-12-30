@@ -1,4 +1,4 @@
-//! opencode 2.4.6 (packages/ai): Responses replays send every `function_call` and `custom_tool_call` input item with
+//! AflyxCode 2.4.6 (packages/ai): Responses replays send every `function_call` and `custom_tool_call` input item with
 //! `status: "completed"` (#68992). The tool-loop recordings upstream re-recorded for it (copied into
 //! `tests/fixtures`) are replayed here request by request: each request aflyx compiles must equal the recorded body
 //! byte for byte, the replayed calls with their `status` included.

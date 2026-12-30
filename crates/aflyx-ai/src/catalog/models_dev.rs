@@ -95,11 +95,11 @@ pub fn body_digest(text: &str) -> String {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Decoding: only the fields opencode reads are decoded. Unknown keys are ignored, and a model that
+// Decoding: only the fields AflyxCode reads are decoded. Unknown keys are ignored, and a model that
 // doesn't match is skipped rather than failing the whole catalog.
 // ---------------------------------------------------------------------------------------------
 
-/// The model types opencode keeps (`TYPES`). Only chat models are offered for sessions; the others
+/// The model types AflyxCode keeps (`TYPES`). Only chat models are offered for sessions; the others
 /// are listed by type, realtime ones that answer in speech also as voice models.
 pub const TYPES: &[&str] = &[
     "chat",
@@ -117,7 +117,7 @@ pub const TYPES: &[&str] = &[
 /// sign-in's plugin to read (`OPENAI_SUBSCRIPTIONS`).
 pub const OPENAI_SUBSCRIPTIONS: &[&str] = &["openai-codex", "openai-chatgpt"];
 
-/// `catalogPath`: the experimental v2 API, limited to the model types opencode keeps, with the hidden OpenAI
+/// `catalogPath`: the experimental v2 API, limited to the model types AflyxCode keeps, with the hidden OpenAI
 /// subscription lists included.
 pub const CATALOG_PATH: &str = "/experimental/v2.0/api.json?type=chat,decision,image,video,realtime,embedding,transcription&include=openai-codex,openai-chatgpt";
 
@@ -202,7 +202,7 @@ fn d_opt_record<'a>(value: Option<&'a Value>, path: &str) -> Decoded<Option<&'a 
     value.map(|v| d_record(Some(v), path)).transpose()
 }
 
-/// A cache write price: one price, or prices keyed by TTL (opencode keeps the first).
+/// A cache write price: one price, or prices keyed by TTL (AflyxCode keeps the first).
 #[derive(Debug, Clone)]
 enum CacheWrite {
     Price(f64),
@@ -672,7 +672,7 @@ fn truthy(value: &Option<String>) -> bool {
 
 /// `route(providerID, model)`: a chat model uses its `recommended_api` when that API is usable (2.4.5; never on
 /// `google-vertex`, whose Gemini models stay on generate-content), else its first API with a package. Other types
-/// (image, decision…) only run through the opencode entrypoint for their type (`providers/<P>/images`) that this
+/// (image, decision…) only run through the AflyxCode entrypoint for their type (`providers/<P>/images`) that this
 /// build can load, and are skipped without one. A realtime model keeps its first API with no package, and a
 /// transcription model its `transcriptions` API's protocol entrypoint.
 fn route(provider_id: &str, model: &SourceModel, unknown: &mut IndexSet<String>) -> Option<Route> {
@@ -882,7 +882,7 @@ fn context_size(when: &Object) -> Option<f64> {
     context_bound(when.get("context"))
 }
 
-/// `perTokenText(source)`: both text prices, when both are set and per token; otherwise opencode can't price the
+/// `perTokenText(source)`: both text prices, when both are set and per token; otherwise AflyxCode can't price the
 /// model.
 fn per_token_text(input: Option<&SourceCost>) -> Option<(&SourceInput, &SourceOutput)> {
     let per_token = |unit: &Option<String>| unit.as_deref().is_none_or(|u| u == "token");
@@ -892,7 +892,7 @@ fn per_token_text(input: Option<&SourceCost>) -> Option<(&SourceInput, &SourceOu
 }
 
 /// `cost(input)`: only per-token text prices are kept: per-image, per-second and similar prices have no
-/// place in opencode's cost yet. Context overrides become tiers; other conditions (service tier, time of
+/// place in AflyxCode's cost yet. Context overrides become tiers; other conditions (service tier, time of
 /// day…) are left out.
 fn cost(input: Option<&SourceCost>) -> Vec<Cost> {
     let Some((text_input, text_output)) = per_token_text(input) else {
@@ -961,7 +961,7 @@ fn factor_at(factor: &Factor, path: &[&str]) -> f64 {
     match node {
         None => 1.0,
         Some(Factor::Num(n)) => *n,
-        // A cache write factor is keyed by TTL; opencode keeps the first one.
+        // A cache write factor is keyed by TTL; AflyxCode keeps the first one.
         Some(Factor::Map(entries)) => match entries.first() {
             Some((_, Factor::Num(n))) => *n,
             _ => 1.0,
@@ -1139,7 +1139,7 @@ fn decode_date(value: &Value) -> Option<DateRange> {
     })
 }
 
-/// v2 lists exact MIME types; opencode's capabilities use the broad kind.
+/// v2 lists exact MIME types; AflyxCode's capabilities use the broad kind.
 fn modality(value: &str) -> String {
     if value == "application/pdf" {
         return "pdf".into();

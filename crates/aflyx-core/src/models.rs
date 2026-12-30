@@ -1093,7 +1093,7 @@ impl Models {
             release_freed_memory();
             Ok(catalog)
         };
-        // Upstream registers the OpenCode Zen provider plugin among the provider plugins, before the
+        // Upstream registers the Zen provider plugin among the provider plugins, before the
         // configured-provider plugin (core/src/plugin/internal.ts `pre`/`post`).
         let build = |copilot: Option<catalog::copilot::State>| {
             let mut plugins: Vec<Box<dyn catalog::CatalogPlugin + Send>> = vec![
@@ -1135,7 +1135,7 @@ impl Models {
             plugins.push(Box::new(catalog::config::IntegrationProviders {
                 documents: integration_documents.clone(),
             }));
-            plugins.push(Box::new(catalog::plugins::OpencodeZen { connected }));
+            plugins.push(Box::new(catalog::plugins::ZenProvider { connected }));
             // Responses WebSocket transport defaults of the openai/azure/xai provider plugins.
             plugins.push(Box::new(catalog::plugins::ResponsesWebSockets));
             // aflyx.provider.openai (Codex) and aflyx.provider.openai-context-caps.

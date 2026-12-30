@@ -2236,7 +2236,7 @@ impl App {
 
     /// Open the model picker (`DialogModel`). Since 2.2.7 it has no usage action and does not reload the limits.
     /// With `integration` (2.4.3, after connecting one) it lists only the models of that integration's providers,
-    /// such as AflyxCode's workspace models and OpenCode Go, under the integration's name.
+    /// such as AflyxCode's workspace models and Go, under the integration's name.
     pub fn open_model_dialog(&mut self, integration: Option<String>) {
         let priority: Vec<String> = self
             .models

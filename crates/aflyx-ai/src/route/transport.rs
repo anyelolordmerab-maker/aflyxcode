@@ -241,7 +241,7 @@ impl Timeouts {
         Self::from_http(request.http.as_ref())
     }
 
-    /// The limits `RequestExecutor` applies to every request (opencode 2.4.1): the configured ones, else 300 s for
+    /// The limits `RequestExecutor` applies to every request (AflyxCode 2.4.1): the configured ones, else 300 s for
     /// response headers and 900 s between response chunks; the whole-request budget has no default.
     pub fn from_http(http: Option<&crate::types::HttpOptions>) -> Self {
         let total = http

@@ -1,10 +1,10 @@
-//! The OpenCode Console workspace configuration (`packages/core/src/plugin/provider/aflyx.ts` `load`,
+//! The AflyxCode workspace workspace configuration (`packages/core/src/plugin/provider/aflyx.ts` `load`,
 //! `publish`, `fetchConfig`, the web search registration and the polling): while a location is signed in to
-//! OpenCode Console, the Console's `GET /api/v2/config` (providers, remote MCP servers, policies and the web search
+//! AflyxCode workspace, the Console's `GET /api/v2/config` (providers, remote MCP servers, policies and the web search
 //! selection) merges as an integration config document, loaded right after managed policies.
 //!
 //! With a config, the workspace's instructions (`GET /api/v2/instructions`) join the discovered instruction files
-//! as `OpenCode Console instruction <id>`, and its skills (`GET /api/v2/skills`, each downloaded from
+//! as `AflyxCode workspace instruction <id>`, and its skills (`GET /api/v2/skills`, each downloaded from
 //! `/api/v2/skills/<slug>` through the redirects Console answers with) join the skills as `skill://<slug>/SKILL.md`.
 //! Every location signed in to the same workspace shares one fetch of each through the [`SharedCache`], reused for
 //! five minutes (2.4.3; a minute before); each list keeps its last copy through a failure, so a failing list never holds back the config and its
@@ -25,7 +25,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-/// The integration of the OpenCode Console sign-in.
+/// The integration of the AflyxCode workspace sign-in.
 pub const INTEGRATION_ID: &str = "opencode";
 /// The built-in plugin that loads it.
 pub const PLUGIN_ID: &str = "opencode.provider.aflyx";
@@ -81,7 +81,7 @@ pub struct Snapshot {
     pub instructions: Vec<Instruction>,
     /// The workspace's skills (with a config only).
     pub skills: Vec<SkillRef>,
-    /// The active OpenCode Console connection.
+    /// The active AflyxCode workspace connection.
     pub connection: Option<ConnectionInfo>,
     /// The organization behind the connection (`metadata.orgName`).
     pub organization: Option<String>,
@@ -846,7 +846,7 @@ fn organization_name(credential: &CredentialValue) -> Option<String> {
         .map(String::from)
 }
 
-/// `load()`: the active OpenCode Console connection's config, reporting `needs_auth` statuses. A load that fails
+/// `load()`: the active AflyxCode workspace connection's config, reporting `needs_auth` statuses. A load that fails
 /// for the connection already in place keeps its last config: dropping it would lift organization policy while
 /// personal credentials keep working.
 pub async fn load(

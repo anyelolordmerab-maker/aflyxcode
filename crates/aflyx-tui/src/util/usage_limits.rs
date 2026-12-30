@@ -1,11 +1,11 @@
-//! OpenCode Console usage limits (`tui/src/util/usage-limits.ts`): which workspace limits apply to a
+//! AflyxCode workspace usage limits (`tui/src/util/usage-limits.ts`): which workspace limits apply to a
 //! model, how close it is to them, and how limits and refusals read.
 
 use crate::api::types::{ModelInfo, ProviderInfo, SessionError};
 use crate::util::locale;
 use serde::{Deserialize, Serialize};
 
-/// `UsageLimits.Info`: the limits of the OpenCode Console workspace a location is signed in to.
+/// `UsageLimits.Info`: the limits of the AflyxCode workspace workspace a location is signed in to.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Info {
     #[serde(default)]
@@ -16,7 +16,7 @@ pub struct Info {
     pub budgets: Vec<Budget>,
 }
 
-/// `UsageLimits.Meter`: one window of the OpenCode Go allowance.
+/// `UsageLimits.Meter`: one window of the Go allowance.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Meter {
     /// How much of the window's allowance is used (0–100).
@@ -27,7 +27,7 @@ pub struct Meter {
     pub resets_at: f64,
 }
 
-/// `UsageLimits.Go`: the OpenCode Go allowance of a workspace the member subscribes to Go in.
+/// `UsageLimits.Go`: the Go allowance of a workspace the member subscribes to Go in.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Go {
     pub rolling: Meter,
@@ -145,7 +145,7 @@ pub enum Level {
     Reached,
 }
 
-/// OpenCode Console serves the model, so the workspace's limits can apply; OpenCode Go bills its own allowance.
+/// AflyxCode workspace serves the model, so the workspace's limits can apply; Go bills its own allowance.
 pub fn served_by_console(provider: Option<&ProviderInfo>) -> bool {
     provider
         .is_some_and(|p| p.integration_id.as_deref() == Some("opencode") && p.id != "opencode-go")
@@ -275,7 +275,7 @@ fn capture(re: &str, text: &str) -> Option<String> {
         .map(|c| c[1].to_string())
 }
 
-/// When a refused request's limit resets: OpenCode Console names it `resetsAt` in every protocol's error envelope.
+/// When a refused request's limit resets: AflyxCode workspace names it `resetsAt` in every protocol's error envelope.
 pub fn refusal_reset(error: Option<&SessionError>) -> Option<f64> {
     js_date_parse(&capture(r#""resetsAt"\s*:\s*"([^"]+)""#, body(error))?)
 }
@@ -294,7 +294,7 @@ pub fn go_limit_name(error: Option<&SessionError>) -> Option<String> {
     capture(r#""limitName"\s*:\s*"([^"]+)""#, body(error))
 }
 
-/// The OpenCode Console Go page for the workspace a Go usage limit names.
+/// The AflyxCode workspace Go page for the workspace a Go usage limit names.
 pub fn go_limit_link(error: Option<&SessionError>) -> String {
     match capture(
         r#""workspace"\s*:\s*"((?:org|wrk)_[A-Za-z0-9_-]+)""#,

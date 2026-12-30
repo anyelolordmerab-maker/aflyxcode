@@ -274,7 +274,7 @@ impl Client {
             .await?;
         Ok(env.data)
     }
-    /// `experimental.usage.limits`: the OpenCode Console workspace limits, `None` when not signed in.
+    /// `experimental.usage.limits`: the AflyxCode workspace workspace limits, `None` when not signed in.
     pub async fn usage_limits(
         &self,
         dir: Option<&str>,

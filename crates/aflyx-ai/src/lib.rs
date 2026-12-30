@@ -1,4 +1,4 @@
-//! `aflyx-ai`: provider-neutral LLM client for the opencode Rust port (port of `packages/ai` plus the
+//! `aflyx-ai`: provider-neutral LLM client for the AflyxCode Rust port (port of `packages/ai` plus the
 //! provider/catalog/credential parts of `packages/core`). See `README.md`.
 
 pub mod aisdk;

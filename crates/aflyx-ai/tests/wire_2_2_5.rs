@@ -1,4 +1,4 @@
-//! Ports of the protocol tests opencode 2.2.5 changed (packages/ai/test): unsigned and interrupted reasoning is no
+//! Ports of the protocol tests AflyxCode 2.2.5 changed (packages/ai/test): unsigned and interrupted reasoning is no
 //! longer demoted to text (#60498), LiteLLM overflow errors (#60692), Responses `file_url` without `filename`
 //! (#60382), OpenRouter options on the Responses route (#60044) and the xAI in-band compaction text.
 

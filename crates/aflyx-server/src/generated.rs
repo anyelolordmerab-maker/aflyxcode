@@ -21918,7 +21918,7 @@ pub trait Backend: crate::NativeBackend + Send + Sync + 'static {
     }
     /// `GET /api/experimental/usage/limits` — `experimental.usage.limits`: Get usage limits.
     ///
-    /// Return the OpenCode Go allowance and Console budgets of the OpenCode Console workspace the location is signed in to, or null when it isn't signed in.
+    /// Return the Go allowance and Console budgets of the AflyxCode workspace workspace the location is signed in to, or null when it isn't signed in.
     ///
     /// Scope `L`, envelope `Location`.
     async fn experimental_usage_limits(

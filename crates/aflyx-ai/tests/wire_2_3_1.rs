@@ -1,9 +1,9 @@
-//! Reasoning replay on OpenAI Chat routes (opencode 2.3.1, #64243): a model that declares a reasoning field other
+//! Reasoning replay on OpenAI Chat routes (AflyxCode 2.3.1, #64243): a model that declares a reasoning field other
 //! than `reasoning_details` no longer replays earlier turns' `reasoning_details`/`reasoning_opaque`, and a model that
 //! declares `reasoning_details` keeps the structured array instead of having the reasoning text written over it.
 //! Ports of the new packages/ai/test `provider/openai-chat.test.ts` cases.
 //!
-//! With `AFLYX_SCRATCH` (holding the 2.3.1 checkout `src/opencode-2.3.1`) and `AFLYX_BUN_PATH`, replayed request bodies
+//! With `AFLYX_SCRATCH` (holding the 2.3.1 checkout `src/AflyxCode-2.3.1`) and `AFLYX_BUN_PATH`, replayed request bodies
 //! on the OpenAI-compatible routes are also compiled with upstream 2.3.1's own routes and compared.
 
 use aflyx_ai::protocols::openai_chat as oc;

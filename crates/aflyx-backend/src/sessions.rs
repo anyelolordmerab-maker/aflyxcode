@@ -567,7 +567,7 @@ impl Engine {
         // `SessionPrompt.prepare`: `Plugin.awaitActivation`, then the `session.prompt` hook before
         // attachments are materialised.
         self.app.plugins.await_activation(&loc.key).await;
-        // The OpenCode Console plugin's hook: a person's prompt starts the session's watch wake count over.
+        // The AflyxCode workspace plugin's hook: a person's prompt starts the session's watch wake count over.
         aflyx_core::console_watches::prompted(&loc.key, id);
         // The browser plugin's hook: a subagent's session drops the browser grant it copied from its parent.
         if self

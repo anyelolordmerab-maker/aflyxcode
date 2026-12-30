@@ -1,4 +1,4 @@
-//! Ports of the protocol tests opencode 2.2 added (packages/ai/test): video input, Anthropic fast mode, reported
+//! Ports of the protocol tests AflyxCode 2.2 added (packages/ai/test): video input, Anthropic fast mode, reported
 //! costs, Responses reasoning mode/context, xAI top_k, Google Interactions failures, Bedrock Converse options, the
 //! Open Responses routes of OpenRouter, DigitalOcean and Venice, and local file references. Recorded requests are
 //! compared byte for byte with upstream's recordings.

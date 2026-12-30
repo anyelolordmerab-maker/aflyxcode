@@ -1,4 +1,4 @@
-//! Google Interactions response continuation (opencode 2.4.1 #65006, upstream
+//! Google Interactions response continuation (AflyxCode 2.4.1 #65006, upstream
 //! `test/provider/google-interactions.test.ts`, "Google Interactions response continuation"), plus the Interactions
 //! safety settings (#65036) and Office documents (#65037).
 

@@ -413,7 +413,7 @@ fn an_invalid_service_config_is_refused_and_kept_while_status_and_stop_work() {
     assert_eq!(std::fs::read_to_string(&file).unwrap(), raw);
 }
 
-/// `aflyx models` lists the configured provider first, then OpenCode Zen's free models (enabled with the public key,
+/// `aflyx models` lists the configured provider first, then Zen's free models (enabled with the public key,
 /// like upstream).
 fn assert_models(stdout: &str) {
     let lines: Vec<&str> = stdout.lines().collect();

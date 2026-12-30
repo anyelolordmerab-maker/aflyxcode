@@ -753,7 +753,7 @@ impl Provider {
         }
     }
 
-    /// The OpenCode Console plugin's provider (`aflyx-artifacts.ts`), offered with `prompt`.
+    /// The AflyxCode workspace plugin's provider (`aflyx-artifacts.ts`), offered with `prompt`.
     fn console(prompt: String) -> Self {
         Provider {
             id: crate::console_artifacts::PROVIDER_ID.into(),
@@ -1000,7 +1000,7 @@ fn locale_compare(a: &str, b: &str) -> Ordering {
     aflyx_schema::collate::locale_compare(a, b)
 }
 
-/// The providers of location `key`: the local one, the OpenCode Console plugin's `console` provider (the default)
+/// The providers of location `key`: the local one, the AflyxCode workspace plugin's `console` provider (the default)
 /// while the Console offers it, what [`transform`] made of them, then what plugin `artifact` transforms make of
 /// them.
 pub async fn providers(plugins: &crate::plugins::Plugins, key: &str) -> Providers {

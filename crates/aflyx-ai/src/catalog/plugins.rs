@@ -56,7 +56,7 @@ pub fn attribution_headers(
         let origin = existing
             .as_ref()
             .and_then(|h| h.get("X-BILLING-INVOKE-ORIGIN").cloned())
-            .unwrap_or_else(|| "OpenCode".to_string());
+            .unwrap_or_else(|| "AflyxCode".to_string());
         result = Some(spread(
             existing.as_ref(),
             &[REFERER, TITLE, ("X-BILLING-INVOKE-ORIGIN", origin.as_str())],
@@ -223,25 +223,25 @@ impl CatalogPlugin for DataPlugins {
     }
 }
 
-/// The keyless part of the built-in OpenCode Zen provider plugin (`core/src/plugin/provider/opencode.ts`):
-/// without `OPENCODE_API_KEY`, an active `opencode` connection or a configured `apiKey`, the `opencode`
+/// The keyless part of the built-in Zen provider plugin (`core/src/plugin/provider/AflyxCode.ts`):
+/// without `OPENCODE_API_KEY`, an active `AflyxCode` connection or a configured `apiKey`, the `AflyxCode`
 /// provider is enabled with the `"public"` key and every model with a positive input price is disabled,
 /// leaving the free models usable. Runs after models.dev and before configured providers, like upstream.
-pub struct OpencodeZen {
-    /// `OPENCODE_API_KEY` is set or the `opencode` integration has an active connection.
+pub struct ZenProvider {
+    /// `OPENCODE_API_KEY` is set or the `AflyxCode` integration has an active connection.
     pub connected: bool,
 }
 
 const OPENCODE_PROVIDER: &str = "opencode";
 
-/// `AFLYX_DISABLE_FREE_MODELS=1|true` hides zero-cost OpenCode models and keeps the keyless
-/// `opencode` provider from turning itself on.
+/// `AFLYX_DISABLE_FREE_MODELS=1|true` hides zero-cost AflyxCode models and keeps the keyless
+/// `AflyxCode` provider from turning itself on.
 pub fn free_models_disabled() -> bool {
     std::env::var("AFLYX_DISABLE_FREE_MODELS")
         .is_ok_and(|v| matches!(v.to_lowercase().as_str(), "1" | "true"))
 }
 
-impl CatalogPlugin for OpencodeZen {
+impl CatalogPlugin for ZenProvider {
     fn providers(&mut self, editor: &mut ProviderEditor) {
         let Some(record) = editor.get(OPENCODE_PROVIDER) else {
             return;

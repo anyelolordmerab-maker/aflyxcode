@@ -1,5 +1,5 @@
 //! Config documents delivered by integration connections (`packages/core/src/config/integration.ts`), such as the
-//! OpenCode Console's workspace config. Config loads one right after managed policies, so user and project config
+//! AflyxCode workspace's workspace config. Config loads one right after managed policies, so user and project config
 //! override its settings while its policies outrank theirs. Its providers authenticate with, and only exist for,
 //! that connection.
 

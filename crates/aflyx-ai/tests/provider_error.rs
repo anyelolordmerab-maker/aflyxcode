@@ -1,4 +1,4 @@
-//! Ports of the cases opencode 2.2 added to `packages/ai/test/provider-error.test.ts`.
+//! Ports of the cases AflyxCode 2.2 added to `packages/ai/test/provider-error.test.ts`.
 
 use aflyx_ai::error::{
     FailureClassification, HttpContext, ProviderFailure, classify_provider_failure,

@@ -783,7 +783,7 @@ fn resolves_snapshot_models_with_variants() {
     );
 }
 
-// ---- Default gzip for OpenCode endpoints (2.4.3 #67053) ----
+// ---- Default gzip for AflyxCode endpoints (2.4.3 #67053) ----
 
 fn gzip_options(loader: &Arc<FakeLoader>, disable: Option<&'static str>) -> ResolveOptions {
     ResolveOptions {
@@ -814,7 +814,7 @@ fn encoding_of(
         .and_then(|h| h.encoding)
 }
 
-/// "defaults opencode and opencode-go models on https opencode.ai hosts to gzip"
+/// "defaults AflyxCode and opencode-go models on https opencode.ai hosts to gzip"
 #[test]
 fn defaults_opencode_models_on_opencode_hosts_to_gzip() {
     use aflyx_ai::types::RequestEncoding::Gzip;
@@ -834,7 +834,7 @@ fn defaults_opencode_models_on_opencode_hosts_to_gzip() {
     assert_eq!(encoding_of(&go, &options), Some(Gzip));
 }
 
-/// "skips default gzip for non-opencode hosts, variant proxies, and other providers"
+/// "skips default gzip for non-AflyxCode hosts, variant proxies, and other providers"
 #[test]
 fn skips_default_gzip_elsewhere() {
     use aflyx_ai::types::RequestEncoding::Gzip;

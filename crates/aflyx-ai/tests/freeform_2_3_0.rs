@@ -1,11 +1,11 @@
-//! Freeform tool input (opencode 2.3.0, #61703): tools that declare `freeform` go out as OpenAI custom tools on the
+//! Freeform tool input (AflyxCode 2.3.0, #61703): tools that declare `freeform` go out as OpenAI custom tools on the
 //! Responses and Chat routes, custom tool calls stream back as JSON-argument deltas of the tool's one string field,
 //! and past calls replay as the type their tool is declared with now. 2.4.3 sends them only in the formats the model
 //! lists, and takes a tool's other parameters on a first `// @options:` line. Ports of packages/ai/test
 //! `provider/freeform-tools.test.ts` (the `openai-freeform.test.ts` unit cases live in
 //! `src/protocols/openai_freeform.rs`).
 //!
-//! With `AFLYX_SCRATCH` (holding the 2.4.3 checkout `src/opencode-2.4.3`) and `AFLYX_BUN_PATH`, request bodies and
+//! With `AFLYX_SCRATCH` (holding the 2.4.3 checkout `src/AflyxCode-2.4.3`) and `AFLYX_BUN_PATH`, request bodies and
 //! decoded streams are also compared with upstream 2.4.3's own routes.
 
 use aflyx_ai::testing::{compile_body, decode};

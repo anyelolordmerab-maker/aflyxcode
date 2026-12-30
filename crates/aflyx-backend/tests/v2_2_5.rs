@@ -146,7 +146,7 @@ async fn integration_use_withholds_providers_and_web_search_by_account() {
         .map(|p| p["id"].as_str().unwrap().to_string())
         .collect();
     assert_eq!(websearch, ["firecrawl", "parallel", "tavily", "tinyfish"]);
-    // A stored OpenCode official provider credential for org_1 makes `opencode#org_1` the resource of everything it supplies.
+    // A stored AflyxCode official provider credential for org_1 makes `opencode#org_1` the resource of everything it supplies.
     let r = h
         .post(
             "/api/credential",

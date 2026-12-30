@@ -1,9 +1,9 @@
-//! Ports of the protocol tests opencode 2.2.6-2.2.7 changed (packages/ai/test): GitHub Copilot on the native
+//! Ports of the protocol tests AflyxCode 2.2.6-2.2.7 changed (packages/ai/test): GitHub Copilot on the native
 //! OpenAI-compatible routes (`reasoning_opaque`, top-level reasoning tokens, billing in AI credits, named content
 //! filters, Responses item ids), Azure Messages for Foundry Claude, Gemini tool-use prompts and finish codes, Google
 //! Interactions failures, Cohere streams that end early, predicate `criteria` and the transport's system codes.
 //!
-//! With `AFLYX_SCRATCH` (holding the 2.2.7 checkout `src/opencode-2.2.7`) and `AFLYX_BUN_PATH`, the corpus of recorded
+//! With `AFLYX_SCRATCH` (holding the 2.2.7 checkout `src/AflyxCode-2.2.7`) and `AFLYX_BUN_PATH`, the corpus of recorded
 //! responses also decodes with upstream 2.2.7's own routes, and a set of requests compiles with them, for comparison.
 
 #[path = "common/http_mock.rs"]

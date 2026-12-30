@@ -3,7 +3,7 @@
 #
 #   record.sh UPSTREAM CORPUS WORK [OUT]
 #
-# UPSTREAM  an opencode checkout at the tag being tracked (v2.3.1), with `bun install` done (node_modules present)
+# UPSTREAM  an AflyxCode checkout at the tag being tracked (v2.3.1), with `bun install` done (node_modules present)
 # CORPUS    a directory holding the vendored test262 `built-ins/` and `language/` trees (upstream's
 #           `bun run script/sync-test262.ts` output, at the revision in test/test262/manifest.json)
 # WORK      an empty scratch directory for the instrumented package copy and the logs

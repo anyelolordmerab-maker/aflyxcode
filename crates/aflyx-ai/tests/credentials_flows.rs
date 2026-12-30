@@ -286,7 +286,7 @@ fn exact_authorize_urls() {
             "urn:uuid:1",
             None
         ),
-        "https://auth.openai.com/api/accounts/authorize?client_id=dynamic_agent_client&agent_name_hint=OpenCode&ext_agent_host_id=urn%3Auuid%3A1&response_type=code&redirect_uri=http%3A%2F%2F127.0.0.1%3A5555%2Fauth%2Fcallback&scope=openid+profile+email+offline_access+resource.invoke+chatgpt.tokens.use.direct&resource=https%3A%2F%2Fapi.openai.com%2Fv1&state=ST&nonce=NO&code_challenge_method=S256&code_challenge=CHAL"
+        "https://auth.openai.com/api/accounts/authorize?client_id=dynamic_agent_client&agent_name_hint=AflyxCode&ext_agent_host_id=urn%3Auuid%3A1&response_type=code&redirect_uri=http%3A%2F%2F127.0.0.1%3A5555%2Fauth%2Fcallback&scope=openid+profile+email+offline_access+resource.invoke+chatgpt.tokens.use.direct&resource=https%3A%2F%2Fapi.openai.com%2Fv1&state=ST&nonce=NO&code_challenge_method=S256&code_challenge=CHAL"
     );
     assert_eq!(
         flows::chatgpt::authorize_url(
@@ -363,28 +363,28 @@ fn exact_authorize_urls() {
 fn callback_pages() {
     let success = page::success(&page::CallbackPageOptions::provider("ChatGPT"));
     assert!(success.starts_with("<!doctype html>"));
-    assert!(success.contains("<title>Authorization successful · OpenCode</title>"));
-    assert!(success.contains("OpenCode is now connected to ChatGPT."));
+    assert!(success.contains("<title>Authorization successful · AflyxCode</title>"));
+    assert!(success.contains("AflyxCode is now connected to ChatGPT."));
     assert!(success.contains("setTimeout(function(){try{window.close()}catch(e){}},2500)"));
     assert!(success.contains(r#"<pre class="detail" id="aflyx-detail" hidden></pre>"#));
-    assert!(success.contains("--oc-bg: #f8f8f8;"));
+    assert!(success.contains("--aflyx-bg: #f8f8f8;"));
     let error = page::error("bad <code>", &page::CallbackPageOptions::default());
-    assert!(error.contains("<title>Authorization failed · OpenCode</title>"));
+    assert!(error.contains("<title>Authorization failed · AflyxCode</title>"));
     assert!(
-        error.contains("OpenCode couldn&#39;t complete authorization.")
-            || error.contains("OpenCode couldn't complete authorization.")
+        error.contains("AflyxCode couldn&#39;t complete authorization.")
+            || error.contains("AflyxCode couldn't complete authorization.")
     );
     assert!(error.contains(r#"<pre class="detail" id="aflyx-detail">bad &lt;code&gt;</pre>"#));
     // oauth-page.test.ts: "renders a neutral page when sign-in is cancelled" (2.4.5)
     let cancelled = page::cancelled(&page::CallbackPageOptions::provider("Poe"));
     assert!(cancelled.contains("Authorization cancelled"));
-    assert!(cancelled.contains("You didn't connect OpenCode to Poe."));
+    assert!(cancelled.contains("You didn't connect AflyxCode to Poe."));
     assert!(cancelled.contains(r#"data-status="cancelled""#));
     assert!(!cancelled.contains("Authorization failed"));
     assert!(!cancelled.contains("<script>"));
     assert!(
         page::cancelled(&page::CallbackPageOptions::default())
-            .contains("OpenCode wasn't connected.")
+            .contains("AflyxCode wasn't connected.")
     );
     let bootstrap = page::bootstrap("/auth/token", Some("DigitalOcean"));
     assert!(bootstrap.contains("var PROVIDER=\"DigitalOcean\";\nvar TOKEN_URL=new URL(\"/auth/token\",window.location.origin).href;"));
@@ -433,7 +433,7 @@ async fn chatgpt_token_sharing_loopback_flow() {
         "Complete authorization in your browser. This window will close automatically."
     );
     let url = result.url.clone();
-    assert!(url.starts_with(&format!("{}/api/accounts/authorize?client_id=dynamic_agent_client&agent_name_hint=OpenCode&ext_agent_host_id=urn%3Auuid%3A", server.base)));
+    assert!(url.starts_with(&format!("{}/api/accounts/authorize?client_id=dynamic_agent_client&agent_name_hint=AflyxCode&ext_agent_host_id=urn%3Auuid%3A", server.base)));
     assert_eq!(
         keys(&url),
         [
@@ -485,7 +485,7 @@ async fn chatgpt_token_sharing_loopback_flow() {
             .text()
             .await
             .unwrap()
-            .contains("OpenCode is now connected to ChatGPT.")
+            .contains("AflyxCode is now connected to ChatGPT.")
     );
     let value = finish.await.unwrap().unwrap();
     assert_eq!(value.method_id, "chatgpt-token-sharing");
@@ -543,7 +543,7 @@ async fn chatgpt_token_sharing_loopback_flow() {
         .await
         .unwrap();
     assert_eq!(param(&adding.url, "client_id"), "dynamic_agent_client");
-    assert_eq!(param(&adding.url, "agent_name_hint"), "OpenCode");
+    assert_eq!(param(&adding.url, "agent_name_hint"), "AflyxCode");
     assert_eq!(param(&adding.url, "ext_agent_host_id"), host_id);
     assert!(!keys(&adding.url).contains(&"login_hint".to_string()));
     scope.cancel();
@@ -1089,7 +1089,7 @@ async fn console_device_flow_and_refresh() {
             .await
             .unwrap_err()
             .message,
-        "Invalid OpenCode server URL: expected HTTP(S)"
+        "Invalid AflyxCode server URL: expected HTTP(S)"
     );
 }
 
@@ -1237,7 +1237,7 @@ async fn gitlab_pkce_flow() {
             .text()
             .await
             .unwrap()
-            .contains("OpenCode is now connected to GitLab.")
+            .contains("AflyxCode is now connected to GitLab.")
     );
     let value = finish.await.unwrap().unwrap();
     assert_eq!(value.method_id, "pkce");

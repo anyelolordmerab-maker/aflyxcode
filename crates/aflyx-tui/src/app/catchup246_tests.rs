@@ -1,5 +1,5 @@
 //! The 2.4.6 catch-up of the terminal UI: slash autocomplete listing each command once (#68880), `prompt.hints`
-//! (#68395), the OpenCode Go allowance in `/usage` (#68413) and `provider.go-access` handled like a Go limit
+//! (#68395), the Go allowance in `/usage` (#68413) and `provider.go-access` handled like a Go limit
 //! (#68522). History and stash writes (#63056) are tested in `state`.
 
 use super::tests::{app, app_with, render, session};
@@ -222,7 +222,7 @@ fn go_app(with_go: bool) -> App {
     let loc = a.store.location_mut("/work/proj");
     loc.providers = Some(vec![ProviderInfo {
         id: "opencode-go".into(),
-        name: "OpenCode Go".into(),
+        name: "Go".into(),
         integration_id: Some("aflyx".into()),
         ..Default::default()
     }]);
@@ -267,7 +267,7 @@ fn usage_lists_the_go_allowance_above_the_console_limits() {
     let lines = render(&mut a, 110, 30);
     let joined = lines.join("\n");
     assert!(contains(&lines, "Workspace: Acme"), "{joined}");
-    assert!(contains(&lines, "OpenCode Go"), "{joined}");
+    assert!(contains(&lines, "Go"), "{joined}");
     let row = |title: &str| {
         lines
             .iter()
@@ -370,7 +370,7 @@ fn go_access_failures_skip_the_failed_toast() {
     let sid = session(&mut a);
     let ev = |t: &str| Event {
         kind: "session.execution.failed".into(),
-        data: json!({ "sessionID": sid, "error": { "type": t, "message": "OpenCode Go has ended." } }),
+        data: json!({ "sessionID": sid, "error": { "type": t, "message": "Go has ended." } }),
         ..Default::default()
     };
     for kind in [
@@ -401,13 +401,13 @@ fn go_access_restores_the_prompt_without_the_go_offer() {
         let msgs: Vec<Message> = serde_json::from_value(json!([
             {"id":"msg_1","type":"user","text":"hello there","time":{"created":1000}},
             {"id":"msg_2","type":"assistant","agent":"build","model":{"id":"glm-5-go","providerID":"opencode-go"},
-             "time":{"created":1100,"completed":1200},"finish":"error","error":{"type":kind,"message":"OpenCode Go has ended."},"content":[]}
+             "time":{"created":1100,"completed":1200},"finish":"error","error":{"type":kind,"message":"Go has ended."},"content":[]}
         ]))
         .unwrap();
         a.store.messages.insert(sid.clone(), msgs);
         a.on_event(Event {
             kind: "session.step.failed".into(),
-            data: json!({ "sessionID": sid, "assistantMessageID": "msg_2", "error": { "type": kind, "message": "OpenCode Go has ended." } }),
+            data: json!({ "sessionID": sid, "assistantMessageID": "msg_2", "error": { "type": kind, "message": "Go has ended." } }),
             ..Default::default()
         });
         assert_eq!(a.editor.text, "hello there", "{kind}");

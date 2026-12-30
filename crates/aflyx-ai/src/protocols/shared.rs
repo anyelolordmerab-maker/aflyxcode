@@ -86,7 +86,7 @@ pub fn sum_tokens(values: &[Option<u64>]) -> Option<u64> {
 }
 
 /// `ProviderShared.reportedBilling(usage)`: the USD `cost` an endpoint reports beside its token usage
-/// (OpenRouter, LiteLLM, OpenCode Zen). A malformed or negative amount reads as absent.
+/// (OpenRouter, LiteLLM, Zen). A malformed or negative amount reads as absent.
 pub fn reported_cost(usage: &Value) -> Option<f64> {
     usage
         .get("cost")

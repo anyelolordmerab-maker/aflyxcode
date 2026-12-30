@@ -934,7 +934,7 @@ pub enum Body {
     Export(ExportOptions),
     /// Free-form lines in the shared layout.
     Text(Box<TextDialog>),
-    /// The OpenCode Go offer (`DialogGoUpsell`).
+    /// The Go offer (`DialogGoUpsell`).
     GoUpsell(Box<super::go_upsell::GoUpsell>),
     /// A string form field with options and a typed answer (`StringChoiceField`).
     Choice(Box<super::choice::ChoiceField>),

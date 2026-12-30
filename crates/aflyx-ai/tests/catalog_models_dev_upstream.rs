@@ -1,5 +1,5 @@
 //! Cross-checks aflyx's models.dev normalization against upstream's `ModelsDev.decodeSnapshot`, run with
-//! Bun on the upstream checkout. Needs `AFLYX_SCRATCH` (with `src/opencode-2.4.6`, dependencies installed)
+//! Bun on the upstream checkout. Needs `AFLYX_SCRATCH` (with `src/AflyxCode-2.4.6`, dependencies installed)
 //! and `AFLYX_BUN_PATH`; skipped otherwise.
 
 #![recursion_limit = "256"]

@@ -1,10 +1,10 @@
 //! Catalog changes from upstream 2.1 (`packages/core/test/{variant,aisdk-native,catalog,model-free}.test.ts`
 //! and `config/provider.test.ts`): native entrypoints and aliases, models.dev v2 reasoning, provider
-//! compatibility, configured model edits, and the free OpenCode model defaults.
+//! compatibility, configured model edits, and the free AflyxCode model defaults.
 
 use aflyx_ai::catalog::config::{ConfigProviders, ConfigReasoning, ConfigReasoningBudget};
 use aflyx_ai::catalog::native::{NativeContext, RewriteTarget, rewrite};
-use aflyx_ai::catalog::plugins::{DataPlugins, OpencodeZen};
+use aflyx_ai::catalog::plugins::{DataPlugins, ZenProvider};
 use aflyx_ai::catalog::registry::{Access, Catalog, CatalogPlugin, ModelEditor, ProviderEditor};
 use aflyx_ai::catalog::types::{BUILTIN_PACKAGES, Cost, CostCache, HeaderMap, ModelInfo, Variant};
 use aflyx_ai::catalog::variant::{Support, resolve, supports};
@@ -446,14 +446,14 @@ fn opencode_disable_free_models_hides_zero_cost_opencode_models() {
             );
         }
     }
-    // The keyless `opencode` provider no longer turns itself on.
+    // The keyless `AflyxCode` provider no longer turns itself on.
     unsafe { std::env::set_var("AFLYX_DISABLE_FREE_MODELS", "1") };
     let mut plugins: Vec<Box<dyn CatalogPlugin>> = vec![
         providers(|e| {
             e.update("opencode", |_| {});
             e.update_model("opencode", "big-pickle", |_| {});
         }),
-        Box::new(OpencodeZen { connected: false }),
+        Box::new(ZenProvider { connected: false }),
     ];
     let catalog = Catalog::build(&mut plugins, &Access::new().integration("opencode", vec![]));
     assert!(
@@ -469,7 +469,7 @@ fn opencode_disable_free_models_hides_zero_cost_opencode_models() {
             e.update("opencode", |_| {});
             e.update_model("opencode", "big-pickle", |_| {});
         }),
-        Box::new(OpencodeZen { connected: false }),
+        Box::new(ZenProvider { connected: false }),
     ];
     let catalog = Catalog::build(&mut plugins, &Access::new().integration("opencode", vec![]));
     assert_eq!(

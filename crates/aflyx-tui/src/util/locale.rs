@@ -385,17 +385,17 @@ pub fn is_default_title(title: &str) -> bool {
     RE.is_match(title)
 }
 
-/// The terminal title of a session: `OC | <title>`, cut at 40 UTF-16 units to 37 + `…` (`title.slice(0, 37)`; a
+/// The terminal title of a session: `AflyxCode | <title>`, cut at 40 UTF-16 units to 37 + `…` (`title.slice(0, 37)`; a
 /// split surrogate pair becomes U+FFFD, as Node encodes it).
 pub fn session_terminal_title(title: &str) -> String {
     let units: Vec<u16> = title.encode_utf16().collect();
     if units.len() <= 40 {
-        return format!("OC | {title}");
+        return format!("AflyxCode | {title}");
     }
     let cut: String = char::decode_utf16(units[..37].iter().copied())
         .map(|c| c.unwrap_or('\u{FFFD}'))
         .collect();
-    format!("OC | {cut}…")
+    format!("AflyxCode | {cut}…")
 }
 
 /// `setTerminalTitle` (2.2.7): every run of C0/C1 control characters becomes one space, so a title with a newline
@@ -424,24 +424,24 @@ mod tests {
     #[test]
     fn terminal_titles_strip_control_characters_and_cut_by_utf16() {
         assert_eq!(
-            terminal_title_text("OC | a\nb\r\n\tc\u{1b}[31m\u{85}d"),
-            "OC | a b c [31m d"
+            terminal_title_text("AflyxCode | a\nb\r\n\tc\u{1b}[31m\u{85}d"),
+            "AflyxCode | a b c [31m d"
         );
-        assert_eq!(session_terminal_title("short"), "OC | short");
+        assert_eq!(session_terminal_title("short"), "AflyxCode | short");
         let long = "x".repeat(41);
         assert_eq!(
             session_terminal_title(&long),
-            format!("OC | {}…", "x".repeat(37))
+            format!("AflyxCode | {}…", "x".repeat(37))
         );
         assert_eq!(
             session_terminal_title(&"x".repeat(40)),
-            format!("OC | {}", "x".repeat(40))
+            format!("AflyxCode | {}", "x".repeat(40))
         );
         // 36 ASCII + an emoji (2 UTF-16 units) + more: the cut splits the pair.
         let t = format!("{}😀{}", "a".repeat(36), "b".repeat(10));
         assert_eq!(
             session_terminal_title(&t),
-            format!("OC | {}\u{FFFD}…", "a".repeat(36))
+            format!("AflyxCode | {}\u{FFFD}…", "a".repeat(36))
         );
     }
 

@@ -1,4 +1,4 @@
-//! Ports of the cases opencode 2.4.6 added to `packages/ai/test/provider-error.test.ts` and `executor.test.ts`
+//! Ports of the cases AflyxCode 2.4.6 added to `packages/ai/test/provider-error.test.ts` and `executor.test.ts`
 //! (#68824): `media-limit`, payload-too-large before context-overflow, and `request_too_large` as a payload cap.
 
 use aflyx_ai::error::{

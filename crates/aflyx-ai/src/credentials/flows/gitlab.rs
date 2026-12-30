@@ -23,10 +23,10 @@ use tokio_util::sync::CancellationToken;
 
 pub const INTEGRATION_ID: &str = "gitlab";
 pub const METHOD_ID: &str = "pkce";
-/// Instance-owned GitLab OAuth application for OpenCode (gitlab.com only).
+/// Instance-owned GitLab OAuth application for AflyxCode (gitlab.com only).
 pub const BUNDLED_CLIENT_ID: &str =
     "fd180700a8f9c5d5557aca231632dd0611a1135a3bb510a741d5a988a3394fa7";
-/// Application used by every opencode-gitlab-auth release (refreshes old credentials).
+/// Application used by every AflyxCode-gitlab-auth release (refreshes old credentials).
 pub const LEGACY_CLIENT_ID: &str =
     "1d89f9fdb23ee96d4e603201f6861dab6e143c5c3c00469a018a2d94bdc03d4e";
 pub const GITLAB_COM_HOST: &str = "gitlab.com";
@@ -75,7 +75,7 @@ impl GitLabPkce {
 
     /// `metadata.instanceUrl` or the default instance.
     /// The application that issued the token. Credentials without a recorded client ID were issued by
-    /// opencode-gitlab-auth, using `GITLAB_OAUTH_CLIENT_ID` or its default.
+    /// AflyxCode-gitlab-auth, using `GITLAB_OAUTH_CLIENT_ID` or its default.
     pub fn credential_client_id(&self, value: &OAuthValue) -> String {
         value
             .meta_str("clientID")

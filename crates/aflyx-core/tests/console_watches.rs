@@ -1,4 +1,4 @@
-//! OpenCode Console event watches (2.4.5 `packages/core/test/plugin/provider-aflyx-watches.test.ts`), against a
+//! AflyxCode workspace event watches (2.4.5 `packages/core/test/plugin/provider-aflyx-watches.test.ts`), against a
 //! fake Console in-process: the event stream over a WebSocket with `snapshot` and `events` frames, long polls with a
 //! cursor shaped like Console's, acknowledgements, and the watch routes. The host records each wake it is asked for
 //! and keeps a manual clock; a message ID used before fails as the session API does when that message exists. Status

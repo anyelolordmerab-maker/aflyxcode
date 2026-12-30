@@ -49,7 +49,7 @@ const fruits = [
 const many = Array.from({ length: 12 }, (_, i) => ({ value: `v${i}`, label: `Option ${i}`, hint: `h${i}` }))
 const integrations = [
   { value: "mcp-a", label: "Alpha MCP", category: "MCP", connected: true, hint: "needs authentication" },
-  { value: "opencode", label: "OpenCode Zen", category: "Popular", connected: false },
+  { value: "opencode", label: "Zen", category: "Popular", connected: false },
   { value: "openai", label: "OpenAI", category: "Popular", connected: true },
   { value: "anthropic", label: "Anthropic", category: "Popular", connected: false },
   ...Array.from({ length: 9 }, (_, i) => ({ value: `svc${i}`, label: `Service ${i}`, category: "Services", connected: i === 2 })),

@@ -735,7 +735,7 @@ pub fn merge_headers(base: Option<&HeaderMap>, overlay: Option<&HeaderMap>) -> O
     }
 }
 
-/// The `Provider.Settings` fields OpenCode reads itself; every other key is a provider option for the package.
+/// The `Provider.Settings` fields AflyxCode reads itself; every other key is a provider option for the package.
 /// `tls` (the client certificate, 2.3.0) is one of them, so it is never sent as a provider option.
 pub const SETTINGS_KEYS: &[&str] = &[
     "timeout",
@@ -764,7 +764,7 @@ pub(crate) fn omit(settings: &Object, keys: &[&str]) -> Object {
         .collect()
 }
 
-/// `Provider.nativeSettings`: the provider options, every settings key OpenCode doesn't read itself.
+/// `Provider.nativeSettings`: the provider options, every settings key AflyxCode doesn't read itself.
 pub fn native_settings(settings: &Object) -> Object {
     omit(settings, SETTINGS_KEYS)
 }

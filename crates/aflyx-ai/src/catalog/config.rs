@@ -64,7 +64,7 @@ pub struct ConfigReasoningBudget {
     pub max: Option<i64>,
 }
 
-/// `Config.Model.Reasoning`: models.dev v2's `capabilities.reasoning`. OpenCode builds the model's
+/// `Config.Model.Reasoning`: models.dev v2's `capabilities.reasoning`. AflyxCode builds the model's
 /// variants from it; no control means none.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ConfigReasoning {
@@ -669,7 +669,7 @@ fn apply_limit(model: &mut ModelInfo, limit: &ConfigLimit) {
 }
 
 /// Overlay one configured model onto a model definition: the identity, overlay, capability and
-/// limit fields (the first model update of `opencode.config.provider`).
+/// limit fields (the first model update of `AflyxCode.config.provider`).
 pub fn apply_model_config(model: &mut ModelInfo, config: &ConfigModel) {
     if let Some(kind) = &config.kind {
         model.kind = Some(kind.clone());

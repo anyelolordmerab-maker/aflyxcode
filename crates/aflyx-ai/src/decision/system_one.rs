@@ -1,4 +1,4 @@
-//! `protocols/system-one.ts`: the System One decision API (TypeSafe, OpenRouter, DigitalOcean, OpenCode Zen,
+//! `protocols/system-one.ts`: the System One decision API (TypeSafe, OpenRouter, DigitalOcean, Zen,
 //! Baseten), plus `protocols/cloudflare-run-decisions.ts`, which wraps the same body for Cloudflare's `/ai/run`.
 
 use super::{
@@ -355,7 +355,7 @@ pub(crate) fn valid_answer(answer: &Value) -> bool {
                 && probs()
                 && probability(a.get("confidence")).is_some()
         }
-        // OpenRouter's and OpenCode Zen's answer for a question the upstream model declined.
+        // OpenRouter's and Zen's answer for a question the upstream model declined.
         Some("refusal") => a.get("message").is_none_or(Value::is_string),
         _ => false,
     }

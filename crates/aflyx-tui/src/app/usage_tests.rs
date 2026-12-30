@@ -1,4 +1,4 @@
-//! 2.2 additions to the session view: OpenCode Console usage limits (`/usage`, the model picker action,
+//! 2.2 additions to the session view: AflyxCode workspace usage limits (`/usage`, the model picker action,
 //! the prompt label, the sidebar block, the warnings, the refusal notices; `tui/test/usage-limits.test.tsx`),
 //! the `/goal` status and dialog, and the store's refresh rules.
 
@@ -255,7 +255,7 @@ fn go_limit_and_credit_notices() {
     let lines = render(&mut a, 110, 36);
     let joined = lines.join("\n");
     assert!(
-        contains(&lines, "  ┃ OpenCode Go 5 hour usage limit reached"),
+        contains(&lines, "  ┃ Go 5 hour usage limit reached"),
         "{joined}"
     );
     assert!(

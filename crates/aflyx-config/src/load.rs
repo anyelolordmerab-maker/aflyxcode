@@ -286,7 +286,7 @@ pub struct Loader {
     pub directory: PathBuf,
     pub options: Options,
     pub wellknown: Option<Arc<dyn WellKnown>>,
-    /// Documents integration connections contribute (`Config.integration`), such as the OpenCode Console's.
+    /// Documents integration connections contribute (`Config.integration`), such as the AflyxCode workspace's.
     pub integrations: Vec<Entry>,
     /// The location's project, which names its personal overlay dir (`project_overlay`).
     pub project_id: Option<String>,

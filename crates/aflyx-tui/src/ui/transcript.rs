@@ -476,9 +476,9 @@ pub struct RCtx<'a> {
     pub index: Option<&'a HashMap<String, usize>>,
     /// Precomputed [`is_legacy`] of `messages`.
     pub legacy: Option<bool>,
-    /// The location's providers (which models OpenCode Console serves).
+    /// The location's providers (which models AflyxCode workspace serves).
     pub providers: &'a [ProviderInfo],
-    /// The location's OpenCode Console usage limits, once loaded and signed in.
+    /// The location's AflyxCode workspace usage limits, once loaded and signed in.
     pub usage: Option<&'a crate::util::usage_limits::Info>,
     /// First shortcut of `model.list`, or `/models` (the usage-limit notices' key).
     pub models_key: String,
@@ -2405,7 +2405,7 @@ pub fn limit_notice(ctx: &RCtx, m: &Message, error: &SessionError) -> Option<Lim
     match error.kind.as_str() {
         "provider.go-limit" => {
             let title = [
-                "OpenCode Go".to_string(),
+                "Go".to_string(),
                 ul::go_limit_name(Some(error)).unwrap_or_default(),
                 "usage limit reached".into(),
             ]
@@ -2525,7 +2525,7 @@ fn render_footer(ctx: &RCtx, id: &str) -> Vec<SLine> {
                 out.push(SLine::new(l).prefixed(&[pad(3)]));
             }
             let second = [
-                s("Upgrade to OpenCode Go → ", th.text.muted),
+                s("Upgrade to Go → ", th.text.muted),
                 s("/connect", th.text.base),
                 s(" · Switch model → ", th.text.muted),
                 s("/models", th.text.base),

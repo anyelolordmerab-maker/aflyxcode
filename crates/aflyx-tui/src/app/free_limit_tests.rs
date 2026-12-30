@@ -1,4 +1,4 @@
-//! The free usage limit: the transcript notice, the recalled prompt, the OpenCode Go offer (at most
+//! The free usage limit: the transcript notice, the recalled prompt, the Go offer (at most
 //! once a day) and the suppressed failure toast (2.1.4 `routes/session/index.tsx`).
 
 use super::tests::{app, render};
@@ -24,10 +24,10 @@ fn free_limit_session(a: &mut App) -> String {
         {"id":"msg_1","type":"user","text":"hello there","time":{"created":NOW - 2000}},
         {"id":"msg_2","type":"assistant","agent":"build","model":{"id":"claude-sonnet","providerID":"anthropic"},
          "time":{"created":NOW - 1000,"completed":NOW},"finish":"error",
-         "error":{"type":"provider.free-limit","message":"Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.","retryAfterMs":3_600_000.0},
+         "error":{"type":"provider.free-limit","message":"Free usage limit reached. Connect a provider or subscribe to Go to keep going, or switch models.","retryAfterMs":3_600_000.0},
          "content":[]},
         {"id":"msg_3","type":"idle","outcome":"failed","time":{"created":NOW},
-         "error":{"type":"provider.free-limit","message":"Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models."}}
+         "error":{"type":"provider.free-limit","message":"Free usage limit reached. Connect a provider or subscribe to Go to keep going, or switch models."}}
     ]))
     .unwrap();
     a.store.messages.insert(id.clone(), msgs);
@@ -64,7 +64,7 @@ fn notice_replaces_the_error_and_names_the_reset_time() {
     assert!(
         lines
             .iter()
-            .any(|l| l == "     Upgrade to OpenCode Go → /connect · Switch model → /models"),
+            .any(|l| l == "     Upgrade to Go → /connect · Switch model → /models"),
         "{joined}"
     );
     // No "Error:" row: neither on the step nor for the idle marker.
@@ -99,7 +99,7 @@ fn free_limit_recalls_the_prompt_and_offers_go_once_a_day() {
         .unwrap();
     assert_eq!(head.find("Free limit reached"), Some(23), "{joined}");
     assert!(
-        joined.contains("OpenCode Go gives you reliable access to the best"),
+        joined.contains("Go gives you reliable access to the best"),
         "{joined}"
     );
     assert!(joined.contains("https://opencode.ai/go"), "{joined}");

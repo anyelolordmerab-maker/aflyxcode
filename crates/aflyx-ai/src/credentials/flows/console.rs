@@ -1,4 +1,4 @@
-//! OpenCode Console device flow (`packages/core/src/plugin/provider/opencode.ts:101-178, 540-633`,
+//! AflyxCode workspace device flow (`packages/core/src/plugin/provider/AflyxCode.ts:101-178, 540-633`,
 //! spec §6.4.4).
 
 use super::{PollTiming, sleep_ms};
@@ -42,7 +42,7 @@ pub fn form() -> Vec<Value> {
 
 /// `normalizeServer`: `origin + pathname` without trailing slashes; HTTP(S) only.
 pub fn normalize_server(input: Option<&Value>) -> FlowResult<String> {
-    let fail = |m: &str| FlowError::new(format!("Invalid OpenCode server URL: {m}"));
+    let fail = |m: &str| FlowError::new(format!("Invalid AflyxCode server URL: {m}"));
     let text = match input {
         None => DEFAULT_SERVER,
         Some(Value::String(s)) => s.as_str(),
@@ -167,7 +167,7 @@ impl OAuthMethod for ConsoleDevice {
     }
 
     fn info(&self) -> OAuthMethodInfo {
-        OAuthMethodInfo::new(METHOD_ID, "OpenCode account").with_form(form())
+        OAuthMethodInfo::new(METHOD_ID, "AflyxCode account").with_form(form())
     }
 
     async fn authorize(
@@ -289,7 +289,7 @@ async fn credential(ctx: &FlowContext, server: &str, token: Token) -> FlowResult
     };
     if let (Some(id), None) = (&token.org_id, &org) {
         return Err(FlowError::new(format!(
-            "OpenCode organization not found: {id}"
+            "AflyxCode organization not found: {id}"
         )));
     }
     let mut metadata = Metadata::new();

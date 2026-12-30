@@ -393,7 +393,7 @@ async fn takes_each_models_package_from_its_first_api_and_skips_urls_packages_bu
         Some(vec![FreeformFormat::Text, FreeformFormat::Lark])
     );
     assert_eq!(model(0, "acme-1").capabilities.freeform, None);
-    // Without an opencode package, the AI SDK package maps to the native one as before.
+    // Without an AflyxCode package, the AI SDK package maps to the native one as before.
     assert_eq!(
         model(0, "acme-fallback").package.as_deref(),
         Some("@aflyx/ai/providers/anthropic")

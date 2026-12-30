@@ -89,7 +89,7 @@ pub fn from_ai(e: &AIError) -> SessionError {
         retry_after_ms,
     };
     let body = e.body.as_deref().unwrap_or_default();
-    // OpenCode Console refuses a lapsed, paused or ended Go subscription with 403 and says why in its metadata, so it
+    // AflyxCode workspace refuses a lapsed, paused or ended Go subscription with 403 and says why in its metadata, so it
     // reads as Go's standing, not as a credential to replace (2.4.6, #68522).
     if matches!(e.kind, ErrorKind::Authentication)
         && !body.contains("subscription_sharing_usage_limit_exceeded")
@@ -145,7 +145,7 @@ pub fn from_ai(e: &AIError) -> SessionError {
             ..error
         };
     }
-    // OpenCode Console names what a refusing budget covers, in its envelope's metadata or, for Google
+    // AflyxCode workspace names what a refusing budget covers, in its envelope's metadata or, for Google
     // clients, ErrorInfo.
     if body.contains("BudgetLimitError") {
         static COVERAGE_MODELS: Lazy<Regex> =
@@ -164,7 +164,7 @@ pub fn from_ai(e: &AIError) -> SessionError {
             }
         };
     }
-    // OpenCode Console names the Go limit that refused the request (5 hour, weekly or monthly) in its envelope's
+    // AflyxCode workspace names the Go limit that refused the request (5 hour, weekly or monthly) in its envelope's
     // metadata.
     if body.contains("GoUsageLimitError") {
         static LIMIT_NAME: Lazy<Regex> =
@@ -176,7 +176,7 @@ pub fn from_ai(e: &AIError) -> SessionError {
         return SessionError {
             kind: "provider.go-limit".into(),
             message: format!(
-                "OpenCode Go {name}usage limit reached. Switch to a free model, or turn on Extra Usage on the Go page in Console to keep going."
+                "Go {name}usage limit reached. Switch to a free model, or turn on Extra Usage on the Go page in Console to keep going."
             ),
             ..error
         };
@@ -184,13 +184,13 @@ pub fn from_ai(e: &AIError) -> SessionError {
     error
 }
 
-const FREE_USAGE_LIMIT_MESSAGE: &str = "Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.";
+const FREE_USAGE_LIMIT_MESSAGE: &str = "Free usage limit reached. Connect a provider or subscribe to Go to keep going, or switch models.";
 const BUDGET_LIMIT_MESSAGE: &str =
     "Workspace usage limit reached. Model use is paused until the limit resets.";
 const MODEL_BUDGET_LIMIT_MESSAGE: &str =
     "You've reached the spend limit for this model. Switch models to keep going.";
 
-/// `GoRefusal.decode` (2.4.6): what OpenCode Console's Go refusal says in its envelope's top-level `metadata`, from a
+/// `GoRefusal.decode` (2.4.6): what AflyxCode workspace's Go refusal says in its envelope's top-level `metadata`, from a
 /// provider error body. A field of the wrong shape decodes as absent instead of discarding the rest; only a Console
 /// workspace ID counts as a workspace.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -309,7 +309,7 @@ mod tests {
             serde_json::to_value(from_ai(&free)).unwrap(),
             json!({
                 "type": "provider.free-limit",
-                "message": "Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.",
+                "message": "Free usage limit reached. Connect a provider or subscribe to Go to keep going, or switch models.",
                 "status": 429,
                 "response": {"body": free_body.to_string()},
                 "retryAfterMs": 3_600_000,
@@ -341,7 +341,7 @@ mod tests {
             serde_json::to_value(from_ai(&go)).unwrap(),
             json!({
                 "type": "provider.go-limit",
-                "message": "OpenCode Go 5 hour usage limit reached. Switch to a free model, or turn on Extra Usage on the Go page in Console to keep going.",
+                "message": "Go 5 hour usage limit reached. Switch to a free model, or turn on Extra Usage on the Go page in Console to keep going.",
                 "status": 429,
                 "response": {"body": go_body.to_string()},
                 "retryAfterMs": 120_000,
@@ -354,7 +354,7 @@ mod tests {
         );
         assert_eq!(
             from_ai(&unnamed).message,
-            "OpenCode Go usage limit reached. Switch to a free model, or turn on Extra Usage on the Go page in Console to keep going."
+            "Go usage limit reached. Switch to a free model, or turn on Extra Usage on the Go page in Console to keep going."
         );
         let credit = aflyx_ai::error::http_failure(
             "Credit limit exceeded.".into(),
@@ -475,10 +475,10 @@ mod tests {
         ));
     }
 
-    // 2.4.6 (#68522): "types OpenCode Go's refusals for its subscription's standing apart from bad credentials"
+    // 2.4.6 (#68522): "types Go's refusals for its subscription's standing apart from bad credentials"
     #[test]
     fn go_access_refusals() {
-        let message = "An active OpenCode Go subscription is required to use OpenCode Go models.";
+        let message = "An active Go subscription is required to use Go models.";
         let refuse = |body: &serde_json::Value| {
             from_ai(&aflyx_ai::error::http_failure(
                 message.into(),

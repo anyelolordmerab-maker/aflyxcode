@@ -555,7 +555,7 @@ fn priority(id: &str) -> usize {
         .unwrap_or(PRIORITY.len())
 }
 
-/// `loginChoices`: OpenCode Go connects through AflyxCode, so it is only offered to people who already saved a Go key.
+/// `loginChoices`: Go connects through AflyxCode, so it is only offered to people who already saved a Go key.
 pub fn login_choices(integrations: &[Value]) -> Vec<ui::IntegrationChoice> {
     let mut list: Vec<&Value> = integrations
         .iter()
@@ -1504,7 +1504,7 @@ mod tests {
             integration("opencode", "Console", json!({})),
             integration(
                 "opencode-go",
-                "OpenCode Go",
+                "Go",
                 json!({"connections": [{"type": "credential", "id": "go", "label": "Go", "method": "key"}]}),
             ),
             integration(
@@ -1529,7 +1529,7 @@ mod tests {
             [
                 ("github", "GitHub", "MCP", false),
                 ("linear", "Linear", "MCP", false),
-                ("opencode-go", "OpenCode Go", "Popular", true),
+                ("opencode-go", "Go", "Popular", true),
                 ("opencode", "Console", "Popular", false),
                 ("openai", "OpenAI", "Popular", false),
                 ("mistral", "Mistral", "Services", false),
@@ -1543,7 +1543,7 @@ mod tests {
             integration("opencode", "Console", json!({})),
             integration(
                 "opencode-go",
-                "OpenCode Go",
+                "Go",
                 json!({"connections": [{"type": "env", "name": "OPENCODE_API_KEY"}]}),
             ),
         ]);

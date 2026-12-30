@@ -331,13 +331,13 @@ fn the_model_picker_after_connecting_lists_every_provider_of_the_integration() {
             },
             ProviderInfo {
                 id: "aflyx".into(),
-                name: "OpenCode Zen".into(),
+                name: "Zen".into(),
                 integration_id: Some("aflyx".into()),
                 ..Default::default()
             },
             ProviderInfo {
                 id: "opencode-go".into(),
-                name: "OpenCode Go".into(),
+                name: "Go".into(),
                 integration_id: Some("aflyx".into()),
                 ..Default::default()
             },

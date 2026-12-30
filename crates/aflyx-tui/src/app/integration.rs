@@ -53,7 +53,7 @@ fn arr(v: &Value, k: &str) -> Vec<Value> {
         .unwrap_or_default()
 }
 
-/// `integrationOptions`: the popular integrations first, then by name and ID. OpenCode Go connects through AflyxCode,
+/// `integrationOptions`: the popular integrations first, then by name and ID. Go connects through AflyxCode,
 /// so it is only listed for people who already saved a Go key (2.4.1, #65466).
 pub fn integration_options(list: &[Value]) -> Vec<Value> {
     let mut out: Vec<Value> = list

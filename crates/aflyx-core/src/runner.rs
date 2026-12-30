@@ -54,9 +54,9 @@ pub struct Engine {
     titles: Mutex<std::collections::HashSet<String>>,
     /// Config watch task per location directory.
     watches: Mutex<HashMap<String, tokio::task::JoinHandle<()>>>,
-    /// OpenCode Console config task per location directory (polling and `credential.switched`).
+    /// AflyxCode workspace config task per location directory (polling and `credential.switched`).
     consoles: Mutex<HashMap<String, tokio::task::JoinHandle<()>>>,
-    /// The OpenCode Console skill download in flight per location.
+    /// The AflyxCode workspace skill download in flight per location.
     console_skill_downloads: Mutex<HashMap<String, tokio::task::JoinHandle<()>>>,
     /// The built-in `aflyx.goal` plugin (`/goal`).
     pub goals: crate::goal::Goals,
@@ -305,7 +305,7 @@ impl Engine {
             );
             anyhow::bail!("Directory not found: {directory}");
         }
-        // The OpenCode Console plugin loads the workspace config before the location's config is first read.
+        // The AflyxCode workspace plugin loads the workspace config before the location's config is first read.
         self.console_refresh(directory).await;
         let loc = Arc::new(
             Location::load_with(
@@ -353,7 +353,7 @@ impl Engine {
         Ok(loc)
     }
 
-    /// `OpencodePlugin.load` + `publish`: load the location's OpenCode Console config, store it as the location's
+    /// `OpencodePlugin.load` + `publish`: load the location's AflyxCode workspace config, store it as the location's
     /// integration document and offer the Console web search when the workspace selected it. True when the document
     /// changed (the location's config must reload).
     pub async fn console_refresh(&self, directory: &str) -> bool {
@@ -1335,7 +1335,7 @@ impl Engine {
                 crate::mcp_events::ListMcpEvents::new(mcp.clone());
             crate::plugins::insert_tools(&mut registry, crate::mcp_events::PLUGIN_ID, vec![tool]);
         }
-        // The OpenCode Console plugin's `console_watch` tools, while the location watches (`aflyx-watches.ts`).
+        // The AflyxCode workspace plugin's `console_watch` tools, while the location watches (`aflyx-watches.ts`).
         if let Some((namespace, tools)) = crate::console_watches::tools(key) {
             // The provider plugins register before every tool plugin, whose namespaces follow.
             let _ = registry.insert_namespace(0, namespace);
@@ -1389,7 +1389,7 @@ impl Engine {
             .collect();
         let configured = crate::discovery::configured_sources(&location.entries);
         let remote = location.remote_instructions.lock().clone();
-        // The OpenCode Console plugin's workspace instructions (a provider plugin, so its files come before the
+        // The AflyxCode workspace plugin's workspace instructions (a provider plugin, so its files come before the
         // instruction config plugin's), while the location holds the Console document unchanged.
         let console = crate::console_config::snapshot(&location.key);
         let console = if self
@@ -3972,7 +3972,7 @@ impl aflyx_tools::registry::ExecuteHooks for CoreHooks {
         if let Some(plan) = &self.plan {
             plan.after(tool, input, result, ctx).await;
         }
-        // The OpenCode Console plugin watches what a finished shell command started.
+        // The AflyxCode workspace plugin watches what a finished shell command started.
         if tool == "shell"
             && let Ok(r) = result
         {

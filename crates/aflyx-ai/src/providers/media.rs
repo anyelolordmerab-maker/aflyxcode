@@ -703,7 +703,7 @@ fn vercel_decision(model_id: &str, s: &mut Settings) -> Result<DecisionModel> {
     Ok(route.model(model_id, None, Some(take_rest(s))))
 }
 
-/// TypeSafe and OpenCode Zen: System One with TypeSafe's image opt-in header.
+/// TypeSafe and Zen: System One with TypeSafe's image opt-in header.
 fn typesafe_like(
     model_id: &str,
     s: &mut Settings,

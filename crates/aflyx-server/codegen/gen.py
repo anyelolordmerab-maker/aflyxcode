@@ -1090,7 +1090,7 @@ for info in op_infos:
     w("        let _ = (ctx, req);")
     w(f"        Err(ApiError::not_implemented({rust_str(oid)}))")
     w("    }")
-# Reads for clients that send `X-OpenCode-Capabilities: experimental-media-uri` (server/src/media-uri.ts): the
+# Reads for clients that send `X-AflyxCode-Capabilities: experimental-media-uri` (server/src/media-uri.ts): the
 # responses (`Session.Message.MediaInfo`, `Session.Inbox.MediaInfo`) are not in the OpenAPI document, so they are
 # raw JSON. `None` means the session's location keeps media inline: the server answers the plain read instead.
 for oid, req_ty, resp_ty in [

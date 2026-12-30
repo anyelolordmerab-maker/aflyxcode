@@ -4022,7 +4022,7 @@ impl Engine {
             .collect()
     }
 
-    /// `usage.limits` (`GET /api/experimental/usage/limits`): the usage limits of the OpenCode Console workspace
+    /// `usage.limits` (`GET /api/experimental/usage/limits`): the usage limits of the AflyxCode workspace workspace
     /// the location is signed in to, `None` (`data: null`) when it is not; a Console that can't answer gives 503
     /// `{service: "aflyx"}`.
     pub async fn usage_limits(&self, ctx: &RequestContext) -> Result<Option<Value>, ApiError> {

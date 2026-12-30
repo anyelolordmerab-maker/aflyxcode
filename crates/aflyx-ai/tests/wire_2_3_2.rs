@@ -1,4 +1,4 @@
-//! opencode 2.3.2 (#64542, #64544): every Responses route sends the system prompt as a leading developer message
+//! AflyxCode 2.3.2 (#64542, #64544): every Responses route sends the system prompt as a leading developer message
 //! instead of top-level `instructions`, which GPT-6.2 models never cache. Port of the new
 //! `provider/openai-responses-cache.recorded.test.ts` case; the request bodies are compared with upstream's
 //! recording byte for byte.

@@ -437,7 +437,7 @@ async fn boot_notifications(
     let artifacts = app
         .plugins
         .transforms(&loc.key, aflyx_core::artifact::DOMAIN);
-    // 2.3.1: the built-in `aflyx.provider.aflyx` plugin transforms the artifact State too (its OpenCode Console
+    // 2.3.1: the built-in `aflyx.provider.aflyx` plugin transforms the artifact State too (its AflyxCode workspace
     // provider, added only while Console offers artifacts), after the skills and before web search.
     let console_artifacts = app
         .plugins

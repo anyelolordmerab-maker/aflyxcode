@@ -1,6 +1,6 @@
 //! The free usage limit (`routes/session/index.tsx`, `component/dialog-go-upsell.tsx`): when a
 //! step fails with `provider.free-limit`, the prompt of that turn comes back into an empty
-//! composer and, at most once a day unless declined for good, the OpenCode Go offer opens. Its
+//! composer and, at most once a day unless declined for good, the Go offer opens. Its
 //! `subscribe` opens the Go page and signs in to the `aflyx` integration with the device flow.
 
 use super::{App, Toast};
@@ -89,7 +89,7 @@ fn prompt_shape(p: &crate::state::PromptInfo) -> Value {
 
 impl App {
     /// `session.step.failed` with the free-limit, Go-limit or Go-access error on the routed session: restore
-    /// the prompt, and offer OpenCode Go on the first free allowance hit in a day.
+    /// the prompt, and offer Go on the first free allowance hit in a day.
     pub fn free_limit_hit(&mut self, ev: &Event) {
         let kind = ev.data.pointer("/error/type").and_then(|t| t.as_str());
         if !matches!(
@@ -98,7 +98,7 @@ impl App {
         ) {
             return;
         }
-        // Only the free allowance offers OpenCode Go (2.4.6: not a Go limit, nor Go's standing).
+        // Only the free allowance offers Go (2.4.6: not a Go limit, nor Go's standing).
         let go_limit = kind != Some("provider.free-limit");
         let Some(sid) = ev.session_id().map(|s| s.to_string()) else {
             return;
@@ -163,7 +163,7 @@ impl App {
         });
     }
 
-    /// The rest of [`App::free_limit_hit`] once the prompt is back: the OpenCode Go offer, at most once a day.
+    /// The rest of [`App::free_limit_hit`] once the prompt is back: the Go offer, at most once a day.
     fn free_limit_offer(&mut self, sid: &str, go_limit: bool, retry: Option<f64>, created: i64) {
         if go_limit || !self.dialogs.is_empty() {
             return;
@@ -559,7 +559,7 @@ impl App {
         );
     }
 
-    /// Switch to an OpenCode Go model and resend the recalled prompt, or pick a model.
+    /// Switch to an Go model and resend the recalled prompt, or pick a model.
     fn go_finish(&mut self) {
         let upsell = self
             .dialogs

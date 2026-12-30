@@ -67,10 +67,10 @@ fn keeps_popular_integrations_first_and_sorts_the_rest_alphabetically() {
         integration("openai", "OpenAI", json!({})),
         integration("custom-z", "Zebra", json!({})),
         integration("anthropic", "Anthropic", json!({})),
-        integration("aflyx", "OpenCode Zen", json!({})),
+        integration("aflyx", "Zen", json!({})),
         integration(
             "opencode-go",
-            "OpenCode Go",
+            "Go",
             json!({ "connections": [{ "type": "credential", "id": "go", "label": "Go", "method": "key" }] }),
         ),
     ];
@@ -90,10 +90,10 @@ fn keeps_popular_integrations_first_and_sorts_the_rest_alphabetically() {
 #[test]
 fn hides_aflyx_go_until_a_go_key_is_saved() {
     let list = vec![
-        integration("aflyx", "OpenCode Zen", json!({})),
+        integration("aflyx", "Zen", json!({})),
         integration(
             "opencode-go",
-            "OpenCode Go",
+            "Go",
             json!({ "connections": [{ "type": "env", "name": "AFLYX_API_KEY" }] }),
         ),
     ];

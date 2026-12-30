@@ -1,4 +1,4 @@
-//! OpenCode Console workspace config and usage limits (2.2 `packages/core/test/plugin/provider-aflyx.test.ts`,
+//! AflyxCode workspace workspace config and usage limits (2.2 `packages/core/test/plugin/provider-aflyx.test.ts`,
 //! `usage-limits.test.ts`), against fake Console answers.
 
 use aflyx_ai::credentials::integration::{ConnectionStatus, Integrations};

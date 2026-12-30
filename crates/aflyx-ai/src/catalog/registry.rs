@@ -320,7 +320,7 @@ struct CatalogData {
     default_model: Option<(String, String)>,
 }
 
-/// Signed out, only free OpenCode models are enabled. Clients default to the first available model,
+/// Signed out, only free AflyxCode models are enabled. Clients default to the first available model,
 /// so these free models stay ahead of each new free launch instead of letting release order pick
 /// the default (`model.ts` `PREFERRED_FREE`).
 pub const PREFERRED_FREE: &[&str] = &[
@@ -385,7 +385,7 @@ fn materialize(
             .unwrap_or(std::cmp::Ordering::Equal)
     });
     let mut enabled: Vec<usize> = (0..all.len()).filter(|i| all[*i].enabled).collect();
-    // `preferFree`: when every available model is a free OpenCode model, the preferred ones lead.
+    // `preferFree`: when every available model is a free AflyxCode model, the preferred ones lead.
     if enabled
         .iter()
         .all(|i| all[*i].provider_id == "opencode" && is_free(&all[*i]))
@@ -611,7 +611,7 @@ impl Catalog {
             .unwrap_or_default()
     }
 
-    /// Enabled models, newest first, with the preferred free models first when only free OpenCode
+    /// Enabled models, newest first, with the preferred free models first when only free AflyxCode
     /// models are available (`Model.available`).
     pub fn available_models(&self) -> Vec<&ModelInfo> {
         self.inner

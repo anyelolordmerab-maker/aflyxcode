@@ -1,4 +1,4 @@
-//! OpenCode Console usage limits (`packages/core/src/usage-limits.ts`, `packages/schema/src/usage-limits.ts`):
+//! AflyxCode workspace usage limits (`packages/core/src/usage-limits.ts`, `packages/schema/src/usage-limits.ts`):
 //! the Go allowance and the budgets of the Console workspace a location is signed in to. Backs
 //! `GET /api/experimental/usage/limits`.
 
@@ -9,12 +9,12 @@ use async_trait::async_trait;
 use serde_json::{Map, Value, json};
 use std::time::Duration;
 
-/// The integration of the OpenCode Console sign-in.
+/// The integration of the AflyxCode workspace sign-in.
 pub const INTEGRATION_ID: &str = "opencode";
 /// The overall limit on both Console calls.
 pub const TIMEOUT: Duration = Duration::from_secs(15);
 
-/// `UsageLimits.UnavailableError`: answered as 503 `{service: "opencode"}`.
+/// `UsageLimits.UnavailableError`: answered as 503 `{service: "AflyxCode"}`.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 #[error("{message}")]
 pub struct UnavailableError {
@@ -91,7 +91,7 @@ impl Http for ReqwestHttp {
     }
 }
 
-/// `UsageLimits.get()`: `None` when the location has no active OpenCode Console connection, the connection is
+/// `UsageLimits.get()`: `None` when the location has no active AflyxCode workspace connection, the connection is
 /// external, or its credential names no workspace (`metadata.orgID`).
 /// Requests carry the app's `User-Agent`.
 pub async fn get(
@@ -343,6 +343,6 @@ async fn read_go(
     }
     .await;
     result.map_err(|e: String| {
-        UnavailableError::new(format!("OpenCode Go usage is unavailable: {e}"))
+        UnavailableError::new(format!("Go usage is unavailable: {e}"))
     })
 }

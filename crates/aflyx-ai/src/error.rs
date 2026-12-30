@@ -387,9 +387,9 @@ static OVERFLOW_PATTERNS: Lazy<Vec<Regex>> = Lazy::new(|| {
     [
         r"(?i)prompt is too long",
         r"(?i)input is too long for (?:the )?(?:requested|selected) model",
-        // OpenCode Go
+        // Go
         r"(?i)too large for the model'?s configured input limit",
-        // Tencent TokenHub code 400003, which OpenCode Go passes through for Hy models.
+        // Tencent TokenHub code 400003, which Go passes through for Hy models.
         r"(?i)input tokens exceeds? the model'?s? context limit",
         r"(?i)exceeded this model context window limit",
         r"(?i)exceeds the context window",

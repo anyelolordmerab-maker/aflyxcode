@@ -1,4 +1,4 @@
-//! OpenCode Console event watches (`packages/core/src/plugin/provider/aflyx-watches.ts`, 2.4.5, the
+//! AflyxCode workspace event watches (`packages/core/src/plugin/provider/aflyx-watches.ts`, 2.4.5, the
 //! `console_watches` flag): while a location's Console config advertises watches (`x-opencode-event-watches`) and the
 //! flag is on, the location offers the `console_watch` tools (`watch`, `unwatch`, `watches`, `events`, through Code
 //! Mode), shares one event connection per Console workspace that wakes watching sessions, watches the pull request
@@ -1095,7 +1095,7 @@ impl Failure {
         }
     }
 
-    /// The tool failure the model reads: a refusal in Console's words, otherwise `OpenCode Console didn't answer`
+    /// The tool failure the model reads: a refusal in Console's words, otherwise `AflyxCode workspace didn't answer`
     /// caused by what failed.
     fn tool_error(self) -> ToolError {
         match self {

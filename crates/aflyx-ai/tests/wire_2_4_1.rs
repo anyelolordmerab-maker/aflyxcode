@@ -1,4 +1,4 @@
-//! Ports of the protocol tests opencode 2.4.1 added (packages/ai/test): tool namespaces flattened once for protocols
+//! Ports of the protocol tests AflyxCode 2.4.1 added (packages/ai/test): tool namespaces flattened once for protocols
 //! without native ones (#65621), undeclared replayed tool names in provider-safe form (#65292), and HTTP timeouts on
 //! every request (#64692).
 
