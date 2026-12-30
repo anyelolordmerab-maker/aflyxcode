@@ -12,6 +12,14 @@ patterns = (
     re.compile(r"\b" + re.escape(legacy_brand) + r"\b"),
     re.compile(r"\b" + re.escape(legacy_vendor) + r"\b", re.IGNORECASE),
     re.compile(r"\b" + re.escape(legacy_short) + r"\s*\|", re.IGNORECASE),
+    re.compile(r"opencode\.provider\.", re.IGNORECASE),
+    re.compile(r"opencode\.session\.", re.IGNORECASE),
+    re.compile(r"opencode/decisions", re.IGNORECASE),
+    re.compile(r"OpencodeZen"),
+    re.compile(r"isOpencodeHost"),
+    re.compile(r"--oc-"),
+    re.compile(r"upstream-ocd", re.IGNORECASE),
+    re.compile(r"_ocd_", re.IGNORECASE),
 )
 tracked = subprocess.run(
     ["git", "ls-files", "-z"], check=True, stdout=subprocess.PIPE

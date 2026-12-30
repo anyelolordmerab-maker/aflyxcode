@@ -43,7 +43,48 @@ for name in filter(None, tracked):
     updated = updated.replace("opencode-image-test", "aflyx-image-test")
     updated = updated.replace("opencode-decision", "aflyx-decision")
     updated = updated.replace("opencode-key", "aflyx-key")
-    updated = updated.replace("opencode-ai", "aflyx-ai")
+    updated = updated.replace("opencode-test.openai.azure.com", "aflyx-test.openai.azure.com")
+    updated = updated.replace("src/opencode-", "src/vendor-")
+    updated = updated.replace("opencode-gitlab-auth application", "AflyxCode GitLab auth application")
+    updated = updated.replace('("X-Title", "opencode")', '("X-Title", "AflyxCode")')
+    updated = updated.replace('("X-Cerebras-3rd-Party-Integration", "opencode")', '("X-Cerebras-3rd-Party-Integration", "AflyxCode")')
+    updated = updated.replace('("X-Source", "opencode")', '("X-Source", "AflyxCode")')
+    updated = updated.replace('("originator", "opencode")', '("originator", "AflyxCode")')
+    updated = updated.replace('"originator".into(), "opencode".into()', '"originator".into(), "AflyxCode".into()')
+    updated = updated.replace('("referrer", "opencode")', '("referrer", "AflyxCode")')
+    updated = updated.replace('format!("opencode/{channel}/{version}/{name}")', 'format!("aflyxcode/{channel}/{version}/{name}")')
+    updated = updated.replace("opencode/<channel>/<version>/<name>", "aflyxcode/<channel>/<version>/<name>")
+    updated = updated.replace("opencode/{channel}/{version}/{name}", "aflyxcode/{channel}/{version}/{name}")
+    updated = updated.replace('"opencode/test/1.0.0/cli"', '"aflyxcode/test/1.0.0/cli"')
+    updated = updated.replace('"opencode/unknown/unknown/opencode"', '"aflyxcode/unknown/unknown/aflyxcode"')
+    updated = updated.replace('ends_with("/opencode")', 'ends_with("/aflyxcode")')
+    updated = re.sub(r'("suite"\s*:\s*")opencode-ai(")', r'\1aflyx-ai\2', updated)
+    if name == "crates/aflyx-mcp/src/connection.rs":
+        updated = updated.replace("auth_provider: Option<Arc<ConnectionAuth>>", "auth_provider: Option<Arc<ConnectAuth>>")
+    if name == "crates/aflyx-ai/src/catalog/types.rs":
+        updated = updated.replace(
+            'value.starts_with("@aflyx-ai/ai/")',
+            'value.starts_with("@opencode-ai/ai/")',
+        )
+        updated = updated.replace(
+            'value.replacen("@aflyx-ai/", "@opencode/", 1)',
+            'value.replacen("@opencode-ai/", "@opencode/", 1)',
+        )
+        updated = updated.replace(
+            "migrate the legacy @aflyx-ai/ai/ scope",
+            "normalize the external @opencode-ai/ai/ package scope",
+        )
+
+    updated = updated.replace("OPENCODE_PROVIDER", "ZEN_PROVIDER")
+    updated = updated.replace("opencode.provider.", "aflyx.provider.")
+    updated = updated.replace("@aflyx/ai/providers/opencode/decisions", "@aflyx/ai/providers/zen/decisions")
+    updated = updated.replace('"opencode/decisions"', '"zen/decisions"')
+    updated = updated.replace("opencode.session.", "aflyx.session.")
+    updated = updated.replace('"server_name":"opencode"', '"server_name":"aflyx"')
+    updated = updated.replace('"server_name": "opencode"', '"server_name": "aflyx"')
+    updated = updated.replace("opencode-image-test", "aflyx-image-test")
+    updated = updated.replace("opencode-decision", "aflyx-decision")
+    updated = updated.replace("opencode-key", "aflyx-key")
     updated = updated.replace("opencode-test.openai.azure.com", "aflyx-test.openai.azure.com")
     updated = updated.replace("src/opencode-", "src/vendor-")
     updated = updated.replace("opencode-gitlab-auth application", "AflyxCode GitLab auth application")
@@ -57,7 +98,6 @@ for name in filter(None, tracked):
     updated = updated.replace('"opencode/test/1.0.0/cli"', '"aflyxcode/test/1.0.0/cli"')
     updated = updated.replace('"opencode/unknown/unknown/opencode"', '"aflyxcode/unknown/unknown/aflyxcode"')
     updated = updated.replace('ends_with("/opencode")', 'ends_with("/aflyxcode")')
-    updated = updated.replace("provider: Option<Arc<ConnectAuth>>", "provider: Option<Arc<ConnectionAuth>>")
     updated = updated.replace("upstream-" + old_vendor, "vendor-source")
     updated = updated.replace("_" + old_vendor + "_", "_aflyx_")
 
@@ -72,7 +112,7 @@ for name in filter(None, tracked):
     for index, line in enumerate(lines):
         stripped = line.lstrip()
         prose = (
-            stripped.startswith(("//", "#", "*", "<!--"))
+            stripped.startswith(("//", "#", "--", "*", "<!--"))
             or name.endswith((".md", ".html"))
         )
         if not prose or "opencode" not in line.lower():
