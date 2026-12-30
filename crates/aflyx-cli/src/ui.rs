@@ -53,7 +53,7 @@ pub fn intro_to(out: Out, title: &str) {
     );
     write(
         out,
-        &format!("  {accent} {wordmark}\n  {tagline}\n{}  {title}\n", gray("┌")),
+        &format!(\n            "  {accent} {wordmark}\n  {tagline}\n{}  {title}\n",\n            gray("┌")\n        ),
     );
 }
 

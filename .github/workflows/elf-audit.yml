@@ -62,7 +62,7 @@ jobs:
           set -euo pipefail
           python3 -m py_compile .github/scripts/elf-pty-smoke.py
           sh -n .github/scripts/termux-cli-smoke.sh
-          sh -n .github/scripts/termux-functional-smoke.sh
+          sh -n .github/scripts/termux-functional-smoke.sh\n          sh -n .github/scripts/opencode-free-smoke.sh
 
       - name: Lint Actions workflow syntax
         uses: docker://rhysd/actionlint:1.7.12
@@ -100,6 +100,17 @@ jobs:
             RESULTS="$(pwd)/dist/linux-functional" \
             sh .github/scripts/termux-functional-smoke.sh
           cat dist/linux-functional/functional-summary.txt >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Send real messages through OpenCode free models and verify saved transcripts
+        shell: bash
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+        run: |
+          set -euo pipefail
+          AFLYX_BIN="$(pwd)/target/release/aflyx" \
+            RESULTS="$(pwd)/dist/linux-functional" \
+            sh .github/scripts/opencode-free-smoke.sh
+          cat dist/linux-functional/opencode-provider-summary.txt >> "$GITHUB_STEP_SUMMARY"
 
       - name: Publish Linux functional evidence
         if: always()
@@ -271,6 +282,7 @@ jobs:
           ANDROID: ${{ needs.android-build.result }}
           TERMUX: ${{ needs.termux-native.result }}
           REQUESTED_REF: ${{ github.event.inputs.ref || github.sha }}
+          OPENCODE_KEY_AVAILABLE: ${{ secrets.OPENCODE_API_KEY != '' }}
         run: |
           set -euo pipefail
           if [[ "$PREFLIGHT" == success && "$LINUX" == success && "$ANDROID" == success && "$TERMUX" == success ]]; then
@@ -288,7 +300,11 @@ jobs:
             echo "- Native ARM64 Termux/Bionic CLI, messages, persistence, shell and TUI: $TERMUX"
             echo "- QEMU/emulator: NOT USED"
             echo "- Full workspace test matrix: NOT RUN (replaced by bounded real-ELF acceptance tests)"
-            echo "- Live LLM provider response: NOT RUN (message queue and persistence tested without external credentials)"
+            if [[ "$OPENCODE_KEY_AVAILABLE" == "true" ]]; then
+              echo "- Live OpenCode free-model messages (chat-completions, Anthropic Messages, Responses) and exported transcript persistence: REQUIRED"
+            else
+              echo "- Live OpenCode free-model messages: SKIPPED (configure repository secret OPENCODE_API_KEY)"
+            fi
           } | tee final-functional-report.md
           cat final-functional-report.md >> "$GITHUB_STEP_SUMMARY"
           [[ "$overall" == PASS ]]
