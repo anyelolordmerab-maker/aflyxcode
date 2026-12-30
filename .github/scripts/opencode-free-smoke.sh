@@ -1,18 +1,20 @@
 #!/bin/sh
 set -eu
 
-BIN=\${AFLYX_BIN:-target/release/aflyx}
-RESULTS=\${RESULTS:-dist/linux-functional}
+BIN=${AFLYX_BIN:-target/release/aflyx}
+RESULTS=${RESULTS:-dist/linux-functional}
 SUMMARY="$RESULTS/opencode-provider-summary.txt"
-ROOT=\${AFLYX_PROVIDER_ROOT:-"\${TMPDIR:-/tmp}/aflyx-opencode-provider-$$"}
-CATALOG=\${AFLYX_MODELS_CATALOG:-"$(pwd)/assets/models-dev/snapshot.txt"}
+ROOT=${AFLYX_PROVIDER_ROOT:-"${TMPDIR:-/tmp}/aflyx-opencode-provider-$$"}
+CATALOG=${AFLYX_MODELS_CATALOG:-"$(pwd)/assets/models-dev/snapshot.txt"}
+case "$BIN" in /*) ;; *) BIN="$(pwd)/$BIN" ;; esac
+case "$RESULTS" in /*) ;; *) RESULTS="$(pwd)/$RESULTS" ;; esac
 mkdir -p "$RESULTS" "$ROOT/home" "$ROOT/config" "$ROOT/data" "$ROOT/cache" "$ROOT/project"
 export HOME="$ROOT/home"
 export XDG_CONFIG_HOME="$ROOT/config"
 export XDG_DATA_HOME="$ROOT/data"
 export XDG_CACHE_HOME="$ROOT/cache"
 
-if [ -z "\${OPENCODE_API_KEY:-}" ]; then
+if [ -z "${OPENCODE_API_KEY:-}" ]; then
   printf '%s\n' "LIVE_PROVIDER_MESSAGES=SKIPPED (OPENCODE_API_KEY is not configured)" | tee "$SUMMARY"
   exit 0
 fi
@@ -67,7 +69,7 @@ PY
 run_candidate() {
   model=$1
   protocol=$2
-  marker="\${token_prefix}_\${protocol}_\${model}"
+  marker="${token_prefix}_${protocol}_${model}"
   title="AflyxCode provider test $protocol $model"
   output="$RESULTS/provider-$protocol-$model.txt"
 
