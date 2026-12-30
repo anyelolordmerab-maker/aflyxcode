@@ -1,0 +1,85 @@
+name: Vendor baseline ELF (ocd 2.6.7)
+
+on:
+  push:
+    branches:
+      - vendor/baseline-ocd-2.6.7
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aflyx-ci-single-flight
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build unmodified vendor as one aflyx ELF
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout exact vendor source
+        uses: actions/checkout@v4
+        with:
+          repository: sphinxid/ocd
+          ref: 497da60e86fd7bf7f090bbfc873f1e5b081572b9
+          path: vendor
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache vendor dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: vendor
+          shared-key: vendor-ocd-2.6.7-linux-x86_64
+          save-if: true
+          cache-on-failure: true
+
+      - name: Build the vendor executable without Aflyx patches
+        working-directory: vendor
+        run: cargo build --locked --release -p ocd --bin ocd
+
+      - name: Rename only the output file and verify the ELF
+        working-directory: vendor
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ../dist
+          install -m 0755 target/release/ocd ../dist/aflyx
+          ./target/release/ocd --version | tee ../dist/vendor-version.txt
+          ./target/release/ocd --help > ../dist/vendor-help.txt
+          file ../dist/aflyx | tee ../dist/elf-file.txt
+          readelf -h ../dist/aflyx > ../dist/elf-header.txt
+          readelf -d ../dist/aflyx > ../dist/elf-dynamic.txt
+          readelf -h ../dist/aflyx | grep -q 'ELF64'
+          readelf -h ../dist/aflyx | grep -q 'Advanced Micro Devices X86-64'
+          test -s ../dist/vendor-help.txt
+          sha256sum ../dist/aflyx | tee ../dist/SHA256SUMS
+          cat > ../dist/BUILD-PROVENANCE.txt <<'EOF'
+          Product filename: aflyx
+          Binary contents: unmodified vendor executable (upstream binary name: ocd)
+          Vendor repository: https://github.com/sphinxid/ocd
+          Vendor commit: 497da60e86fd7bf7f090bbfc873f1e5b081572b9
+          Vendor version: 2.6.7
+          Target: x86_64-unknown-linux-gnu
+          Aflyx patches: none
+          EOF
+          {
+            echo "## Vendor baseline ELF"
+            echo "- Vendor commit: 497da60e86fd7bf7f090bbfc873f1e5b081572b9"
+            echo "- Vendor package: ocd 2.6.7"
+            echo "- Output: dist/aflyx"
+            echo "- Architecture: x86_64 ELF"
+            echo "- CLI --version: PASS"
+            echo "- CLI --help: PASS"
+            echo "- SHA-256: $(awk '{print $1}' ../dist/SHA256SUMS)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish the single vendor ELF
+        uses: actions/upload-artifact@v4
+        with:
+          name: aflyx-vendor-2.6.7-linux-x86_64
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
