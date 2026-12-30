@@ -1,4 +1,3 @@
-import argparse
 import re
 import shutil
 import sys
@@ -134,15 +133,15 @@ shutil.rmtree(root / ".github/workflows", ignore_errors=True)
 
 report = root / "VENDOR_REBRAND_REPORT.md"
 report.write_text(
-    "# Vendor rebrand report\\n\\n"
-    "- Upstream repository: https://github.com/sphinxid/ocd\\n"
-    "- Exact upstream commit: 497da60e86fd7bf7f090bbfc873f1e5b081572b9\\n"
-    "- Upstream version: 2.6.7\\n"
-    "- Product executable: `aflyx`\\n"
-    "- Provider IDs, external protocols and legal attribution are intentionally preserved.\\n"
-    "- URL templates are rewritten by repository path, never replaced wholesale.\\n\\n"
-    "## Renamed paths\\n\\n"
-    + ( "\\n".join(renamed_paths) if renamed_paths else "- No path renames recorded." )
-    + "\\n"
+    "# Vendor rebrand report\n\n"
+    "- Upstream repository: https://github.com/sphinxid/ocd\n"
+    "- Exact upstream commit: 497da60e86fd7bf7f090bbfc873f1e5b081572b9\n"
+    "- Upstream version: 2.6.7\n"
+    "- Product executable: `aflyx`\n"
+    "- Provider IDs, external protocols and legal attribution are intentionally preserved.\n"
+    "- URL templates are rewritten by repository path, never replaced wholesale.\n\n"
+    "## Renamed paths\n\n"
+    + ( "\n".join(renamed_paths) if renamed_paths else "- No path renames recorded." )
+    + "\n"
 )
 print(f"Vendor rebrand completed: {len(renamed_paths)} paths renamed; URL-template regression checks passed.")
