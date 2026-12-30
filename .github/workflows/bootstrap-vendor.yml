@@ -1,164 +1,57 @@
 name: Aflyx vendor 2.6.7 bootstrap and acceptance
+
 on:
   push:
     branches: [main]
+
 permissions:
-  contents: write
+  contents: read
+
 concurrency:
   group: aflyx-ci-single-flight
-  cancel-in-progress: true
+  cancel-in-progress: false
+
 env:
   VENDOR_COMMIT: 497da60e86fd7bf7f090bbfc873f1e5b081572b9
   ANDROID_NDK_VERSION: 27.2.12479018
   ANDROID_API: "24"
   CARGO_INCREMENTAL: "0"
-  CARGO_BUILD_JOBS: "3"
+  CARGO_BUILD_JOBS: "4"
+  CARGO_NET_RETRY: "2"
+
 jobs:
-  build-test-publish:
-    name: Replace legacy tree, build binaries, run acceptance
+  prepare-vendor:
+    name: Review, rename and freeze vendor snapshot
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout Aflyx publication repository
+        uses: actions/checkout@v4
         with:
           ref: main
-          fetch-depth: 0
+          fetch-depth: 1
           path: publication
-      - uses: actions/checkout@v4
+      - name: Checkout exact Rust vendor commit
+        uses: actions/checkout@v4
         with:
           repository: sphinxid/ocd
           ref: 497da60e86fd7bf7f090bbfc873f1e5b081572b9
           fetch-depth: 1
           path: vendor
-      - name: Replace source with exact vendor and rebrand
+      - name: Test and rebrand vendor source
         shell: bash
         run: |
           set -euo pipefail
           test "$(git -C vendor rev-parse HEAD)" = "$VENDOR_COMMIT"
           grep -q '^version = "2.6.7"$' vendor/Cargo.toml
+          python3 -m unittest discover -s publication/scripts/vendor -p 'test_*.py' -v
           mkdir source
           rsync -a --delete --exclude='.git' vendor/ source/
-          python3 - <<'PY'
-          import re, shutil
-          from pathlib import Path
-          root = Path("source")
-          skip = {".git", "target", "node_modules", ".next", ".turbo"}
-          def provider(p):
-              parts = {x.lower() for x in p.parts}
-              return (
-                  any("provider" in x for x in parts)
-                  or bool(parts & {"catalog", "credentials", "speech", "models-dev", "claude-agent"})
-                  or p.name in {"console_config.rs", "go_refusal.rs", "clack_autocomplete.mjs"}
-                  or p.name.startswith(("catalog_", "credentials_", "media_"))
-                  or (p.name == "auth.rs" and "route" in parts)
-              )
-          paths = sorted([p for p in root.rglob("*") if not any(x in skip for x in p.parts)], key=lambda p: len(p.parts), reverse=True)
-          for p in paths:
-              if not p.exists():
-                  continue
-              if p.name == "LICENSE-opencode":
-                  p.rename(p.with_name("LICENSE-third-party-vendor"))
-                  continue
-              n = re.sub(r"^ocd$", "aflyx-cli", p.name)
-              n = re.sub(r"^ocd-", "aflyx-", n)
-              n = re.sub(r"^ocd_", "aflyx_", n)
-              n = re.sub(r"^oc-", "aflyx-", n)
-              n = re.sub(r"^oc_", "aflyx_", n)
-              if not provider(p):
-                  n = re.sub("opencode", "aflyxcode", n, flags=re.I)
-              if p.name == "LICENSE-opencode":
-                  n = "LICENSE-third-party-vendor"
-              if n != p.name:
-                  p.rename(p.with_name(n))
-          exts = {".rs",".toml",".lock",".md",".yml",".yaml",".json",".jsonc",".txt",".sh",".py",".ts",".tsx",".js",".jsx",".mjs",".cjs",".html",".css",".scss",".sql",".xml",".svg",".plist",".desktop",".properties",".conf",".example"}
-          url_re = re.compile(r'https?://[^\s"<>)]+' )
-          for p in root.rglob("*"):
-              if not p.is_file() or any(x in skip for x in p.parts) or p.name == "LICENSE-third-party-vendor":
-                  continue
-              if p.suffix.lower() not in exts and p.name not in {".gitignore",".gitattributes"} and not ({"scripts", "completions"} & set(p.parts)):
-                  continue
-              try: s = p.read_text(encoding="utf-8")
-              except (UnicodeDecodeError, OSError): continue
-              # Provider source still needs internal crate/module renames. Do only
-              # token-bounded Rust crate rewrites here; preserve provider IDs,
-              # protocol names, URLs and external wire contracts verbatim.
-              if provider(p):
-                  if p.suffix.lower() == ".rs":
-                      s = re.sub(r"(?<![A-Za-z0-9_])oc_", "aflyx_", s)
-                      # oc:: is the OpenAI-compatible provider module alias, not a crate.
-                      p.write_text(s, encoding="utf-8")
-                  continue
-              # Theme schema metadata points at the vendor's product site, not a provider.
-              # Remove that editor-only pointer rather than inventing a replacement domain.
-              if p.parent.name == "themes" and p.suffix.lower() == ".json":
-                  s = re.sub(r'(?m)^\s*"\$schema"\s*:\s*"https://opencode\.ai/theme\.json",?\s*\n', "", s)
-              urls = []
-              def stash(m):
-                  url = m.group(0)
-                  if any(token in url.lower() for token in ("opencode", "sphinxid/ocd")) and not provider(p):
-                      return "https://github.com/anyelolordmerab-maker/aflyxcode"
-                  urls.append(url)
-                  return "__UPSTREAM_URL_" + str(len(urls)-1) + "__"
-              s = url_re.sub(stash, s)
-              s = s.replace("sphinxid/ocd", "anyelolordmerab-maker/aflyxcode")
-              s = s.replace("anomalyco/opencode", "anyelolordmerab-maker/aflyxcode")
-              s = re.sub(r"(?m)(-p\s+)aflyx(?![-\w])", r"\1aflyx-cli", s)
-              s = s.replace("\u2028", "\\u{2028}").replace("\u2029", "\\u{2029}")
-              # Rewrite only complete identifiers/prefixes. Plain substring
-              # replacement corrupts unrelated symbols such as malloc_trim and
-              # mdoc::, while missing crate references in provider source.
-              # Cargo integration tests use the executable name in CARGO_BIN_EXE_*.
-              s = s.replace("CARGO_BIN_EXE_ocd", "CARGO_BIN_EXE_aflyx")
-              s = re.sub(r"(?<![A-Za-z0-9_])ocd(?=[-_])", "aflyx", s, flags=re.I)
-              s = re.sub(r"(?<![A-Za-z0-9_])ocd(?![A-Za-z0-9_])", "aflyx", s, flags=re.I)
-              s = re.sub(r"(?<![A-Za-z0-9_])oc-", "aflyx-", s, flags=re.I)
-              s = re.sub(r"(?<![A-Za-z0-9_])oc_", "aflyx_", s)
-              s = re.sub(r"(?<![A-Za-z0-9_])OC_", "AFLYX_", s)
-              s = re.sub(r"(?<![A-Za-z0-9_])oc::", "aflyx::", s)
-              s = re.sub(r"(?<![A-Za-z0-9_])oc/", "aflyx/", s)
-              s = re.sub(r"(?<![A-Za-z0-9_])oc(?![A-Za-z0-9_])", "aflyx", s, flags=re.I)
-              # Keep the upstream speech-protocol API name in sync with providers/media.rs.
-              # The provider tree is intentionally not rebranded, so this symbol must remain stable.
-              s = s.replace("opencode_protocol", "__AFLYX_UPSTREAM_SPEECH_PROTOCOL__")
-              # This concrete type is the externally identified OpenCode Zen provider.
-              s = s.replace("OpencodeZen", "__AFLYX_UPSTREAM_ZEN_PROVIDER__")
-              s = re.sub("opencode","aflyxcode",s,flags=re.I)
-              s = s.replace("__AFLYX_UPSTREAM_SPEECH_PROTOCOL__", "opencode_protocol")
-              s = s.replace("__AFLYX_UPSTREAM_ZEN_PROVIDER__", "OpencodeZen")
-              if p.name == "Cargo.toml":
-                  s = s.replace('"crates/aflyx"', '"crates/aflyx-cli"')
-              for i,u in enumerate(urls): s=s.replace("__UPSTREAM_URL_"+str(i)+"__",u)
-              s = "\n".join(line.rstrip() for line in s.splitlines()) + "\n"
-              p.write_text(s,encoding="utf-8")
-          manifest = root / "crates/aflyx-cli/Cargo.toml"
-          assert manifest.is_file()
-          s = manifest.read_text()
-          s,n = re.subn(r'(?m)^name\s*=\s*"aflyx"\s*$', 'name = "aflyx-cli"', s, count=1)
-          assert n == 1
-          manifest.write_text(s)
-          lock = root / "Cargo.lock"
-          s = lock.read_text()
-          s,n = re.subn(r'(\[\[package\]\]\nname = )"aflyx"(\nversion = "2\.6\.7")',r'\1"aflyx-cli"\2',s,count=1)
-          assert n == 1
-          lock.write_text(s)
-          shutil.rmtree(root / ".github/workflows", ignore_errors=True)
-          (root / ".github/workflows").mkdir(parents=True)
-          (root / ".github/workflows/aflyx-acceptance.yml").write_text(
-              "name: Aflyx acceptance (manual only)\non:\n  workflow_dispatch:\npermissions:\n  contents: read\njobs:\n  validate:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - uses: dtolnay/rust-toolchain@1.99.0\n      - run: cargo fmt --all --check\n      - run: cargo test --workspace --locked\n      - run: cargo build --release --locked -p aflyx-cli --bin aflyx\n      - run: ./target/release/aflyx --version && ./target/release/aflyx --help >/dev/null\n"
-          )
-          (root / "VENDOR_BASELINE.md").write_text(
-              "# Aflyx vendor baseline\n\n- Source: pinned Rust vendor snapshot\n"
-              "- Exact source commit: 497da60e86fd7bf7f090bbfc873f1e5b081572b9\n"
-              "- Vendor version: 2.6.7\n- Product executable: aflyx\n"
-              "- Original MIT licenses and upstream attribution retained.\n"
-              "- No previous AflyxCode implementation was used as source input.\n"
-          )
-          PY
+          python3 publication/scripts/vendor/rebrand.py source
+          mkdir -p source/scripts/vendor
+          cp publication/scripts/vendor/rebrand.py publication/scripts/vendor/test_rebrand.py source/scripts/vendor/
           test -f source/crates/aflyx-cli/Cargo.toml
-          grep -Fq "pub fn opencode_protocol()" source/crates/aflyx-ai/src/speech/openai.rs
-          grep -Fq "os::opencode_protocol()" source/crates/aflyx-ai/src/providers/media.rs
           grep -q '^name = "aflyx-cli"$' source/crates/aflyx-cli/Cargo.toml
-          grep -q '^name = "aflyx"$' source/crates/aflyx-cli/Cargo.toml
           grep -q '^version = "2.6.7"$' source/Cargo.toml
           test -f source/LICENSE
           test -f source/LICENSE-third-party-vendor
@@ -166,7 +59,7 @@ jobs:
           import re, sys
           from pathlib import Path
           root = Path("source")
-          skip_names = {"LICENSE", "LICENSE-third-party-vendor", "THIRD_PARTY_NOTICES.md", "VENDOR_BASELINE.md"}
+          skip_names = {"LICENSE", "LICENSE-third-party-vendor", "THIRD_PARTY_NOTICES.md", "VENDOR_BASELINE.md", "VENDOR_REBRAND_REPORT.md"}
           def provider(p):
               parts = {x.lower() for x in p.parts}
               return (
@@ -208,39 +101,94 @@ jobs:
               print("\n".join(failures))
               sys.exit(1)
           print("Vendor rebrand audit passed: internal crate refs resolved; legacy identifiers confined to provider integrations and legal attribution.")
-          PY
-      - uses: dtolnay/rust-toolchain@1.99.0
+          P
+      - name: Install pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@1.99.0
         with:
           components: rustfmt
+      - name: Validate lockfile, workspace and single product executable
+        working-directory: source
+        run: |
+          set -euo pipefail
+          cargo metadata --format-version 1 --locked > /tmp/aflyx-metadata.json
+          python3 - <<'PY'
+          import json
+          with open("/tmp/aflyx-metadata.json", encoding="utf-8") as stream:
+              data = json.load(stream)
+          package = next(p for p in data["packages"] if p["name"] == "aflyx-cli")
+          bins = [t["name"] for t in package["targets"] if "bin" in t["kind"] and not t["test"]]
+          assert bins == ["aflyx"], f"expected only product binary aflyx, got {bins}"
+          print("Product executable audit passed:", bins)
+          PY
+          cargo fmt --all
+      - name: Package immutable tested source snapshot
+        run: tar -czf aflyx-source.tar.gz --exclude=./target -C source .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aflyx-source-vendor-2.6.7
+          path: aflyx-source.tar.gz
+          if-no-files-found: error
+          retention-days: 2
+
+  workspace-tests:
+    name: Full workspace test suite
+    needs: prepare-vendor
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: aflyx-source-vendor-2.6.7
+      - name: Restore exact tested source
+        run: |
+          mkdir source
+          tar -xzf aflyx-source.tar.gz -C source
+      - uses: dtolnay/rust-toolchain@1.99.0
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: source -> source/target
-          shared-key: aflyx-vendor-2.6.7
+          shared-key: aflyx-vendor-2.6.7-tests
           cache-on-failure: true
-      - name: Normalize vendor formatting and validate dependency lock
-        working-directory: source
-        run: |
-          set -euo pipefail
-          cargo metadata --format-version 1 --locked >/dev/null
-          cargo fmt --all
-      - name: Run full workspace tests
+      - name: Run every workspace test
         working-directory: source
         run: cargo test --workspace --locked
-      - name: Build and functionally test Linux ELF
-        working-directory: source
+
+  build-binaries:
+    name: Build and audit ${{ matrix.label }}
+    needs: prepare-vendor
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Linux x86-64
+            artifact: linux-x86_64
+            target: x86_64-unknown-linux-gnu
+            android: false
+          - label: Android ARM64 Bionic
+            artifact: android-aarch64-bionic
+            target: aarch64-linux-android
+            android: true
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: aflyx-source-vendor-2.6.7
+      - name: Restore exact tested source
         run: |
-          set -euo pipefail
-          cargo build --release --locked -p aflyx-cli --bin aflyx
-          ./target/release/aflyx --version
-          ./target/release/aflyx --help >/dev/null
-          file target/release/aflyx
-          readelf -h target/release/aflyx | grep -E 'Class:.*ELF64|Machine:.*X86-64'
-          mkdir -p ../dist/linux-x86_64
-          install -m 0755 target/release/aflyx ../dist/linux-x86_64/aflyx
+          mkdir source
+          tar -xzf aflyx-source.tar.gz -C source
       - uses: dtolnay/rust-toolchain@1.99.0
         with:
-          targets: aarch64-linux-android
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: source -> source/target
+          shared-key: aflyx-vendor-2.6.7-${{ matrix.artifact }}
+          cache-on-failure: true
       - name: Install Android NDK
+        if: matrix.android
+        shell: bash
         run: |
           set -euo pipefail
           SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -perm -u+x | sort -V | tail -n 1)"
@@ -251,44 +199,59 @@ jobs:
           LINKER="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android$ANDROID_API-clang"
           test -x "$LINKER"
           echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$LINKER" >> "$GITHUB_ENV"
+      - name: Build and functionally test Linux ELF
+        if: matrix.android == false
+        working-directory: source
+        run: |
+          set -euo pipefail
+          cargo build --release --locked --target x86_64-unknown-linux-gnu -p aflyx-cli --bin aflyx
+          ELF=target/x86_64-unknown-linux-gnu/release/aflyx
+          "$ELF" --version
+          "$ELF" --help >/dev/null
+          file "$ELF"
+          readelf -h "$ELF" | grep -q 'Class:.*ELF64'
+          readelf -h "$ELF" | grep -q 'Machine:.*X86-64'
+          mkdir -p "../dist/linux-x86_64"
+          install -m 0755 "$ELF" "../dist/linux-x86_64/aflyx"
       - name: Build and audit Android ARM64 Bionic ELF
+        if: matrix.android
         working-directory: source
         run: |
           set -euo pipefail
           cargo build --release --locked --target aarch64-linux-android -p aflyx-cli --bin aflyx
           ELF=target/aarch64-linux-android/release/aflyx
           file "$ELF"
-          readelf -h "$ELF" | grep 'Machine:.*AArch64'
-          readelf -l "$ELF" | grep '/system/bin/linker64'
-          ! readelf -d "$ELF" | grep -E 'libc\.so\.6|GLIBC_'
-          mkdir -p ../dist/android-aarch64-bionic
-          install -m 0755 "$ELF" ../dist/android-aarch64-bionic/aflyx
+          readelf -h "$ELF" | grep -q 'Class:.*ELF64'
+          readelf -h "$ELF" | grep -q 'Machine:.*AArch64'
+          readelf -l "$ELF" | grep -q '/system/bin/linker64'
+          if readelf --version-info "$ELF" | grep -q 'GLIBC_'; then
+            echo "Android binary unexpectedly references GLIBC" >&2
+            exit 1
+          fi
+          if readelf -d "$ELF" | grep -q 'libc.so.6'; then
+            echo "Android binary unexpectedly depends on glibc" >&2
+            exit 1
+          fi
+          mkdir -p "../dist/android-aarch64-bionic"
+          install -m 0755 "$ELF" "../dist/android-aarch64-bionic/aflyx"
       - uses: actions/upload-artifact@v4
         with:
-          name: aflyx-binaries-vendor-2.6.7
-          path: dist/
+          name: aflyx-${{ matrix.artifact }}
+          path: dist/${{ matrix.artifact }}/aflyx
           if-no-files-found: error
           retention-days: 30
-      - name: Package the exact tested source snapshot
-        run: tar -czf aflyx-source.tar.gz --exclude=./target -C source .
-      - uses: actions/upload-artifact@v4
-        with:
-          name: aflyx-source-vendor-2.6.7
-          path: aflyx-source.tar.gz
-          if-no-files-found: error
-          retention-days: 2
 
   termux-bionic:
     name: Execute Android ELF in native ARM64 Termux Bionic
-    needs: build-test-publish
+    needs: build-binaries
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: aflyx-binaries-vendor-2.6.7
-          path: dist
-      - name: Run real Android ARM64 ELF inside native Bionic userspace
+          name: aflyx-android-aarch64-bionic
+          path: dist/android-aarch64-bionic
+      - name: Run actual Android ELF inside Termux Bionic userspace
         run: |
           set -euo pipefail
           test "$(uname -m)" = "aarch64"
@@ -297,9 +260,29 @@ jobs:
           docker pull --platform linux/arm64 termux/termux-docker:aarch64
           docker run --rm --platform linux/arm64 -v "$PWD/dist/android-aarch64-bionic:/audit:ro" termux/termux-docker:aarch64 sh -lc '/audit/aflyx --version && /audit/aflyx --help >/dev/null'
 
+  package-binaries:
+    name: Publish combined Linux and Android binary artifact
+    needs: build-binaries
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: aflyx-linux-x86_64
+          path: dist/linux-x86_64
+      - uses: actions/download-artifact@v4
+        with:
+          name: aflyx-android-aarch64-bionic
+          path: dist/android-aarch64-bionic
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aflyx-binaries-vendor-2.6.7
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
+
   publish:
-    name: Publish only after Linux, Android and Termux acceptance
-    needs: [build-test-publish, termux-bionic]
+    name: Replace main only after every acceptance gate passes
+    needs: [workspace-tests, termux-bionic, package-binaries]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -307,12 +290,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: main
-          fetch-depth: 0
+          fetch-depth: 1
           path: publication
       - uses: actions/download-artifact@v4
         with:
           name: aflyx-source-vendor-2.6.7
-      - name: Replace main with the fully tested vendor source
+      - name: Replace main with the exact tested vendor snapshot
         run: |
           set -euo pipefail
           mkdir source
@@ -322,5 +305,5 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git commit -m "Replace main with Aflyx Rust vendor 2.6.7 baseline"
+          git commit -m "Replace main with reviewed Aflyx Rust vendor 2.6.7 baseline"
           git push --force origin HEAD:main
