@@ -124,7 +124,7 @@ fn installed_builds() {
 #[test]
 fn checksums_from_sha256sum_output() {
     let sums = "ab8913f08969fe3e250a2cdbfaa29478da069fbce9b642a7320278ae8ed7f939  aflyx-v0.1.1-macos-aarch64.tar.gz\n\
-                A16D2D909E919CAC4564A968A469E98855F6CB2CB45BE27428AFA9BEA178B3DE *aflyx-v0.1.1-linux-x86_64.tar.gz\n\
+                A16D2D909E919CAC4564A968A469E98855F6CB2CB45BE27428AFA9BEA178B3DE *aflyx-v0.1.1-linux-x64.tar.gz\n\
                 short  aflyx-v0.1.1-windows-x86_64.zip\n";
     assert_eq!(
         checksum_for(sums, "aflyx-v0.1.1-linux-x86_64.tar.gz").as_deref(),
