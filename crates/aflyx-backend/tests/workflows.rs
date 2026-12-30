@@ -20,12 +20,24 @@ fn write_config(dir: &std::path::Path, config: Value) {
     std::fs::write(dir.join("aflyx.json"), config.to_string()).unwrap();
 }
 
+/// Test workflows explicitly allow only the programs their fixtures execute; production defaults remain deny-by-default.
+fn write_test_sandbox_policy(dir: &std::path::Path) {
+    let policy = dir.join(".aflyx");
+    std::fs::create_dir_all(&policy).unwrap();
+    std::fs::write(
+        policy.join("policy.json"),
+        json!({"allowCommands": ["cat", "env", "sleep", "python3", "false"]}).to_string(),
+    )
+    .unwrap();
+}
+
 fn api(permission: Value) -> Api {
     unsafe { std::env::set_var("AFLYX_DISABLE_MODELS_FETCH", "1") };
     let tmp = tempfile::tempdir().unwrap();
     let root = aflyx_util::fs::canonicalize(tmp.path()).unwrap();
     let cwd = root.join("work");
     write_config(&cwd, json!({ "permission": permission }));
+    write_test_sandbox_policy(&cwd);
     let app = aflyx_core::app::App::new(
         global(&root.join("g")),
         aflyx_storage::Database::memory().unwrap(),
@@ -158,6 +170,7 @@ async fn service_with_config(
     let mut config = json!({ "permission": permission });
     configure(&mut config);
     write_config(&cwd, config);
+    write_test_sandbox_policy(&cwd);
     let app = aflyx_core::app::App::new(
         global(&root.join("g")),
         aflyx_storage::Database::memory().unwrap(),

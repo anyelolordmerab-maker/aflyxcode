@@ -1172,6 +1172,12 @@ mod tests {
     fn wrap_shell_always_confines_shell() {
         let dir = tempfile::tempdir().unwrap();
         let root = canonical_workspace(dir.path()).unwrap();
+        std::fs::create_dir_all(root.join(".aflyx")).unwrap();
+        std::fs::write(
+            root.join(".aflyx/policy.json"),
+            br#"{"allowCommands":["sh"]}"#,
+        )
+        .unwrap();
         let sandbox = Sandbox::for_workspace(&root).unwrap();
         let wrapped = sandbox.wrap_shell("echo hello").unwrap();
         assert!(wrapped.command.contains("/bin/sh"), "{}", wrapped.command);

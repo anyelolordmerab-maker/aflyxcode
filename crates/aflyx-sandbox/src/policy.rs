@@ -425,11 +425,11 @@ mod tests {
     }
 
     #[test]
-    fn defaults_are_valid_and_scoped() {
+    fn defaults_are_valid_and_deny_execution() {
         let config = SandboxConfig::default();
         config.validate().unwrap();
-        assert!(config.allows_program("git"));
-        assert!(config.allows_shell());
+        assert!(!config.allows_program("git"));
+        assert!(!config.allows_shell());
         assert!(!config.allow_network);
     }
 
