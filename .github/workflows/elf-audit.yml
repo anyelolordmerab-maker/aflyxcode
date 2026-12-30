@@ -7,7 +7,7 @@ on:
       ref:
         description: "Exact branch or commit to validate"
         required: true
-        default: work/functional-acceptance-no-qemu-2026-12-30
+        default: main
         type: string
 
 permissions:
