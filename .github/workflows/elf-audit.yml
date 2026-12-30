@@ -83,11 +83,6 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
-      # Restore the existing dependency cache, then seed a workspace-crate cache for future runs.
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: aflyx-linux-functional
-          save-if: false
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -144,11 +139,6 @@ jobs:
         with:
           targets: aarch64-linux-android
 
-      # Reuse the current dependency cache and seed a second cache that retains workspace crates.
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: aflyx-android-release
-          save-if: false
 
       - uses: Swatinem/rust-cache@v2
         with:
