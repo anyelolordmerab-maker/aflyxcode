@@ -6,7 +6,6 @@ name: release
 #   actions/download-artifact@v8, softprops/action-gh-release@v3.
 # Los labels macos-13/macOS-14 ya no existen (docs oficiales 2026):
 #   x86_64 -> macos-15-intel, aarch64 -> macos-15.
-# Ver .team/ci-release.md y .team/release-termux.md.
 
 on:
   workflow_dispatch:
