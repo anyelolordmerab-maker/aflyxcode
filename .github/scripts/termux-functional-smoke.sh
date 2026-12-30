@@ -36,6 +36,7 @@ run() {
 
 run version --version
 grep -Eiq '^aflyx v' "$RESULTS/version.txt"
+grep -q '(aflyx 1.0.0)' "$RESULTS/version.txt"
 run help --help
 grep -Eiq 'SUBCOMMANDS|AflyxCode' "$RESULTS/help.txt"
 run completions --completions bash
