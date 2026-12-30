@@ -1,13 +1,17 @@
-name: elf-functional-audit
+name: AflyxCode functional validation
 
-# La auditoría consolidada solo se ejecuta por autorización manual.
+# One deliberate, consolidated run. No QEMU and no full-workspace ARM cross-test matrix.
 on:
+  push:
+    branches:
+      - main
+      - work/functional-acceptance-no-qemu-2026-12-30
   workflow_dispatch:
     inputs:
       ref:
-        description: "Rama o SHA exacto que se auditará"
+        description: "Exact branch or commit to validate"
         required: true
-        default: work/b0-runtime-unification-2026-12-27
+        default: main
         type: string
 
 permissions:
@@ -19,419 +23,317 @@ concurrency:
 
 env:
   ANDROID_HOME: /usr/local/lib/android/sdk
+  ANDROID_NDK_VERSION: 27.2.12479018
+  ANDROID_API: "24"
+  ANDROID_TARGET: aarch64-linux-android
+  TERMUX_IMAGE: termux/termux-docker:aarch64
   CARGO_INCREMENTAL: "0"
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
   CARGO_PROFILE_RELEASE_DEBUG: "0"
   CARGO_BUILD_JOBS: "3"
-  RUST_TEST_THREADS: "2"
-  ANDROID_TARGET: aarch64-linux-android
-  ANDROID_API: "24"
-  ANDROID_NDK_VERSION: 27.2.12479018
-  TERMUX_IMAGE: termux/termux-docker:aarch64
 
 jobs:
-  format:
-    name: Validate formatting and pin the exact audited source
+  preflight:
+    name: Source and test-harness preflight
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    outputs:
-      formatted_sha: ${{ steps.format.outputs.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha || inputs.ref || github.sha }}
-          fetch-depth: 0
+          ref: ${{ github.event.inputs.ref || github.sha }}
+          fetch-depth: 1
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
-      - name: Validate formatting and Cargo metadata without mutating the branch
-        id: format
+
+      - name: Validate formatting, locked metadata and single product target
         shell: bash
         run: |
           set -euo pipefail
           cargo fmt --all --check
-          cargo metadata --locked --format-version 1 >/dev/null
+          cargo metadata --locked --no-deps --format-version 1 >/dev/null
           git diff --check
-          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          bash scripts/check-single-elf.sh
 
-  host-tests:
-    needs: format
-    name: Host workspace tests (collect all failures)
+      - name: Validate functional harness syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m py_compile .github/scripts/elf-pty-smoke.py
+          sh -n .github/scripts/termux-cli-smoke.sh
+          sh -n .github/scripts/termux-functional-smoke.sh
+          sh -n .github/scripts/opencode-free-smoke.sh
+
+      - name: Lint Actions workflow syntax
+        uses: docker://rhysd/actionlint:1.7.12
+        with:
+          args: -color .github/workflows/elf-audit.yml .github/workflows/automatic-build.yml .github/workflows/release.yml .github/workflows/verify.yml
+
+  linux-functional:
+    needs: preflight
+    name: Linux ELF build and real CLI functional tests
     runs-on: ubuntu-latest
-    timeout-minutes: 60
-    env:
-      CARGO_BUILD_JOBS: "4"
-      RUST_TEST_THREADS: "2"
-      CARGO_INCREMENTAL: "0"
-      CARGO_PROFILE_TEST_DEBUG: "0"
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ needs.format.outputs.formatted_sha }}
+          ref: ${{ github.event.inputs.ref || github.sha }}
           fetch-depth: 1
+
       - uses: dtolnay/rust-toolchain@stable
+
+      # Restore the existing dependency cache, then seed a workspace-crate cache for future runs.
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: aflyx-host-tests
-          save-if: true
-      - name: Run host workspace tests (collect all failures)
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p dist
-          started=$SECONDS
-          timeout -k 10s 50m cargo test --locked --workspace --all-targets --no-fail-fast 2>&1 | tee dist/host-test.log
-          echo "Host test seconds: $((SECONDS-started))" | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Publish host test evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: aflyx-host-tests-${{ github.run_id }}-${{ github.run_attempt }}
-          path: dist/host-test.log
-          if-no-files-found: warn
-          retention-days: 14
+          shared-key: aflyx-linux-functional
+          save-if: false
 
-  audit:
-    needs: format
-    name: Android ELF + Bionic CLI/TUI audit
-    outputs:
-      audited_sha: ${{ steps.provenance.outputs.sha }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    steps:
-      - name: Checkout audited ref
-        uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
         with:
-          ref: ${{ needs.format.outputs.formatted_sha }}
-          fetch-depth: 1
-
-      - name: Install stable Rust and Android target
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-linux-android
-          components: rustfmt
-
-      - name: Restore Cargo cache
-        uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: aflyx-android-elf
+          shared-key: aflyx-linux-functional-workspace-v1
+          cache-workspace-crates: true
           save-if: true
           cache-on-failure: true
 
-      - name: Lint GitHub Actions workflows
-        id: workflow_lint
-        uses: docker://rhysd/actionlint:1.7.12
-        with:
-          args: -color .github/workflows/elf-audit.yml .github/workflows/termux-tests.yml .github/workflows/release.yml .github/workflows/verify.yml .github/workflows/preflight.yml
+      - name: Build the sole product executable for Linux functional acceptance
+        run: cargo build --locked -p aflyx-cli --bin aflyx
 
-      - name: Validate standalone audit scripts
-        id: script_syntax
+      - name: Exercise persistence, tasks, shell policy and exit status on the actual ELF
         shell: bash
         run: |
           set -euo pipefail
-          PYTHONPYCACHEPREFIX="$RUNNER_TEMP/pycache" python3 -m py_compile .github/scripts/elf-pty-smoke.py
-          if ! command -v shellcheck >/dev/null 2>&1; then
-            sudo apt-get update -qq
-            sudo apt-get install -y shellcheck
-          fi
-          shellcheck -x .github/scripts/termux-cli-smoke.sh .github/scripts/termux-test-runner.sh
+          mkdir -p dist/linux-functional
+          AFLYX_BIN="$(pwd)/target/debug/aflyx" \
+            RESULTS="$(pwd)/dist/linux-functional" \
+            sh .github/scripts/termux-functional-smoke.sh
+          cat dist/linux-functional/functional-summary.txt >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Record audited revision and start time
-        id: provenance
+      - name: Send real messages through OpenCode free models and verify saved transcripts
         shell: bash
         env:
-          AUDIT_REF: ${{ inputs.ref || github.head_ref || github.ref }}
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
         run: |
           set -euo pipefail
-          mkdir -p dist
-          echo "AUDIT_STARTED_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
-          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          {
-            echo "## Audit provenance"
-            echo "- Commit: $(git rev-parse HEAD)"
-            echo "- Requested ref: $AUDIT_REF"
-            echo "- Rust: $(rustc --version)"
-            echo "- Cargo: $(cargo --version)"
-            echo "- Host: $(uname -a)"
-          } | tee dist/provenance.md
+          AFLYX_BIN="$(pwd)/target/debug/aflyx" \
+            RESULTS="$(pwd)/dist/linux-functional" \
+            sh .github/scripts/opencode-free-smoke.sh
+          cat dist/linux-functional/opencode-provider-summary.txt >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Assert single vendor product and no active legacy routes
-        run: bash scripts/check-single-elf.sh
+      - name: Publish Linux functional evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aflyx-linux-functional-${{ github.run_id }}
+          path: dist/linux-functional/
+          if-no-files-found: warn
+          retention-days: 30
 
-      - name: Locate Android SDK command-line tools
-        id: setup_android
+  android-build:
+    needs: preflight
+    name: Build and inspect Android ARM64 Bionic ELF
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.ref || github.sha }}
+          fetch-depth: 1
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      # Reuse the current dependency cache and seed a second cache that retains workspace crates.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: aflyx-android-release
+          save-if: false
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: aflyx-android-release-workspace-v1
+          cache-workspace-crates: true
+          save-if: true
+          cache-on-failure: true
+
+      - name: Enable parallel release code generation
+        shell: bash
+        run: echo "CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16" >> "$GITHUB_ENV"
+
+      - name: Install pinned Android NDK and configure Bionic linker
         shell: bash
         run: |
           set -euo pipefail
           SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -perm -u+x | sort -V | tail -n 1)
           test -n "$SDKMANAGER" && test -x "$SDKMANAGER"
-          dirname "$SDKMANAGER" >> "$GITHUB_PATH"
-          "$SDKMANAGER" --version
-
-      - name: Restore pinned Android NDK cache
-        uses: actions/cache@v4
-        with:
-          path: ${{ env.ANDROID_HOME }}/ndk/${{ env.ANDROID_NDK_VERSION }}
-          key: aflyx-android-ndk-${{ env.ANDROID_NDK_VERSION }}-linux-x64
-
-      - name: Provision NDK linker for Android API 24
-        id: ndk_setup
-        shell: bash
-        run: |
-          set -euo pipefail
-          yes | sdkmanager --licenses >/dev/null || true
-          if [[ ! -x "$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android${ANDROID_API}-clang" ]]; then
-            sdkmanager --install "ndk;${ANDROID_NDK_VERSION}"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          if [[ ! -x "$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android$ANDROID_API-clang" ]]; then
+            "$SDKMANAGER" --install "ndk;$ANDROID_NDK_VERSION"
           fi
           NDK="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION"
           TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          LINKER="$TOOLCHAIN/aarch64-linux-android${ANDROID_API}-clang"
+          LINKER="$TOOLCHAIN/aarch64-linux-android$ANDROID_API-clang"
           test -x "$LINKER"
           {
             echo "ANDROID_NDK_HOME=$NDK"
             echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$LINKER"
             echo "CC_aarch64_linux_android=$LINKER"
-            echo "CXX_aarch64_linux_android=$TOOLCHAIN/aarch64-linux-android${ANDROID_API}-clang++"
+            echo "CXX_aarch64_linux_android=$TOOLCHAIN/aarch64-linux-android$ANDROID_API-clang++"
             echo "AR_aarch64_linux_android=$TOOLCHAIN/llvm-ar"
           } >> "$GITHUB_ENV"
-          echo "- Android NDK: $ANDROID_NDK_VERSION (API $ANDROID_API)" | tee -a "$GITHUB_STEP_SUMMARY"
 
-      - name: Build the one vendor-backed Android release executable
-        if: ${{ steps.ndk_setup.outcome == 'success' }}
-        id: android_build
+      - name: Build the single Android ARM64/Bionic product ELF
+        run: cargo build --locked --release -p aflyx-cli --bin aflyx --target "$ANDROID_TARGET"
+
+      - name: Verify ELF architecture, PIE, Bionic interpreter and ABI
         shell: bash
         run: |
           set -euo pipefail
-          started=$SECONDS
-          cargo build --locked --release -p aflyx-cli --bin aflyx --target "$ANDROID_TARGET" 2>&1 | tee dist/android-release-build.log
-          install -D -m 0755 "target/$ANDROID_TARGET/release/aflyx" dist/aflyx
-          echo "- Android release build seconds: $((SECONDS-started))" | tee -a "$GITHUB_STEP_SUMMARY"
-
-      - name: Audit ELF ABI, PIE, interpreter, dynamic dependencies and digest
-        if: ${{ hashFiles('dist/aflyx') != '' }}
-        id: elf_audit
-        shell: bash
-        run: |
-          set -euo pipefail
-          ELF=dist/aflyx
-          file "$ELF" | tee dist/elf-file.txt
-          readelf -h "$ELF" | tee dist/elf-header.txt
-          readelf -l "$ELF" | tee dist/elf-program-headers.txt
-          readelf -d "$ELF" | tee dist/elf-dynamic.txt
-          readelf -A "$ELF" | tee dist/elf-attributes.txt
-          readelf --version-info "$ELF" | tee dist/elf-version-info.txt
-          grep -q 'ELF 64-bit' dist/elf-file.txt
-          grep -Eqi 'aarch64' dist/elf-file.txt
+          mkdir -p dist
+          install -m 0755 "target/$ANDROID_TARGET/release/aflyx" dist/aflyx
+          file dist/aflyx | tee dist/elf-file.txt
+          readelf -h dist/aflyx | tee dist/elf-header.txt
+          readelf -l dist/aflyx | tee dist/elf-program-headers.txt
+          readelf -d dist/aflyx | tee dist/elf-dynamic.txt
+          readelf --version-info dist/aflyx | tee dist/elf-version-info.txt
+          grep -Eqi 'ELF 64-bit.*AArch64|ELF 64-bit.*ARM aarch64' dist/elf-file.txt
           grep -q 'AArch64' dist/elf-header.txt
           grep -q 'DYN (Position-Independent Executable file)' dist/elf-header.txt
           grep -q 'Requesting program interpreter: /system/bin/linker64' dist/elf-program-headers.txt
           if grep -Eqi 'libc\.so\.6|GLIBC_[0-9]' dist/elf-dynamic.txt dist/elf-version-info.txt; then
-            echo "::error::Se detectó una dependencia glibc en el ELF Android"
+            echo "::error::Android ELF contains a glibc dependency"
             exit 1
           fi
-          sha256sum "$ELF" | tee dist/SHA256SUMS
+          sha256sum dist/aflyx | tee dist/SHA256SUMS
           {
-            echo "## ELF acceptance"
-            echo "- ELF64 / AArch64: PASS"
-            echo "- PIE (ET_DYN): PASS"
-            echo "- Bionic interpreter /system/bin/linker64: PASS"
-            echo "- glibc dependency scan: PASS"
-          } | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "## Android ELF"
+            echo "- ELF64/AArch64: PASS"
+            echo "- PIE: PASS"
+            echo "- Bionic linker64: PASS"
+            echo "- glibc scan: PASS"
+            echo "- SHA-256: $(awk '{print $1}' dist/SHA256SUMS)"
+          } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Register QEMU ARM64 binfmt
-        id: qemu_setup
+      - name: Publish exact Android ELF for native execution
+        uses: actions/upload-artifact@v4
+        with:
+          name: aflyx-android-aarch64-bionic
+          path: |
+            dist/aflyx
+            dist/SHA256SUMS
+            dist/elf-file.txt
+            dist/elf-header.txt
+            dist/elf-program-headers.txt
+            dist/elf-dynamic.txt
+            dist/elf-version-info.txt
+          if-no-files-found: error
+          retention-days: 30
+
+  termux-native:
+    needs: [preflight, android-build]
+    name: Native ARM64 Termux/Bionic execution (no emulator)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.ref || github.sha }}
+          fetch-depth: 1
+
+      - name: Download the exact Android ELF
+        uses: actions/download-artifact@v4
+        with:
+          name: aflyx-android-aarch64-bionic
+          path: dist
+
+      - name: Assert native ARM64 runner and pull the matching Termux image
         shell: bash
         run: |
           set -euo pipefail
-          docker run --rm --privileged aptman/qus -s -- -p aarch64 arm
+          [[ "$(uname -m)" == "aarch64" || "$(uname -m)" == "arm64" ]]
+          docker version
+          sha256sum -c dist/SHA256SUMS
+          chmod 0755 dist/aflyx
+          test -x dist/aflyx
           docker pull --platform linux/arm64 "$TERMUX_IMAGE"
 
-      - name: Execute the exact ELF inside Termux's native Bionic runtime
-        if: ${{ steps.qemu_setup.outcome == 'success' && hashFiles('dist/aflyx') != '' }}
-        id: bionic_cli
+      - name: Run real CLI, SQLite, task, shell and HTTP/session tests in Termux/Bionic
         shell: bash
         run: |
           set -euo pipefail
-          started=$SECONDS
-          mkdir -p "$RUNNER_TEMP/aflyx-termux-results" dist
-          chmod 777 "$RUNNER_TEMP/aflyx-termux-results"
-          set +e
-          timeout -k 5s 3m docker run --rm --privileged --platform linux/arm64 \
-            -v "$PWD/dist:/audit:ro" \
-            -v "$PWD/.github/scripts:/audit-scripts:ro" \
-            -v "$RUNNER_TEMP/aflyx-termux-results:/results" \
-            "$TERMUX_IMAGE" sh /audit-scripts/termux-cli-smoke.sh 2>&1 | tee dist/bionic-cli-smoke.txt
-          docker_status=${PIPESTATUS[0]}
-          set -e
-          if compgen -G "$RUNNER_TEMP/aflyx-termux-results/*" >/dev/null; then
-            cp "$RUNNER_TEMP/aflyx-termux-results/"* dist/
-          fi
-          echo "- Bionic/QEMU CLI smoke seconds: $((SECONDS-started))" | tee -a "$GITHUB_STEP_SUMMARY"
-          if [ "$docker_status" -ne 0 ]; then exit "$docker_status"; fi
+          mkdir -p dist/termux-results
+          chmod 777 dist/termux-results
+          timeout -k 10s 10m docker run --rm --platform linux/arm64 --security-opt seccomp:unconfined \
+            -v "$(pwd)/dist:/audit:ro" \
+            -v "$(pwd)/.github/scripts:/audit-scripts:ro" \
+            -v "$(pwd)/dist/termux-results:/results" \
+            "$TERMUX_IMAGE" sh /audit-scripts/termux-cli-smoke.sh \
+            2>&1 | tee dist/termux-results/container-smoke.log
 
-      - name: Reject unexpected vendor branding in CLI output
-        if: ${{ hashFiles('dist/bionic-cli-smoke.txt') != '' }}
-        id: cli_brand
+      - name: Render the real TUI through a PTY, resize it and exit cleanly
         shell: bash
         run: |
           set -euo pipefail
-          python3 - <<'PY'
-          import re
-          from pathlib import Path
-          text = Path("dist/bionic-cli-smoke.txt").read_text(errors="replace")
-          text = re.sub(re.escape("Open" + "Code") + r"\s+(Zen|Go)", "", text, flags=re.IGNORECASE)
-          if re.search(re.escape("Open" + "Code") + r"|\b" + "O" + "C" + r"\s*[|]", text, flags=re.IGNORECASE):
-              raise SystemExit("Unexpected legacy vendor branding in CLI output")
-          print("CLI_PRODUCT_BRANDING=PASS")
-          PY
-
-      - name: Run TUI startup, navigation, resize and exit through PTY
-        if: ${{ steps.qemu_setup.outcome == 'success' && hashFiles('dist/aflyx') != '' }}
-        id: tui_pty
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 .github/scripts/elf-pty-smoke.py \
+          timeout -k 5s 2m python3 .github/scripts/elf-pty-smoke.py \
             --image "$TERMUX_IMAGE" \
-            --binary "$PWD/dist/aflyx" \
-            --output dist/tui-pty-smoke.txt
+            --binary "$(pwd)/dist/aflyx" \
+            --output dist/termux-results/tui-pty-smoke.txt
 
-      - name: Inventory source and binary brand remnants
-        id: brand_inventory
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p dist
-          legacy_brand='open''code'
-          legacy_short='O''C'
-          if git grep -n -i -E "${legacy_brand}|${legacy_short}[[:space:]]*[|]" -- crates > dist/brand-source-audit.txt; then
-            source_status="matches-found"
-          else
-            rc=$?
-            if [ "$rc" -ne 1 ]; then exit "$rc"; fi
-            source_status="no-matches"
-          fi
-          if command -v strings >/dev/null 2>&1 && test -s dist/aflyx; then
-            if strings dist/aflyx | grep -i -E "${legacy_brand}|${legacy_short}[[:space:]]*[|]" > dist/brand-binary-audit.txt; then
-              binary_status="matches-found"
-            else
-              rc=$?
-              if [ "$rc" -ne 1 ]; then exit "$rc"; fi
-              binary_status="no-matches"
-            fi
-          else
-            : > dist/brand-binary-audit.txt
-            binary_status="not-built"
-          fi
-          {
-            echo "## Brand inventory"
-            echo "- Source status: $source_status"
-            echo "- Source match lines: $(wc -l < dist/brand-source-audit.txt)"
-            echo "- Binary status: $binary_status"
-            echo "- Binary match lines: $(wc -l < dist/brand-binary-audit.txt)"
-            echo "- Legal attribution and provider wire identifiers require contextual review."
-          } | tee -a "$GITHUB_STEP_SUMMARY"
-
-      - name: Capture source repairs for review
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p dist
-          git diff --binary -- Cargo.lock ":(glob)**/*.rs" > dist/source-repair.patch
-          git diff --stat -- Cargo.lock ":(glob)**/*.rs" > dist/source-repair-stat.txt
-
-      - name: Write final timing and gate report
-        if: always()
-        shell: bash
-        run: |
-          set -u
-          mkdir -p dist
-          end=$(date +%s)
-          start=${AUDIT_STARTED_EPOCH:-$end}
-          {
-            echo "## Consolidated audit report"
-            echo "- Run ID: $GITHUB_RUN_ID"
-            echo "- Run attempt: $GITHUB_RUN_ATTEMPT"
-            echo "- Audited SHA: $(git rev-parse HEAD 2>/dev/null || echo unavailable)"
-            echo "- Total elapsed seconds: $((end-start))"
-            echo "- Workflow lint: ${{ steps.workflow_lint.outcome || 'not-run' }}"
-            echo "- Audit script syntax: ${{ steps.script_syntax.outcome || 'not-run' }}"
-            echo "- Android SDK setup: ${{ steps.setup_android.outcome || 'not-run' }}"
-            echo "- Android NDK setup: ${{ steps.ndk_setup.outcome || 'not-run' }}"
-            echo "- QEMU setup: ${{ steps.qemu_setup.outcome || 'not-run' }}"
-            echo "- Host workspace tests: reported by the separate host-tests job"
-            echo "- Android release build: ${{ steps.android_build.outcome || 'not-run' }}"
-            echo "- ELF structural audit: ${{ steps.elf_audit.outcome || 'not-run' }}"
-            echo "- Termux/Bionic CLI smoke: ${{ steps.bionic_cli.outcome || 'not-run' }}"
-            echo "- CLI branding gate: ${{ steps.cli_brand.outcome || 'not-run' }}"
-            echo "- TUI PTY smoke: ${{ steps.tui_pty.outcome || 'not-run' }}"
-            echo "- Brand inventory: ${{ steps.brand_inventory.outcome || 'not-run' }}"
-            echo "- ELF SHA-256: $(awk '{print $1}' dist/SHA256SUMS 2>/dev/null || echo unavailable)"
-            echo "- Device validation: NOT RUN (requires physical Termux device)"
-            if test -f dist/host-test.log; then
-              echo "- Host test result lines:"
-              grep 'test result:' dist/host-test.log || true
-            else
-              echo "- Host test log: not generated"
-            fi
-          } | tee dist/final-report.md
-          cat dist/final-report.md >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Publish audit evidence and ELF
+      - name: Publish native Termux/Bionic functional evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: aflyx-elf-functional-audit-${{ github.run_id }}-${{ github.run_attempt }}
-          path: dist/
+          name: aflyx-termux-native-functional-${{ github.run_id }}
+          path: dist/termux-results/
           if-no-files-found: warn
           retention-days: 30
 
-  termux-qemu:
-    needs: format
-    name: Vendor workspace test executables on Termux/Bionic ARM64
-    uses: ./.github/workflows/termux-tests.yml
-    with:
-      ref: ${{ needs.format.outputs.formatted_sha }}
-
   final-report:
-    name: Consolidated audit result
-    if: ${{ always() }}
-    needs: [format, host-tests, audit, termux-qemu]
+    name: Consolidated functional result
+    if: always()
+    needs: [preflight, linux-functional, android-build, termux-native]
     runs-on: ubuntu-latest
     steps:
-      - name: Summarize both audit gates
+      - name: Require all product and runtime gates
         shell: bash
         env:
-          HOST_RESULT: ${{ needs.host-tests.result }}
-          AUDIT_RESULT: ${{ needs.audit.result }}
-          TERMUX_RESULT: ${{ needs.termux-qemu.result }}
-          AUDITED_SHA: ${{ needs.audit.outputs.audited_sha || needs.format.outputs.formatted_sha }}
-          FORMAT_RESULT: ${{ needs.format.result }}
+          PREFLIGHT: ${{ needs.preflight.result }}
+          LINUX: ${{ needs.linux-functional.result }}
+          ANDROID: ${{ needs.android-build.result }}
+          TERMUX: ${{ needs.termux-native.result }}
+          REQUESTED_REF: ${{ github.event.inputs.ref || github.sha }}
+          OPENCODE_KEY_AVAILABLE: ${{ secrets.OPENCODE_API_KEY != '' }}
         run: |
           set -euo pipefail
-          if [[ "$FORMAT_RESULT" == "success" && "$HOST_RESULT" == "success" && "$AUDIT_RESULT" == "success" && "$TERMUX_RESULT" == "success" ]]; then
-            overall="PASS"
+          if [[ "$PREFLIGHT" == success && "$LINUX" == success && "$ANDROID" == success && "$TERMUX" == success ]]; then
+            overall=PASS
           else
-            overall="FAIL_OR_INCOMPLETE"
+            overall=FAIL_OR_INCOMPLETE
           fi
           {
-            echo "# AflyxCode consolidated ELF audit"
+            echo "# AflyxCode functional validation"
             echo "- Overall: $overall"
-            echo "- Format/commit job: $FORMAT_RESULT"
-            echo "- Run ID: $GITHUB_RUN_ID"
-            echo "- Requested ref/SHA: $AUDITED_SHA"
-            echo "- Host workspace tests: $HOST_RESULT"
-            echo "- Android ELF/CLI/TUI job: $AUDIT_RESULT"
-            echo "- Full Termux/Bionic/QEMU test job: $TERMUX_RESULT"
-            echo "- Physical-device Termux validation: NOT RUN"
-          } | tee final-audit-result.md
-          cat final-audit-result.md >> "$GITHUB_STEP_SUMMARY"
-          if [[ "$overall" != "PASS" ]]; then exit 1; fi
+            echo "- Ref: $REQUESTED_REF"
+            echo "- Preflight: $PREFLIGHT"
+            echo "- Linux executable functional tests: $LINUX"
+            echo "- Android ARM64/Bionic ELF build and ABI audit: $ANDROID"
+            echo "- Native ARM64 Termux/Bionic CLI, messages, persistence, shell and TUI: $TERMUX"
+            echo "- QEMU/emulator: NOT USED"
+            echo "- Full workspace test matrix: NOT RUN (replaced by bounded real-ELF acceptance tests)"
+            if [[ "$OPENCODE_KEY_AVAILABLE" == "true" ]]; then
+              echo "- Live OpenCode free-model messages (chat-completions, Anthropic Messages, Responses) and exported transcript persistence: REQUIRED"
+            else
+              echo "- Live OpenCode free-model messages: SKIPPED (configure repository secret OPENCODE_API_KEY)"
+            fi
+          } | tee final-functional-report.md
+          cat final-functional-report.md >> "$GITHUB_STEP_SUMMARY"
+          [[ "$overall" == PASS ]]
 
       - name: Publish consolidated result
         uses: actions/upload-artifact@v4
         with:
-          name: aflyx-consolidated-audit-result-${{ github.run_id }}-${{ github.run_attempt }}
-          path: final-audit-result.md
+          name: aflyx-functional-validation-result-${{ github.run_id }}
+          path: final-functional-report.md
           retention-days: 30

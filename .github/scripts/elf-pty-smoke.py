@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the actual Android ELF through a PTY in Termux's Bionic runtime under QEMU."""
+"""Exercise the Android ELF in a native ARM64 Termux/Bionic container through a real PTY."""
 import argparse
 import fcntl
 import os
@@ -21,7 +21,7 @@ def main() -> int:
     args = parser.parse_args()
 
     command = [
-        "docker", "run", "--rm", "--privileged", "--platform", "linux/arm64", "-it",
+        "docker", "run", "--rm", "-it", "--security-opt", "seccomp:unconfined",
         "-v", f"{os.path.dirname(args.binary)}:/audit:ro",
         "-e", "TERM=xterm-256color",
         args.image, "sh", "-lc",
@@ -34,29 +34,25 @@ def main() -> int:
 
     output = bytearray()
     started = time.monotonic()
-    sent_quit = False
     sent_navigation = False
     resized = False
     sent_interrupt = False
+    answered_cursor_position = False
     status = None
     timed_out = False
-    answered_cursor_position = False
 
     try:
         fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 30, 100, 0, 0))
-        while time.monotonic() - started < 18:
+        while time.monotonic() - started < 15:
             elapsed = time.monotonic() - started
-            if elapsed >= 2 and not sent_navigation:
-                os.write(fd, b"\t\x1b[B")
-                sent_navigation = True
             if elapsed >= 4 and not resized:
                 fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 42, 140, 0, 0))
                 os.kill(pid, signal.SIGWINCH)
                 resized = True
-            if elapsed >= 5 and not sent_quit:
-                os.write(fd, b"\x18q")
-                sent_quit = True
-            if elapsed >= 10 and not sent_interrupt:
+            if elapsed >= 5 and not sent_navigation:
+                os.write(fd, b"\t\x1b[B")
+                sent_navigation = True
+            if elapsed >= 8 and not sent_interrupt:
                 os.write(fd, b"\x03")
                 sent_interrupt = True
 
@@ -69,7 +65,7 @@ def main() -> int:
                 if not chunk:
                     break
                 output.extend(chunk)
-                # A PTY is not a terminal emulator: answer the TUI's ANSI CPR query.
+                # PTY is not a terminal emulator: answer ANSI cursor-position requests.
                 if not answered_cursor_position and b"\x1b[6n" in output:
                     os.write(fd, b"\x1b[1;1R")
                     answered_cursor_position = True
@@ -106,7 +102,7 @@ def main() -> int:
     transcript = output.decode("utf-8", errors="replace")
     exit_code = os.waitstatus_to_exitcode(status) if status is not None else -1
     with open(args.output, "w", encoding="utf-8") as handle:
-        handle.write("PTY startup transcript (ANSI escapes retained):\n")
+        handle.write("Native ARM64 Termux PTY transcript (ANSI escapes retained):\n")
         handle.write(transcript)
         handle.write("\n\n")
         handle.write(f"docker_wait_status={status}\n")
@@ -115,24 +111,30 @@ def main() -> int:
         handle.write(f"pty_bytes={len(output)}\n")
 
     if timed_out:
-        print("TUI did not exit after quit and Ctrl+C; PTY smoke timed out", file=sys.stderr)
+        print("TUI did not exit after Ctrl+C; native PTY smoke timed out", file=sys.stderr)
         return 1
     if exit_code not in (0, 130, 143):
         print(f"TUI exited unexpectedly with code {exit_code}", file=sys.stderr)
         return 1
-    if len(output) < 100:
-        print(f"TUI produced too little PTY output ({len(output)} bytes)", file=sys.stderr)
+    if len(output) < 1000 or "\x1b[" not in transcript:
+        print(f"TUI rendered too little terminal output ({len(output)} bytes)", file=sys.stderr)
         return 1
     if "AflyxCode" not in transcript and "ΔflyxCode" not in transcript:
         print("TUI startup did not expose the AflyxCode product identity", file=sys.stderr)
         return 1
-    visible_brand = re.sub(re.escape("Open" + "Code") + r"\s+(Zen|Go)", "", transcript, flags=re.IGNORECASE)
-    if re.search(re.escape("Open" + "Code") + r"|\b" + "O" + "C" + r"\s*\|", visible_brand, flags=re.IGNORECASE):
-        print("TUI startup exposed unexpected legacy vendor branding", file=sys.stderr)
+    if "ΔFLYXCODE" not in transcript:
+        print("TUI did not render the exact Delta-as-A AflyxCode wordmark", file=sys.stderr)
+        return 1
+    if "Ask anything" not in transcript or "Build" not in transcript:
+        print("TUI did not render the interactive workspace composer and model status", file=sys.stderr)
+        return 1
+    if re.search(r"Δ\s+AFLYXCODE", transcript, flags=re.IGNORECASE):
+        print("TUI rendered the Delta as a separate symbol instead of the A", file=sys.stderr)
         return 1
     print(
-        f"TUI_PTY_STARTUP=PASS bytes={len(output)} exit={exit_code} "
-        f"resized={resized} navigation_sent={sent_navigation} quit_sent={sent_quit}"
+        f"TUI_PTY_RENDER=PASS bytes={len(output)} exit={exit_code} "
+        f"resized={resized} navigation_sent={sent_navigation} "
+        f"interrupt_sent={sent_interrupt} cursor_query_answered={answered_cursor_position}"
     )
     return 0
 

@@ -34,9 +34,13 @@ members = ["crates/aflyx-*"]
 default-members = ["crates/aflyx-cli"]
 
 [workspace.package]
-version = "2.4.6"
+version = "1.0.0"
 edition = "2024"
 license = "MIT"
+
+[workspace.metadata.aflyx]
+product-version = "1.0.0"
+vendor-base-version = "2.4.6"
 
 [workspace.dependencies]
 anyhow = "1"

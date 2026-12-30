@@ -42,9 +42,19 @@ fn write(out: Out, s: &str) {
 }
 
 pub fn intro_to(out: Out, title: &str) {
-    write(out, &format!("{}  {title}\n", gray("┌")));
+    let wordmark = paint("1;36", "ΔFLYXCODE");
+    let tagline = paint(
+        "90",
+        &format!(
+            "AI DEVELOPMENT · NATIVE TERMINAL · v{}",
+            aflyx_util::version::VERSION
+        ),
+    );
+    write(
+        out,
+        &format!("  {wordmark}\n  {tagline}\n{}  {title}\n", gray("┌")),
+    );
 }
-
 pub fn intro(title: &str) {
     intro_to(Out::Stdout, title)
 }
