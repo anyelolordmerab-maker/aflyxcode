@@ -251,7 +251,7 @@ pub fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-/// `App.useragent(app)`: `opencode/<channel>/<version>/<name>`.
+/// `App.useragent(app)`: `aflyxcode/<channel>/<version>/<name>`.
 pub fn user_agent(channel: &str, version: &str, name: &str) -> String {
     format!("aflyxcode/{channel}/{version}/{name}")
 }

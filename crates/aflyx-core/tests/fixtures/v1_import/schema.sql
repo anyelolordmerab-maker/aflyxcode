@@ -1,4 +1,4 @@
--- opencode v1 (1.18.31) database schema: `.schema` of a fresh v1 database with its 38 applied migrations.
+-- AflyxCode v1 (1.18.31) database schema: `.schema` of a fresh v1 database with its 38 applied migrations.
 PRAGMA foreign_keys = OFF;
 CREATE TABLE `workspace` (
           `id` text PRIMARY KEY,

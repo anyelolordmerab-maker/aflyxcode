@@ -51,8 +51,8 @@ pub fn aisdk(value: &str) -> String {
 
 /// `Provider.packageName`: strip `aisdk:`, migrate the legacy `@aflyx-ai/ai/` scope.
 pub fn package_name(value: &str) -> String {
-    if value.starts_with("@aflyx-ai/ai/") {
-        return value.replacen("@aflyx-ai/", "@opencode/", 1);
+    if value.starts_with("@opencode-ai/ai/") {
+        return value.replacen("@opencode-ai/", "@opencode/", 1);
     }
     if !value.starts_with(AISDK_PREFIX) {
         return value.to_string();

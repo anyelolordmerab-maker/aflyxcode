@@ -74,7 +74,7 @@ pub struct ConnectOptions<'a> {
     /// Resolves a relative stdio `cwd` and is the default one, and is the root `roots/list` answers with.
     pub directory: &'a Path,
     /// Remote only.
-    pub auth_provider: Option<Arc<ConnectionAuth>>,
+    pub auth_provider: Option<Arc<ConnectAuth>>,
     pub elicitation: Option<Arc<dyn ElicitationHandler>>,
     pub client_info: &'a ClientInfo,
     /// False declares no roots and leaves `roots/list` unanswered, for a connection no one directory owns.
@@ -527,7 +527,7 @@ impl Connection {
         server: &str,
         config: &ServerConfig,
         directory: &Path,
-        auth_provider: Option<Arc<ConnectionAuth>>,
+        auth_provider: Option<Arc<ConnectAuth>>,
         elicitation: Option<Arc<dyn ElicitationHandler>>,
         client_info: &ClientInfo,
     ) -> Result<Connection, ConnectError> {

@@ -1839,7 +1839,7 @@ pub struct ModelsDevOptions {
     pub fetch: bool,
     /// Use the bundled snapshot as boot floor.
     pub snapshot: bool,
-    /// `opencode/<channel>/<version>/<name>`.
+    /// `aflyxcode/<channel>/<version>/<name>`.
     pub user_agent: String,
     /// `App.version`, written with the cached catalog (2.4.6, #68631): a row or meta written by another version is
     /// evicted or ignored, since its normalization may differ. `"unknown"` as in upstream's tests.

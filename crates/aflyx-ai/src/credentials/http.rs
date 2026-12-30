@@ -3,7 +3,7 @@
 use super::integration::FlowError;
 use serde_json::Value;
 
-/// Shared context for provider flows: HTTP client and the `User-Agent` (`opencode/<channel>/<version>/<name>`).
+/// Shared context for provider flows: HTTP client and the `User-Agent` (`aflyxcode/<channel>/<version>/<name>`).
 #[derive(Clone)]
 pub struct FlowContext {
     pub http: reqwest::Client,
