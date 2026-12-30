@@ -484,7 +484,7 @@ impl App {
                     .find(|p| p.id == m.provider_id)
                     .map(|p| {
                         if p.id == "opencode" {
-                            "Zen".to_string()
+                            "AflyxCode".to_string()
                         } else {
                             p.name.clone()
                         }

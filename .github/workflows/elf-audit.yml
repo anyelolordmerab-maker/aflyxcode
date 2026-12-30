@@ -63,7 +63,7 @@ jobs:
           python3 -m py_compile .github/scripts/elf-pty-smoke.py
           sh -n .github/scripts/termux-cli-smoke.sh
           sh -n .github/scripts/termux-functional-smoke.sh
-          sh -n .github/scripts/opencode-free-smoke.sh
+          sh -n .github/scripts/aflyx-provider-smoke.sh
 
       - name: Lint Actions workflow syntax
         uses: docker://rhysd/actionlint:1.7.12
@@ -109,7 +109,7 @@ jobs:
             sh .github/scripts/termux-functional-smoke.sh
           cat dist/linux-functional/functional-summary.txt >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Send real messages through OpenCode free models and verify saved transcripts
+      - name: Send real messages through Aflyx provider models and verify saved transcripts
         shell: bash
         env:
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
@@ -117,8 +117,8 @@ jobs:
           set -euo pipefail
           AFLYX_BIN="$(pwd)/target/debug/aflyx" \
             RESULTS="$(pwd)/dist/linux-functional" \
-            sh .github/scripts/opencode-free-smoke.sh
-          cat dist/linux-functional/opencode-provider-summary.txt >> "$GITHUB_STEP_SUMMARY"
+            sh .github/scripts/aflyx-provider-smoke.sh
+          cat dist/linux-functional/aflyx-provider-summary.txt >> "$GITHUB_STEP_SUMMARY"
 
       - name: Publish Linux functional evidence
         if: always()
@@ -299,7 +299,7 @@ jobs:
           ANDROID: ${{ needs.android-build.result }}
           TERMUX: ${{ needs.termux-native.result }}
           REQUESTED_REF: ${{ github.event.inputs.ref || github.sha }}
-          OPENCODE_KEY_AVAILABLE: ${{ secrets.OPENCODE_API_KEY != '' }}
+          AFLYX_PROVIDER_KEY_AVAILABLE: ${{ secrets.OPENCODE_API_KEY != '' }}
         run: |
           set -euo pipefail
           if [[ "$PREFLIGHT" == success && "$LINUX" == success && "$ANDROID" == success && "$TERMUX" == success ]]; then
@@ -317,10 +317,10 @@ jobs:
             echo "- Native ARM64 Termux/Bionic CLI, messages, persistence, shell and TUI: $TERMUX"
             echo "- QEMU/emulator: NOT USED"
             echo "- Full workspace test matrix: NOT RUN (replaced by bounded real-ELF acceptance tests)"
-            if [[ "$OPENCODE_KEY_AVAILABLE" == "true" ]]; then
-              echo "- Live OpenCode free-model messages (chat-completions, Anthropic Messages, Responses) and exported transcript persistence: REQUIRED"
+            if [[ "$AFLYX_PROVIDER_KEY_AVAILABLE" == "true" ]]; then
+              echo "- Live Aflyx provider protocols (chat-completions, Anthropic Messages, Responses) and exported transcript persistence: REQUIRED"
             else
-              echo "- Live OpenCode free-model messages: SKIPPED (configure repository secret OPENCODE_API_KEY)"
+              echo "- Live Aflyx provider protocols: SKIPPED (configure repository secret OPENCODE_API_KEY)"
             fi
           } | tee final-functional-report.md
           cat final-functional-report.md >> "$GITHUB_STEP_SUMMARY"

@@ -148,7 +148,7 @@ def main() -> int:
     if "Δ" not in visible or "FLYXCODE" not in visible:
         print("TUI did not render the Delta/FlyxCode wordmark glyphs", file=sys.stderr)
         return 1
-    if "AFLYXCODE" in visible or re.search(r"Δ\\s+AFLYXCODE", visible, flags=re.IGNORECASE):
+    if "AFLYXCODE" in visible:
         print("TUI rendered a separate A after Delta instead of Delta-as-A", file=sys.stderr)
         return 1
     if "Ask anything" not in visible or "Build" not in visible:
@@ -160,8 +160,8 @@ def main() -> int:
     if "aflyx-termux-smoke" not in visible:
         print("TUI did not render the active project directory in its footer", file=sys.stderr)
         return 1
-    if "Zen" not in visible or "OpenCode" in visible:
-        print("TUI did not show the Aflyx-safe Zen provider label", file=sys.stderr)
+    if "AflyxCode" not in visible or "OpenCode" in visible:
+        print("TUI did not show the AflyxCode provider label", file=sys.stderr)
         return 1
     if "1.0.0" not in visible:
         print("TUI did not render the AflyxCode product version", file=sys.stderr)
