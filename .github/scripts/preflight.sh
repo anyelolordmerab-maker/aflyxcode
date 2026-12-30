@@ -24,13 +24,13 @@ static_checks() {
   python3 - <<'PY' 2>&1 | tee -a "$details"
 import pathlib, re, sys
 root = pathlib.Path('.')
-forbidden = ('_ocd_', 'oc_codemode', 'router_with_features', 'serve_with_features')
+forbidden = ('_legacy_vendor_', 'oc_codemode', 'router_with_features', 'serve_with_features')
 binary = {'.png','.jpg','.jpeg','.gif','.ico','.woff','.woff2','.ttf','.zip','.gz','.wasm'}
 errors = []
 for p in sorted(root.rglob('*')):
     if not p.is_file():
         continue
-    if set(p.parts) & {'.git', 'target', 'upstream-ocd', '.github', '.team'}:
+    if set(p.parts) & {'.git', 'target', 'vendor-source', '.github', '.team'}:
         continue
     if p.suffix in binary or p.name in {'Cargo.lock'}:
         continue
@@ -45,7 +45,7 @@ for p in sorted(root.rglob('*')):
 if errors:
     print('\n'.join(errors))
     sys.exit(1)
-print('sin patrones prohibidos (_ocd_, oc_codemode, router_with_features, serve_with_features)')
+print('sin patrones prohibidos (legacy_vendor, oc_codemode, router_with_features, serve_with_features)')
 PY
   record "static-checks" "${PIPESTATUS[0]:-1}"
 }

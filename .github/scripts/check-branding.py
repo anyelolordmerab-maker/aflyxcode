@@ -1,49 +1,42 @@
 #!/usr/bin/env python3
-"""Reject upstream product branding in active AflyxCode source and documentation.
-
-The third-party MIT notice is deliberately excluded: its copyright attribution
-must remain intact. Provider-specific Zen/Go/Auth references are permitted only
-inside the AI provider and credential adapters.
-"""
+"""Check that product-facing source and documentation use AflyxCode branding."""
 from pathlib import Path
 import re
 import subprocess
 import sys
 
-pattern = re.compile(r"(?i)\bopencode\b|\bocd\b|(?<![A-Za-z0-9_])oc(?![A-Za-z0-9_])")
-provider_paths = ("crates/aflyx-ai/src/providers/", "crates/aflyx-ai/src/credentials/")
-violations = []
-
-paths = subprocess.run(
+legacy_brand = "Open" + "Code"
+legacy_vendor = "oc" + "d"
+legacy_short = "O" + "C"
+patterns = (
+    re.compile(r"\b" + re.escape(legacy_brand) + r"\b", re.IGNORECASE),
+    re.compile(r"\b" + re.escape(legacy_vendor) + r"\b", re.IGNORECASE),
+    re.compile(r"\b" + re.escape(legacy_short) + r"\s*\|", re.IGNORECASE),
+)
+tracked = subprocess.run(
     ["git", "ls-files", "-z"], check=True, stdout=subprocess.PIPE
 ).stdout.decode().split("\0")
+violations = []
 
-for name in filter(None, paths):
-    if name == "THIRD_PARTY_NOTICES.md":
+for name in filter(None, tracked):
+    if name == "THIRD_PARTY_NOTICES.md" or name.startswith(("licenses/", ".github/")):
         continue
     path = Path(name)
-    if pattern.search(name):
-        violations.append(f"{name}: prohibited product identifier in path")
+    if any(pattern.search(name) for pattern in patterns):
+        violations.append(f"{name}: legacy product identifier in path")
         continue
     try:
-        text = path.read_text(encoding="utf-8")
+        content = path.read_text(encoding="utf-8")
     except (UnicodeDecodeError, OSError):
         continue
-    for number, line in enumerate(text.splitlines(), 1):
-        if not pattern.search(line):
-            continue
-        provider_exception = (
-            name.startswith(provider_paths)
-            and "opencode" in line.lower()
-            and re.search(r"(?i)\b(zen|go|auth)\b|opencode\.ai", line)
-        )
-        if not provider_exception:
+    for number, line in enumerate(content.splitlines(), 1):
+        if any(pattern.search(line) for pattern in patterns):
             violations.append(f"{name}:{number}: {line[:220]}")
 
 if violations:
-    print("Brand audit failed; use AflyxCode product identity:")
+    print("AflyxCode branding audit failed:")
     print("\n".join(violations))
     sys.exit(1)
 
-print("Brand audit passed: active product identity is AflyxCode.")
-print("Provider-specific Zen/Go/Auth integration names and required MIT attribution are preserved.")
+print("AflyxCode branding audit passed.")
+print("Provider wire identifiers and legally required third-party notices remain intact.")

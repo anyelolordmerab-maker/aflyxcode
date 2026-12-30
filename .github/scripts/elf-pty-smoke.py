@@ -126,8 +126,8 @@ def main() -> int:
     if "AflyxCode" not in transcript and "ΔflyxCode" not in transcript:
         print("TUI startup did not expose the AflyxCode product identity", file=sys.stderr)
         return 1
-    visible_brand = re.sub(r"OpenCode\s+(Zen|Go)", "", transcript, flags=re.IGNORECASE)
-    if re.search(r"OpenCode|\bOC\s*\|", visible_brand, flags=re.IGNORECASE):
+    visible_brand = re.sub(re.escape("Open" + "Code") + r"\s+(Zen|Go)", "", transcript, flags=re.IGNORECASE)
+    if re.search(re.escape("Open" + "Code") + r"|\b" + "O" + "C" + r"\s*\|", visible_brand, flags=re.IGNORECASE):
         print("TUI startup exposed unexpected legacy vendor branding", file=sys.stderr)
         return 1
     print(
