@@ -1,0 +1,253 @@
+name: Bootstrap clean Aflyx from Rust vendor 2.6.7
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - .github/workflows/bootstrap-vendor.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: aflyx-vendor-bootstrap
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: anyelolordmerab-maker/aflyxcode
+          ref: main
+          path: source
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          repository: sphinxid/ocd
+          ref: 497da60e86fd7bf7f090bbfc873f1e5b081572b9
+          path: vendor
+      - name: Replace source tree and rebrand vendor identifiers
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C vendor rev-parse HEAD)" = "497da60e86fd7bf7f090bbfc873f1e5b081572b9"
+          grep -q '^version = "2.6.7"$' vendor/Cargo.toml
+          rsync -a --delete --exclude='.git' vendor/ source/
+          cd source
+          cat > /tmp/rebrand.py <<'PY'
+          import os, re
+          root="."
+          skip={".git","target","node_modules",".next",".turbo"}
+          def provider_path(p):
+              q=p.lower().replace("\\","/").split("/")
+              return "provider" in q or "providers" in q
+          # Rename paths bottom-up so directory traversal is never invalidated.
+          paths=[]
+          for base, ds, fs in os.walk(root):
+              ds[:]=[d for d in ds if d not in skip]
+              for n in ds+fs:
+                  p=os.path.join(base,n)
+                  if any(x in p.split(os.sep) for x in skip): continue
+                  if n=="LICENSE-opencode": continue
+                  paths.append(p)
+          for p in sorted(paths,key=lambda x:x.count(os.sep),reverse=True):
+              if not os.path.exists(p): continue
+              parent,name=os.path.split(p)
+              new=name
+              new=re.sub(r"^ocd$","aflyx-cli",new)
+              new=new.replace("oc-","aflyx-").replace("oc_","aflyx_")
+              if not provider_path(p) and new!="LICENSE-opencode":
+                  new=re.sub(r"(?i)opencode","aflyxcode",new)
+              if new!=name: os.rename(p,os.path.join(parent,new))
+          exts={".rs",".toml",".lock",".md",".yml",".yaml",".json",".jsonc",".txt",".sh",".py",".ts",".tsx",".js",".jsx",".html",".css",".scss",".sql",".xml",".svg",".plist",".desktop",".properties",".conf",".example"}
+          for base,ds,fs in os.walk(root):
+              ds[:]=[d for d in ds if d not in skip]
+              for n in fs:
+                  p=os.path.join(base,n)
+                  if any(x in p.split(os.sep) for x in skip): continue
+                  if n=="LICENSE-opencode": continue
+                  if os.path.splitext(n)[1].lower() not in exts and n not in {".gitignore",".gitattributes"}: continue
+                  try: original=open(p,"rb").read(); s=original.decode("utf-8")
+                  except (UnicodeDecodeError,OSError): continue
+                  s=s.replace("ocd","aflyx").replace("OCD","AFLYX").replace("Ocd","Aflyx")
+                  s=s.replace("oc-","aflyx-").replace("oc_","aflyx_").replace("oc::","aflyx::").replace("oc/","aflyx/")
+                  s=s.replace("OC-","AFLYX-").replace("OC_","AFLYX_").replace("OC::","AFLYX::")
+                  s=re.sub(r"(?<![A-Za-z0-9_])oc(?![A-Za-z0-9_])","aflyx",s,flags=re.I)
+                  if not provider_path(p):
+                      s=re.sub(r"(?i)opencode","aflyxcode",s)
+                  if s!=original.decode("utf-8"):
+                      open(p,"w",encoding="utf-8",newline="").write(s)
+          PY
+          python3 /tmp/rebrand.py
+          test -f crates/aflyx-cli/Cargo.toml
+          grep -q '^name = "aflyx-cli"$' crates/aflyx-cli/Cargo.toml
+          grep -q '^name = "aflyx"$' crates/aflyx-cli/Cargo.toml
+          grep -q '^version = "2.6.7"$' Cargo.toml
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("Cargo.toml"); s=p.read_text()
+          s=s.replace('[workspace.package]\nversion = "2.6.7"','[workspace.package]\nversion = "1.0.0"')
+          p.write_text(s)
+          p=Path("README.md"); s=p.read_text()
+          s="# AflyxCode 1.0.0\n\n"+s.split("\n",1)[1]
+          p.write_text(s)
+          Path("VENDOR_BASELINE.md").write_text("""# Vendor baseline
+
+- Source: https://github.com/sphinxid/ocd
+- Exact commit: 497da60e86fd7bf7f090bbfc873f1e5b081572b9
+- Vendor workspace version: 2.6.7
+- Upstream compatibility: anomalyco/opencode v2.6.7, commit e78283a
+- Aflyx product version: 1.0.0
+- Single executable: aflyx
+- Original licenses retained: LICENSE and LICENSE-opencode
+
+The source tree was replaced from the exact vendor commit. No prior AflyxCode branch, implementation, generated runtime, or legacy code was used as source input.
+""")
+          PY
+          cargo generate-lockfile
+          mkdir -p .github/workflows
+          cat > .github/workflows/aflyx-acceptance.yml <<'YAML'
+          name: Aflyx baseline acceptance
+          on:
+            push:
+              branches: [main]
+            workflow_dispatch:
+          permissions:
+            contents: read
+          concurrency:
+            group: aflyx-baseline-acceptance
+            cancel-in-progress: false
+          jobs:
+            linux:
+              runs-on: ubuntu-latest
+              steps:
+                - uses: actions/checkout@v4
+                - uses: dtolnay/rust-toolchain@stable
+                - run: cargo test --workspace --locked
+                - run: cargo build --release --locked -p aflyx-cli --bin aflyx
+                - run: ./target/release/aflyx --version && ./target/release/aflyx --help >/dev/null
+            android:
+              runs-on: ubuntu-latest
+              steps:
+                - uses: actions/checkout@v4
+                - uses: dtolnay/rust-toolchain@stable
+                  with:
+                    targets: aarch64-linux-android
+                - run: |
+                    SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -perm -u+x | sort -V | tail -n1)"
+                    yes | "$SDKMANAGER" --licenses >/dev/null || true
+                    "$SDKMANAGER" --install "ndk;27.2.12479018"
+                    NDK="$ANDROID_HOME/ndk/27.2.12479018"
+                    echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang" >> "$GITHUB_ENV"
+                - run: cargo build --release --locked --target aarch64-linux-android -p aflyx-cli --bin aflyx
+          YAML
+          cd ..
+          tar -czf source.tar.gz --exclude='.git' -C source .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aflyx-vendor-2.6.7-source
+          path: source.tar.gz
+          retention-days: 2
+
+  linux:
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: aflyx-vendor-2.6.7-source
+      - run: mkdir source && tar -xzf source.tar.gz -C source
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Test workspace and build the sole Linux ELF
+        working-directory: source
+        run: |
+          set -euo pipefail
+          cargo test --workspace
+          cargo build --release -p aflyx-cli --bin aflyx
+          ./target/release/aflyx --version
+          ./target/release/aflyx --help >/dev/null
+          file target/release/aflyx
+          readelf -h target/release/aflyx | grep -E 'Class:.*ELF64|Machine:.*X86-64'
+          mkdir -p ../dist/linux-x86_64
+          install -m 0755 target/release/aflyx ../dist/linux-x86_64/aflyx
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aflyx-linux-x86_64
+          path: dist/linux-x86_64/aflyx
+
+  android:
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: aflyx-vendor-2.6.7-source
+      - run: mkdir source && tar -xzf source.tar.gz -C source
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - name: Build and audit the Android Bionic ELF
+        working-directory: source
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -perm -u+x | sort -V | tail -n1)"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" --install "ndk;27.2.12479018"
+          NDK="$ANDROID_HOME/ndk/27.2.12479018"
+          echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang" >> "$GITHUB_ENV"
+          cargo build --release --target aarch64-linux-android -p aflyx-cli --bin aflyx
+          mkdir -p ../dist/android-aarch64-bionic
+          install -m 0755 target/aarch64-linux-android/release/aflyx ../dist/android-aarch64-bionic/aflyx
+          file ../dist/android-aarch64-bionic/aflyx
+          readelf -h ../dist/android-aarch64-bionic/aflyx | grep 'Machine:.*AArch64'
+          readelf -l ../dist/android-aarch64-bionic/aflyx | grep '/system/bin/linker64'
+          ! readelf -d ../dist/android-aarch64-bionic/aflyx | grep -E 'libc\.so\.6|GLIBC_'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aflyx-android-aarch64-bionic
+          path: dist/android-aarch64-bionic/aflyx
+
+  termux:
+    needs: android
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: aflyx-android-aarch64-bionic
+          path: dist
+      - name: Run the real Android ELF in native ARM64 Termux Bionic
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "aarch64"
+          chmod 0755 dist/aflyx
+          docker pull --platform linux/arm64 termux/termux-docker:aarch64
+          docker run --rm --platform linux/arm64 -v "$PWD/dist:/audit:ro" termux/termux-docker:aarch64 sh -lc '/audit/aflyx --version && /audit/aflyx --help >/dev/null'
+
+  publish:
+    needs: [prepare, linux, android, termux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: aflyx-vendor-2.6.7-source
+      - name: Replace main with the tested vendor-based source
+        run: |
+          set -euo pipefail
+          mkdir source
+          tar -xzf source.tar.gz -C source
+          rsync -a --delete --exclude='.git' source/ ./
+          rm -rf source source.tar.gz
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Replace main with clean Rust vendor 2.6.7 Aflyx baseline"
+          git push --force origin HEAD:main
