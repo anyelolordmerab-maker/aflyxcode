@@ -107,6 +107,8 @@ jobs:
               # Rewrite only complete identifiers/prefixes. Plain substring
               # replacement corrupts unrelated symbols such as malloc_trim and
               # mdoc::, while missing crate references in provider source.
+              # Cargo integration tests use the executable name in CARGO_BIN_EXE_*.
+              s = s.replace("CARGO_BIN_EXE_ocd", "CARGO_BIN_EXE_aflyx")
               s = re.sub(r"(?<![A-Za-z0-9_])ocd(?=[-_])", "aflyx", s, flags=re.I)
               s = re.sub(r"(?<![A-Za-z0-9_])ocd(?![A-Za-z0-9_])", "aflyx", s, flags=re.I)
               s = re.sub(r"(?<![A-Za-z0-9_])oc-", "aflyx-", s, flags=re.I)
@@ -193,6 +195,8 @@ jobs:
                   continue
               if unresolved.search(content):
                   failures.append(f"unrenamed internal crate reference: {rel}")
+              if "CARGO_BIN_EXE_ocd" in content:
+                  failures.append(f"stale Cargo binary environment variable: {rel}")
               if not provider(rel):
                   content = re.sub(r"https?://[^\s\"<>)]+" , "", content)
                   for line_no, line in enumerate(content.splitlines(), 1):
