@@ -87,7 +87,7 @@ jobs:
             echo "sha=${sha}"
             echo "publish=${publish}"
           } >> "$GITHUB_OUTPUT"
-          echo "release=${tag:-preview} sha=${sha} publish=${publish} termux=${termux_tag}"
+          echo "release=${tag:-preview} sha=${sha} publish=${publish}"
 
   build:
     name: build ${{ matrix.platform }}
