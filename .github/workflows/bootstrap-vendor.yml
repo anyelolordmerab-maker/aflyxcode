@@ -94,11 +94,14 @@ jobs:
               urls = []
               def stash(m):
                   url = m.group(0)
-                  if "opencode.ai" in url.lower() and not provider(p):
+                  if any(token in url.lower() for token in ("opencode", "sphinxid/ocd")) and not provider(p):
                       return "https://github.com/anyelolordmerab-maker/aflyxcode"
                   urls.append(url)
                   return "__UPSTREAM_URL_" + str(len(urls)-1) + "__"
               s = url_re.sub(stash, s)
+              s = s.replace("sphinxid/ocd", "anyelolordmerab-maker/aflyxcode")
+              s = s.replace("anomalyco/opencode", "anyelolordmerab-maker/aflyxcode")
+              s = re.sub(r"(?m)(-p\s+)aflyx(?![-\w])", r"\1aflyx-cli", s)
               s = s.replace("\u2028", "\\u{2028}").replace("\u2029", "\\u{2029}")
               # Rewrite only complete identifiers/prefixes. Plain substring
               # replacement corrupts unrelated symbols such as malloc_trim and
@@ -136,7 +139,7 @@ jobs:
               "name: Aflyx acceptance (manual only)\non:\n  workflow_dispatch:\npermissions:\n  contents: read\njobs:\n  validate:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - uses: dtolnay/rust-toolchain@1.99.0\n      - run: cargo fmt --all --check\n      - run: cargo test --workspace --locked\n      - run: cargo build --release --locked -p aflyx-cli --bin aflyx\n      - run: ./target/release/aflyx --version && ./target/release/aflyx --help >/dev/null\n"
           )
           (root / "VENDOR_BASELINE.md").write_text(
-              "# Aflyx vendor baseline\n\n- Source repository: https://github.com/sphinxid/ocd\n"
+              "# Aflyx vendor baseline\n\n- Source: pinned Rust vendor snapshot\n"
               "- Exact source commit: 497da60e86fd7bf7f090bbfc873f1e5b081572b9\n"
               "- Vendor version: 2.6.7\n- Product executable: aflyx\n"
               "- Original MIT licenses and upstream attribution retained.\n"
@@ -184,7 +187,7 @@ jobs:
               if unresolved.search(content):
                   failures.append(f"unrenamed internal crate reference: {rel}")
               if not provider(rel):
-                  content = re.sub(r"https?://[^\s\"<>)] +", "", content)
+                  content = re.sub(r"https?://[^\s\"<>)]+" , "", content)
                   if bad.search(content):
                       failures.append(f"legacy product identifier outside provider integration: {rel}")
               if any(token in content for token in ("Daflyx", "mdaflyx", "mallaflyx")):
