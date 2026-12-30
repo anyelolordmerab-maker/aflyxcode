@@ -208,7 +208,14 @@ impl Credentialed {
         let (config, fetch, id) = (self.config.clone(), self.fetch.clone(), self.id.clone());
         refresh::refresh_credential(self.credentials.clone(), &self.id, stale, move |current| {
             async move {
-                match refresh::exchange(&config, &fetch, &current, resource_metadata_url.as_ref()).await {
+                match refresh::exchange(
+                    &config,
+                    &fetch,
+                    &current,
+                    resource_metadata_url.as_ref(),
+                )
+                .await
+                {
                     Err(RefreshError::Rejected(reason)) if sign_out => {
                         tracing::warn!(credentialID = %id, reason = %reason, "mcp oauth credential invalidated");
                         Ok(invalidated(&current))

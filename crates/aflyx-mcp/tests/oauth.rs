@@ -433,7 +433,7 @@ async fn sends_the_current_token_when_the_refresh_ahead_fails() {
     assert_eq!(setup.stored().await, pair("a1", "r1"));
 }
 
-/// #67997: only a refresh after a 401 signs out. One ahead of expiry that the authorization server rejects keeps the
+/// #67997: only a refresh after a 401 invalidates. One ahead of expiry that the authorization server rejects keeps the
 /// credential, sends the current token, and is not tried ahead again with the same refresh token.
 #[tokio::test]
 async fn keeps_the_credential_when_a_refresh_ahead_of_expiry_is_rejected_and_invalidates_only_on_the_401()

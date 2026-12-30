@@ -440,7 +440,11 @@ mod tests {
         let fetch = Fetcher::new("demo").for_server(&config);
         let get = |url: &str| HttpRequest::get(url::Url::parse(url).unwrap());
         let header = |request: &HttpRequest, name: &str| {
-            request.headers.iter().find(|(key, _)| key.eq_ignore_ascii_case(name)).map(|(_, value)| value.clone())
+            request
+                .headers
+                .iter()
+                .find(|(key, _)| key.eq_ignore_ascii_case(name))
+                .map(|(_, value)| value.clone())
         };
 
         let own = fetch.merge_server_headers(
@@ -449,7 +453,13 @@ mod tests {
         );
         assert_eq!(header(&own, "cf-access-client-id").as_deref(), Some("secret-id"));
         assert_eq!(header(&own, "accept").as_deref(), Some("application/json"));
-        assert_eq!(own.headers.iter().filter(|(key, _)| key.eq_ignore_ascii_case("accept")).count(), 1);
+        assert_eq!(
+            own.headers
+                .iter()
+                .filter(|(key, _)| key.eq_ignore_ascii_case("accept"))
+                .count(),
+            1
+        );
 
         for other in [
             "https://auth.example.com/.well-known/oauth-authorization-server",
