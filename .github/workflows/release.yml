@@ -21,11 +21,6 @@ on:
         type: string
         required: false
         default: ''
-      termux_tag:
-        description: 'Release con el artefacto Termux validado en Colab'
-        type: string
-        required: false
-        default: 'termux-staging'
 
 permissions:
   contents: read
@@ -43,7 +38,6 @@ jobs:
       asset_tag: ${{ steps.resolve.outputs.asset_tag }}
       sha: ${{ steps.resolve.outputs.sha }}
       publish: ${{ steps.resolve.outputs.publish }}
-      termux_tag: ${{ steps.resolve.outputs.termux_tag }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -57,7 +51,6 @@ jobs:
           EVENT: ${{ github.event_name }}
           EVENT_TAG: ${{ github.ref_name }}
           REQUESTED_TAG: ${{ inputs.tag }}
-          REQUESTED_TERMUX_TAG: ${{ inputs.termux_tag }}
           PUBLISH_INPUT: ${{ inputs.publish }}
           EVENT_SHA: ${{ github.sha }}
           RUN_ID: ${{ github.run_id }}
@@ -88,18 +81,11 @@ jobs:
 
           asset_tag="$tag"
           [[ -n "$asset_tag" ]] || asset_tag="ci-${RUN_ID}"
-          termux_tag="${REQUESTED_TERMUX_TAG:-termux-staging}"
-          if ! valid_name "$termux_tag"; then
-            echo '::error::termux_tag contiene caracteres no permitidos.' >&2
-            exit 1
-          fi
-
           {
             echo "tag=${tag}"
             echo "asset_tag=${asset_tag}"
             echo "sha=${sha}"
             echo "publish=${publish}"
-            echo "termux_tag=${termux_tag}"
           } >> "$GITHUB_OUTPUT"
           echo "release=${tag:-preview} sha=${sha} publish=${publish} termux=${termux_tag}"
 
@@ -120,6 +106,18 @@ jobs:
             runs-on: ubuntu-latest
             target: aarch64-unknown-linux-gnu
             file_pattern: 'ELF 64-bit.*aarch64'
+          - platform: macos-x86_64
+            runs-on: macos-15-intel
+            target: x86_64-apple-darwin
+            file_pattern: 'Mach-O 64-bit.*x86_64'
+          - platform: macos-aarch64
+            runs-on: macos-15
+            target: aarch64-apple-darwin
+            file_pattern: 'Mach-O 64-bit.*arm64'
+          - platform: windows-x86_64
+            runs-on: windows-latest
+            target: x86_64-pc-windows-msvc
+            file_pattern: ''
     env:
       CARGO_TERM_COLOR: never
     steps:
@@ -230,10 +228,10 @@ jobs:
           if-no-files-found: error
 
   termux:
-    name: termux-aarch64 (handoff Colab)
+    name: termux-aarch64 (Android Bionic nativo)
     needs: meta
-    # Push de tag publica siempre; en workflow_dispatch solo con inputs.publish.
-    if: ${{ (github.event_name == 'push' || inputs.publish) && needs.meta.outputs.publish == 'true' }}
+    # Se construye en el mismo workflow de release; no hay handoff externo.
+    if: ${{ needs.meta.result == 'success' }}
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
@@ -277,10 +275,10 @@ jobs:
             readelf -l "$elf" | grep -q '/system/bin/linker64' \
               || { echo "::error::$elf no es nativo Termux/bionic"; exit 1; }
           done
-          mkdir -p dist bundle
-          cp target/aarch64-linux-android/release/aflyx bundle/
-          asset="aflyx-${ASSET_TAG}-termux-aarch64.tar.zst"
-          tar -C bundle -cf - aflyx | zstd -q -T0 -o "dist/${asset}"
+          mkdir -p dist "bundle/aflyx-${ASSET_TAG}-termux-aarch64"
+          cp target/aarch64-linux-android/release/aflyx "bundle/aflyx-${ASSET_TAG}-termux-aarch64/"
+          asset="aflyx-${ASSET_TAG}-termux-aarch64.tar.gz"
+          tar -C bundle -czf "dist/${asset}" "aflyx-${ASSET_TAG}-termux-aarch64"
           (
             cd dist
             sha256sum "$asset" > "${asset}.sha256"
@@ -317,7 +315,7 @@ jobs:
           for p in linux-x86_64 linux-aarch64 macos-x86_64 macos-aarch64 windows-x86_64 termux-aarch64; do
             case "$p" in
               windows-x86_64) ext='zip' ;;
-              termux-aarch64) ext='tar.zst' ;;
+              termux-aarch64) ext='tar.gz' ;;
               *) ext='tar.gz' ;;
             esac
             asset="aflyx-${ASSET_TAG}-${p}.${ext}"
@@ -325,9 +323,15 @@ jobs:
             test -s "dist/${asset}.sha256" || { echo "::error::Falta ${asset}.sha256"; exit 1; }
             (cd dist && sha256sum -c "${asset}.sha256") || exit 1
           done
+          (
+            cd dist
+            find . -maxdepth 1 -type f ! -name '*.sha256' ! -name 'SHA256SUMS' -printf '%f\n' | sort | xargs -r sha256sum > SHA256SUMS
+            sha256sum -c SHA256SUMS
+          )
+          test -s dist/SHA256SUMS || { echo '::error::No se generó SHA256SUMS'; exit 1; }
           count="$(find dist -maxdepth 1 -type f | wc -l)"
-          [[ "$count" -eq 12 ]] || { echo "::error::Esperados 12 ficheros (6 + 6 SHA), hay ${count}"; exit 1; }
-          echo 'OK: 6 artefactos verificados'
+          [[ "$count" -eq 13 ]] || { echo "::error::Esperados 13 ficheros (6 assets + 6 SHA + SHA256SUMS), hay ${count}"; exit 1; }
+          echo 'OK: 6 artefactos verificados y SHA256SUMS consolidado'
 
       - uses: softprops/action-gh-release@v3
         with:
@@ -342,4 +346,4 @@ jobs:
             Aflyx ${{ needs.meta.outputs.tag }}: 6 artefactos verificables (linux x86_64/aarch64, macOS x86_64/aarch64, Windows x86_64, Termux aarch64).
             Cada asset lleva su fichero `.sha256` en formato `sha256sum`. Verificar con:
             `curl -fsSLO <URL_DEL_ASSET> && curl -fsSLO <URL_DEL_ASSET>.sha256 && sha256sum -c <NOMBRE_DEL_ASSET>.sha256`.
-            El artefacto Termux proviene del pipeline validado en Colab; ver `.team/release-termux.md`.
+            Termux se construye aquí mismo para Android ARM64/Bionic, sin Colab, Proot ni glibc.
