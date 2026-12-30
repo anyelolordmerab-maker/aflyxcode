@@ -21,7 +21,7 @@ dependencies = [
 
 [[package]]
 name = "aflyx-ai"
-version = "2.4.6"
+version = "1.0.0"
 dependencies = [
  "aflyx-schema",
  "aflyx-util",
@@ -68,7 +68,7 @@ dependencies = [
 
 [[package]]
 name = "aflyx-backend"
-version = "2.4.6"
+version = "1.0.0"
 dependencies = [
  "aflyx-ai",
  "aflyx-config",
@@ -175,7 +175,7 @@ dependencies = [
 
 [[package]]
 name = "aflyx-codemode"
-version = "2.4.6"
+version = "1.0.0"
 dependencies = [
  "aflyx-util",
  "anyhow",
@@ -204,7 +204,7 @@ dependencies = [
 
 [[package]]
 name = "aflyx-config"
-version = "2.4.6"
+version = "1.0.0"
 dependencies = [
  "aflyx-schema",
  "aflyx-util",
@@ -228,7 +228,7 @@ dependencies = [
 
 [[package]]
 name = "aflyx-core"
-version = "2.4.6"
+version = "1.0.0"
 dependencies = [
  "aflyx-ai",
  "aflyx-codemode",
@@ -294,7 +294,7 @@ dependencies = [
 
 [[package]]
 name = "aflyx-git"
-version = "2.4.6"
+version = "1.0.0"
 dependencies = [
  "aflyx-schema",
  "aflyx-util",
@@ -315,7 +315,7 @@ dependencies = [
 
 [[package]]
 name = "aflyx-latex"
-version = "2.4.6"
+version = "1.0.0"
 dependencies = [
  "serde_json",
  "unicode-segmentation",
@@ -323,7 +323,7 @@ dependencies = [
 
 [[package]]
 name = "aflyx-lsp"
-version = "2.4.6"
+version = "1.0.0"
 dependencies = [
  "aflyx-config",
  "anyhow",
@@ -333,7 +333,7 @@ dependencies = [
 
 [[package]]
 name = "aflyx-machine"
-version = "2.4.6"
+version = "1.0.0"
 dependencies = [
  "aflyx-machine",
  "aflyx-storage",
@@ -364,7 +364,7 @@ dependencies = [
 
 [[package]]
 name = "aflyx-mcp"
-version = "2.4.6"
+version = "1.0.0"
 dependencies = [
  "aflyx-tools",
  "aflyx-util",
@@ -400,7 +400,7 @@ dependencies = [
 
 [[package]]
 name = "aflyx-merman"
-version = "2.4.6"
+version = "1.0.0"
 dependencies = [
  "indexmap",
  "regex",
@@ -410,7 +410,7 @@ dependencies = [
 
 [[package]]
 name = "aflyx-orchestration"
-version = "2.4.6"
+version = "1.0.0"
 dependencies = [
  "aflyx-core",
  "aflyx-sandbox",
@@ -429,7 +429,7 @@ dependencies = [
 
 [[package]]
 name = "aflyx-persistent-pty"
-version = "2.4.6"
+version = "1.0.0"
 dependencies = [
  "aflyx-persistent-pty",
  "aflyx-util",
@@ -452,7 +452,7 @@ dependencies = [
 
 [[package]]
 name = "aflyx-plugin"
-version = "2.4.6"
+version = "1.0.0"
 dependencies = [
  "aflyx-util",
  "async-trait",
@@ -476,7 +476,7 @@ dependencies = [
 
 [[package]]
 name = "aflyx-review"
-version = "2.4.6"
+version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -485,7 +485,7 @@ dependencies = [
 
 [[package]]
 name = "aflyx-runtime"
-version = "2.4.6"
+version = "1.0.0"
 dependencies = [
  "aflyx-backend",
  "aflyx-core",
@@ -499,7 +499,7 @@ dependencies = [
 
 [[package]]
 name = "aflyx-sandbox"
-version = "2.4.6"
+version = "1.0.0"
 dependencies = [
  "libc",
  "serde",
@@ -511,7 +511,7 @@ dependencies = [
 
 [[package]]
 name = "aflyx-schema"
-version = "2.4.6"
+version = "1.0.0"
 dependencies = [
  "aflyx-util",
  "anyhow",
@@ -526,7 +526,7 @@ dependencies = [
 
 [[package]]
 name = "aflyx-server"
-version = "2.4.6"
+version = "1.0.0"
 dependencies = [
  "aflyx-config",
  "aflyx-lsp",
@@ -577,7 +577,7 @@ dependencies = [
 
 [[package]]
 name = "aflyx-storage"
-version = "2.4.6"
+version = "1.0.0"
 dependencies = [
  "aflyx-schema",
  "aflyx-util",
@@ -600,7 +600,7 @@ dependencies = [
 
 [[package]]
 name = "aflyx-tools"
-version = "2.4.6"
+version = "1.0.0"
 dependencies = [
  "aflyx-lsp",
  "aflyx-machine",
@@ -647,7 +647,7 @@ dependencies = [
 
 [[package]]
 name = "aflyx-tui"
-version = "2.4.6"
+version = "1.0.0"
 dependencies = [
  "aflyx-codemode",
  "aflyx-latex",
@@ -686,7 +686,7 @@ dependencies = [
 
 [[package]]
 name = "aflyx-tunnel"
-version = "2.4.6"
+version = "1.0.0"
 dependencies = [
  "aflyx-util",
  "axum",
@@ -711,7 +711,7 @@ dependencies = [
 
 [[package]]
 name = "aflyx-util"
-version = "2.4.6"
+version = "1.0.0"
 dependencies = [
  "aes",
  "anyhow",
