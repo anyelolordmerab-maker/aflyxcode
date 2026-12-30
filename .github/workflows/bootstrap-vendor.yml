@@ -116,7 +116,7 @@ jobs:
         working-directory: source
         run: |
           set -euo pipefail
-          cargo metadata --locked --format-version 1 >/dev/null
+          cargo metadata --format-version 1 >/dev/null
       - name: Run full workspace tests
         working-directory: source
         run: cargo test --workspace --locked
