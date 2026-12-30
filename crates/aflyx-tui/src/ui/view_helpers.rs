@@ -105,9 +105,7 @@ fn ansi_brand() -> String {
     let accent = "\x1b[1m\x1b[36m";
     let bold = "\x1b[1m";
     let dim = "\x1b[90m";
-    format!(
-        "  {accent}Δ{reset}{bold} AFLYXCODE{reset}\n  {dim}{BRAND_TAGLINE}{reset}"
-    )
+    format!("  {accent}Δ{reset}{bold} AFLYXCODE{reset}\n  {dim}{BRAND_TAGLINE}{reset}")
 }
 
 pub fn session_epilogue(title: &str, session_id: &str) -> String {
@@ -151,6 +149,7 @@ mod tests {
         assert!(e.contains("\x1b[90mSession   \x1b[0m\x1b[1mFix bug\x1b[0m"));
         assert!(e.contains("Continue  \x1b[0m\x1b[1maflyx -s ses_1"));
         assert!(e.starts_with("  \x1b[1m\x1b[36mΔ\x1b[0m\x1b[1m AFLYXCODE\x1b[0m"));
-        assert!(e.contains(super::BRAND_TAGLINE));\n        assert_eq!(e.lines().count(), 5);
+        assert!(e.contains(super::BRAND_TAGLINE));
+        assert_eq!(e.lines().count(), 5);
     }
 }
