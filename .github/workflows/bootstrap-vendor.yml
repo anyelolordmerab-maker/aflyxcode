@@ -48,7 +48,8 @@ jobs:
               return (
                   any("provider" in x for x in parts)
                   or bool(parts & {"catalog", "credentials", "speech", "models-dev", "claude-agent"})
-                  or p.name in {"console_config.rs", "go_refusal.rs"}
+                  or p.name in {"console_config.rs", "go_refusal.rs", "clack_autocomplete.mjs"}
+                  or p.name.startswith(("catalog_", "credentials_", "media_"))
                   or (p.name == "auth.rs" and "route" in parts)
               )
           paths = sorted([p for p in root.rglob("*") if not any(x in skip for x in p.parts)], key=lambda p: len(p.parts), reverse=True)
@@ -69,12 +70,12 @@ jobs:
                   n = "LICENSE-third-party-vendor"
               if n != p.name:
                   p.rename(p.with_name(n))
-          exts = {".rs",".toml",".lock",".md",".yml",".yaml",".json",".jsonc",".txt",".sh",".py",".ts",".tsx",".js",".jsx",".html",".css",".scss",".sql",".xml",".svg",".plist",".desktop",".properties",".conf",".example"}
+          exts = {".rs",".toml",".lock",".md",".yml",".yaml",".json",".jsonc",".txt",".sh",".py",".ts",".tsx",".js",".jsx",".mjs",".cjs",".html",".css",".scss",".sql",".xml",".svg",".plist",".desktop",".properties",".conf",".example"}
           url_re = re.compile(r'https?://[^\s"<>)]+' )
           for p in root.rglob("*"):
               if not p.is_file() or any(x in skip for x in p.parts) or p.name == "LICENSE-third-party-vendor":
                   continue
-              if p.suffix.lower() not in exts and p.name not in {".gitignore",".gitattributes"}:
+              if p.suffix.lower() not in exts and p.name not in {".gitignore",".gitattributes"} and not ({"scripts", "completions"} & set(p.parts)):
                   continue
               try: s = p.read_text(encoding="utf-8")
               except (UnicodeDecodeError, OSError): continue
@@ -166,7 +167,8 @@ jobs:
               return (
                   any("provider" in x for x in parts)
                   or bool(parts & {"catalog", "credentials", "speech", "models-dev", "claude-agent"})
-                  or p.name in {"console_config.rs", "go_refusal.rs"}
+                  or p.name in {"console_config.rs", "go_refusal.rs", "clack_autocomplete.mjs"}
+                  or p.name.startswith(("catalog_", "credentials_", "media_"))
                   or (p.name == "auth.rs" and "route" in parts)
               )
           bad = re.compile(r"(?i)\bopencode\b|\bocd\b|(?<![A-Za-z0-9_])oc(?:[-_:])")
