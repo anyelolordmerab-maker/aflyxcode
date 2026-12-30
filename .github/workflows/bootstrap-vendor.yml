@@ -73,7 +73,11 @@ jobs:
               s = s.replace("ocd","aflyx").replace("OCD","AFLYX").replace("Ocd","Aflyx")
               s = s.replace("oc-","aflyx-").replace("oc_","aflyx_").replace("oc::","aflyx::").replace("oc/","aflyx/")
               s = re.sub(r"(?<![A-Za-z0-9_])oc(?![A-Za-z0-9_])","aflyx",s,flags=re.I)
+              # Keep the upstream speech-protocol API name in sync with providers/media.rs.
+              # The provider tree is intentionally not rebranded, so this symbol must remain stable.
+              s = s.replace("opencode_protocol", "__AFLYX_UPSTREAM_OPENCODE_PROTOCOL__")
               s = re.sub("opencode","aflyxcode",s,flags=re.I)
+              s = s.replace("__AFLYX_UPSTREAM_OPENCODE_PROTOCOL__", "opencode_protocol")
               if p.name == "Cargo.toml":
                   s = s.replace('"crates/aflyx"', '"crates/aflyx-cli"')
               for i,u in enumerate(urls): s=s.replace("__UPSTREAM_URL_"+str(i)+"__",u)
@@ -104,6 +108,8 @@ jobs:
           )
           PY
           test -f source/crates/aflyx-cli/Cargo.toml
+          grep -Fq "pub fn opencode_protocol()" source/crates/aflyx-ai/src/speech/openai.rs
+          grep -Fq "os::opencode_protocol()" source/crates/aflyx-ai/src/providers/media.rs
           grep -q '^name = "aflyx-cli"$' source/crates/aflyx-cli/Cargo.toml
           grep -q '^name = "aflyx"$' source/crates/aflyx-cli/Cargo.toml
           grep -q '^version = "2.6.7"$' source/Cargo.toml
