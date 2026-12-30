@@ -292,23 +292,31 @@ pub async fn exchange(
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string();
-    let mut params = vec![
-        ("grant_type".to_string(), "refresh_token".to_string()),
-        ("refresh_token".to_string(), refresh.clone()),
-    ];
-    if let Some(scope) = scope.as_ref().filter(|s| !s.is_empty()) {
-        params.push(("scope".to_string(), scope.clone()));
-    }
-    let mut tokens = token_request(
-        fetch,
-        &authorization_server_url,
-        metadata.as_ref(),
-        params,
-        &client,
-        &resource_url,
-    )
-    .await
-    .map_err(classify)?;
+    let request = |scope: Option<&String>| {
+        let mut params = vec![
+            ("grant_type".to_string(), "refresh_token".to_string()),
+            ("refresh_token".to_string(), refresh.clone()),
+        ];
+        if let Some(scope) = scope.filter(|scope| !scope.is_empty()) {
+            params.push(("scope".to_string(), scope.clone()));
+        }
+        token_request(
+            fetch,
+            &authorization_server_url,
+            metadata.as_ref(),
+            params,
+            &client,
+            &resource_url,
+        )
+    };
+    // Retry once without scope when the authorization server rejects the requested scope.
+    let tokens = match request(scope.as_ref()).await {
+        Err(McpError::OAuth { code, .. }) if scope.is_some() && code == "invalid_scope" => {
+            request(None).await
+        }
+        result => result,
+    };
+    let mut tokens = tokens.map_err(classify)?;
     if tokens.refresh_token.is_none() {
         tokens.refresh_token = Some(refresh);
     }

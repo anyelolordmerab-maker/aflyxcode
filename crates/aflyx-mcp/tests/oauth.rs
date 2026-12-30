@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use aflyx_mcp::oauth::{ConnectAuth, connect_provider, fetch::Fetcher};
+use aflyx_mcp::oauth::{ConnectAuth, ConnectionAuth, connect_provider, fetch::Fetcher};
 use aflyx_mcp::{
     AuthorizeHandle, ClientInfo, ConnectError, Connection, McpCredentialStore,
     MemoryCredentialStore, OAuthConfig, OAuthSetting, RemoteConfig, ServerConfig, StoredCredential,
@@ -262,6 +262,21 @@ impl Setup {
             .unwrap_or(Value::Null)
     }
 }
+
+#[tokio::test]
+async fn closing_auth_reuses_the_last_token_and_refuses_a_late_refresh() {
+    let (server, state) = guarded().await;
+    let setup = Setup::new(&server.url("/mcp"), None, json!({}), None).await;
+    let auth = ConnectionAuth::new(Arc::new(setup.provider().await));
+    assert_eq!(auth.token().await.unwrap().as_deref(), Some("a1"));
+    state.lock().token = "invalid_grant";
+    auth.close();
+    assert_eq!(auth.token().await.unwrap().as_deref(), Some("a1"));
+    let error = auth.on_unauthorized(&HeaderMap::new()).await.unwrap_err();
+    assert!(matches!(error, aflyx_mcp::McpError::Unauthorized(_)), "{error:?}");
+    assert!(refresh_tokens(&server).is_empty());
+}
+
 
 fn pair(a: &str, b: &str) -> Option<(String, String)> {
     Some((a.to_string(), b.to_string()))

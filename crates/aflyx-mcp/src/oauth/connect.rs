@@ -6,6 +6,7 @@
 //! needs_auth.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use futures::FutureExt;
 use parking_lot::Mutex;
@@ -181,6 +182,47 @@ impl ConnectAuth {
                 message: format!("Could not refresh the OAuth token: {}", error.reason()),
             }),
         }
+    }
+}
+
+/// Per-connection auth state. Once closed, requests reuse the last token sent and cannot start a refresh.
+pub struct ConnectionAuth {
+    provider: Arc<ConnectAuth>,
+    closing: AtomicBool,
+    token: Mutex<Option<String>>,
+}
+
+impl ConnectionAuth {
+    pub fn new(provider: Arc<ConnectAuth>) -> Arc<Self> {
+        Arc::new(Self {
+            provider,
+            closing: AtomicBool::new(false),
+            token: Mutex::new(None),
+        })
+    }
+
+    pub fn close(&self) {
+        self.closing.store(true, Ordering::SeqCst);
+    }
+
+    pub fn handles_unauthorized(&self) -> bool {
+        self.provider.handles_unauthorized()
+    }
+
+    pub async fn token(&self) -> Result<Option<String>, McpError> {
+        if self.closing.load(Ordering::SeqCst) {
+            return Ok(self.token.lock().clone());
+        }
+        let token = self.provider.token().await?;
+        *self.token.lock() = token.clone();
+        Ok(token)
+    }
+
+    pub async fn on_unauthorized(&self, headers: &HeaderMap) -> Result<(), McpError> {
+        if self.closing.load(Ordering::SeqCst) {
+            return Err(McpError::Unauthorized("the connection is closing".into()));
+        }
+        self.provider.on_unauthorized(headers).await
     }
 }
 
