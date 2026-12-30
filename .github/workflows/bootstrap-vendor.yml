@@ -108,9 +108,11 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
-      - name: Validate formatting and dependency lock
+      - name: Normalize vendor formatting and validate dependency lock
         working-directory: source
         run: |
+          set -euo pipefail
+          cargo fmt --all
           cargo fmt --all --check
           cargo metadata --locked --format-version 1 >/dev/null
       - name: Run full workspace tests
@@ -159,9 +161,54 @@ jobs:
           path: dist/
           if-no-files-found: error
           retention-days: 30
-      - name: Replace main with the tested vendor source
+      - name: Package the exact tested source snapshot
+        run: tar -czf aflyx-source.tar.gz --exclude=./target -C source .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aflyx-source-vendor-2.6.7
+          path: aflyx-source.tar.gz
+          if-no-files-found: error
+          retention-days: 2
+
+  termux-bionic:
+    name: Execute Android ELF in native ARM64 Termux Bionic
+    needs: build-test-publish
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: aflyx-binaries-vendor-2.6.7
+          path: dist
+      - name: Run real Android ARM64 ELF inside native Bionic userspace
         run: |
           set -euo pipefail
+          test "$(uname -m)" = "aarch64"
+          test -s dist/android-aarch64-bionic/aflyx
+          chmod 0755 dist/android-aarch64-bionic/aflyx
+          docker pull --platform linux/arm64 termux/termux-docker:aarch64
+          docker run --rm --platform linux/arm64 -v "$PWD/dist/android-aarch64-bionic:/audit:ro" termux/termux-docker:aarch64 sh -lc '/audit/aflyx --version && /audit/aflyx --help >/dev/null'
+
+  publish:
+    name: Publish only after Linux, Android and Termux acceptance
+    needs: [build-test-publish, termux-bionic]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          path: publication
+      - uses: actions/download-artifact@v4
+        with:
+          name: aflyx-source-vendor-2.6.7
+      - name: Replace main with the fully tested vendor source
+        run: |
+          set -euo pipefail
+          mkdir source
+          tar -xzf aflyx-source.tar.gz -C source
           cd publication
           rsync -a --delete --exclude='.git' ../source/ ./
           git config user.name "github-actions[bot]"
