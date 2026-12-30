@@ -47,10 +47,14 @@ jobs:
               return any("provider" in x.lower() for x in p.parts)
           paths = sorted([p for p in root.rglob("*") if not any(x in skip for x in p.parts)], key=lambda p: len(p.parts), reverse=True)
           for p in paths:
-              if not p.exists() or p.name == "LICENSE-opencode":
+              if not p.exists():
+                  continue
+              if p.name == "LICENSE-opencode":
+                  p.rename(p.with_name("LICENSE-third-party-vendor"))
                   continue
               n = re.sub(r"^ocd$", "aflyx-cli", p.name)
-              n = n.replace("oc-", "aflyx-").replace("oc_", "aflyx_")
+              n = re.sub(r"^oc-", "aflyx-", n)
+              n = re.sub(r"^oc_", "aflyx_", n)
               if not provider(p):
                   n = re.sub("opencode", "aflyxcode", n, flags=re.I)
               if p.name == "LICENSE-opencode":
@@ -132,6 +136,43 @@ jobs:
           grep -q '^version = "2.6.7"$' source/Cargo.toml
           test -f source/LICENSE
           test -f source/LICENSE-third-party-vendor
+          python3 - <<'PY'
+          import re, sys
+          from pathlib import Path
+          root = Path("source")
+          skip_names = {"LICENSE", "LICENSE-third-party-vendor", "THIRD_PARTY_NOTICES.md", "VENDOR_BASELINE.md"}
+          def provider(p):
+              return any("provider" in part.lower() for part in p.parts)
+          bad = re.compile(r"(?i)\\bopencode\\b|\\bocd\\b|(?<![A-Za-z0-9_])oc(?:[-_:])")
+          unresolved = re.compile(r"\\boc_(?:ai|config|schema|util)\\b")
+          failures = []
+          for p in root.rglob("*"):
+              if not p.is_file():
+                  continue
+              rel = p.relative_to(root)
+              if any(part in {".git", "target", "node_modules"} for part in rel.parts):
+                  continue
+              if p.name in skip_names:
+                  continue
+              if re.search(r"(?i)opencode|ocd", str(rel)) and not provider(rel):
+                  failures.append(f"path retains legacy branding: {rel}")
+              try:
+                  content = p.read_text(encoding="utf-8")
+              except (UnicodeDecodeError, OSError):
+                  continue
+              if unresolved.search(content):
+                  failures.append(f"unrenamed internal crate reference: {rel}")
+              if not provider(rel):
+                  content = re.sub(r"https?://[^\\s\\\"<>)] +", "", content)
+                  if bad.search(content):
+                      failures.append(f"legacy product identifier outside provider integration: {rel}")
+              if any(token in content for token in ("Daflyx", "mdaflyx", "mallaflyx")):
+                  failures.append(f"corrupted identifier from substring replacement: {rel}")
+          if failures:
+              print("\\n".join(failures))
+              sys.exit(1)
+          print("Vendor rebrand audit passed: internal crate refs resolved; legacy identifiers confined to provider integrations and legal attribution.")
+          PY
       - uses: dtolnay/rust-toolchain@1.99.0
         with:
           components: rustfmt
@@ -160,7 +201,7 @@ jobs:
           readelf -h target/release/aflyx | grep -E 'Class:.*ELF64|Machine:.*X86-64'
           mkdir -p ../dist/linux-x86_64
           install -m 0755 target/release/aflyx ../dist/linux-x86_64/aflyx
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.99.0
         with:
           targets: aarch64-linux-android
       - name: Install Android NDK
