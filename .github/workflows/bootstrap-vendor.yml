@@ -48,8 +48,6 @@ jobs:
           mkdir source
           rsync -a --delete --exclude='.git' vendor/ source/
           python3 publication/scripts/vendor/rebrand.py source
-          mkdir -p source/scripts/vendor
-          cp publication/scripts/vendor/rebrand.py publication/scripts/vendor/test_rebrand.py source/scripts/vendor/
           test -f source/crates/aflyx-cli/Cargo.toml
           grep -q '^name = "aflyx-cli"$' source/crates/aflyx-cli/Cargo.toml
           grep -q '^version = "2.6.7"$' source/Cargo.toml
