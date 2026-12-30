@@ -44,7 +44,7 @@ Esto valida la cola de mensajes y su persistencia; **no** afirma que se haya val
 - La política predeterminada debe rechazar la ejecución de shell.
 - Una allowlist explícita debe ejecutar el shell y conservar stdout y el código de salida exacto.
 - --require-isolation debe fallar cerrado si el kernel no ofrece Landlock o bubblewrap.
-- Si existe backend estricto, se comprueba que un proceso confinado no pueda leer /etc/passwd fuera del workspace.
+- Si existe backend estricto, se comprueba que un proceso confinado no pueda escribir en una ruta absoluta fuera del workspace.
 
 El perfil workspace sin backend del kernel es modo degradado; su éxito de ejecución no se contabiliza como prueba de aislamiento fuerte.
 
