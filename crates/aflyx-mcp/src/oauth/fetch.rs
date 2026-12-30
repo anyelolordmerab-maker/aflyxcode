@@ -167,8 +167,8 @@ pub(crate) async fn send_buffered(request: HttpRequest) -> Result<HttpResponse, 
     })
 }
 
-/// Fetch used for MCP traffic of one server: logging, refresh de-duplication, and optional base
-/// headers merged into every request (`createFetchWithInit` with the configured headers).
+/// Fetch used for MCP traffic of one server: logging, refresh de-duplication, and configured headers
+/// scoped to that server's own origin.
 #[derive(Clone)]
 pub struct Fetcher {
     pub server: String,

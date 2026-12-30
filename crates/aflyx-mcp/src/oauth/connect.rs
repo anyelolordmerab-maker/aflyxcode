@@ -103,25 +103,6 @@ impl ConnectAuth {
         Self { credential: None }
     }
 
-    #[test]
-    fn invalidation_keeps_identity_metadata_but_removes_both_tokens() {
-        let original = serde_json::json!({
-            "type": "oauth",
-            "access": "access",
-            "refresh": "refresh",
-            "expires": 123,
-            "metadata": {"serverUrl": "https://mcp.example.com", "scope": "read"}
-        });
-        let value = invalidated(&original);
-        assert_eq!(value["access"], "");
-        assert_eq!(value["refresh"], "");
-        assert_eq!(value["expires"], 0);
-        assert_eq!(value["metadata"]["serverUrl"], "https://mcp.example.com");
-        assert_eq!(value["metadata"]["scope"], "read");
-        assert!(is_invalidated(&value));
-        assert!(!is_invalidated(&original));
-    }
-
     /// Whether the provider has `onUnauthorized` (only one made with an OAuth credential does).
     pub fn handles_unauthorized(&self) -> bool {
         self.credential.is_some()
@@ -165,7 +146,7 @@ impl ConnectAuth {
     }
 
     /// `onUnauthorized`: refreshes while the row still holds the rejected token. A rejected refresh (the credential is
-    /// removed then), an issuer mismatch, a missing refresh token or a signed-out credential refuse with
+    /// invalidated in place), an issuer mismatch, a missing refresh token or a signed-out credential refuse with
     /// `UnauthorizedError` (needs_auth); anything else fails this attempt with `temporarily_unavailable` and keeps the
     /// credential for the next one.
     pub async fn on_unauthorized(&self, headers: &HeaderMap) -> Result<(), McpError> {
@@ -238,5 +219,29 @@ impl Credentialed {
             .boxed()
         })
         .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn invalidation_keeps_identity_metadata_but_removes_both_tokens() {
+        let original = serde_json::json!({
+            "type": "oauth",
+            "access": "access",
+            "refresh": "refresh",
+            "expires": 123,
+            "metadata": {"serverUrl": "https://mcp.example.com", "scope": "read"}
+        });
+        let value = invalidated(&original);
+        assert_eq!(value["access"], "");
+        assert_eq!(value["refresh"], "");
+        assert_eq!(value["expires"], 0);
+        assert_eq!(value["metadata"]["serverUrl"], "https://mcp.example.com");
+        assert_eq!(value["metadata"]["scope"], "read");
+        assert!(is_invalidated(&value));
+        assert!(!is_invalidated(&original));
     }
 }
