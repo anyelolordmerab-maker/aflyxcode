@@ -143,12 +143,14 @@ def main() -> int:
         return 1
     # The animated wordmark is written cell-by-cell with cursor and SGR sequences.
     # Inspect visible glyphs rather than raw ANSI bytes, which split adjacent letters.
-    visible = re.sub(r"\\x1b\\[[0-?]*[ -/]*[@-~]", "", transcript)
-    visible = re.sub(r"\\x1b\\][^\\x07]*(?:\\x07|\\x1b\\\\)", "", visible)
-    if "Δ" not in visible or "FLYXCODE" not in visible:
-        print("TUI did not render the Delta/FlyxCode wordmark glyphs", file=sys.stderr)
+    # Strip CSI and OSC terminal controls. Match real ESC bytes so ANSI styling cannot
+    # remain between adjacent glyphs and invalidate visible-text assertions.
+    visible = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", transcript)
+    visible = re.sub(r"\x1b\].*?(?:\x07|\x1b\\)", "", visible, flags=re.DOTALL)
+    if "ΔFLYXCODE" not in visible:
+        print("TUI did not render the complete Delta-as-A wordmark", file=sys.stderr)
         return 1
-    if "AFLYXCODE" in visible or re.search(r"Δ\\s+AFLYXCODE", visible, flags=re.IGNORECASE):
+    if "AFLYXCODE" in visible or re.search(r"Δ\s+AFLYXCODE", visible, flags=re.IGNORECASE):
         print("TUI rendered a separate A after Delta instead of Delta-as-A", file=sys.stderr)
         return 1
     if "Ask anything" not in visible or "Build" not in visible:
