@@ -2,7 +2,8 @@
 # Assert the workspace exposes one vendor-backed product target and no root legacy package.
 set -euo pipefail
 test ! -d crates/aflyx
-test ! -e archive/legacy
+# Historical code may live in archive/legacy, but must stay outside active build paths.
+test -f archive/legacy/scripts/opencode-free-smoke.sh
 cargo metadata --locked --no-deps --format-version 1 > "${RUNNER_TEMP:-/tmp}/aflyx-cargo-metadata.json"
 python3 - "${RUNNER_TEMP:-/tmp}/aflyx-cargo-metadata.json" <<'PY'
 import json, sys
