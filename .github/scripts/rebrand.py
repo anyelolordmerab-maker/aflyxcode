@@ -26,13 +26,15 @@ for name in filter(None, tracked):
     updated = updated.replace(old_brand + " Go", "Go")
     updated = updated.replace(old_brand + " Auth", "Auth")
     updated = updated.replace(old_brand + " Console", "AflyxCode workspace")
+    updated = updated.replace("<code>opencode</code>", "<code>Zen</code>")
+    updated = updated.replace("<code>opencode-go</code>", "<code>Go</code>")
     updated = updated.replace(old_brand, "AflyxCode")
     updated = re.sub(r"\b" + re.escape(old_short) + r"\s*\|", "AflyxCode |", updated)
     updated = updated.replace("--oc-", "--aflyx-")
     updated = updated.replace("OpencodeZen", "ZenProvider")
     updated = updated.replace("isOpencodeHost", "isProviderHost")
     updated = updated.replace("upstream-" + old_vendor, "vendor-source")
-    updated = updated.replace("_" + old_vendor + "_", "_legacy_vendor_")
+    updated = updated.replace("_" + old_vendor + "_", "_aflyx_")
 
     # Lowercase product references in prose/comments are branding too. Keep
     # externally defined provider IDs, URLs, headers and auth-discovery paths.

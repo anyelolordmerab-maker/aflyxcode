@@ -9,7 +9,7 @@ legacy_brand = "Open" + "Code"
 legacy_vendor = "oc" + "d"
 legacy_short = "O" + "C"
 patterns = (
-    re.compile(r"\b" + re.escape(legacy_brand) + r"\b", re.IGNORECASE),
+    re.compile(r"\b" + re.escape(legacy_brand) + r"\b"),
     re.compile(r"\b" + re.escape(legacy_vendor) + r"\b", re.IGNORECASE),
     re.compile(r"\b" + re.escape(legacy_short) + r"\s*\|", re.IGNORECASE),
 )

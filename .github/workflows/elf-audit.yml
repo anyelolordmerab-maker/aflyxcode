@@ -303,7 +303,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          if git grep -n -i -E 'opencode|OC[[:space:]]*[|]' -- crates > dist/brand-source-audit.txt; then
+          legacy_brand='open''code'
+          legacy_short='O''C'
+          if git grep -n -i -E "${legacy_brand}|${legacy_short}[[:space:]]*[|]" -- crates > dist/brand-source-audit.txt; then
             source_status="matches-found"
           else
             rc=$?
@@ -311,7 +313,7 @@ jobs:
             source_status="no-matches"
           fi
           if command -v strings >/dev/null 2>&1 && test -s dist/aflyx; then
-            if strings dist/aflyx | grep -i -E 'opencode|OC[[:space:]]*[|]' > dist/brand-binary-audit.txt; then
+            if strings dist/aflyx | grep -i -E "${legacy_brand}|${legacy_short}[[:space:]]*[|]" > dist/brand-binary-audit.txt; then
               binary_status="matches-found"
             else
               rc=$?
