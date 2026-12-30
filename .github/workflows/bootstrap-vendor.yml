@@ -47,7 +47,7 @@ jobs:
               parts = {x.lower() for x in p.parts}
               return (
                   any("provider" in x for x in parts)
-                  or bool(parts & {"catalog", "credentials", "speech"})
+                  or bool(parts & {"catalog", "credentials", "speech", "models-dev", "claude-agent"})
                   or p.name in {"console_config.rs", "go_refusal.rs"}
                   or (p.name == "auth.rs" and "route" in parts)
               )
@@ -59,6 +59,8 @@ jobs:
                   p.rename(p.with_name("LICENSE-third-party-vendor"))
                   continue
               n = re.sub(r"^ocd$", "aflyx-cli", p.name)
+              n = re.sub(r"^ocd-", "aflyx-", n)
+              n = re.sub(r"^ocd_", "aflyx_", n)
               n = re.sub(r"^oc-", "aflyx-", n)
               n = re.sub(r"^oc_", "aflyx_", n)
               if not provider(p):
@@ -88,7 +90,7 @@ jobs:
               # Theme schema metadata points at the vendor's product site, not a provider.
               # Remove that editor-only pointer rather than inventing a replacement domain.
               if p.parent.name == "themes" and p.suffix.lower() == ".json":
-                  s = re.sub(r'(?m)^\\s*"\\$schema"\\s*:\\s*"https://opencode\\.ai/theme\\.json",?\\s*\\n', "", s)
+                  s = re.sub(r'(?m)^\s*"\$schema"\s*:\s*"https://opencode\.ai/theme\.json",?\s*\n', "", s)
               urls = []
               def stash(m):
                   url = m.group(0)
@@ -155,7 +157,13 @@ jobs:
           root = Path("source")
           skip_names = {"LICENSE", "LICENSE-third-party-vendor", "THIRD_PARTY_NOTICES.md", "VENDOR_BASELINE.md"}
           def provider(p):
-              return any("provider" in part.lower() for part in p.parts)
+              parts = {x.lower() for x in p.parts}
+              return (
+                  any("provider" in x for x in parts)
+                  or bool(parts & {"catalog", "credentials", "speech", "models-dev", "claude-agent"})
+                  or p.name in {"console_config.rs", "go_refusal.rs"}
+                  or (p.name == "auth.rs" and "route" in parts)
+              )
           bad = re.compile(r"(?i)\bopencode\b|\bocd\b|(?<![A-Za-z0-9_])oc(?:[-_:])")
           unresolved = re.compile(r"\boc_(?:ai|config|schema|util)\b")
           failures = []
