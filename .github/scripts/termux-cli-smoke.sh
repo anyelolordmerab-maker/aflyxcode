@@ -18,9 +18,20 @@ for command_name in curl timeout sed head grep; do
 done
 TERMUX_ARCH=$(uname -m)
 case "$TERMUX_ARCH" in aarch64|arm64) ;; *) echo "Termux container is not ARM64: $TERMUX_ARCH" >&2; exit 1 ;; esac
-test -x /system/bin/linker64
-test -s /system/lib64/libc.so
+echo "TERMUX_ARCH=$TERMUX_ARCH"
+if [ ! -x /system/bin/linker64 ]; then
+  echo "Missing executable Bionic linker: /system/bin/linker64" >&2
+  ls -la /system/bin 2>&1 | head -40 || true
+  exit 1
+fi
+if [ ! -s /system/lib64/libc.so ]; then
+  echo "Missing Bionic libc: /system/lib64/libc.so" >&2
+  ls -la /system/lib64 2>&1 | head -40 || true
+  exit 1
+fi
 test -x "$BIN"
+echo "BIONIC_LINKER_PATH=/system/bin/linker64"
+echo "BIONIC_LIBC_PATH=/system/lib64/libc.so"
 
 run_cli() {
   output_file=$1
