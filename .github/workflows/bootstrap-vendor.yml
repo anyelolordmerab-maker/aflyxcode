@@ -106,9 +106,11 @@ jobs:
               # Rewrite only complete identifiers/prefixes. Plain substring
               # replacement corrupts unrelated symbols such as malloc_trim and
               # mdoc::, while missing crate references in provider source.
+              s = re.sub(r"(?<![A-Za-z0-9_])ocd(?=[-_])", "aflyx", s, flags=re.I)
               s = re.sub(r"(?<![A-Za-z0-9_])ocd(?![A-Za-z0-9_])", "aflyx", s, flags=re.I)
-              s = re.sub(r"(?<![A-Za-z0-9_])oc-", "aflyx-", s)
+              s = re.sub(r"(?<![A-Za-z0-9_])oc-", "aflyx-", s, flags=re.I)
               s = re.sub(r"(?<![A-Za-z0-9_])oc_", "aflyx_", s)
+              s = re.sub(r"(?<![A-Za-z0-9_])OC_", "AFLYX_", s)
               s = re.sub(r"(?<![A-Za-z0-9_])oc::", "aflyx::", s)
               s = re.sub(r"(?<![A-Za-z0-9_])oc/", "aflyx/", s)
               s = re.sub(r"(?<![A-Za-z0-9_])oc(?![A-Za-z0-9_])", "aflyx", s, flags=re.I)
@@ -188,8 +190,9 @@ jobs:
                   failures.append(f"unrenamed internal crate reference: {rel}")
               if not provider(rel):
                   content = re.sub(r"https?://[^\s\"<>)]+" , "", content)
-                  if bad.search(content):
-                      failures.append(f"legacy product identifier outside provider integration: {rel}")
+                  for line_no, line in enumerate(content.splitlines(), 1):
+                      if bad.search(line):
+                          failures.append(f"legacy product identifier outside provider integration: {rel}:{line_no}: {line[:180]}")
               if any(token in content for token in ("Daflyx", "mdaflyx", "mallaflyx")):
                   failures.append(f"corrupted identifier from substring replacement: {rel}")
           if failures:
