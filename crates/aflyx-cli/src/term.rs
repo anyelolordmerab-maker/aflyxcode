@@ -20,6 +20,32 @@ pub fn stdout_is_tty() -> bool {
     isatty(1)
 }
 
+/// Brief CLI intro that reveals the Aflyx wordmark itself, one glyph at a time.
+/// The full TUI has its own longer welcome animation.
+pub fn brand_intro() {
+    if !stdout_is_tty()
+        || std::env::var_os("NO_COLOR").is_some()
+        || std::env::var_os("AFLYX_NO_ANIMATION").is_some()
+        || std::env::var_os("CI").is_some()
+        || std::env::var("TERM").is_ok_and(|term| term == "dumb")
+    {
+        return;
+    }
+
+    use std::io::Write;
+    let glyphs: Vec<char> = "ΔFLYXCODE".chars().collect();
+    let mut out = std::io::stdout().lock();
+    for count in 1..=glyphs.len() {
+        let tail: String = glyphs[1..count].iter().collect();
+        let frame = format!("\r\x1b[1;36mΔ\x1b[1;37m{tail}\x1b[0m");
+        let _ = out.write_all(frame.as_bytes());
+        let _ = out.flush();
+        std::thread::sleep(std::time::Duration::from_millis(32));
+    }
+    let _ = out.write_all(b"\n");
+    let _ = out.flush();
+}
+
 /// `process.stdout.columns` (None when not a TTY).
 pub fn columns() -> Option<usize> {
     #[cfg(unix)]
