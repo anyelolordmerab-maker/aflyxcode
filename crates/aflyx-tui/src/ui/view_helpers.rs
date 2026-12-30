@@ -8,26 +8,8 @@ use ratatui::style::{Modifier, Style};
 pub const BRAND_INTRO_MS: u64 = 1600;
 pub const BRAND_COMPACT: &str = "ΔflyxCode";
 
-const DELTA_WIDTH: usize = 7;
-
-const WIDE: [&str; 4] = [
-    "  ▄█▄   ▄▀▀▀ █    █  █ █  █ ▄▀▀▀ ▄▀▀▄    █ ▄▀▀▄",
-    " ██ ██  █▀▀  █    █  █  ██  █    █  █ ▄▀▀█ █▀▀▀",
-    "██   ██ █    █    ▀▀▀█  ██  █    █  █ █  █ █   ",
-    "▀▀▀▀▀▀▀ ▀    ▀▀▀▀    ▀ █  █ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀",
-];
-const STACK_TOP: [&str; 4] = [
-    "  ▄█▄   ▄▀▀▀ █    █  █ █  █",
-    " ██ ██  █▀▀  █    █  █  ██ ",
-    "██   ██ █    █    ▀▀▀█  ██ ",
-    "▀▀▀▀▀▀▀ ▀    ▀▀▀▀    ▀ █  █",
-];
-const STACK_BOTTOM: [&str; 4] = [
-    "        ▄▀▀▀ ▄▀▀▄    █ ▄▀▀▄",
-    "        █    █  █ ▄▀▀█ █▀▀▀",
-    "        █    █  █ █  █ █   ",
-    "        ▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀",
-];
+/// Wordmark tipográfico: marca limpia y legible incluso en terminales estrechos.
+pub const BRAND_COMPACT: &str = "Δ AFLYXCODE";
 
 // `go` de salida (animación del diálogo de salida) — se conserva como arte separado.
 pub const GO_LEFT: [&str; 4] = ["    ", "█▀▀▀", "█_^█", "▀▀▀▀"];
@@ -48,66 +30,6 @@ pub fn logo_line(text: &str, t: &Theme, fg: Rgba, bold: bool) -> Vec<Seg> {
             other => Seg::new(other.to_string(), base),
         })
         .collect()
-}
-
-fn styled_row(
-    line: &str,
-    row: usize,
-    delta_cols: usize,
-    t: &Theme,
-    age_ms: Option<u64>,
-    group_delay: u64,
-    total_width: usize,
-) -> SLine {
-    let accent = t.text.action.primary.base;
-    let base_color = t.text.base;
-    let background = t.background.base;
-    let mut segs = Vec::with_capacity(line.chars().count());
-    for (col, ch) in line.chars().enumerate() {
-        if ch == ' ' {
-            segs.push(Seg::new(" ", Style::default()));
-            continue;
-        }
-        let is_delta = col < delta_cols;
-        let final_color = if is_delta { accent } else { base_color };
-        let style = match age_ms {
-            None => {
-                let mut style = Style::default().fg(final_color.tui());
-                style = style.add_modifier(Modifier::BOLD);
-                style
-            }
-            Some(age) => {
-                let reveal_at = if group_delay == 0 && col < DELTA_WIDTH {
-                    row as u64 * 18 + col as u64 * 6
-                } else {
-                    group_delay + 90 + row as u64 * 26 + col as u64 * 13
-                };
-                if age < reveal_at {
-                    segs.push(Seg::new(" ", Style::default()));
-                    continue;
-                }
-                let appear = (((age - reveal_at) as f64) / 360.0).clamp(0.0, 1.0);
-                let mut color = tint(background, final_color, appear.max(0.16));
-                if appear < 1.0 {
-                    color = tint(color, accent, (1.0 - appear) * 0.5);
-                }
-                // Barrido de brillo azul tras la aparición de las letras.
-                if age > 900 {
-                    let phase = (age - 900) as f64 / 600.0;
-                    let pos = phase * (total_width as f64 + 12.0) - 6.0;
-                    let distance = (col as f64 - pos).abs();
-                    if distance < 3.5 {
-                        color = tint(color, accent, (1.0 - distance / 3.5) * 0.9);
-                    }
-                }
-                let mut style = Style::default().fg(color.tui());
-                style = style.add_modifier(Modifier::BOLD);
-                style
-            }
-        };
-        segs.push(Seg::new(ch.to_string(), style));
-    }
-    SLine::new(segs)
 }
 
 fn compact_segs(text: &str, t: &Theme, age_ms: Option<u64>) -> Vec<Seg> {
@@ -158,52 +80,27 @@ pub fn logo(t: &Theme, w: u16, h: u16) -> Vec<SLine> {
 /// Logo de apertura: si `age_ms` está dentro de [`BRAND_INTRO_MS`] anima la Delta y el
 /// wordmark; fuera de ese intervalo (o con `None`) devuelve el logo final estático.
 pub fn logo_at(t: &Theme, w: u16, h: u16, age_ms: Option<u64>) -> Vec<SLine> {
-    if h < 12 {
+    if h < 12 || w < 3 {
         return vec![];
     }
     let age = age_ms.filter(|ms| *ms < BRAND_INTRO_MS);
-    if w < 30 {
-        let text: String = if w >= BRAND_COMPACT.chars().count() as u16 {
-            BRAND_COMPACT.to_string()
-        } else {
-            "Δflyx".to_string()
-        };
-        return vec![SLine::new(compact_segs(&text, t, age))];
-    }
-    if w < 53 {
-        let mut out = Vec::with_capacity(8);
-        for (i, line) in STACK_TOP.iter().enumerate() {
-            out.push(styled_row(line, i, DELTA_WIDTH, t, age, 0, 27));
-        }
-        for (i, line) in STACK_BOTTOM.iter().enumerate() {
-            out.push(styled_row(line, i, 0, t, age, 360, 27));
-        }
-        return out;
-    }
-    WIDE.iter()
-        .enumerate()
-        .map(|(i, line)| styled_row(line, i, DELTA_WIDTH, t, age, 0, 47))
-        .collect()
+    let text = if w >= BRAND_COMPACT.chars().count() as u16 {
+        BRAND_COMPACT
+    } else if w >= 7 {
+        "Δ AFLYX"
+    } else {
+        "Δ"
+    };
+    vec![SLine::new(compact_segs(text, t, age))]
 }
 
-fn ansi_brand_row(line: &str, row: usize) -> String {
+fn ansi_brand() -> String {
     let reset = "\x1b[0m";
-    let bold = "\x1b[1m";
     let accent = "\x1b[1m\x1b[36m";
-    let mut out = String::new();
-    for (col, ch) in line.chars().enumerate() {
-        if ch == ' ' {
-            out.push(' ');
-        } else if row < 4 && col < DELTA_WIDTH {
-            out.push_str(&format!("{accent}{ch}{reset}"));
-        } else {
-            out.push_str(&format!("{bold}{ch}{reset}"));
-        }
-    }
-    out
+    let bold = "\x1b[1m";
+    format!("  {accent}Δ{reset}{bold} AFLYXCODE{reset}")
 }
 
-/// `sessionEpilogue({title, sessionID})`.
 pub fn session_epilogue(title: &str, session_id: &str) -> String {
     epilogue(Some((title, session_id)), None)
 }
@@ -215,9 +112,7 @@ pub fn epilogue(session: Option<(&str, &str)>, updated_version: Option<&str>) ->
     let bold = "\x1b[1m";
     let dim = "\x1b[90m";
     let mut lines = Vec::new();
-    for (i, row) in WIDE.iter().enumerate() {
-        lines.push(format!("  {}", ansi_brand_row(row, i)));
-    }
+    lines.push(ansi_brand());
     lines.push(String::new());
     if let Some(v) = updated_version {
         lines.push(format!(
