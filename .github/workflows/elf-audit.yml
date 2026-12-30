@@ -62,7 +62,8 @@ jobs:
           set -euo pipefail
           python3 -m py_compile .github/scripts/elf-pty-smoke.py
           sh -n .github/scripts/termux-cli-smoke.sh
-          sh -n .github/scripts/termux-functional-smoke.sh\n          sh -n .github/scripts/opencode-free-smoke.sh
+          sh -n .github/scripts/termux-functional-smoke.sh
+          sh -n .github/scripts/opencode-free-smoke.sh
 
       - name: Lint Actions workflow syntax
         uses: docker://rhysd/actionlint:1.7.12
