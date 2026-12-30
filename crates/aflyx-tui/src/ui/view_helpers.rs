@@ -7,7 +7,7 @@ use ratatui::style::{Modifier, Style};
 /// Si el primer carácter del logo es la A estilizada como Delta griega.
 pub const BRAND_INTRO_MS: u64 = 1600;
 /// Wordmark tipográfico: marca limpia y legible incluso en terminales estrechos.
-pub const BRAND_COMPACT: &str = "Δ AFLYXCODE";
+pub const BRAND_COMPACT: &str = "ΔFLYXCODE";
 pub const BRAND_TAGLINE: &str = "AI DEVELOPMENT · NATIVE TERMINAL";
 
 // `go` de salida (animación del diálogo de salida) — se conserva como arte separado.
@@ -71,7 +71,7 @@ fn compact_segs(text: &str, t: &Theme, age_ms: Option<u64>) -> Vec<Seg> {
     segs
 }
 
-/// Wordmark tipográfico estático de AflyxCode (`Δ AFLYXCODE`).
+/// Wordmark tipográfico estático de AflyxCode (`ΔFLYXCODE`).
 pub fn logo(t: &Theme, w: u16, h: u16) -> Vec<SLine> {
     logo_at(t, w, h, None)
 }
@@ -86,7 +86,7 @@ pub fn logo_at(t: &Theme, w: u16, h: u16, age_ms: Option<u64>) -> Vec<SLine> {
     let text = if w >= BRAND_COMPACT.chars().count() as u16 {
         BRAND_COMPACT
     } else if w >= 7 {
-        "Δ AFLYX"
+        "ΔFLYX"
     } else {
         "Δ"
     };
@@ -105,7 +105,7 @@ fn ansi_brand() -> String {
     let accent = "\x1b[1m\x1b[36m";
     let bold = "\x1b[1m";
     let dim = "\x1b[90m";
-    format!("  {accent}Δ{reset}{bold} AFLYXCODE{reset}\n  {dim}{BRAND_TAGLINE}{reset}")
+    format!("  {accent}Δ{bold}FLYXCODE{reset}\n  {dim}{BRAND_TAGLINE}{reset}")
 }
 
 pub fn session_epilogue(title: &str, session_id: &str) -> String {

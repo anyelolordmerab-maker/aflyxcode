@@ -42,8 +42,7 @@ fn write(out: Out, s: &str) {
 }
 
 pub fn intro_to(out: Out, title: &str) {
-    let accent = paint("1;36", "Δ");
-    let wordmark = paint("1", "AFLYXCODE");
+    let wordmark = paint("1;36", "ΔFLYXCODE");
     let tagline = paint(
         "90",
         &format!(
@@ -54,7 +53,7 @@ pub fn intro_to(out: Out, title: &str) {
     write(
         out,
         &format!(
-            "  {accent} {wordmark}\n  {tagline}\n{}  {title}\n",
+            "  {wordmark}\n  {tagline}\n{}  {title}\n",
             gray("┌")
         ),
     );
