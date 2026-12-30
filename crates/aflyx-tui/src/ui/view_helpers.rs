@@ -144,6 +144,11 @@ pub fn epilogue(session: Option<(&str, &str)>, updated_version: Option<&str>) ->
 #[cfg(test)]
 mod tests {
     #[test]
+    fn brand_compact_uses_delta_as_the_initial_a() {
+        assert_eq!(super::BRAND_COMPACT, "ΔFLYXCODE");
+    }
+
+    #[test]
     fn epilogue_format() {
         let e = super::session_epilogue("Fix bug", "ses_1");
         assert!(e.contains("\x1b[90mSession   \x1b[0m\x1b[1mFix bug\x1b[0m"));

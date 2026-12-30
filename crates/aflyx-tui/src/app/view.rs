@@ -482,7 +482,13 @@ impl App {
                     .providers()
                     .iter()
                     .find(|p| p.id == m.provider_id)
-                    .map(|p| p.name.clone())
+                    .map(|p| {
+                        if p.id == "opencode" {
+                            "Zen".to_string()
+                        } else {
+                            p.name.clone()
+                        }
+                    })
                     .filter(|n| !n.is_empty())
                     .unwrap_or(m.provider_id.clone());
                 (name, p)

@@ -25,7 +25,23 @@ def main() -> int:
         "-v", f"{os.path.dirname(args.binary)}:/audit:ro",
         "-e", "TERM=xterm-256color",
         args.image, "sh", "-lc",
-        'export LD_LIBRARY_PATH="$PREFIX/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"; STATE_DIR="$HOME/.cache/aflyx-tui"; export XDG_CONFIG_HOME="$STATE_DIR/config" XDG_DATA_HOME="$STATE_DIR/data" XDG_CACHE_HOME="$STATE_DIR/cache"; mkdir -p "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME" && exec /audit/aflyx',
+        (
+            'export LD_LIBRARY_PATH="$PREFIX/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"; '
+            'STATE_DIR="$HOME/.cache/aflyx-tui"; '
+            'export XDG_CONFIG_HOME="$STATE_DIR/config" XDG_DATA_HOME="$STATE_DIR/data" XDG_CACHE_HOME="$STATE_DIR/cache"; '
+            'mkdir -p "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME"; '
+            'WORKSPACE="$HOME/aflyx-termux-smoke"; mkdir -p "$WORKSPACE"; '
+            'if command -v git >/dev/null 2>&1 && git -C "$WORKSPACE" init -q; then '
+            'git -C "$WORKSPACE" config user.name "Aflyx TUI Smoke"; '
+            'git -C "$WORKSPACE" config user.email "aflyx-tui-smoke@example.invalid"; '
+            ': > "$WORKSPACE/README.md"; '
+            'git -C "$WORKSPACE" add README.md; '
+            'git -C "$WORKSPACE" commit -qm "Initial TUI smoke"; '
+            'git -C "$WORKSPACE" branch -M main; '
+            'echo AFLYX_TUI_GIT_READY=1; '
+            'else echo AFLYX_TUI_GIT_READY=0; fi; '
+            'cd "$WORKSPACE" && exec /audit/aflyx'
+        ),
     ]
 
     pid, fd = pty.fork()
@@ -35,20 +51,26 @@ def main() -> int:
     output = bytearray()
     started = time.monotonic()
     sent_navigation = False
-    resized = False
+    resized_tall = False
+    resized_back = False
     sent_interrupt = False
     answered_cursor_position = False
     status = None
     timed_out = False
 
     try:
-        fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 30, 100, 0, 0))
+        # Termux reference viewport: 80 columns, first 29 rows; keyboard hidden gives 44 rows.
+        fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 29, 80, 0, 0))
         while time.monotonic() - started < 15:
             elapsed = time.monotonic() - started
-            if elapsed >= 4 and not resized:
-                fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 42, 140, 0, 0))
+            if elapsed >= 4 and not resized_tall:
+                fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 44, 80, 0, 0))
                 os.kill(pid, signal.SIGWINCH)
-                resized = True
+                resized_tall = True
+            if elapsed >= 6 and resized_tall and not resized_back:
+                fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 29, 80, 0, 0))
+                os.kill(pid, signal.SIGWINCH)
+                resized_back = True
             if elapsed >= 5 and not sent_navigation:
                 os.write(fd, b"\t\x1b[B")
                 sent_navigation = True
@@ -119,21 +141,42 @@ def main() -> int:
     if len(output) < 1000 or "\x1b[" not in transcript:
         print(f"TUI rendered too little terminal output ({len(output)} bytes)", file=sys.stderr)
         return 1
-    if "AflyxCode" not in transcript and "ΔflyxCode" not in transcript:
-        print("TUI startup did not expose the AflyxCode product identity", file=sys.stderr)
+    # The animated wordmark is written cell-by-cell with cursor and SGR sequences.
+    # Inspect visible glyphs rather than raw ANSI bytes, which split adjacent letters.
+    visible = re.sub(r"\\x1b\\[[0-?]*[ -/]*[@-~]", "", transcript)
+    visible = re.sub(r"\\x1b\\][^\\x07]*(?:\\x07|\\x1b\\\\)", "", visible)
+    if "Δ" not in visible or "FLYXCODE" not in visible:
+        print("TUI did not render the Delta/FlyxCode wordmark glyphs", file=sys.stderr)
         return 1
-    if "ΔFLYXCODE" not in transcript:
-        print("TUI did not render the exact Delta-as-A AflyxCode wordmark", file=sys.stderr)
+    if "AFLYXCODE" in visible or re.search(r"Δ\\s+AFLYXCODE", visible, flags=re.IGNORECASE):
+        print("TUI rendered a separate A after Delta instead of Delta-as-A", file=sys.stderr)
         return 1
-    if "Ask anything" not in transcript or "Build" not in transcript:
+    if "Ask anything" not in visible or "Build" not in visible:
         print("TUI did not render the interactive workspace composer and model status", file=sys.stderr)
         return 1
-    if re.search(r"Δ\s+AFLYXCODE", transcript, flags=re.IGNORECASE):
-        print("TUI rendered the Delta as a separate symbol instead of the A", file=sys.stderr)
+    if "agents" not in visible or "ctrl+p commands" not in visible:
+        print("TUI did not render the agent and command shortcut hints", file=sys.stderr)
+        return 1
+    if "aflyx-termux-smoke" not in visible:
+        print("TUI did not render the active project directory in its footer", file=sys.stderr)
+        return 1
+    if "Zen" not in visible:
+        print("TUI did not show the Zen provider label", file=sys.stderr)
+        return 1
+    if "1.0.0" not in visible:
+        print("TUI did not render the AflyxCode product version", file=sys.stderr)
+        return 1
+    git_ready = "AFLYX_TUI_GIT_READY=1" in transcript
+    if git_ready and "main" not in visible:
+        print("TUI did not render the active Git branch", file=sys.stderr)
+        return 1
+    if not resized_tall or not resized_back:
+        print("TUI did not complete both Termux keyboard viewport resizes", file=sys.stderr)
         return 1
     print(
         f"TUI_PTY_RENDER=PASS bytes={len(output)} exit={exit_code} "
-        f"resized={resized} navigation_sent={sent_navigation} "
+        f"viewport_80x44={resized_tall} viewport_80x29={resized_back} "
+        f"git_branch={'PASS' if git_ready else 'SKIPPED'} navigation_sent={sent_navigation} "
         f"interrupt_sent={sent_interrupt} cursor_query_answered={answered_cursor_position}"
     )
     return 0

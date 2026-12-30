@@ -5,7 +5,6 @@ on:
   push:
     branches:
       - main
-      - work/functional-acceptance-no-qemu-2026-12-30
   workflow_dispatch:
     inputs:
       ref:
@@ -157,10 +156,6 @@ jobs:
           cache-workspace-crates: true
           save-if: true
           cache-on-failure: true
-
-      - name: Enable parallel release code generation
-        shell: bash
-        run: echo "CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16" >> "$GITHUB_ENV"
 
       - name: Install pinned Android NDK and configure Bionic linker
         shell: bash
