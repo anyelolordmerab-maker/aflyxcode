@@ -103,6 +103,7 @@ for p in root.rglob("*"):
     s = re.sub("opencode","aflyxcode",s,flags=re.I)
     s = s.replace("__AFLYX_UPSTREAM_SPEECH_PROTOCOL__", "opencode_protocol")
     s = s.replace("__AFLYX_UPSTREAM_ZEN_PROVIDER__", "OpencodeZen")
+    s = s.replace("__AFLYX_UPSTREAM_AI_PACKAGE__", "@opencode/ai")
     if p.name == "Cargo.toml":
         s = s.replace('"crates/aflyx"', '"crates/aflyx-cli"')
     s = "\n".join(line.rstrip() for line in s.splitlines()) + "\n"
@@ -139,7 +140,7 @@ report.write_text(
 - Exact upstream commit: 497da60e86fd7bf7f090bbfc873f1e5b081572b9
 - Upstream version: 2.6.7
 - Product executable: \`aflyx\`
-- Provider IDs, external protocols and legal attribution are intentionally preserved.
+- The external provider package namespace `@opencode/ai`, provider IDs, protocols and legal attribution are intentionally preserved.
 - URL templates are rewritten by repository path, never replaced wholesale.
 
 ## Renamed paths
