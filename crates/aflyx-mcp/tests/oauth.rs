@@ -470,7 +470,11 @@ async fn keeps_the_credential_when_a_refresh_ahead_of_expiry_is_rejected_and_sig
         matches!(error, aflyx_mcp::McpError::Unauthorized(_)),
         "{error:?}"
     );
-    assert_eq!(setup.stored().await, None);
+    let stored = setup.value().await;
+    assert_eq!(stored["access"], "");
+    assert_eq!(stored["refresh"], "");
+    assert_eq!(stored["expires"], 0);
+    assert_eq!(stored["metadata"]["rejected"], true);
 }
 
 /// #67044: a server that still refuses the token it just saw refreshed needs a new login after one refresh, instead of
@@ -997,7 +1001,10 @@ async fn signs_out_a_credential_without_client_information() {
         "{error:?}"
     );
     assert!(token_requests(&server).is_empty());
-    assert_eq!(setup.stored().await, None);
+    let stored = setup.value().await;
+    assert_eq!(stored["access"], "");
+    assert_eq!(stored["refresh"], "");
+    assert_eq!(stored["metadata"]["rejected"], true);
 }
 
 #[tokio::test]

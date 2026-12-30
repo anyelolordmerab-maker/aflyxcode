@@ -61,17 +61,65 @@ pub fn connect_provider(
             config: config.clone(),
             credentials,
             id: found.id,
-            fetch: fetch.for_server(config).failing_server_errors(),
+            fetch: fetch
+                .for_server(config)
+                .failing_server_errors()
+                .reading_code_errors(),
             presented: Mutex::new(None),
             spent: Mutex::new(None),
         }),
     }
 }
 
+/// A rejected refresh keeps the credential row selected but removes every usable token.
+pub fn invalidated(credential: &Value) -> Value {
+    let mut value = credential.clone();
+    if let Some(object) = value.as_object_mut() {
+        object.insert("access".into(), Value::String(String::new()));
+        object.insert("refresh".into(), Value::String(String::new()));
+        object.insert("expires".into(), Value::from(0));
+        let metadata = object
+            .entry("metadata")
+            .or_insert_with(|| Value::Object(Default::default()));
+        if !metadata.is_object() {
+            *metadata = Value::Object(Default::default());
+        }
+        metadata
+            .as_object_mut()
+            .unwrap()
+            .insert("rejected".into(), Value::Bool(true));
+    }
+    value
+}
+
+/// Whether a stored credential was invalidated after its authorization server rejected a refresh.
+pub fn is_invalidated(credential: &Value) -> bool {
+    is_oauth(credential) && credential.pointer("/metadata/rejected") == Some(&Value::Bool(true))
+}
+
 impl ConnectAuth {
     /// A provider without a credential: no token, and a 401 ends in `UnauthorizedError`.
     pub fn anonymous() -> Self {
         Self { credential: None }
+    }
+
+    #[test]
+    fn invalidation_keeps_identity_metadata_but_removes_both_tokens() {
+        let original = serde_json::json!({
+            "type": "oauth",
+            "access": "access",
+            "refresh": "refresh",
+            "expires": 123,
+            "metadata": {"serverUrl": "https://mcp.example.com", "scope": "read"}
+        });
+        let value = invalidated(&original);
+        assert_eq!(value["access"], "");
+        assert_eq!(value["refresh"], "");
+        assert_eq!(value["expires"], 0);
+        assert_eq!(value["metadata"]["serverUrl"], "https://mcp.example.com");
+        assert_eq!(value["metadata"]["scope"], "read");
+        assert!(is_invalidated(&value));
+        assert!(!is_invalidated(&original));
     }
 
     /// Whether the provider has `onUnauthorized` (only one made with an OAuth credential does).
@@ -141,8 +189,8 @@ impl ConnectAuth {
         let resource_metadata_url = parse_www_authenticate(headers).resource_metadata_url;
         let stale = move |current: &Value| Some(text(current, "access")) == rejected.as_deref();
         match credential.refresh(stale, resource_metadata_url, true).await {
-            Ok(Some(_)) => Ok(()),
-            Ok(None) | Err(RefreshError::Rejected(_)) | Err(RefreshError::IssuerChanged(_)) => {
+            Ok(Some(value)) if !text(&value, "access").is_empty() => Ok(()),
+            Ok(_) | Err(RefreshError::Rejected(_)) | Err(RefreshError::IssuerChanged(_)) => {
                 Err(refused())
             }
             Err(RefreshError::Defect(message)) => Err(McpError::other(message)),
@@ -165,8 +213,8 @@ impl Credentialed {
         Ok(row.map(|r| r.value).filter(is_oauth))
     }
 
-    /// `credentials.refresh(id, {stale, refresh: exchange})`; with `sign_out`, a rejected refresh removes the credential
-    /// under the lock.
+    /// `credentials.refresh(id, {stale, refresh: exchange})`; with `sign_out`, a rejected refresh invalidates the
+    /// credential in place so another saved account is never selected implicitly.
     async fn refresh<S>(
         &self,
         stale: S,
@@ -176,20 +224,16 @@ impl Credentialed {
     where
         S: FnOnce(&Value) -> bool + Send + 'static,
     {
-        let (config, fetch, credentials, id) = (
-            self.config.clone(),
-            self.fetch.clone(),
-            self.credentials.clone(),
-            self.id.clone(),
-        );
+        let (config, fetch, id) = (self.config.clone(), self.fetch.clone(), self.id.clone());
         refresh::refresh_credential(self.credentials.clone(), &self.id, stale, move |current| {
             async move {
-                let result = refresh::exchange(&config, &fetch, &current, resource_metadata_url.as_ref()).await;
-                if sign_out && let Err(RefreshError::Rejected(reason)) = &result {
-                    tracing::warn!(credentialID = %id, reason = %reason, "mcp oauth credential invalidated");
-                    credentials.remove(&id).await.map_err(|e| RefreshError::Defect(e.to_string()))?;
+                match refresh::exchange(&config, &fetch, &current, resource_metadata_url.as_ref()).await {
+                    Err(RefreshError::Rejected(reason)) if sign_out => {
+                        tracing::warn!(credentialID = %id, reason = %reason, "mcp oauth credential invalidated");
+                        Ok(invalidated(&current))
+                    }
+                    result => result,
                 }
-                result
             }
             .boxed()
         })

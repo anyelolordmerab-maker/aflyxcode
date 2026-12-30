@@ -179,6 +179,8 @@ pub struct Fetcher {
     /// A POST answered 429 or 5xx fails with `HTTP <status>` (the refresh's token endpoint: a failing endpoint says
     /// nothing about the login, so report its status, not its body).
     pub server_errors_fail: bool,
+    /// Normalize OAuth token endpoint errors returned as `{code, description}`.
+    pub code_errors: bool,
 }
 
 impl Fetcher {
@@ -189,12 +191,19 @@ impl Fetcher {
             server_headers: None,
             fields: vec![],
             server_errors_fail: false,
+            code_errors: false,
         }
     }
 
     /// A copy whose POSTs answered 429 or 5xx fail with `HTTP <status>`.
     pub fn failing_server_errors(mut self) -> Self {
         self.server_errors_fail = true;
+        self
+    }
+
+    /// Normalize a rejected token POST whose server uses `code` instead of OAuth's `error` field.
+    pub fn reading_code_errors(mut self) -> Self {
+        self.code_errors = true;
         self
     }
 
@@ -305,6 +314,9 @@ impl Fetcher {
             {
                 Err(McpError::other(format!("HTTP {}", response.status)))
             }
+            Ok(response) if self.code_errors && post && !response.ok() => {
+                Ok(rename_code_error(response))
+            }
             other => other,
         }
     }
@@ -344,6 +356,36 @@ impl Fetcher {
             }
         }
     }
+}
+
+/// Converts a provider's `{code, description}` error body into OAuth's standard field names.
+fn rename_code_error(mut response: HttpResponse) -> HttpResponse {
+    let Ok(Value::Object(object)) = serde_json::from_slice::<Value>(&response.body) else {
+        return response;
+    };
+    let Some(code) = object.get("code").and_then(Value::as_str) else {
+        return response;
+    };
+    let description = match object.get("description") {
+        None => None,
+        Some(Value::String(description)) => Some(description.clone()),
+        Some(_) => return response,
+    };
+    if object.contains_key("error") {
+        return response;
+    }
+    let mut body = serde_json::Map::new();
+    body.insert("error".into(), Value::String(code.to_string()));
+    if let Some(description) = description {
+        body.insert("error_description".into(), Value::String(description));
+    }
+    response.body = Bytes::from(Value::Object(body).to_string());
+    response.headers.insert(
+        reqwest::header::CONTENT_TYPE,
+        HeaderValue::from_static("application/json"),
+    );
+    response.headers.remove(reqwest::header::CONTENT_LENGTH);
+    response
 }
 
 /// `parseErrorResponse`: a standard OAuth error body becomes `OAuthError(error, error_description ?? error)`;
@@ -418,6 +460,31 @@ mod tests {
             let request = fetch.merge_server_headers(get(other));
             assert_eq!(header(&request, "cf-access-client-id"), None, "{other}");
         }
+    }
+
+    #[test]
+    fn normalizes_code_named_oauth_errors_without_overwriting_standard_errors() {
+        let response = |body: &str| HttpResponse {
+            status: 400,
+            status_text: String::new(),
+            headers: HeaderMap::new(),
+            body: Bytes::from(body.to_string()),
+        };
+        let renamed = rename_code_error(&response(
+            r#"{"code":"invalid_grant","description":"Refresh token rejected"}"#,
+        ));
+        assert_eq!(
+            renamed.text(),
+            r#"{"error":"invalid_grant","error_description":"Refresh token rejected"}"#
+        );
+        assert_eq!(
+            rename_code_error(&response(r#"{"error":"invalid_client","code":"ignored"}"#)).text(),
+            r#"{"error":"invalid_client","code":"ignored"}"#
+        );
+        assert_eq!(
+            rename_code_error(&response(r#"{"code":"invalid_grant","description":1}"#)).text(),
+            r#"{"code":"invalid_grant","description":1}"#
+        );
     }
 
     #[test]
