@@ -110,7 +110,7 @@ impl ConnectAuth {
 
     /// `token()`: the stored access token. Refreshing ahead needs the discovery the login saved: a token that expires
     /// within 30 seconds is refreshed first, and if that fails the current token goes out and a 401 decides. Only a
-    /// refresh after a 401 signs out: one ahead of expiry that is rejected keeps the credential, and its refresh
+    /// refresh after a 401 invalidates the credential: one ahead of expiry that is rejected keeps it, and its refresh
     /// token is not tried ahead again.
     pub async fn token(&self) -> Result<Option<String>, McpError> {
         let Some(credential) = &self.credential else {

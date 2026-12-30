@@ -436,7 +436,7 @@ async fn sends_the_current_token_when_the_refresh_ahead_fails() {
 /// #67997: only a refresh after a 401 signs out. One ahead of expiry that the authorization server rejects keeps the
 /// credential, sends the current token, and is not tried ahead again with the same refresh token.
 #[tokio::test]
-async fn keeps_the_credential_when_a_refresh_ahead_of_expiry_is_rejected_and_signs_out_only_on_the_401()
+async fn keeps_the_credential_when_a_refresh_ahead_of_expiry_is_rejected_and_invalidates_only_on_the_401()
  {
     let server = serve(Arc::new(move |req, origin| {
         match (req.method.as_str(), req.path.as_str()) {
@@ -986,7 +986,7 @@ async fn names_only_the_error_code_of_a_token_endpoint_that_answers_without_an_o
 }
 
 #[tokio::test]
-async fn signs_out_a_credential_without_client_information() {
+async fn invalidates_a_credential_without_client_information() {
     let server = authorization_server(json!({})).await;
     let url = server.url("/mcp");
     let setup = Setup::new(&url, None, json!({}), Some(remote_with(&url, None))).await;
