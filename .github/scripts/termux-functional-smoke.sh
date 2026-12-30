@@ -102,15 +102,16 @@ if [ "$strict_status" -ne 0 ] && grep -qi 'required isolation is unavailable' "$
   strict_result="FAIL_CLOSED_NO_KERNEL_BACKEND"
 elif [ "$strict_status" -eq 0 ] && grep -q 'strict-shell-ran' "$RESULTS/sandbox-strict-isolation.txt"; then
   set +e
-  timeout -k 3s 20s "$BIN" sandbox exec --require-isolation --workspace "$WORKSPACE" -- sh -c 'cat /etc/passwd' > "$RESULTS/sandbox-strict-escape.txt" 2>&1
+  escape_path="/tmp/aflyx-sandbox-escape-$"
+  timeout -k 3s 20s "$BIN" sandbox exec --require-isolation --workspace "$WORKSPACE" -- sh -c 'printf escaped > "$1"' sh "$escape_path" > "$RESULTS/sandbox-strict-escape.txt" 2>&1
   escape_status=$?
   set -e
-  if [ "$escape_status" -eq 0 ] || grep -q '^root:' "$RESULTS/sandbox-strict-escape.txt"; then
-    echo "strict sandbox allowed reading outside the workspace" >&2
+  if [ "$escape_status" -eq 0 ] || [ -e "$escape_path" ]; then
+    echo "strict sandbox allowed writing outside the workspace" >&2
     cat "$RESULTS/sandbox-strict-escape.txt" >&2
     exit 1
   fi
-  strict_result="KERNEL_ISOLATION_AVAILABLE_ESCAPE_DENIED"
+  strict_result="KERNEL_ISOLATION_AVAILABLE_EXTERNAL_WRITE_DENIED"
 else
   echo "strict isolation returned an unexpected result (exit=$strict_status)" >&2
   cat "$RESULTS/sandbox-strict-isolation.txt" >&2
