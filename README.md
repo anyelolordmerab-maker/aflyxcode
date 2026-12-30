@@ -25,7 +25,7 @@ aflyx serve       # servidor canónico
 aflyx debug paths
 ```
 
-La arquitectura y sus criterios de aceptación están en `docs/B0_SINGLE_RUNTIME_ACCEPTANCE.md` y `docs/ELF_FUNCTIONAL_AUDIT.md`. El código anterior está archivado en `archive/legacy/` y no forma parte del workspace ni del producto.
+La arquitectura y sus criterios de aceptación están en `docs/B0_SINGLE_RUNTIME_ACCEPTANCE.md` y `docs/ELF_FUNCTIONAL_AUDIT.md`. El código legacy fue eliminado del árbol del producto; no existe una copia ejecutable ni una ruta de fallback.
 
 ## Seguridad y licencias
 

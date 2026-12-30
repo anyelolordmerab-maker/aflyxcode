@@ -11,7 +11,7 @@ Estado: criterios obligatorios; el resultado solo se acepta cuando el run consol
 - Intérprete esperado: `/system/bin/linker64` (Bionic).
 - CLI, TUI y servidor canónico se exponen desde el mismo ELF. No se distribuye `aflyxd`.
 
-El código anterior se conserva fuera del workspace en `archive/legacy/`; no se compila, prueba ni empaqueta.
+El código anterior se eliminó del árbol del producto; no se compila, prueba ni empaqueta.
 
 ## Secuencia de un run consolidado
 

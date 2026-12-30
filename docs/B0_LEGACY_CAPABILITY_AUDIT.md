@@ -1,6 +1,6 @@
 # B0 — Auditoría exhaustiva de capacidades legacy frente al vendor
 
-> **Registro histórico de la línea base anterior al corte vendor-only.** El código inspeccionado bajo `crates/aflyx/src` se archivó en `archive/legacy/crates-aflyx` en el commit `0ce787d237fcca6f7b08726eea3e9c83cf881062`; las rutas y estados descritos abajo son procedencia histórica, no código activo ni evidencia de ejecución actual. Los gaps funcionales que siguen abiertos continúan bloqueando la aceptación B0.
+> **Registro histórico de la línea base anterior al corte vendor-only.** El código inspeccionado bajo `crates/aflyx/src` fue retirado de la ruta activa y su copia histórica se eliminó del repositorio. Las rutas y estados descritos abajo son procedencia histórica, no código activo ni evidencia de ejecución actual. Los gaps funcionales que siguen abiertos continúan bloqueando la aceptación B0.
 
 Fecha de auditoría estática: 2026-12-28. Rama de trabajo: `work/b0-runtime-unification-2026-12-27`. El inventario recursivo actual contiene **74 archivos** bajo `crates/aflyx/src`: 73 fuentes Rust y el archivo auxiliar `keybinds_rival.tsv`. Se incluyen ambos entrypoints (`main.rs` y `aflyx_main.rs`); ninguno debe confundirse con el runtime vendor.
 

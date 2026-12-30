@@ -2,7 +2,7 @@
 # Assert the workspace exposes one vendor-backed product target and no root legacy package.
 set -euo pipefail
 test ! -d crates/aflyx
-test -d archive/legacy/crates-aflyx
+test ! -e archive/legacy
 cargo metadata --locked --no-deps --format-version 1 > "${RUNNER_TEMP:-/tmp}/aflyx-cargo-metadata.json"
 python3 - "${RUNNER_TEMP:-/tmp}/aflyx-cargo-metadata.json" <<'PY'
 import json, sys
