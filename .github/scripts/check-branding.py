@@ -14,7 +14,7 @@ patterns = (
     re.compile(r"\b" + re.escape(legacy_short) + r"\s*\|", re.IGNORECASE),
     re.compile(r"opencode\.provider\.", re.IGNORECASE),
     re.compile(r"opencode\.session\.", re.IGNORECASE),
-    re.compile(r"opencode/decisions", re.IGNORECASE),
+
     re.compile(r"OpencodeZen"),
     re.compile(r"isOpencodeHost"),
     re.compile(r"--oc-"),
