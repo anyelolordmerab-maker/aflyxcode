@@ -61,7 +61,7 @@ pub fn connect_provider(
             config: config.clone(),
             credentials,
             id: found.id,
-            fetch: fetch.failing_server_errors(),
+            fetch: fetch.for_server(config).failing_server_errors(),
             presented: Mutex::new(None),
             spent: Mutex::new(None),
         }),

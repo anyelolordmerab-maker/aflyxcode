@@ -312,7 +312,7 @@ async fn authorize_inner(
     input: AuthorizeOptions,
     fields: String,
 ) -> Result<AuthorizeHandle, McpError> {
-    let mut fetch = Fetcher::new(input.name.clone());
+    let mut fetch = Fetcher::new(input.name.clone()).for_server(&input.config);
     fetch.fields.push(("attempt".into(), fields.clone()));
     tracing::info!(fields = %fields, "mcp oauth authorization started");
     let oauth = input.config.oauth_config().cloned();
