@@ -163,7 +163,7 @@ pub async fn manager(
         workspace_id: None,
         directory: location.directory.clone(),
         client_info: ClientInfo {
-            name: "aflyx".into(),
+            name: "AflyxCode".into(),
             version: version.into(),
         },
         credentials: Some(Arc::new(McpCreds(credentials, Some(locks)))),

@@ -45,7 +45,7 @@ The current branch has:
 - `aflyx-runtime::Runtime` as the composition root for `App` and the session runner, with one backend `Engine` cached per runtime via `OnceCell`;
 - `aflyx-runtime::backend` constructing the canonical backend Engine over that exact App/runner graph;
 - `aflyx-mcp` as the vendor-side outbound MCP client, pool, manager, transport and OAuth implementation;
-- a distinct inbound STDIO MCP adapter in `crates/aflyx/src/mcp.rs`, which now receives the canonical Engine and no longer opens the legacy Store;
+- `aflyx-mcp` provides the outbound MCP client, pool, manager, transports and OAuth integration; the current active tree has no inbound STDIO MCP server, which remains an explicit acceptance blocker;
 - workflow listing and execution through vendor-backed workflow storage and the shared HTTP/MCP workflow dispatcher;
 - workspace listing/reading through vendor filesystem services and skills/plugins through vendor location catalogs/operations;
 - durable `session_environment` storage in the vendor KV namespace and an explicit, idempotent `aflyx migrate legacy <database>` command that archives before semantic import;
