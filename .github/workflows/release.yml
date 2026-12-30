@@ -185,8 +185,11 @@ jobs:
         run: |
           set -euo pipefail
           asset="aflyx-${ASSET_TAG}-${PLATFORM}.tar.gz"
-          mkdir -p dist
-          tar -czf "dist/${asset}" -C "target/${TARGET}/release" aflyx
+          bundle_name="aflyx-${ASSET_TAG}-${PLATFORM}"
+          mkdir -p dist/bundle/"${bundle_name}"
+          cp "target/${TARGET}/release/aflyx" "dist/bundle/${bundle_name}/"
+          tar -czf "dist/${asset}" -C dist/bundle "${bundle_name}"
+          rm -rf dist/bundle
 
       - name: Empaquetar zip
         if: matrix.platform == 'windows-x86_64'
@@ -196,10 +199,11 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $asset = "aflyx-${env:ASSET_TAG}-windows-x86_64.zip"
-          New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Compress-Archive -Force -Path @(
-            'target/x86_64-pc-windows-msvc/release/aflyx.exe',
-          ) -DestinationPath "dist/$asset"
+          $bundle = "dist/aflyx-${env:ASSET_TAG}-windows-x86_64"
+          New-Item -ItemType Directory -Force -Path $bundle | Out-Null
+          Copy-Item 'target/x86_64-pc-windows-msvc/release/aflyx.exe' "$bundle/aflyx.exe"
+          Compress-Archive -Force -Path $bundle -DestinationPath "dist/$asset"
+          Remove-Item -Recurse -Force $bundle
 
       - name: Generar y verificar SHA-256
         shell: bash
