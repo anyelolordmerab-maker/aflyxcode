@@ -74,6 +74,7 @@ jobs:
               s = re.sub(r"(?<![A-Za-z0-9_])oc(?![A-Za-z0-9_])","aflyx",s,flags=re.I)
               s = re.sub("opencode","aflyxcode",s,flags=re.I)
               for i,u in enumerate(urls): s=s.replace("__UPSTREAM_URL_"+str(i)+"__",u)
+              s = "\n".join(line.rstrip() for line in s.splitlines()) + "\n"
               p.write_text(s,encoding="utf-8")
           manifest = root / "crates/aflyx-cli/Cargo.toml"
           assert manifest.is_file()
