@@ -12,6 +12,8 @@ assert not any(p["name"] == "aflyx" for p in packages), "legacy root package rem
 vendor = [p for p in packages if p["name"] == "aflyx-cli"]
 assert len(vendor) == 1, f"expected one aflyx-cli package, found {len(vendor)}"
 assert vendor[0]["version"] == "1.0.0", f"expected AflyxCode product version 1.0.0, found {vendor[0]['version']}"
+vendor_base = data.get("workspace_metadata", {}).get("aflyx", {}).get("vendor-base-version")
+assert vendor_base == "2.4.6", f"expected preserved vendor base 2.4.6, found {vendor_base}"
 bins = [t["name"] for t in vendor[0]["targets"] if "bin" in t["kind"]]
 assert bins == ["aflyx"], f"expected only product binary aflyx, found {bins}"
 print("single product target verified: aflyx-cli -> aflyx")
