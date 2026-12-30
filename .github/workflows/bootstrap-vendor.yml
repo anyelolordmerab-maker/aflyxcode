@@ -118,7 +118,7 @@ jobs:
           shutil.rmtree(root / ".github/workflows", ignore_errors=True)
           (root / ".github/workflows").mkdir(parents=True)
           (root / ".github/workflows/aflyx-acceptance.yml").write_text(
-              "name: Aflyx acceptance (manual only)\non:\n  workflow_dispatch:\npermissions:\n  contents: read\njobs:\n  validate:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - uses: dtolnay/rust-toolchain@stable\n      - run: cargo fmt --all --check\n      - run: cargo test --workspace --locked\n      - run: cargo build --release --locked -p aflyx-cli --bin aflyx\n      - run: ./target/release/aflyx --version && ./target/release/aflyx --help >/dev/null\n"
+              "name: Aflyx acceptance (manual only)\non:\n  workflow_dispatch:\npermissions:\n  contents: read\njobs:\n  validate:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - uses: dtolnay/rust-toolchain@1.99.0\n      - run: cargo fmt --all --check\n      - run: cargo test --workspace --locked\n      - run: cargo build --release --locked -p aflyx-cli --bin aflyx\n      - run: ./target/release/aflyx --version && ./target/release/aflyx --help >/dev/null\n"
           )
           (root / "VENDOR_BASELINE.md").write_text(
               "# Aflyx vendor baseline\n\n- Source repository: https://github.com/sphinxid/ocd\n"
@@ -143,8 +143,8 @@ jobs:
           skip_names = {"LICENSE", "LICENSE-third-party-vendor", "THIRD_PARTY_NOTICES.md", "VENDOR_BASELINE.md"}
           def provider(p):
               return any("provider" in part.lower() for part in p.parts)
-          bad = re.compile(r"(?i)\\bopencode\\b|\\bocd\\b|(?<![A-Za-z0-9_])oc(?:[-_:])")
-          unresolved = re.compile(r"\\boc_(?:ai|config|schema|util)\\b")
+          bad = re.compile(r"(?i)\bopencode\b|\bocd\b|(?<![A-Za-z0-9_])oc(?:[-_:])")
+          unresolved = re.compile(r"\boc_(?:ai|config|schema|util)\b")
           failures = []
           for p in root.rglob("*"):
               if not p.is_file():
@@ -163,13 +163,13 @@ jobs:
               if unresolved.search(content):
                   failures.append(f"unrenamed internal crate reference: {rel}")
               if not provider(rel):
-                  content = re.sub(r"https?://[^\\s\\\"<>)] +", "", content)
+                  content = re.sub(r"https?://[^\s\"<>)] +", "", content)
                   if bad.search(content):
                       failures.append(f"legacy product identifier outside provider integration: {rel}")
               if any(token in content for token in ("Daflyx", "mdaflyx", "mallaflyx")):
                   failures.append(f"corrupted identifier from substring replacement: {rel}")
           if failures:
-              print("\\n".join(failures))
+              print("\n".join(failures))
               sys.exit(1)
           print("Vendor rebrand audit passed: internal crate refs resolved; legacy identifiers confined to provider integrations and legal attribution.")
           PY
