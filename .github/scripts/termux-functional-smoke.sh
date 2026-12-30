@@ -39,6 +39,11 @@ grep -Eiq '^aflyx v' "$RESULTS/version.txt"
 grep -q '(aflyx 1.0.0)' "$RESULTS/version.txt"
 run help --help
 grep -Eiq 'SUBCOMMANDS|AflyxCode' "$RESULTS/help.txt"
+grep -Fq 'ΔFLYXCODE' "$RESULTS/help.txt"
+if grep -Fq 'Δ AFLYXCODE' "$RESULTS/help.txt"; then
+  echo "CLI help rendered Delta as a separate symbol instead of the A" >&2
+  exit 1
+fi
 run completions --completions bash
 test "$(wc -c < "$RESULTS/completions.txt")" -gt 1000
 run paths debug paths

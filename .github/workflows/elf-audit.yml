@@ -4,6 +4,7 @@ name: AflyxCode functional validation
 on:
   push:
     branches:
+      - main
       - work/functional-acceptance-no-qemu-2026-12-30
   workflow_dispatch:
     inputs:
@@ -83,21 +84,28 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
+      # Restore the existing dependency cache, then seed a workspace-crate cache for future runs.
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: aflyx-linux-functional
+          save-if: false
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: aflyx-linux-functional-workspace-v1
+          cache-workspace-crates: true
           save-if: true
           cache-on-failure: true
 
-      - name: Build the sole product executable
-        run: cargo build --locked --release -p aflyx-cli --bin aflyx
+      - name: Build the sole product executable for Linux functional acceptance
+        run: cargo build --locked -p aflyx-cli --bin aflyx
 
       - name: Exercise persistence, tasks, shell policy and exit status on the actual ELF
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p dist/linux-functional
-          AFLYX_BIN="$(pwd)/target/release/aflyx" \
+          AFLYX_BIN="$(pwd)/target/debug/aflyx" \
             RESULTS="$(pwd)/dist/linux-functional" \
             sh .github/scripts/termux-functional-smoke.sh
           cat dist/linux-functional/functional-summary.txt >> "$GITHUB_STEP_SUMMARY"
@@ -108,7 +116,7 @@ jobs:
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
         run: |
           set -euo pipefail
-          AFLYX_BIN="$(pwd)/target/release/aflyx" \
+          AFLYX_BIN="$(pwd)/target/debug/aflyx" \
             RESULTS="$(pwd)/dist/linux-functional" \
             sh .github/scripts/opencode-free-smoke.sh
           cat dist/linux-functional/opencode-provider-summary.txt >> "$GITHUB_STEP_SUMMARY"
@@ -137,11 +145,22 @@ jobs:
         with:
           targets: aarch64-linux-android
 
+      # Reuse the current dependency cache and seed a second cache that retains workspace crates.
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: aflyx-android-release
+          save-if: false
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: aflyx-android-release-workspace-v1
+          cache-workspace-crates: true
           save-if: true
           cache-on-failure: true
+
+      - name: Enable parallel release code generation
+        shell: bash
+        run: echo "CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16" >> "$GITHUB_ENV"
 
       - name: Install pinned Android NDK and configure Bionic linker
         shell: bash

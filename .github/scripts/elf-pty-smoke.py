@@ -122,12 +122,14 @@ def main() -> int:
     if "AflyxCode" not in transcript and "ΔflyxCode" not in transcript:
         print("TUI startup did not expose the AflyxCode product identity", file=sys.stderr)
         return 1
-    if "workspace" not in transcript.lower():
-        print("TUI did not render the workspace view", file=sys.stderr)
+    if "ΔFLYXCODE" not in transcript:
+        print("TUI did not render the exact Delta-as-A AflyxCode wordmark", file=sys.stderr)
         return 1
-    visible_brand = re.sub(re.escape("Open" + "Code") + r"\s+(Zen|Go)", "", transcript, flags=re.IGNORECASE)
-    if re.search(re.escape("Open" + "Code") + r"|\b" + "O" + "C" + r"\s*\|", visible_brand, flags=re.IGNORECASE):
-        print("TUI startup exposed unexpected legacy vendor branding", file=sys.stderr)
+    if "Ask anything" not in transcript or "Build" not in transcript:
+        print("TUI did not render the interactive workspace composer and model status", file=sys.stderr)
+        return 1
+    if re.search(r"Δ\s+AFLYXCODE", transcript, flags=re.IGNORECASE):
+        print("TUI rendered the Delta as a separate symbol instead of the A", file=sys.stderr)
         return 1
     print(
         f"TUI_PTY_RENDER=PASS bytes={len(output)} exit={exit_code} "

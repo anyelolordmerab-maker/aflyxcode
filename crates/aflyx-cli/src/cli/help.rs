@@ -107,7 +107,7 @@ pub fn render(root: &Cmd, path: &[String], globals: &[FlagDef], c: Colors) -> St
     if path.len() <= 1 {
         out.push(format!(
             "{}  {}",
-            c.cyan(&c.bold("Δ AFLYXCODE")),
+            c.cyan(&c.bold("ΔFLYXCODE")),
             c.dim("AI DEVELOPMENT · NATIVE TERMINAL")
         ));
         out.push(c.dim(&format!("VERSION {}", aflyx_util::version::VERSION)));

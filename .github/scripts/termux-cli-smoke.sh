@@ -47,7 +47,11 @@ run_cli "$RESULTS/cli-version.txt" --version
 run_cli "$RESULTS/cli-help.txt" --help
 run_cli "$RESULTS/cli-debug-paths.txt" debug paths
 grep -Eiq 'aflyx' "$RESULTS/cli-version.txt"
-grep -Eiq 'AflyxCode' "$RESULTS/cli-help.txt"
+grep -Fq 'ΔFLYXCODE' "$RESULTS/cli-help.txt"
+if grep -Fq 'Δ AFLYXCODE' "$RESULTS/cli-help.txt"; then
+  echo "CLI help rendered Delta as a separate symbol instead of the A" >&2
+  exit 1
+fi
 grep -Eiq 'home|data|cache' "$RESULTS/cli-debug-paths.txt"
 
 # Actual product CLI tests: persistence, task lifecycle, shell execution and security gates.
