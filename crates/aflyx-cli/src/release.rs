@@ -523,14 +523,18 @@ pub fn parse_release(body: &Value) -> Result<Release, String> {
 pub const PLATFORM: Option<&str> = match option_env!("AFLYX_RELEASE_PLATFORM") {
     Some(p) if !p.is_empty() => Some(p),
     _ => {
-        if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
-            Some("linux-x64")
+        if cfg!(all(target_os = "android", target_arch = "aarch64")) {
+            Some("termux-aarch64")
+        } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+            Some("linux-x86_64")
         } else if cfg!(all(target_os = "linux", target_arch = "aarch64")) {
-            Some("linux-arm64")
+            Some("linux-aarch64")
+        } else if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
+            Some("macos-x86_64")
         } else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
-            Some("darwin-arm64")
+            Some("macos-aarch64")
         } else if cfg!(all(target_os = "windows", target_arch = "x86_64")) {
-            Some("windows-x64")
+            Some("windows-x86_64")
         } else {
             None
         }
@@ -541,7 +545,7 @@ pub fn unsupported_platform() -> UpgradeError {
     UpgradeError::new(
         "No aflyx release for this platform",
         format!(
-            "aflyx releases are built for Linux (x86_64, ARM64), macOS on Apple silicon and Windows (x86_64); this is {} {}.",
+            "aflyx releases are built for Linux (x86_64, ARM64), macOS (x86_64, Apple silicon), Windows (x86_64) and Android/Termux (ARM64 Bionic); this is {} {}.",
             std::env::consts::OS,
             std::env::consts::ARCH
         ),
