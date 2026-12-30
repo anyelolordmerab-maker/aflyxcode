@@ -5,7 +5,7 @@ Estado: criterios de aceptación obligatorios. Solo se declara PASS cuando el mi
 ## Producto auditado
 
 - Producto AflyxCode: **1.0.0** (paquete aflyx-cli).
-- Base vendor conservada en los crates internos: **2.4.6**. No es la versión comercial del producto.
+- Versión del producto y de todos los crates Aflyx: **1.0.0**. Procedencia de la base vendor: **2.4.6**, conservada en workspace.metadata.aflyx.vendor-base-version.
 - Workspace raíz virtual; no existe un paquete ejecutable raíz.
 - Único paquete distribuible: aflyx-cli.
 - Único ejecutable distribuible: aflyx (CLI, TUI y servidor integrados).
