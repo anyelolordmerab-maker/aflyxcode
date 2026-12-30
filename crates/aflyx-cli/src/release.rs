@@ -519,7 +519,7 @@ pub fn parse_release(body: &Value) -> Result<Release, String> {
 // platform and archive
 
 /// The release platform this binary was built for. `AFLYX_RELEASE_PLATFORM` at build time overrides it, so a
-/// variant build (`release-glibc2.17.yml`: `linux-x64-glibc2.17`) upgrades to the same variant.
+/// variant build (`release-glibc2.17.yml`: `linux-x86_64-glibc2.17`) upgrades to the same variant.
 pub const PLATFORM: Option<&str> = match option_env!("AFLYX_RELEASE_PLATFORM") {
     Some(p) if !p.is_empty() => Some(p),
     _ => {
@@ -549,7 +549,7 @@ pub fn unsupported_platform() -> UpgradeError {
             std::env::consts::OS,
             std::env::consts::ARCH
         ),
-        "Build aflyx from source: cargo build --release -p aflyx",
+        "Build aflyx from source: cargo build --release -p aflyx-cli --bin aflyx",
     )
 }
 
