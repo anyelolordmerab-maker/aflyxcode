@@ -85,7 +85,7 @@ jobs:
               if provider(p):
                   if p.suffix.lower() == ".rs":
                       s = re.sub(r"(?<![A-Za-z0-9_])oc_", "aflyx_", s)
-                      s = re.sub(r"(?<![A-Za-z0-9_])oc::", "aflyx::", s)
+                      # oc:: is the OpenAI-compatible provider module alias, not a crate.
                       p.write_text(s, encoding="utf-8")
                   continue
               # Theme schema metadata points at the vendor's product site, not a provider.
