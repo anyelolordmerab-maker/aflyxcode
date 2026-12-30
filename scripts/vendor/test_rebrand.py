@@ -12,24 +12,24 @@ class VendorRebrandRegressionTests(unittest.TestCase):
             root = pathlib.Path(tmp)
             (root / "crates/ocd/src/release").mkdir(parents=True)
             (root / "Cargo.toml").write_text(
-                '[workspace]\\nmembers = ["crates/ocd"]\\n[workspace.package]\\nversion = "2.6.7"\\n',
+                '[workspace]\nmembers = ["crates/ocd"]\n[workspace.package]\nversion = "2.6.7"\n',
                 encoding="utf-8",
             )
             (root / "Cargo.lock").write_text(
-                '[[package]]\\nname = "ocd"\\nversion = "2.6.7"\\n',
+                '[[package]]\nname = "ocd"\nversion = "2.6.7"\n',
                 encoding="utf-8",
             )
             (root / "crates/ocd/Cargo.toml").write_text(
-                '[package]\\nname = "ocd"\\nversion = "2.6.7"\\n[[bin]]\\nname = "ocd"\\n',
+                '[package]\nname = "ocd"\nversion = "2.6.7"\n[[bin]]\nname = "ocd"\n',
                 encoding="utf-8",
             )
             source = root / "crates/ocd/src/release/tests.rs"
             source.write_text(
-                'let closed = format!("http://{}/repos/sphinxid/ocd", l.local_addr().unwrap());\\n',
+                'let closed = format!("http://{}/repos/sphinxid/ocd", l.local_addr().unwrap());\n',
                 encoding="utf-8",
             )
-            (root / "LICENSE").write_text("MIT\\n", encoding="utf-8")
-            (root / "LICENSE-opencode").write_text("Upstream license\\n", encoding="utf-8")
+            (root / "LICENSE").write_text("MIT\n", encoding="utf-8")
+            (root / "LICENSE-opencode").write_text("Upstream license\n", encoding="utf-8")
             subprocess.run([sys.executable, str(SCRIPT), str(root)], check=True)
             transformed = (root / "crates/aflyx-cli/src/release/tests.rs").read_text(encoding="utf-8")
             self.assertIn('format!("http://{}/repos/anyelolordmerab-maker/aflyxcode", l.local_addr().unwrap())', transformed)
