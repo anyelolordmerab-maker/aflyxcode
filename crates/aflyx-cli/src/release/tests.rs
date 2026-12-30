@@ -140,7 +140,13 @@ fn checksums_from_sha256sum_output() {
 
 #[test]
 fn archive_and_entry_names() {
-    for platform in ["linux-x86_64", "linux-aarch64", "macos-x86_64", "macos-aarch64", "termux-aarch64"] {
+    for platform in [
+        "linux-x86_64",
+        "linux-aarch64",
+        "macos-x86_64",
+        "macos-aarch64",
+        "termux-aarch64",
+    ] {
         assert_eq!(
             archive_name("v0.2.0", platform),
             format!("aflyx-v0.2.0-{platform}.tar.gz")
