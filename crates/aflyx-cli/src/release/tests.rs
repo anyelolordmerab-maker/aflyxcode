@@ -123,37 +123,37 @@ fn installed_builds() {
 
 #[test]
 fn checksums_from_sha256sum_output() {
-    let sums = "ab8913f08969fe3e250a2cdbfaa29478da069fbce9b642a7320278ae8ed7f939  aflyx-v0.1.1-darwin-arm64.tar.gz\n\
-                A16D2D909E919CAC4564A968A469E98855F6CB2CB45BE27428AFA9BEA178B3DE *aflyx-v0.1.1-linux-x64.tar.gz\n\
-                short  aflyx-v0.1.1-windows-x64.zip\n";
+    let sums = "ab8913f08969fe3e250a2cdbfaa29478da069fbce9b642a7320278ae8ed7f939  aflyx-v0.1.1-macos-aarch64.tar.gz\n\
+                A16D2D909E919CAC4564A968A469E98855F6CB2CB45BE27428AFA9BEA178B3DE *aflyx-v0.1.1-linux-x86_64.tar.gz\n\
+                short  aflyx-v0.1.1-windows-x86_64.zip\n";
     assert_eq!(
-        checksum_for(sums, "aflyx-v0.1.1-linux-x64.tar.gz").as_deref(),
+        checksum_for(sums, "aflyx-v0.1.1-linux-x86_64.tar.gz").as_deref(),
         Some("a16d2d909e919cac4564a968a469e98855f6cb2cb45be27428afa9bea178b3de")
     );
     assert_eq!(
-        checksum_for(sums, "aflyx-v0.1.1-darwin-arm64.tar.gz").map(|s| s.len()),
+        checksum_for(sums, "aflyx-v0.1.1-macos-aarch64.tar.gz").map(|s| s.len()),
         Some(64)
     );
-    assert_eq!(checksum_for(sums, "aflyx-v0.1.1-windows-x64.zip"), None);
+    assert_eq!(checksum_for(sums, "aflyx-v0.1.1-windows-x86_64.zip"), None);
     assert_eq!(checksum_for(sums, "aflyx-v0.1.1-linux-x64.tar"), None);
 }
 
 #[test]
 fn archive_and_entry_names() {
     assert_eq!(
-        archive_name("v0.2.0", "linux-x64"),
+        archive_name("v0.2.0", "linux-x86_64"),
         "aflyx-v0.2.0-linux-x64.tar.gz"
     );
     assert_eq!(
-        archive_name("v0.2.0", "windows-x64"),
+        archive_name("v0.2.0", "windows-x86_64"),
         "aflyx-v0.2.0-windows-x64.zip"
     );
     assert_eq!(
-        binary_entry("v0.2.0", "darwin-arm64"),
+        binary_entry("v0.2.0", "macos-aarch64"),
         "aflyx-v0.2.0-darwin-arm64/aflyx"
     );
     assert_eq!(
-        binary_entry("v0.2.0", "windows-x64"),
+        binary_entry("v0.2.0", "windows-x86_64"),
         "aflyx-v0.2.0-windows-x64/aflyx.exe"
     );
     assert_eq!(tag_of("0.2.0"), "v0.2.0");
@@ -162,7 +162,7 @@ fn archive_and_entry_names() {
 
 #[test]
 fn extracts_the_binary_from_tar_gz_and_zip() {
-    for platform in ["linux-x64", "darwin-arm64", "windows-x64"] {
+    for platform in ["linux-x86_64", "macos-aarch64", "windows-x86_64"] {
         let archive = mock::archive("v0.2.0", platform, b"BINARY");
         assert_eq!(
             extract(&archive, "v0.2.0", platform).unwrap(),
@@ -173,7 +173,7 @@ fn extracts_the_binary_from_tar_gz_and_zip() {
         assert!(err.contains("is missing from the archive"), "{err}");
     }
     assert!(
-        extract(b"not an archive", "v0.2.0", "linux-x64")
+        extract(b"not an archive", "v0.2.0", "linux-x86_64")
             .unwrap_err()
             .starts_with("not a gzip archive")
     );
@@ -188,15 +188,15 @@ fn real_release_archive() {
         return;
     };
     let (Ok(archive), Ok(sums)) = (
-        std::fs::read(dir.join("aflyx-v0.1.1-linux-x64.tar.gz")),
+        std::fs::read(dir.join("aflyx-v0.1.1-linux-x86_64.tar.gz")),
         std::fs::read_to_string(dir.join("SHA256SUMS")),
     ) else {
         eprintln!("skipping: no release archive in {}", dir.display());
         return;
     };
-    let expected = checksum_for(&sums, "aflyx-v0.1.1-linux-x64.tar.gz").unwrap();
+    let expected = checksum_for(&sums, "aflyx-v0.1.1-linux-x86_64.tar.gz").unwrap();
     assert_eq!(sha256_hex(&archive), expected);
-    let binary = extract(&archive, "v0.1.1", "linux-x64").unwrap();
+    let binary = extract(&archive, "v0.1.1", "linux-x86_64").unwrap();
     assert_eq!(&binary[..4], b"\x7fELF");
     assert!(binary.len() > 10_000_000);
 }
