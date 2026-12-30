@@ -16,6 +16,8 @@ for command_name in curl timeout sed head grep; do
     exit 127
   }
 done
+TERMUX_ARCH=$(uname -m)
+case "$TERMUX_ARCH" in aarch64|arm64) ;; *) echo "Termux container is not ARM64: $TERMUX_ARCH" >&2; exit 1 ;; esac
 test -x /system/bin/linker64
 test -s /system/lib64/libc.so
 test -x "$BIN"
@@ -143,6 +145,7 @@ sed -E 's/^server password .*/server password [REDACTED]/' "$STATE_DIR/server.lo
 stop_server
 trap - EXIT HUP INT TERM
 
+echo "BIONIC_ARCH=$TERMUX_ARCH"
 echo "BIONIC_LINKER=PASS"
 echo "CLI_VERSION_HELP_DEBUG_PATHS=PASS"
 echo "FUNCTIONAL_MEMORY_TASK_SHELL=PASS"
