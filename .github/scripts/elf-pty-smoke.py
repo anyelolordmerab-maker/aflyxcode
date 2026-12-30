@@ -143,8 +143,8 @@ def main() -> int:
         return 1
     # The animated wordmark is written cell-by-cell with cursor and SGR sequences.
     # Inspect visible glyphs rather than raw ANSI bytes, which split adjacent letters.
-    visible = re.sub(r"\\x1b\\[[0-?]*[ -/]*[@-~]", "", transcript)
-    visible = re.sub(r"\\x1b\\][^\\x07]*(?:\\x07|\\x1b\\\\)", "", visible)
+    visible = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", transcript)
+    visible = re.sub(r"\x1b\][^\x07]*?(?:\x07|\x1b\\)", "", visible)
     if "Δ" not in visible or "FLYXCODE" not in visible:
         print("TUI did not render the Delta/FlyxCode wordmark glyphs", file=sys.stderr)
         return 1
@@ -160,8 +160,8 @@ def main() -> int:
     if "aflyx-termux-smoke" not in visible:
         print("TUI did not render the active project directory in its footer", file=sys.stderr)
         return 1
-    if "Zen" not in visible:
-        print("TUI did not show the Zen provider label", file=sys.stderr)
+    if "Zen" not in visible or "OpenCode" in visible:
+        print("TUI did not show the Aflyx-safe Zen provider label", file=sys.stderr)
         return 1
     if "1.0.0" not in visible:
         print("TUI did not render the AflyxCode product version", file=sys.stderr)
