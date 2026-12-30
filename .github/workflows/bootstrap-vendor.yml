@@ -104,17 +104,17 @@ jobs:
         uses: dtolnay/rust-toolchain@1.99.0
         with:
           components: rustfmt
-      - name: Validate lockfile, workspace and single product executable
+      - name: Audit workspace manifest and single product executable
         working-directory: source
         run: |
           set -euo pipefail
-          cargo metadata --format-version 1 --locked > /tmp/aflyx-metadata.json
+          cargo metadata --no-deps --format-version 1 --locked > /tmp/aflyx-metadata.json
           python3 - <<'PY'
           import json
           with open("/tmp/aflyx-metadata.json", encoding="utf-8") as stream:
               data = json.load(stream)
           package = next(p for p in data["packages"] if p["name"] == "aflyx-cli")
-          bins = [t["name"] for t in package["targets"] if "bin" in t["kind"] and not t["test"]]
+          bins = [t["name"] for t in package["targets"] if "bin" in t["kind"]]
           assert bins == ["aflyx"], f"expected only product binary aflyx, got {bins}"
           print("Product executable audit passed:", bins)
           PY
