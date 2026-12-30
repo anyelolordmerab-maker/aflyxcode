@@ -21,7 +21,7 @@ def main() -> int:
     args = parser.parse_args()
 
     command = [
-        "docker", "run", "--rm", "-it",
+        "docker", "run", "--rm", "-it", "--security-opt", "seccomp:unconfined",
         "-v", f"{os.path.dirname(args.binary)}:/audit:ro",
         "-e", "TERM=xterm-256color",
         args.image, "sh", "-lc",
