@@ -54,7 +54,7 @@ def main() -> int:
                 os.kill(pid, signal.SIGWINCH)
                 resized = True
             if elapsed >= 5 and not sent_quit:
-                os.write(fd, b"q")
+                os.write(fd, b"\x18q")
                 sent_quit = True
             if elapsed >= 10 and not sent_interrupt:
                 os.write(fd, b"\x03")

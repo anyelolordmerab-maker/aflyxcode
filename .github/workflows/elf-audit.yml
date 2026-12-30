@@ -1,14 +1,7 @@
 name: elf-functional-audit
 
-# Auditar automáticamente la última revisión de la rama B0.
+# La auditoría consolidada solo se ejecuta por autorización manual.
 on:
-  push:
-    branches:
-      - work/b0-runtime-unification-2026-12-27
-  pull_request:
-    types: [ready_for_review, synchronize, reopened]
-    branches:
-      - integration3
   workflow_dispatch:
     inputs:
       ref:
