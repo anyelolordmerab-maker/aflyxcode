@@ -588,7 +588,7 @@ async fn session_title_search_beyond_ascii() {
     assert_eq!(search("aflyx").await, ["AflyxCode notes"]);
     assert_eq!(search("AFLYX").await, ["AflyxCode notes"]);
     assert_eq!(search("тест%сия").await, ["Тестова сесия"]);
-    assert_eq!(search("OP_NCODE").await, ["AflyxCode notes"]);
+    assert_eq!(search("AFLYX_CODE").await, ["AflyxCode notes"]);
     assert_eq!(search("100%").await, ["100% done"]);
     assert_eq!(search("file_name").await, ["file_name [draft]"]);
     assert_eq!(search("[DRAFT]").await, ["file_name [draft]"]);

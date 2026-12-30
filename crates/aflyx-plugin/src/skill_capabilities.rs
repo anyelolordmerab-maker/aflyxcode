@@ -184,8 +184,15 @@ pub fn frontmatter(text: &str) -> Result<&str, ApiError> {
 /// Body text with the same labels remains signed; a document cannot hide arbitrary instructions
 /// from its signature by placing metadata-looking lines after the closing delimiter.
 pub fn signature_payload(text: &str) -> String {
-    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    let Ok(yaml) = frontmatter(text) else {
+    let document = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let opening = if document.starts_with("---\r\n") {
+        "---\r\n"
+    } else if document.starts_with("---\n") {
+        "---\n"
+    } else {
+        return text.to_string();
+    };
+    let Ok(yaml) = frontmatter(document) else {
         return text.to_string();
     };
     let signed_yaml = yaml
@@ -193,7 +200,8 @@ pub fn signature_payload(text: &str) -> String {
         .filter(|line| !line.starts_with("signature:") && !line.starts_with("public_key:"))
         .collect::<Vec<_>>()
         .join("\n");
-    format!("{signed_yaml}\n{}", &text[yaml.len()..])
+    let body_offset = opening.len() + yaml.len();
+    format!("{opening}{signed_yaml}\n{}", &document[body_offset..])
 }
 
 /// Verifies optional Ed25519 frontmatter metadata. A partial signature pair is invalid.
@@ -869,9 +877,9 @@ mod tests {
         std::fs::create_dir(root.join("handlers")).unwrap();
         std::fs::write(root.join("handlers/read.sh"), "printf safe").unwrap();
         let document = concat!(
-            "---\\nname: demo\\ncapabilities:\\n  tools:\\n    - name: read_file\\n",
-            "      handler: handlers/read.sh\\n      side_effect: read\\n",
-            "      runtime: shell\\n---\\n# Demo\\n"
+            "---\nname: demo\ncapabilities:\n  tools:\n    - name: read_file\n",
+            "      handler: handlers/read.sh\n      side_effect: read\n",
+            "      runtime: shell\n---\n# Demo\n"
         );
         let instruction = root.join("SKILL.md");
         std::fs::write(&instruction, document).unwrap();
@@ -969,6 +977,7 @@ mod tests {
             hex::encode(signing.verifying_key().to_bytes()),
             hex::encode(signature.to_bytes())
         );
+        assert_eq!(signature_payload(&signed), payload);
         assert!(verify_signature(&signed).is_ok());
         assert!(verify_signature("---\nname: demo\nsignature: deadbeef\n---\n").is_err());
     }
