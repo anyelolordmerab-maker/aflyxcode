@@ -126,6 +126,13 @@ pub fn main_with_argv(argv: Vec<String>) {
         }
     };
 
+    // The default and minimal interfaces own their richer TUI welcome animation. Other
+    // interactive CLI commands get a short wordmark reveal; help/version and piped output
+    // have already exited above or are excluded by TTY detection.
+    if !matches!(inv.name.as_str(), "" | "mini" | "serve" | "acp" | "api") {
+        term::brand_intro();
+    }
+
     // `serve --service` loads the service's saved environment itself (723a2f689): Desktop, systemd and
     // direct launches start it without the variables a CLI-spawned service inherits. Upstream merges it
     // after the incumbent check; nothing before that check reads these variables (its probe ignores
