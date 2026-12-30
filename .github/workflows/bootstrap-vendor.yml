@@ -1,0 +1,189 @@
+name: Bootstrap Aflyx from the Rust 2.6.7 vendor
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/bootstrap-vendor.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: aflyx-vendor-bootstrap
+  cancel-in-progress: false
+
+jobs:
+  bootstrap-and-validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out the current repository control plane
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Check out the exact Rust vendor baseline
+        uses: actions/checkout@v4
+        with:
+          repository: sphinxid/ocd
+          ref: 497da60e86fd7bf7f090bbfc873f1e5b081572b9
+          path: vendor
+
+      - name: Replace the old repository tree with the vendor source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C vendor rev-parse HEAD)" = "497da60e86fd7bf7f090bbfc873f1e5b081572b9"
+          test "$(grep -E '^version = "2\\.6\\.7"$' vendor/Cargo.toml | head -n1)" != ""
+          rsync -a --delete --exclude='.git' --exclude='vendor' vendor/ ./
+          rm -rf vendor
+
+      - name: Rebrand vendor identifiers and rename Rust crates to Aflyx
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > /tmp/rebrand.py <<'PY'
+          import os, re
+          root = "."
+          text_ext = {".rs",".toml",".lock",".md",".yml",".yaml",".json",".jsonc",".txt",".sh",".py",".ts",".tsx",".js",".jsx",".html",".css",".scss",".sql",".xml",".svg",".plist",".desktop",".properties",".gitignore",".gitattributes",".conf",".example"}
+          skip_dirs = {".git","target","node_modules",".next",".turbo"}
+          def skip(path):
+              parts = path.split(os.sep)
+              return any(p in skip_dirs for p in parts) or "provider" in path.lower() or "providers" in path.lower()
+          # First rename source paths. Keep provider-specific paths intact so the OpenCode/Zen/Go provider IDs survive.
+          for base, dirs, files in os.walk(root, topdown=True):
+              dirs[:] = [d for d in dirs if d not in skip_dirs and d != "vendor"]
+              if skip(base): continue
+              for name in list(dirs) + list(files):
+                  old = os.path.join(base, name)
+                  newname = name
+                  newname = re.sub(r"^ocd$", "aflyx-cli", newname)
+                  newname = newname.replace("oc-", "aflyx-").replace("oc_", "aflyx_")
+                  newname = re.sub(r"(?i)opencode", "aflyxcode", newname)
+                  if newname != name:
+                      os.rename(old, os.path.join(base, newname))
+          # Rebuild the walk after path renames and rewrite textual identifiers.
+          for base, dirs, files in os.walk(root):
+              dirs[:] = [d for d in dirs if d not in skip_dirs]
+              for name in files:
+                  path = os.path.join(base, name)
+                  if skip(path): continue
+                  ext = os.path.splitext(name)[1].lower()
+                  if ext not in text_ext and name not in {".gitignore",".gitattributes"}: continue
+                  try:
+                      raw = open(path, "rb").read()
+                      text = raw.decode("utf-8")
+                  except (UnicodeDecodeError, OSError):
+                      continue
+                  text = text.replace("ocd", "aflyx").replace("OCD", "AFLYX").replace("Ocd", "Aflyx")
+                  text = text.replace("oc-", "aflyx-").replace("oc_", "aflyx_").replace("oc::", "aflyx::")
+                  text = text.replace("oc/", "aflyx/")
+                  text = re.sub(r"(?i)opencode", "aflyxcode", text)
+                  if text != raw.decode("utf-8"):
+                      open(path, "w", encoding="utf-8", newline="").write(text)
+          PY
+          python3 /tmp/rebrand.py
+          test -f crates/aflyx-cli/Cargo.toml
+          grep -q '^name = "aflyx-cli"$' crates/aflyx-cli/Cargo.toml
+          grep -q '^name = "aflyx"$' crates/aflyx-cli/Cargo.toml
+          grep -q '^version = "2.6.7"$' Cargo.toml
+
+      - name: Set Aflyx product version and record exact vendor provenance
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("Cargo.toml")
+          s=p.read_text()
+          s=s.replace('[workspace.package]\nversion = "2.6.7"', '[workspace.package]\nversion = "1.0.0"')
+          p.write_text(s)
+          p=Path("README.md")
+          s=p.read_text()
+          s="# AflyxCode 1.0.0\n\nRust vendor baseline: sphinxid/ocd@497da60e86fd7bf7f090bbfc873f1e5b081572b9 (upstream OpenCode 2.6.7). The product executable is aflyx.\n\n"+s.split("\n",1)[1]
+          p.write_text(s)
+          Path("VENDOR_BASELINE.md").write_text("""# Vendor baseline
+
+- Source repository: https://github.com/sphinxid/ocd
+- Exact source commit: 497da60e86fd7bf7f090bbfc873f1e5b081572b9
+- Vendor workspace version: 2.6.7
+- Upstream compatibility reference: anomalyco/opencode v2.6.7, commit e78283a
+- Aflyx product version: 1.0.0
+- Product executable: aflyx (single ELF)
+- License files: LICENSE and LICENSE-opencode
+
+This repository was rebuilt from the exact vendor commit above. No prior AflyxCode branch, workspace, generated runtime, or legacy implementation was used as source input.
+""")
+          PY
+          cargo generate-lockfile
+
+      - name: Run vendor workspace tests and build the Linux ELF
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --workspace
+          cargo build --release -p aflyx-cli --bin aflyx
+          install -D -m 0755 target/release/aflyx dist/linux-x86_64/aflyx
+          ./dist/linux-x86_64/aflyx --version
+          ./dist/linux-x86_64/aflyx --help >/dev/null
+          file dist/linux-x86_64/aflyx
+          readelf -h dist/linux-x86_64/aflyx | grep -E 'Class:.*ELF64|Machine:.*X86-64'
+
+      - name: Build Android ARM64 Bionic ELF with the pinned NDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup target add aarch64-linux-android
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -perm -u+x | sort -V | tail -n1)"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" --install "ndk;27.2.12479018"
+          NDK="$ANDROID_HOME/ndk/27.2.12479018"
+          LINKER="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang"
+          echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$LINKER" >> "$GITHUB_ENV"
+          cargo build --release --target aarch64-linux-android -p aflyx-cli --bin aflyx
+          install -D -m 0755 target/aarch64-linux-android/release/aflyx dist/android-aarch64-bionic/aflyx
+          file dist/android-aarch64-bionic/aflyx
+          readelf -h dist/android-aarch64-bionic/aflyx | grep 'Machine:.*AArch64'
+          readelf -l dist/android-aarch64-bionic/aflyx | grep '/system/bin/linker64'
+          if readelf -d dist/android-aarch64-bionic/aflyx | grep -E 'libc\\.so\\.6|GLIBC_'; then exit 1; fi
+
+      - name: Execute the Android ELF in native ARM64 Termux Bionic
+        runs-on: ubuntu-24.04-arm
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "aarch64"
+          docker pull --platform linux/arm64 termux/termux-docker:aarch64
+          chmod 0755 dist/android-aarch64-bionic/aflyx
+          docker run --rm --platform linux/arm64 \
+            -v "$PWD/dist/android-aarch64-bionic:/audit:ro" \
+            termux/termux-docker:aarch64 sh -lc '/audit/aflyx --version && /audit/aflyx --help >/dev/null'
+
+      - name: Save reproducible baseline evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aflyx-vendor-2.6.7-linux-termux-bionic
+          path: |
+            dist/
+            VENDOR_BASELINE.md
+            Cargo.toml
+            Cargo.lock
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Replace main with the validated vendor-based Aflyx tree
+        if: success()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Rebuild main from Rust vendor 2.6.7 as Aflyx"
+          git push --force origin HEAD:main
