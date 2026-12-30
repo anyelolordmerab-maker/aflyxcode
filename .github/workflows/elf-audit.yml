@@ -308,7 +308,7 @@ jobs:
             echo "- QEMU/emulator: NOT USED"
             echo "- Full workspace test matrix: NOT RUN (replaced by bounded real-ELF acceptance tests)"
             if [[ "$OPENCODE_KEY_AVAILABLE" == "true" ]]; then
-              echo "- Live OpenCode free-model messages (chat-completions, Anthropic Messages, Responses) and exported transcript persistence: REQUIRED"
+              echo "- Live OpenCode free-model messages: every active free route advertised by the bundled catalog (chat-completions, Messages and/or Responses) with exported transcript persistence: REQUIRED"
             else
               echo "- Live OpenCode free-model messages: SKIPPED (configure repository secret OPENCODE_API_KEY)"
             fi
