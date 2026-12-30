@@ -232,7 +232,7 @@ jobs:
           set -euo pipefail
           mkdir -p dist/termux-results
           chmod 777 dist/termux-results
-          timeout -k 10s 10m docker run --rm --platform linux/arm64 \
+          timeout -k 10s 10m docker run --rm --platform linux/arm64 --security-opt seccomp:unconfined \
             -v "$(pwd)/dist:/audit:ro" \
             -v "$(pwd)/.github/scripts:/audit-scripts:ro" \
             -v "$(pwd)/dist/termux-results:/results" \
