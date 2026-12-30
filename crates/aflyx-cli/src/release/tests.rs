@@ -135,15 +135,17 @@ fn checksums_from_sha256sum_output() {
         Some(64)
     );
     assert_eq!(checksum_for(sums, "aflyx-v0.1.1-windows-x86_64.zip"), None);
-    assert_eq!(checksum_for(sums, "aflyx-v0.1.1-linux-x64.tar"), None);
+    assert_eq!(checksum_for(sums, "aflyx-v0.1.1-linux-x86_64.tar"), None);
 }
 
 #[test]
 fn archive_and_entry_names() {
-    assert_eq!(
-        archive_name("v0.2.0", "linux-x86_64"),
-        "aflyx-v0.2.0-linux-x86_64.tar.gz"
-    );
+    for platform in ["linux-x86_64", "linux-aarch64", "macos-x86_64", "macos-aarch64", "termux-aarch64"] {
+        assert_eq!(
+            archive_name("v0.2.0", platform),
+            format!("aflyx-v0.2.0-{platform}.tar.gz")
+        );
+    }
     assert_eq!(
         archive_name("v0.2.0", "windows-x86_64"),
         "aflyx-v0.2.0-windows-x86_64.zip"
@@ -162,7 +164,14 @@ fn archive_and_entry_names() {
 
 #[test]
 fn extracts_the_binary_from_tar_gz_and_zip() {
-    for platform in ["linux-x86_64", "macos-aarch64", "windows-x86_64"] {
+    for platform in [
+        "linux-x86_64",
+        "linux-aarch64",
+        "macos-x86_64",
+        "macos-aarch64",
+        "termux-aarch64",
+        "windows-x86_64",
+    ] {
         let archive = mock::archive("v0.2.0", platform, b"BINARY");
         assert_eq!(
             extract(&archive, "v0.2.0", platform).unwrap(),
