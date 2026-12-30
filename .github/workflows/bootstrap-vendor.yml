@@ -89,6 +89,8 @@ jobs:
               if "CARGO_BIN_EXE_ocd" in content:
                   failures.append(f"stale Cargo binary environment variable: {rel}")
               if not provider(rel):
+                  # External provider package namespace is a stable upstream wire identifier.
+                  content = content.replace("@opencode/ai", "")
                   content = re.sub(r"https?://[^\s\"<>)]+" , "", content)
                   for line_no, line in enumerate(content.splitlines(), 1):
                       if bad.search(line):
