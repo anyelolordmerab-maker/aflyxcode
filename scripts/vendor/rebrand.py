@@ -97,12 +97,15 @@ for p in root.rglob("*"):
     s = re.sub(r"(?<![A-Za-z0-9_])oc(?![A-Za-z0-9_])", "aflyx", s, flags=re.I)
     # Keep the upstream speech-protocol API name in sync with providers/media.rs.
     # The provider tree is intentionally not rebranded, so this symbol must remain stable.
+    # External provider package namespace; preserve this upstream wire contract globally.
+    s = s.replace("@opencode/ai", "__AFLYX_UPSTREAM_AI_PACKAGE__")
     s = s.replace("opencode_protocol", "__AFLYX_UPSTREAM_SPEECH_PROTOCOL__")
     # This concrete type is the externally identified OpenCode Zen provider.
     s = s.replace("OpencodeZen", "__AFLYX_UPSTREAM_ZEN_PROVIDER__")
     s = re.sub("opencode","aflyxcode",s,flags=re.I)
     s = s.replace("__AFLYX_UPSTREAM_SPEECH_PROTOCOL__", "opencode_protocol")
     s = s.replace("__AFLYX_UPSTREAM_ZEN_PROVIDER__", "OpencodeZen")
+    s = s.replace("__AFLYX_UPSTREAM_AI_PACKAGE__", "@opencode/ai")
     if p.name == "Cargo.toml":
         s = s.replace('"crates/aflyx"', '"crates/aflyx-cli"')
     s = "\n".join(line.rstrip() for line in s.splitlines()) + "\n"
@@ -138,8 +141,8 @@ report.write_text(
 - Upstream repository: https://github.com/sphinxid/ocd
 - Exact upstream commit: 497da60e86fd7bf7f090bbfc873f1e5b081572b9
 - Upstream version: 2.6.7
-- Product executable: \`aflyx\`
-- Provider IDs, external protocols and legal attribution are intentionally preserved.
+- Product executable: `aflyx`
+- The external provider package namespace `@opencode/ai`, provider IDs, protocols and legal attribution are intentionally preserved.
 - URL templates are rewritten by repository path, never replaced wholesale.
 
 ## Renamed paths

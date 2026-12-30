@@ -89,6 +89,8 @@ jobs:
               if "CARGO_BIN_EXE_ocd" in content:
                   failures.append(f"stale Cargo binary environment variable: {rel}")
               if not provider(rel):
+                  # External provider package namespace is a stable upstream wire identifier.
+                  content = content.replace("@opencode/ai", "")
                   content = re.sub(r"https?://[^\s\"<>)]+" , "", content)
                   for line_no, line in enumerate(content.splitlines(), 1):
                       if bad.search(line):
@@ -149,7 +151,7 @@ jobs:
           cache-on-failure: true
       - name: Run every workspace test
         working-directory: source
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --locked --no-fail-fast
 
   build-binaries:
     name: Build and audit ${{ matrix.label }}
@@ -194,9 +196,22 @@ jobs:
           yes | "$SDKMANAGER" --licenses >/dev/null || true
           "$SDKMANAGER" --install "ndk;$ANDROID_NDK_VERSION"
           NDK="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION"
-          LINKER="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android$ANDROID_API-clang"
+          TOOLCHAIN_BIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          LINKER="$TOOLCHAIN_BIN/aarch64-linux-android$ANDROID_API-clang"
+          CXX="$TOOLCHAIN_BIN/aarch64-linux-android$ANDROID_API-clang++"
+          AR="$TOOLCHAIN_BIN/llvm-ar"
           test -x "$LINKER"
+          test -x "$CXX"
+          test -x "$AR"
+          # cc-rs and native crates need the NDK C/C++ toolchain as well as Cargo's Rust linker.
+          ln -sf "$LINKER" "$TOOLCHAIN_BIN/aarch64-linux-android-clang"
+          ln -sf "$CXX" "$TOOLCHAIN_BIN/aarch64-linux-android-clang++"
+          ln -sf "$AR" "$TOOLCHAIN_BIN/aarch64-linux-android-ar"
+          echo "$TOOLCHAIN_BIN" >> "$GITHUB_PATH"
           echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$LINKER" >> "$GITHUB_ENV"
+          echo "CC_aarch64_linux_android=$LINKER" >> "$GITHUB_ENV"
+          echo "CXX_aarch64_linux_android=$CXX" >> "$GITHUB_ENV"
+          echo "AR_aarch64_linux_android=$AR" >> "$GITHUB_ENV"
       - name: Build and functionally test Linux ELF
         if: matrix.android == false
         working-directory: source

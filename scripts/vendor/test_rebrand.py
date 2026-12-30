@@ -38,7 +38,7 @@ name = "ocd"
             )
             source = root / "crates/ocd/src/release/tests.rs"
             source.write_text(
-                'let closed = format!("http://{}/repos/sphinxid/ocd", l.local_addr().unwrap());' + chr(10) + 'let binary = env!("CARGO_BIN_EXE_ocd");' + chr(10),
+                'let closed = format!("http://{}/repos/sphinxid/ocd", l.local_addr().unwrap());' + chr(10) + 'let binary = env!("CARGO_BIN_EXE_ocd");' + chr(10) + 'let provider = "@opencode/ai/providers/openai/chat";' + chr(10),
                 encoding="utf-8",
             )
             (root / "LICENSE").write_text("MIT" + chr(10), encoding="utf-8")
@@ -50,6 +50,7 @@ name = "ocd"
                 transformed,
             )
             self.assertIn('env!("CARGO_BIN_EXE_aflyx")', transformed)
+            self.assertIn('@opencode/ai/providers/openai/chat', transformed)
             self.assertIn(
                 'name = "aflyx-cli"',
                 (root / "crates/aflyx-cli/Cargo.toml").read_text(encoding="utf-8"),
