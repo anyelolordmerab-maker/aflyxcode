@@ -14,8 +14,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: aflyx-elf-functional-audit
-  cancel-in-progress: true
+  group: aflyx-ci-single-flight
+  cancel-in-progress: false
 
 env:
   ANDROID_HOME: /usr/local/lib/android/sdk

@@ -14,8 +14,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: verify-${{ github.workflow }}-${{ inputs.ref || github.ref }}
-  cancel-in-progress: true
+  group: aflyx-ci-single-flight
+  cancel-in-progress: false
 
 env:
   CARGO_INCREMENTAL: "0"

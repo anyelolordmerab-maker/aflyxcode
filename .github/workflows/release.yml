@@ -31,7 +31,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.workflow }}-${{ github.ref }}
+  group: aflyx-ci-single-flight
   cancel-in-progress: false
 
 jobs:
