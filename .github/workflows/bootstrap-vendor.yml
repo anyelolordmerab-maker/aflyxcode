@@ -44,7 +44,13 @@ jobs:
           root = Path("source")
           skip = {".git", "target", "node_modules", ".next", ".turbo"}
           def provider(p):
-              return any("provider" in x.lower() for x in p.parts)
+              parts = {x.lower() for x in p.parts}
+              return (
+                  any("provider" in x for x in parts)
+                  or bool(parts & {"catalog", "credentials", "speech"})
+                  or p.name in {"console_config.rs", "go_refusal.rs"}
+                  or (p.name == "auth.rs" and "route" in parts)
+              )
           paths = sorted([p for p in root.rglob("*") if not any(x in skip for x in p.parts)], key=lambda p: len(p.parts), reverse=True)
           for p in paths:
               if not p.exists():
@@ -79,9 +85,16 @@ jobs:
                       s = re.sub(r"(?<![A-Za-z0-9_])oc::", "aflyx::", s)
                       p.write_text(s, encoding="utf-8")
                   continue
+              # Theme schema metadata points at the vendor's product site, not a provider.
+              # Remove that editor-only pointer rather than inventing a replacement domain.
+              if p.parent.name == "themes" and p.suffix.lower() == ".json":
+                  s = re.sub(r'(?m)^\\s*"\\$schema"\\s*:\\s*"https://opencode\\.ai/theme\\.json",?\\s*\\n', "", s)
               urls = []
               def stash(m):
-                  urls.append(m.group(0))
+                  url = m.group(0)
+                  if "opencode.ai" in url.lower() and not provider(p):
+                      return "https://github.com/anyelolordmerab-maker/aflyxcode"
+                  urls.append(url)
                   return "__UPSTREAM_URL_" + str(len(urls)-1) + "__"
               s = url_re.sub(stash, s)
               s = s.replace("\u2028", "\\u{2028}").replace("\u2029", "\\u{2029}")
