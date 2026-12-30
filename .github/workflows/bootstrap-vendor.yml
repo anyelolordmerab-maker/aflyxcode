@@ -69,10 +69,13 @@ jobs:
                   urls.append(m.group(0))
                   return "__UPSTREAM_URL_" + str(len(urls)-1) + "__"
               s = url_re.sub(stash, s)
+              s = s.replace("\u2028", "\\u{2028}").replace("\u2029", "\\u{2029}")
               s = s.replace("ocd","aflyx").replace("OCD","AFLYX").replace("Ocd","Aflyx")
               s = s.replace("oc-","aflyx-").replace("oc_","aflyx_").replace("oc::","aflyx::").replace("oc/","aflyx/")
               s = re.sub(r"(?<![A-Za-z0-9_])oc(?![A-Za-z0-9_])","aflyx",s,flags=re.I)
               s = re.sub("opencode","aflyxcode",s,flags=re.I)
+              if p.name == "Cargo.toml":
+                  s = s.replace('"crates/aflyx"', '"crates/aflyx-cli"')
               for i,u in enumerate(urls): s=s.replace("__UPSTREAM_URL_"+str(i)+"__",u)
               s = "\n".join(line.rstrip() for line in s.splitlines()) + "\n"
               p.write_text(s,encoding="utf-8")
