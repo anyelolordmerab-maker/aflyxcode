@@ -2,6 +2,9 @@ name: AflyxCode functional validation
 
 # One deliberate, consolidated run. No QEMU and no full-workspace ARM cross-test matrix.
 on:
+  push:
+    branches:
+      - work/functional-acceptance-no-qemu-2026-12-30
   workflow_dispatch:
     inputs:
       ref:
