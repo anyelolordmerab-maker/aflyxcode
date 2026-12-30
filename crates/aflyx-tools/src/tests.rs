@@ -2030,6 +2030,7 @@ async fn registry_snapshot_and_execute() {
             "patch",
             "question",
             "read",
+            "review",
             "shell",
             "skill",
             "subagent",

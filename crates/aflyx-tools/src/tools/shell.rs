@@ -1284,7 +1284,7 @@ mod tests {
         // 2.3.1 (#63699, #63718).
         assert_eq!(
             description(None),
-            "Execute a shell command and return its output. Quote file paths containing spaces or special characters. Prefer dedicated tools over shell commands when possible. When output is large, the full result is saved to a file and a truncated preview is returned. Rely on automatic truncation unless filtering the output is more useful. Commands still running after their timeout move to the background. Background commands return immediately, and you will be notified when they complete. The current session ID is available in the AFLYX_SESSION_ID environment variable."
+            "Execute a shell command and return its output. Quote file paths containing spaces or special characters. Prefer dedicated tools over shell commands when possible. Optional stdin is piped separately and is not placed in the command line. When output is large, the full result is saved to a file and a truncated preview is returned. Rely on automatic truncation unless filtering the output is more useful. Commands still running after their timeout move to the background. Background commands return immediately, and you will be notified when they complete. The current session ID is available in the AFLYX_SESSION_ID environment variable."
         );
         assert!(
             description(Some("bash"))

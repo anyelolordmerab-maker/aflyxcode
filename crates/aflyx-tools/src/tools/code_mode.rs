@@ -123,7 +123,7 @@ mod tests {
         let properties = definition.input_schema["properties"].as_object().unwrap();
         assert_eq!(
             properties.keys().collect::<Vec<_>>(),
-            ["command", "workdir"]
+            ["command", "workdir", "stdin"]
         );
         assert!(
             !definition

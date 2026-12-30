@@ -139,7 +139,7 @@ mod tests {
         assert!(is_allowed_cors_origin(Some("oc://renderer/x"), &[]));
         assert!(is_allowed_cors_origin(Some("tauri://localhost"), &[]));
         assert!(is_allowed_cors_origin(Some("https://tauri.localhost"), &[]));
-        assert!(is_allowed_cors_origin(Some("https://opencode.ai"), &[]));
+        assert!(is_allowed_cors_origin(Some("https://aflyx.ai"), &[]));
         assert!(is_allowed_cors_origin(
             Some("https://app.dev.aflyx.ai"),
             &[]
