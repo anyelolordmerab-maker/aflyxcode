@@ -6,8 +6,6 @@ use ratatui::style::{Modifier, Style};
 
 /// Si el primer carácter del logo es la A estilizada como Delta griega.
 pub const BRAND_INTRO_MS: u64 = 1600;
-pub const BRAND_COMPACT: &str = "ΔflyxCode";
-
 /// Wordmark tipográfico: marca limpia y legible incluso en terminales estrechos.
 pub const BRAND_COMPACT: &str = "Δ AFLYXCODE";
 
@@ -72,7 +70,7 @@ fn compact_segs(text: &str, t: &Theme, age_ms: Option<u64>) -> Vec<Seg> {
     segs
 }
 
-/// Logo estático de AflyxCode (`ΔflyxCode`).
+/// Wordmark tipográfico estático de AflyxCode (`Δ AFLYXCODE`).
 pub fn logo(t: &Theme, w: u16, h: u16) -> Vec<SLine> {
     logo_at(t, w, h, None)
 }
