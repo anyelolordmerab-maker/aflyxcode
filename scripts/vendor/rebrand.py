@@ -141,7 +141,7 @@ report.write_text(
 - Upstream repository: https://github.com/sphinxid/ocd
 - Exact upstream commit: 497da60e86fd7bf7f090bbfc873f1e5b081572b9
 - Upstream version: 2.6.7
-- Product executable: \`aflyx\`
+- Product executable: `aflyx`
 - The external provider package namespace `@opencode/ai`, provider IDs, protocols and legal attribution are intentionally preserved.
 - URL templates are rewritten by repository path, never replaced wholesale.
 
