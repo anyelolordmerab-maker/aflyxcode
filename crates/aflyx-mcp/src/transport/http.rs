@@ -132,7 +132,7 @@ struct SseOptions {
 pub struct HttpTransport {
     url: Url,
     headers: Option<IndexMap<String, String>>,
-    provider: Option<Arc<ConnectAuth>>,
+    provider: Option<Arc<ConnectionAuth>>,
     fetch: Fetcher,
     events: EventSink,
     session_id: Mutex<Option<String>>,
