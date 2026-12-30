@@ -236,6 +236,8 @@ jobs:
           [[ "$(uname -m)" == "aarch64" || "$(uname -m)" == "arm64" ]]
           docker version
           sha256sum -c dist/SHA256SUMS
+          chmod 0755 dist/aflyx
+          test -x dist/aflyx
           docker pull --platform linux/arm64 "$TERMUX_IMAGE"
 
       - name: Run real CLI, SQLite, task, shell and HTTP/session tests in Termux/Bionic
