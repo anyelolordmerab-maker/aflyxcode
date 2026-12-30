@@ -142,19 +142,19 @@ fn checksums_from_sha256sum_output() {
 fn archive_and_entry_names() {
     assert_eq!(
         archive_name("v0.2.0", "linux-x86_64"),
-        "aflyx-v0.2.0-linux-x64.tar.gz"
+        "aflyx-v0.2.0-linux-x86_64.tar.gz"
     );
     assert_eq!(
         archive_name("v0.2.0", "windows-x86_64"),
-        "aflyx-v0.2.0-windows-x64.zip"
+        "aflyx-v0.2.0-windows-x86_64.zip"
     );
     assert_eq!(
         binary_entry("v0.2.0", "macos-aarch64"),
-        "aflyx-v0.2.0-darwin-arm64/aflyx"
+        "aflyx-v0.2.0-macos-aarch64/aflyx"
     );
     assert_eq!(
         binary_entry("v0.2.0", "windows-x86_64"),
-        "aflyx-v0.2.0-windows-x64/aflyx.exe"
+        "aflyx-v0.2.0-windows-x86_64/aflyx.exe"
     );
     assert_eq!(tag_of("0.2.0"), "v0.2.0");
     assert_eq!(tag_of("v0.2.0"), "v0.2.0");
