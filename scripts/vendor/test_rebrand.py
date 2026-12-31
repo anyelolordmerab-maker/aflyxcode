@@ -17,6 +17,8 @@ class VendorRebrandRegressionTests(unittest.TestCase):
 members = ["crates/ocd"]
 [workspace.package]
 version = "2.6.7"
+[workspace.dependencies]
+html2md = "0.2"
 """,
                 encoding="utf-8",
             )
