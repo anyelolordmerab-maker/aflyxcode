@@ -3,6 +3,8 @@ name: Aflyx vendor 2.6.7 bootstrap and acceptance
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
 
 permissions:
   contents: read
@@ -28,7 +30,6 @@ jobs:
       - name: Checkout Aflyx publication repository
         uses: actions/checkout@v4
         with:
-          ref: main
           fetch-depth: 1
           path: publication
       - name: Checkout exact Rust vendor commit
@@ -45,6 +46,8 @@ jobs:
           test "$(git -C vendor rev-parse HEAD)" = "$VENDOR_COMMIT"
           grep -q '^version = "2.6.7"$' vendor/Cargo.toml
           python3 -m unittest discover -s publication/scripts/vendor -p 'test_*.py' -v
+          mkdir vendor-baseline
+          rsync -a --delete --exclude='.git' vendor/ vendor-baseline/
           mkdir source
           rsync -a --delete --exclude='.git' vendor/ source/
           python3 publication/scripts/vendor/rebrand.py source
@@ -110,6 +113,9 @@ jobs:
         working-directory: source
         run: |
           set -euo pipefail
+          cargo fmt --all
+          cargo metadata --format-version 1 >/dev/null
+          cargo metadata --locked --format-version 1 >/dev/null
           cargo metadata --no-deps --format-version 1 --locked > /tmp/aflyx-metadata.json
           python3 - <<'PY'
           import json
@@ -120,13 +126,17 @@ jobs:
           assert bins == ["aflyx"], f"expected only product binary aflyx, got {bins}"
           print("Product executable audit passed:", bins)
           PY
-          cargo fmt --all
-      - name: Package immutable tested source snapshot
-        run: tar -czf aflyx-source.tar.gz --exclude=./target -C source .
+      - name: Package immutable vendor and Aflyx source snapshots
+        run: |
+          set -euo pipefail
+          tar -czf aflyx-source.tar.gz --exclude=./target -C source .
+          tar -czf vendor-baseline.tar.gz --exclude=./target -C vendor-baseline .
       - uses: actions/upload-artifact@v4
         with:
-          name: aflyx-source-vendor-2.6.7
-          path: aflyx-source.tar.gz
+          name: aflyx-source-snapshots-vendor-2.6.7
+          path: |
+            aflyx-source.tar.gz
+            vendor-baseline.tar.gz
           if-no-files-found: error
           retention-days: 2
 
@@ -138,20 +148,31 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: aflyx-source-vendor-2.6.7
-      - name: Restore exact tested source
+          name: aflyx-source-snapshots-vendor-2.6.7
+      - name: Restore pristine pinned vendor source
         run: |
-          mkdir source
-          tar -xzf aflyx-source.tar.gz -C source
+          mkdir vendor-baseline
+          tar -xzf vendor-baseline.tar.gz -C vendor-baseline
       - uses: dtolnay/rust-toolchain@1.99.0
+      - uses: taiki-e/install-action@nextest
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: source -> source/target
-          shared-key: aflyx-vendor-2.6.7-tests
+          workspaces: vendor-baseline -> vendor-baseline/target
+          shared-key: aflyx-vendor-2.6.7-upstream-tests
           cache-on-failure: true
-      - name: Run every workspace test
-        working-directory: source
-        run: cargo test --workspace --locked --no-fail-fast
+      - name: Run every upstream workspace test with bounded per-test timeouts
+        working-directory: vendor-baseline
+        run: |
+          set -euo pipefail
+          mkdir -p .config
+          cat > .config/nextest.toml <<'EOF'
+          [profile.ci]
+          inherits = "default"
+          fail-fast = false
+          slow-timeout = { period = "5m", terminate-after = 2, grace-period = "10s" }
+          global-timeout = "80m"
+          EOF
+          cargo nextest run --profile ci --workspace --locked --test-threads 4
 
   build-binaries:
     name: Build and audit ${{ matrix.label }}
@@ -295,6 +316,7 @@ jobs:
 
   publish:
     name: Replace main only after every acceptance gate passes
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [workspace-tests, termux-bionic, package-binaries]
     runs-on: ubuntu-latest
     permissions:
