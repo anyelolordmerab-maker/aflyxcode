@@ -194,7 +194,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: aflyx-source-vendor-2.6.7
+          name: aflyx-source-snapshots-vendor-2.6.7
       - name: Restore exact tested source
         run: |
           mkdir source
@@ -329,7 +329,7 @@ jobs:
           path: publication
       - uses: actions/download-artifact@v4
         with:
-          name: aflyx-source-vendor-2.6.7
+          name: aflyx-source-snapshots-vendor-2.6.7
       - name: Replace main with the exact tested vendor snapshot
         run: |
           set -euo pipefail
