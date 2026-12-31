@@ -113,8 +113,6 @@ jobs:
         working-directory: source
         run: |
           set -euo pipefail
-          cargo fmt --all
-          cargo fmt --all --check
           cargo metadata --format-version 1 >/dev/null
           cargo metadata --locked --format-version 1 >/dev/null
           if cargo tree --locked -i html2md >/dev/null 2>&1; then
