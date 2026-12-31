@@ -116,6 +116,31 @@ s = manifest.read_text()
 s,n = re.subn(r'(?m)^name\s*=\s*"aflyx"\s*$', 'name = "aflyx-cli"', s, count=1)
 assert n == 1
 manifest.write_text(s)
+
+# html2md is unused by the vendor workspace and unconditionally compiles its
+# JNI bridge. Its 0.2.17 bridge is incompatible with jni 0.22's EnvUnowned API
+# on Android. Remove the dead dependency instead of carrying a broken JNI
+# dependency into the native Bionic build.
+removed_html2md = 0
+for cargo_manifest in root.rglob("Cargo.toml"):
+    cargo_text = cargo_manifest.read_text(encoding="utf-8")
+    cargo_text, count = re.subn(
+        r"(?m)^[ \t]*html2md(?:\.workspace)?[ \t]*=[^\n]*\n",
+        "",
+        cargo_text,
+    )
+    if count:
+        cargo_manifest.write_text(cargo_text, encoding="utf-8")
+        removed_html2md += count
+if removed_html2md < 2:
+    raise SystemExit(
+        f"expected to remove both unused html2md declarations, removed {removed_html2md}"
+    )
+assert not any(
+    "html2md" in p.read_text(encoding="utf-8")
+    for p in root.rglob("Cargo.toml")
+)
+
 lock = root / "Cargo.lock"
 s = lock.read_text()
 s,n = re.subn(r'(\[\[package\]\]\nname = )"aflyx"(\nversion = "2\.6\.7")',r'\1"aflyx-cli"\2',s,count=1)
