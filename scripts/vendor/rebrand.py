@@ -125,7 +125,7 @@ removed_html2md = 0
 for cargo_manifest in root.rglob("Cargo.toml"):
     cargo_text = cargo_manifest.read_text(encoding="utf-8")
     cargo_text, count = re.subn(
-        r"(?m)^[ \\t]*html2md(?:\\.workspace)?[ \\t]*=[^\\n]*\\n",
+        r"(?m)^[ \t]*html2md(?:\.workspace)?[ \t]*=[^\n]*\n",
         "",
         cargo_text,
     )
