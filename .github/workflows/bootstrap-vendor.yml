@@ -114,8 +114,13 @@ jobs:
         run: |
           set -euo pipefail
           cargo fmt --all
+          cargo fmt --all --check
           cargo metadata --format-version 1 >/dev/null
           cargo metadata --locked --format-version 1 >/dev/null
+          if cargo tree --locked -i html2md >/dev/null 2>&1; then
+            echo "Unused html2md JNI dependency is still present" >&2
+            exit 1
+          fi
           cargo metadata --no-deps --format-version 1 --locked > /tmp/aflyx-metadata.json
           python3 - <<'PY'
           import json
@@ -141,7 +146,7 @@ jobs:
           retention-days: 2
 
   workspace-tests:
-    name: Full workspace test suite
+    name: Full upstream workspace conformance suite
     needs: prepare-vendor
     runs-on: ubuntu-latest
     timeout-minutes: 90
