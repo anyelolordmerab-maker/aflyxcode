@@ -41,6 +41,11 @@ name = "ocd"
                 'let closed = format!("http://{}/repos/sphinxid/ocd", l.local_addr().unwrap());' + chr(10) + 'let binary = env!("CARGO_BIN_EXE_ocd");' + chr(10) + 'let provider = "@opencode/ai/providers/openai/chat";' + chr(10),
                 encoding="utf-8",
             )
+            (root / "crates/oc-core").mkdir(parents=True)
+            (root / "crates/oc-core/Cargo.toml").write_text(
+                '[dependencies]\\nhtml2md.workspace = true\\n',
+                encoding="utf-8",
+            )
             (root / "LICENSE").write_text("MIT" + chr(10), encoding="utf-8")
             (root / "LICENSE-opencode").write_text("Upstream license" + chr(10), encoding="utf-8")
             subprocess.run([sys.executable, str(SCRIPT), str(root)], check=True)
@@ -57,6 +62,11 @@ name = "ocd"
             )
             self.assertTrue((root / "LICENSE-third-party-vendor").is_file())
             self.assertTrue((root / "VENDOR_REBRAND_REPORT.md").is_file())
+            self.assertNotIn("html2md", (root / "Cargo.toml").read_text(encoding="utf-8"))
+            self.assertNotIn(
+                "html2md",
+                (root / "crates/aflyx-core/Cargo.toml").read_text(encoding="utf-8"),
+            )
 
 
 if __name__ == "__main__":
