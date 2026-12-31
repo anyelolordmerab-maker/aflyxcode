@@ -45,7 +45,7 @@ name = "ocd"
             )
             (root / "crates/oc-core").mkdir(parents=True)
             (root / "crates/oc-core/Cargo.toml").write_text(
-                '[dependencies]\\nhtml2md.workspace = true\\n',
+                "[dependencies]\nhtml2md.workspace = true\n",
                 encoding="utf-8",
             )
             (root / "LICENSE").write_text("MIT" + chr(10), encoding="utf-8")
